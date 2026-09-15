@@ -195,6 +195,8 @@ The Vibe Kanban UI has two workspace pages next to the board:
 
 When you change a skill or a workflow, Vibe Kanban reminds you at the top of the page. Adding or removing a skill needs the agent session restarted, because an agent lists its skills when the session starts; editing the content of a skill or a workflow does not, because those are read again on next use. The reminder stays until you dismiss it with "I reloaded the agent", and it also appears for changes made in your editor or pulled from git.
 
+The **Instructions** page (`/instructions`) shows the workspace-root `AGENTS.md` and `PROJECTS.md` side by side as editable Markdown source and a live preview. It can create `PROJECTS.md` when the file is missing, and refuses to overwrite a document that changed on disk after the page loaded.
+
 Agents read the workflow with `pnpm -s vk workflow` and follow it over the defaults written in skills. Running tasks are not left behind: `start` records which workflow and version a task follows, and when **you change a workflow or skill in this UI** the agent is warned on its next command for that task and told to run `pnpm -s vk reload <task-id>`, which prints what changed and the current workflow. Editing the same files in your editor or pulling them from git deliberately does not interrupt a task that is already running. The Workflows page lists the tasks that still need a reload.
 
 ## Vibe Kanban CLI

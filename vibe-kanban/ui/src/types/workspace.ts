@@ -145,8 +145,26 @@ export interface WorkspaceStatus {
   drift: WorkflowDrift[];
 }
 
+export type InstructionName = "agents" | "projects";
+
+export interface InstructionDocument {
+  name: InstructionName;
+  title: string;
+  description: string;
+  path: "AGENTS.md" | "PROJECTS.md";
+  exists: boolean;
+  content: string;
+  hash: string;
+  updated_at: string | null;
+}
+
+export interface InstructionCollection {
+  root: string;
+  instructions: InstructionDocument[];
+}
+
 export interface WorkspaceChangeEvent {
-  kind: "skills" | "workflow";
+  kind: "skills" | "workflow" | "instructions";
   source: "api" | "fs";
   at: string;
 }

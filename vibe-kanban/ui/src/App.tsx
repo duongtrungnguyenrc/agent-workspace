@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircleIcon, BlocksIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, WorkflowIcon } from "lucide-react";
+import { AlertCircleIcon, BlocksIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
 import type { WorkspaceChangeEvent } from "./types/workspace";
@@ -19,6 +19,7 @@ import { AgentReloadBanner } from "./components/AgentReloadBanner";
 import { Filters, type BoardView } from "./components/Filters";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
 import { HierarchyPage } from "./components/HierarchyPage";
+import { InstructionsPage } from "./components/InstructionsPage";
 import { KanbanBoard } from "./components/KanbanBoard";
 import { MindMapPage } from "./components/MindMapPage";
 import { SkillDetailPage } from "./components/SkillDetailPage";
@@ -51,11 +52,12 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type Page = "board" | "activity" | "skills" | "workflow";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
   if (path === "/activity") return "activity";
+  if (path === "/instructions") return "instructions";
   if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   return "board";
@@ -177,6 +179,13 @@ export default function App() {
     window.history.pushState({}, "", "/skills");
   }, []);
 
+  const openInstructions = useCallback(() => {
+    setPage("instructions");
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/instructions");
+  }, []);
+
   const openSkill = useCallback((name: string) => {
     setPage("skills");
     setSkillName(name);
@@ -259,6 +268,7 @@ export default function App() {
       await refreshTickets();
       await refreshDetail(selectedId);
       if (page === "activity") await refreshActivity();
+      if (page === "instructions") setWorkspaceVersion((value) => value + 1);
     } finally {
       setRefreshing(false);
     }
@@ -298,14 +308,15 @@ export default function App() {
       setWorkspaceVersion((value) => value + 1);
       // UI-originated changes are already visible to the person who made them; announce the others.
       if (event.source !== "fs") return;
-      const label = event.kind === "workflow" ? "Workflow changed on disk" : "Skills changed on disk";
+      const label = event.kind === "workflow" ? "Workflow changed on disk" : event.kind === "instructions" ? "Instructions changed on disk" : "Skills changed on disk";
+      const action = event.kind === "workflow" ? { label: "Open workflow", onClick: openWorkflow } : event.kind === "instructions" ? { label: "Open instructions", onClick: openInstructions } : { label: "Open skills", onClick: openSkills };
       toast.info(label, {
         id: `workspace-${event.kind}`,
-        description: "Edited by an agent, an editor, or a git checkout. Running tasks are told to reload on their next command.",
-        action: { label: event.kind === "workflow" ? "Open workflow" : "Open skills", onClick: event.kind === "workflow" ? openWorkflow : openSkills },
+        description: event.kind === "instructions" ? "AGENTS.md or PROJECTS.md changed outside Vibe Kanban." : "Edited by an agent, an editor, or a git checkout. Running tasks are told to reload on their next command.",
+        action,
       });
     },
-    [openSkills, openWorkflow],
+    [openInstructions, openSkills, openWorkflow],
   );
 
   useSocketTickets(handleSocketChange, handleWorkspaceChange);
@@ -469,18 +480,21 @@ export default function App() {
               <span className="block truncate text-[11px] leading-tight text-muted-foreground">Agent tickets · plans · trace</span>
             </span>
           </button>
-          <nav className="ml-3 flex items-center gap-1" aria-label="Pages">
+          <nav className="ml-2 flex items-center gap-1 sm:ml-3" aria-label="Pages">
             <Button variant="ghost" size="sm" className={navClass(page === "board")} onClick={backToBoard}>
               <KanbanSquareIcon /> Board
             </Button>
-            <Button variant="ghost" size="sm" className={navClass(page === "activity")} onClick={openActivity}>
-              <HistoryIcon /> Activity
+            <Button variant="ghost" size="sm" aria-label="Activity" className={navClass(page === "activity")} onClick={openActivity}>
+              <HistoryIcon /> <span className="max-lg:hidden">Activity</span>
             </Button>
-            <Button variant="ghost" size="sm" className={navClass(page === "skills")} onClick={openSkills}>
-              <BlocksIcon /> Skills
+            <Button variant="ghost" size="sm" aria-label="Instructions" className={navClass(page === "instructions")} onClick={openInstructions}>
+              <ScrollTextIcon /> <span className="max-lg:hidden">Instructions</span>
             </Button>
-            <Button variant="ghost" size="sm" className={navClass(page === "workflow")} onClick={openWorkflow}>
-              <WorkflowIcon /> Workflows
+            <Button variant="ghost" size="sm" aria-label="Skills" className={navClass(page === "skills")} onClick={openSkills}>
+              <BlocksIcon /> <span className="max-lg:hidden">Skills</span>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Workflows" className={navClass(page === "workflow")} onClick={openWorkflow}>
+              <WorkflowIcon /> <span className="max-lg:hidden">Workflows</span>
             </Button>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
@@ -525,6 +539,8 @@ export default function App() {
             onBack={backToBoard}
             onOpen={openTicket}
           />
+        ) : page === "instructions" ? (
+          <InstructionsPage refreshKey={workspaceVersion} onBack={backToBoard} onError={setError} />
         ) : page === "skills" ? (
           skillName ? (
             <SkillDetailPage

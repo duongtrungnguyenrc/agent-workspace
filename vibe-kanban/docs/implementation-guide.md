@@ -368,6 +368,7 @@ The UI should provide:
 - confirmed ticket deletion from the detail page, with cascade when children exist
 - drag-and-drop between any status columns, with server-side target-status validation
 - ticket detail view
+- workspace instruction editor for root `AGENTS.md` and `PROJECTS.md`, with Markdown preview, missing-file creation, and stale-write protection
 - folder-tree hierarchy List tab for scanning `group -> feature[] -> task[]` as nested tickets using the same filters as the Kanban board
 - horizontal draggable Graph tab for visualizing `group -> feature[] -> task[]` hierarchy with visible type-specific styling, contained viewport zoom, and enough zoom-out range for large trees
 - Markdown rendering
@@ -418,9 +419,18 @@ Expose a global activity endpoint and page from server-managed ticket events. Ag
 - Markdown fields (specification, execution plan, open questions, comments, action items, review notes, source snapshot) render through `react-markdown` with `remark-gfm` (tables, task lists, strikethrough, autolinks) and `remark-breaks` (single newlines become line breaks, matching how agents write). Element styling lives in `ui/src/lib/markdown.tsx` as a `components` map over theme tokens; raw HTML is never rendered.
 - Notifications use `sonner`; create and edit forms open in `Sheet` side panels; destructive confirmation uses `AlertDialog`; ticket detail groups content in `Tabs` (Overview, Plan, Delivery, Activity).
 
-## Workspace: Skills And Workflow
+## Workspace: Instructions, Skills, And Workflows
 
-Vibe Kanban also manages the two workspace-level things an agent follows: the installed skills and the task workflow. Both live in files under `.agents/` so they are versioned with the workspace; the tool reads them on demand and never copies them into SQLite.
+Vibe Kanban also manages the workspace-level files an agent follows: root instructions, installed skills, and task workflows. They stay as versioned files in the workspace; the tool reads them on demand and never copies their content into SQLite.
+
+### Instructions
+
+The Instructions page edits only the two allowlisted root files that control agent behavior: `AGENTS.md` and `PROJECTS.md`. `PROJECTS.md` may be absent and is created on first save. Each response includes a content hash; saves send that hash back and fail when the file changed after it was loaded, so edits from another agent or editor are not overwritten silently. Root file watching emits `workspace:changed` with `kind=instructions` so an open page can refresh or mark a dirty editor stale.
+
+```text
+GET  /api/instructions                    -> { root, instructions[] }
+POST /api/instructions/:agents|projects  { content, expected_hash } -> saved document
+```
 
 ### Skills
 
@@ -541,6 +551,7 @@ Reloading a *task* is not the same as reloading an *agent session*. A session li
 
 ### UI
 
+- Instructions page (`/instructions`): cards for `AGENTS.md` and `PROJECTS.md`, side-by-side source editing and Markdown preview on desktop, stacked layout on mobile, missing `PROJECTS.md` creation, unsaved indicators, and stale-on-disk protection.
 - Skills page (`/skills`): cards grouped by role, filter, per-agent link switches, the workflow each skill runs, warnings, and a New skill sheet.
 - Skill detail (`/skills/<name>`): file list with add/delete, Preview (frontmatter as properties, GFM body) and Source (editor with save/revert, stale-on-disk banner), link switches, a Workflow selector that writes the `workflow` frontmatter, and confirmed delete (disabled for core skills).
 - Workflows page (`/workflows`, `/workflows/<name>`): workflow picker, version and gate badges, drift panel, make-default and delete, and three tabs.
@@ -561,6 +572,7 @@ When building the tool, verify the meaningful invariants:
 - unsupported status values fail clearly
 - JSON output contains enough state for agent continuation
 - the UI refreshes ticket changes through Socket.IO notifications
+- instruction APIs expose only `AGENTS.md` and `PROJECTS.md`, create a missing `PROJECTS.md`, and reject stale saves
 - Git commit records can be associated with a ticket
 - seeded sample tickets cover multiple ticket types and statuses
 - task progress can be updated by agent command and reflected in the UI progress bars

@@ -62,6 +62,11 @@ const SKILL_LINK_TARGETS = {
 const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const SKILL_TEXT_EXTENSIONS = new Set([".md", ".markdown", ".yaml", ".yml", ".json", ".txt", ".sh", ".mjs", ".cjs", ".js", ".ts"]);
 const SKILL_FILE_LIMIT = 256 * 1024;
+const INSTRUCTION_FILE_LIMIT = 1024 * 1024;
+const INSTRUCTION_FILES = {
+  agents: { file: "AGENTS.md", title: "Agent instructions", description: "Workspace-wide rules that every coding agent must follow." },
+  projects: { file: "PROJECTS.md", title: "Project instructions", description: "Project-specific commands, boundaries, and repository guidance." },
+};
 const STAGE_GATES = ["none", "approval", "local_review", "ask_user"];
 const END_KEY = "end";
 const DEFAULT_WORKFLOW_NAME = "implementation";
@@ -1622,6 +1627,40 @@ function shortHash(value) {
   return createHash("sha1").update(value).digest("hex").slice(0, 10);
 }
 
+function readInstruction(name) {
+  const config = INSTRUCTION_FILES[name];
+  if (!config) fail(`unknown instruction document: ${name}. Expected one of: ${Object.keys(INSTRUCTION_FILES).join(", ")}`);
+  const path = join(workspaceRoot, config.file);
+  const exists = existsSync(path);
+  const content = exists ? readFileSync(path, "utf8") : "";
+  const stat = exists ? statSync(path) : null;
+  return {
+    name,
+    title: config.title,
+    description: config.description,
+    path: config.file,
+    exists,
+    content,
+    hash: shortHash(content),
+    updated_at: stat ? new Date(stat.mtimeMs).toISOString() : null,
+  };
+}
+
+function listInstructions() {
+  return { root: ".", instructions: Object.keys(INSTRUCTION_FILES).map(readInstruction) };
+}
+
+function saveInstruction(name, args = {}) {
+  const current = readInstruction(name);
+  if (typeof args.content !== "string") fail("instruction content must be a string");
+  if (Buffer.byteLength(args.content) > INSTRUCTION_FILE_LIMIT) fail(`instruction file is larger than ${INSTRUCTION_FILE_LIMIT / 1024} KB`);
+  if (args.expected_hash !== undefined && String(args.expected_hash) !== current.hash) {
+    fail(`${current.path} changed on disk after you opened it; reload before saving`);
+  }
+  writeFileSync(join(workspaceRoot, current.path), args.content);
+  return readInstruction(name);
+}
+
 function walkFiles(dir, base = dir) {
   const files = [];
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -2709,6 +2748,17 @@ async function handleApi(req, res, db, notify = () => {}, notifyWorkspace = () =
       setSetting(db, "agent_reload_ack", latestRevision(db));
       return send(res, 200, { reminder: agentReloadReminder(db) }, json);
     }
+    if (url.pathname === "/api/instructions") {
+      if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, json);
+      return send(res, 200, listInstructions(), json);
+    }
+    const instructionMatch = url.pathname.match(/^\/api\/instructions\/(agents|projects)$/);
+    if (instructionMatch) {
+      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
+      const result = saveInstruction(instructionMatch[1], await readBody(req));
+      notifyWorkspace("instructions", instructionMatch[1]);
+      return send(res, 200, result, json);
+    }
     if (url.pathname === "/api/skills") {
       if (req.method === "GET") return send(res, 200, listSkills(), json);
       if (req.method === "POST") {
@@ -2885,9 +2935,12 @@ function serve(args) {
   const known = knownWorkspaceEntries();
   const emitWorkspace = (kind, source) => io.emit("workspace:changed", { kind, source, at: now() });
   const notifyWorkspace = (kind, name) => {
-    if (name) suppressed.set(`${kind === "workflow" ? "workflow" : "skill"}:${name}`, Date.now() + 1500);
-    known.clear();
-    for (const id of knownWorkspaceEntries()) known.add(id);
+    const prefix = kind === "workflow" ? "workflow" : kind === "instructions" ? "instruction" : "skill";
+    if (name) suppressed.set(`${prefix}:${name}`, Date.now() + 1500);
+    if (kind !== "instructions") {
+      known.clear();
+      for (const id of knownWorkspaceEntries()) known.add(id);
+    }
     emitWorkspace(kind, "api");
   };
   const handleRequest = (req, res) => {
@@ -2897,6 +2950,7 @@ function serve(args) {
       url.pathname === "/" ||
       url.pathname === "/index.html" ||
       url.pathname === "/activity" ||
+      url.pathname === "/instructions" ||
       url.pathname === "/workflows" ||
       url.pathname === "/skills" ||
       /^\/workflows\/[a-z0-9-]+$/.test(url.pathname) ||
@@ -2929,6 +2983,7 @@ function serve(args) {
   // Poll the event tail instead; the query is indexed on the primary key and returns nothing when idle.
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
   let watcher = null;
+  let instructionWatcher = null;
   if (existsSync(agentsDir)) {
     try {
       const pending = new Map();
@@ -2970,9 +3025,40 @@ function serve(args) {
       console.error(`[vibe-kanban] cannot watch ${agentsDir}: ${error.message}`);
     }
   }
+  try {
+    let instructionTimer = null;
+    const pendingInstructions = new Map();
+    instructionWatcher = watch(workspaceRoot, { recursive: false }, (_event, filename) => {
+      const file = String(filename || "");
+      const name = Object.entries(INSTRUCTION_FILES).find(([, config]) => config.file === file)?.[0];
+      if (!name) return;
+      pendingInstructions.set(name, true);
+      if (instructionTimer) clearTimeout(instructionTimer);
+      instructionTimer = setTimeout(() => {
+        instructionTimer = null;
+        let changed = false;
+        for (const name of pendingInstructions.keys()) {
+          const id = `instruction:${name}`;
+          const until = suppressed.get(id);
+          if (until && until > Date.now()) {
+            suppressed.delete(id);
+            continue;
+          }
+          suppressed.delete(id);
+          changed = true;
+        }
+        pendingInstructions.clear();
+        if (changed) emitWorkspace("instructions", "fs");
+      }, 300);
+    });
+    instructionWatcher.on("error", (error) => console.error(`[vibe-kanban] instruction watch failed: ${error.message}`));
+  } catch (error) {
+    console.error(`[vibe-kanban] cannot watch workspace instructions: ${error.message}`);
+  }
   server.on("close", () => {
     clearInterval(poll);
     if (watcher) watcher.close();
+    if (instructionWatcher) instructionWatcher.close();
   });
   // A local dev server should log unexpected errors rather than die while agents are mid-workflow.
   process.on("uncaughtException", (error) => {

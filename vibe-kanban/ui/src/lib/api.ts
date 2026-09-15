@@ -1,5 +1,5 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
-import type { SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
+import type { InstructionCollection, InstructionDocument, InstructionName, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -36,6 +36,9 @@ export const api = {
 
   workspace: () => request<WorkspaceStatus>("/api/workspace"),
   acknowledgeWorkspace: () => post<WorkspaceStatus>("/api/workspace/ack", {}),
+  instructions: () => request<InstructionCollection>("/api/instructions"),
+  saveInstruction: (name: InstructionName, content: string, expectedHash: string) =>
+    post<InstructionDocument>(`/api/instructions/${name}`, { content, expected_hash: expectedHash }),
 
   skills: () => request<SkillCollection>("/api/skills"),
   skill: (name: string) => request<SkillDetail>(`/api/skills/${encodeURIComponent(name)}`),

@@ -14,8 +14,18 @@ mkdir -p .claude/skills
 mkdir -p .claude/rules
 mkdir -p .codex/skills
 mkdir -p .codex/rules
+mkdir -p .agents/workflows
 mkdir -p .vibe-kanban
-rm -rf .vibe-kanban/vibe-kanban.sqlite && touch .vibe-kanban/vibe-kanban.sqlite
+
+# The database holds tickets, plans, approvals, and the workspace history. Keep an existing one; a partial delete
+# (main file only, leaving -wal and -shm behind) is also how a SQLite database gets corrupted.
+if [ -s ".vibe-kanban/vibe-kanban.sqlite" ]; then
+  echo "==> Keeping the existing Vibe Kanban database"
+  echo "    Delete .vibe-kanban/vibe-kanban.sqlite* yourself if you want to start over"
+else
+  rm -f .vibe-kanban/vibe-kanban.sqlite .vibe-kanban/vibe-kanban.sqlite-wal .vibe-kanban/vibe-kanban.sqlite-shm
+  touch .vibe-kanban/vibe-kanban.sqlite
+fi
 
 echo "==> Installing dependencies"
 pnpm install --frozen-lockfile
@@ -97,5 +107,15 @@ for f in .agents/rules/*; do
   ln -sfn "../../.agents/rules/$name" ".claude/rules/$name"
   ln -sfn "../../.agents/rules/$name" ".codex/rules/$name"
 done
+
+echo "==> Task workflows live in .agents/workflows"
+
+if ls .agents/workflows/*.md >/dev/null 2>&1; then
+  echo "    Installed: $(ls .agents/workflows/*.md | xargs -n1 basename | sed 's/\.md$//' | tr '\n' ' ')"
+else
+  echo "    None yet; the built-in default applies until you save one from the Workflows page"
+fi
+
+echo "    Read one with: pnpm -s vk workflow <name>"
 
 echo "==> Agent setup completed, please reload VS Code to ensure the agents are properly initialized."

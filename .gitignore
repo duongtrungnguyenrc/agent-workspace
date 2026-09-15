@@ -12,3 +12,6 @@ node_modules/
 source/*
 
 vibe-kanban/assets/dist/
+
+# AgentMemory local state
+data/

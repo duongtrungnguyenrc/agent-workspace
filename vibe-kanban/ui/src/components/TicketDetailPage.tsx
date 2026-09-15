@@ -347,7 +347,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
                 </SectionCard>
               ) : null}
               {openQuestions.trim() ? (
-                <SectionCard title={<span className="text-amber-600 dark:text-amber-400">Open questions</span>} className="border-amber-500/30 bg-amber-500/5">
+                <SectionCard title={<span className="text-amber-600 dark:text-amber-400">Questions and answers</span>} className="border-amber-500/30 bg-amber-500/5">
                   <Markdown value={openQuestions} />
                 </SectionCard>
               ) : null}

@@ -19,12 +19,14 @@ const labels: Record<string, string> = {
   "ticket.action_logged": "Action logged",
   "ticket.user_commented": "User commented",
   "ticket.questions_opened": "Questions opened",
+  "ticket.question_answered": "Question answered",
   "ticket.questions_cleared": "Questions cleared",
   "ticket.review_requested": "Review requested",
   "ticket.local_review_requested": "Local review requested",
   "ticket.local_review_changes_requested": "Local review: changes requested",
   "ticket.local_review_confirmed": "Local review confirmed",
   "ticket.local_review_skipped": "Local review skipped",
+  "ticket.workspace_reloaded": "Workflow reloaded",
   "ticket.closed": "Ticket closed",
 };
 
@@ -38,7 +40,7 @@ export function eventTone(type: string): string {
   if (type === "ticket.deleted" || type === "ticket.approval_invalidated") return "rose";
   if (type === "ticket.created" || type === "ticket.approved" || type === "ticket.closed" || type === "ticket.local_review_confirmed") return "emerald";
   if (type === "ticket.local_review_requested" || type === "ticket.local_review_changes_requested" || type === "ticket.local_review_skipped") return "orange";
-  if (type === "ticket.questions_opened" || type === "ticket.user_commented") return "amber";
+  if (type === "ticket.questions_opened" || type === "ticket.question_answered" || type === "ticket.user_commented") return "amber";
   if (type === "ticket.review_requested" || type === "ticket.pr_updated" || type === "ticket.pipeline_updated") return "orange";
   if (type === "ticket.status_changed" || type === "ticket.implementation_started") return "sky";
   return "violet";
@@ -72,6 +74,12 @@ export function eventSummary(type: string, payload: Record<string, unknown>): st
   const reason = text(payload.reason);
   if (reason) parts.push(`Reason: ${reason.replaceAll("_", " ")}`);
   if (typeof payload.approved_revision_id === "number") parts.push(`Plan revision #${payload.approved_revision_id}`);
+  const workflowVersion = text(payload.workflow_version);
+  if (workflowVersion) {
+    const previous = text(payload.previous_version);
+    parts.push(previous && previous !== workflowVersion ? `Workflow ${previous} -> ${workflowVersion}` : `Workflow ${workflowVersion}`);
+  }
+  if (Array.isArray(payload.changed_skills) && payload.changed_skills.length) parts.push(`Skills: ${payload.changed_skills.join(", ")}`);
   const step = text(payload.step);
   if (step) parts.push(`Step: ${step}`);
   const stepStatus = text(payload.step_status);
@@ -103,6 +111,11 @@ export function eventSummary(type: string, payload: Record<string, unknown>): st
   else if (category) parts.push(`Category: ${category}`);
   const questions = text(payload.questions);
   if (questions) parts.push(`Questions: ${questions}`);
+  const question = text(payload.question);
+  if (question) parts.push(`Question: ${question}`);
+  const answer = text(payload.answer);
+  if (answer) parts.push(`Answer: ${answer}`);
+  if (typeof payload.remaining === "number") parts.push(`${payload.remaining} unanswered`);
   const description = text(payload.description);
   if (description) parts.push(description);
   return parts.join(" · ");

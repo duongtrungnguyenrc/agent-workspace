@@ -1,72 +1,51 @@
 # Git Workflow
 
-Use this spec when a task involves preparing a work branch, committing implementation changes, opening a pull request, updating Vibe Kanban Git trace, or reviewing code before merge.
+Git and GitHub mechanics for implementation work: how branches are named, what a commit and a PR must contain, and what the local review gate means.
 
-This spec controls Git and GitHub workflow only. It does not replace the product-documentation or implementation-approval workflow. If the work is tied to a Vibe Kanban `task` ticket, use Vibe Kanban for ticket status, progress, branch, commit, source-ticket, PR, pipeline, and action trace.
+This file does not define the order of the work. The stages, the gates, and where the work stops for review come from the workflow the task runs (`pnpm -s vk workflow`). When a stage's instructions and this file disagree about sequence, the workflow wins; this file still governs naming, contents, and Git safety.
 
 ## Core Rules
 
-- Do not modify implementation code on `develop`, `main`, or another protected/base branch.
+- Do not modify implementation code on the workflow's base branch, `main`, or any other protected branch.
 - Do not overwrite, reset, or revert user changes unless the user explicitly asks for that destructive operation.
-- Before branch changes, inspect the current branch and worktree state with `git status --short --branch`.
-- If unrelated local changes exist, keep them intact. Only ask the user when those changes block checkout, verification, or committing the task.
-- Prefer `develop` as the base branch. If `develop` is missing or the repository clearly uses another integration branch, stop and ask before choosing a different base.
-- Use Husky/conventional-compatible branch prefixes: `feat/`, `fix/`, `chore/`, `refactor/`, `docs/`, or `test/`. Take the prefix from the Vibe Kanban task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind on the ticket first when it is missing.
-- For Vibe Kanban tasks without an external source ticket, use `<prefix>/vk-<task-ticket-id>-<short-title>`.
-- For Vibe Kanban tasks created from an external source ticket, use `<prefix>/<source-ticket-id>-vk-<task-ticket-id>-<short-title>`, for example `fix/JIRA-123-vk-42-login-timeout`. If multiple source tickets exist, use the primary source ticket id and include the rest in the PR body and Vibe Kanban source snapshot.
-- Commit only files that belong to the task. Avoid broad `git add .` unless the task intentionally changed all visible files.
-- Use GitHub CLI (`gh`) for PR creation when authenticated and a GitHub remote is configured.
+- Inspect the worktree with `git status --short --branch` before changing branches.
+- Keep unrelated local changes intact. Ask the user only when those changes block checkout, verification, or committing the task.
+- Take the base branch from the workflow's `base_branch`. If that branch is missing, or the repository clearly integrates somewhere else, stop and ask before choosing another base.
+- Commit only files that belong to the task. Avoid a broad `git add .` unless the task intentionally changed everything visible.
+- Use GitHub CLI (`gh`) for PR creation when it is authenticated and a GitHub remote is configured.
 
-## Branch Setup
+## Branch Naming
 
-For a Vibe Kanban task, checkout from a clean, updated base and record the trace:
+Husky/conventional-compatible prefixes, taken from the Vibe Kanban task `kind`:
 
-```bash
-git status --short --branch
-git fetch
-git checkout develop
-git pull --ff-only
-git rev-parse HEAD
-git checkout -b <prefix>/vk-<task-ticket-id>-<short-title>
-pnpm -s vk update <task-ticket-id> --branch "<prefix>/vk-<task-ticket-id>-<short-title>" --base-commit <develop-head> --quiet
-pnpm -s vk progress-log <task-ticket-id> --step "Checkout branch" --description "Created implementation branch from develop" --percent 5 --quiet
-```
+| kind | prefix |
+| --- | --- |
+| `feature` | `feat/` |
+| `bugfix` | `fix/` |
+| `refactor` | `refactor/` |
+| `chore` | `chore/` |
+| `docs` | `docs/` |
+| `test` | `test/` |
 
-When the task has a source ticket, use the source-aware form instead:
+Set the kind on the ticket first when it is missing (`update <id> --kind <kind>`).
 
-```bash
-git checkout -b <prefix>/<source-ticket-id>-vk-<task-ticket-id>-<short-title>
-pnpm -s vk update <task-ticket-id> --branch "<prefix>/<source-ticket-id>-vk-<task-ticket-id>-<short-title>" --base-commit <develop-head> --quiet
-```
+- Without a source ticket: `<prefix>/vk-<task-ticket-id>-<short-title>`
+- With a source ticket: `<prefix>/<source-ticket-id>-vk-<task-ticket-id>-<short-title>`, for example `fix/JIRA-123-vk-42-login-timeout`. With several source tickets, use the primary id in the branch and keep the full set in the PR body and the Vibe Kanban source snapshot.
 
-If the branch already exists, inspect it instead of recreating it. Confirm it is based on the expected base or ask the user if rebasing, recreating, or continuing from that branch would be safer.
+If the branch already exists, inspect it rather than recreating it. Confirm it is based on the expected base, or ask whether rebasing, recreating, or continuing from it is safer.
 
 ## Local Review Gate
 
-The local review happens **before the first commit**, for every task, and Vibe Kanban enforces it: `add-commit` and `pr` refuse task tickets whose `local_review` is not `confirmed`.
+The local review happens before the first commit, and Vibe Kanban enforces it: `add-commit` and `pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
 
-1. After focused verification, record the review request and stop:
+- The review request description must list the changed files, the verification commands and their results, and the local URL or command the user can use to try the change.
+- `requested` means the agent has stopped. Do not run `git commit`, `git push`, or `gh pr create` while a task sits there.
+- The user answers in the UI or with `local-review <id> --status confirmed --actor user`. On `changes_requested`, address the notes, verify again, and request the review again.
+- A specification or execution-plan change re-arms the gate: `local_review` returns to `pending` so the work that follows gets its own review, even when the task already has commits. Only a `closed` or `cancelled` ticket is left alone.
+- Skipping is not a workflow option. `--skip-local-review "<reason>"` exists only for the case where the user explicitly said in the current conversation that this task may be committed without a local pass; the reason is recorded on the ticket.
+- A rejected `add-commit` means the gate was bypassed: stop and request the review instead of pushing.
 
-   ```bash
-   pnpm -s vk local-review <task-ticket-id> --status requested --description @review.md --quiet
-   ```
-
-   The description lists the changed files, the verification commands and results, and the local URL or command the user can use to try the change. Do not run `git commit`, `git push`, or `gh pr create` after this point.
-
-2. The user reviews locally and either confirms (UI button "Confirm local review", or `pnpm -s vk local-review <id> --status confirmed --actor user`) or sends it back (`--status changes_requested --description "<notes>"`). On changes requested, address the notes, verify again, and request review again.
-
-3. Only when `get <id> --json` shows `local_review = confirmed` continue to Commit below.
-
-Skipping is not a workflow option. `--skip-local-review "<reason>"` exists on `add-commit` and `pr` only for the case where the user explicitly said in the current conversation that this task may be committed without a local pass; the reason is recorded on the ticket.
-
-## Commit
-
-Only after the local review is confirmed (see the gate above):
-
-1. Review the diff with `git status --short` and a focused diff command.
-2. Stage only task-related files.
-3. Commit with a concise message that references the ticket when available.
-4. Record the commit hash in Vibe Kanban when the work is tied to a task ticket.
+## Commit Contents
 
 ```bash
 git status --short
@@ -74,58 +53,40 @@ git diff -- <relevant-paths>
 git add <relevant-paths>
 git commit -m "<type>: <summary>"
 git rev-parse HEAD
-pnpm -s vk add-commit <task-ticket-id> --commit-hash <hash> --url <commit-url> --branch <branch> --message "<message>" --quiet
-pnpm -s vk progress-log <task-ticket-id> --step "Commit implementation" --description "Recorded commit <hash>" --quiet
 ```
 
-Pass the canonical web URL for each commit when a remote repository is available so ticket detail can navigate directly to it. The UI can derive GitHub/GitLab commit links from the PR URL as a fallback. If `add-commit` is rejected with "requires a confirmed local review", the review step was skipped: do not push, request the review, and record the commit only after confirmation.
+- One concise conventional message that references the ticket when there is one.
+- Record every commit on the task ticket with `add-commit --commit-hash <hash> --url <commit-url> --branch <branch> --message "<message>"`. Pass the canonical web URL when a remote exists so ticket detail links straight to it; the UI can derive GitHub and GitLab links from the PR URL as a fallback.
+- Never create an empty commit after verification finds nothing to change, unless the user asked for one.
 
-If there are no changes after verification, do not create an empty commit unless the user explicitly asked for one.
+## Pull Request Contents
 
-## Pull Request
-
-Before creating a PR, verify GitHub CLI readiness:
+Verify readiness, then push and open the PR against the workflow's base branch:
 
 ```bash
 gh auth status
 git remote -v
-git status --short --branch
-```
-
-Push the branch and create the PR:
-
-```bash
 git push -u origin <branch>
-gh pr create --base develop --head <branch> --title "<title>" --body "<body>"
+gh pr create --base <base-branch> --head <branch> --title "<title>" --body "<body>"
 ```
 
-PR body should include:
+The PR body includes:
 
-- Vibe Kanban ticket code and title, when available.
-- Source ticket system/id/URL when the work came from Jira, another Kanban board, Linear, GitHub Issues, or a similar external system.
-- Summary of changes.
-- Verification commands and results.
-- Known risks, migrations, rollout notes, or follow-up work.
+- The Vibe Kanban ticket code and title, when there is one.
+- The source ticket system, id, and URL when the work came from Jira, another Kanban board, Linear, GitHub Issues, or a similar system.
+- A summary of the changes.
+- The verification commands and their results.
+- Known risks, migrations, rollout notes, and follow-up work.
 
-After the PR is created, record the URL, PR status, and any pipeline/action URL you can identify, then move the task to review:
-
-```bash
-pnpm -s vk pr <task-ticket-id> --pr-url <url> --pr-status open --description "PR created" --quiet
-pnpm -s vk pipeline <task-ticket-id> --pipeline-status pending --pipeline-url <url> --description "Pipeline started" --quiet
-pnpm -s vk action-log <task-ticket-id> --action-type github-actions --status pending --url <url> --description "GitHub Actions started" --quiet
-pnpm -s vk review <task-ticket-id> --description "Implementation complete and PR is ready for review" --quiet
-pnpm -s vk progress-log <task-ticket-id> --step "Open PR" --description "Created PR: <url>" --quiet
-```
-
-If `gh` is not installed, not authenticated, or no GitHub remote exists, stop after commit and provide the exact branch, commit, and command the user can run next.
+If `gh` is missing, unauthenticated, or there is no GitHub remote, stop after the commit and give the user the exact branch, commit, and command to run next.
 
 ## PR Review
 
-When asked to review a PR or review the agent's changes before PR:
+When asked to review a PR, or the agent's own changes before a PR:
 
-- Use a code-review stance: findings first, ordered by severity, with file/line references.
-- Inspect only the relevant diff unless the review requires broader context.
-- Check correctness, behavior regressions, security/privacy risk, data migrations, missing tests, and user-facing UX issues.
-- If no issues are found, say that clearly and mention remaining verification gaps.
+- Take a code-review stance: findings first, ordered by severity, with file and line references.
+- Inspect only the relevant diff unless the review needs broader context.
+- Check correctness, behavior regressions, security and privacy risk, data migrations, missing tests, and user-facing UX issues.
+- If nothing is wrong, say so plainly and name the verification gaps that remain.
 
-Do not mark a Vibe Kanban task `closed` just because a PR exists. Close the task only after merge or explicit user acceptance.
+Do not close a Vibe Kanban task because a PR exists. Close it only after merge or explicit user acceptance.

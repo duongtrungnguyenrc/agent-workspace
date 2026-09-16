@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
 
-const SPA_ROUTES = ["/", "/index.html", "/activity", "/instructions", "/workflows", "/skills", "/settings"];
+const SPA_ROUTES = ["/", "/index.html", "/activity", "/agent", "/instructions", "/workflows", "/skills", "/settings"];
 
 export function configureHttp(app: Express, dist: string) {
   app.use(express.static(dist, { index: false, fallthrough: true }));

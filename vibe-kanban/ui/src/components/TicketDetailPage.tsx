@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeftIcon,
+  BotIcon,
   CheckIcon,
   ChevronRightIcon,
   ClipboardCheckIcon,
@@ -114,6 +115,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
   const localReview = ticket.local_review || "pending";
   const reviewRequested = isTask && localReview === "requested";
   const localReviewTone = localReview === "confirmed" ? "emerald" : localReview === "requested" ? "orange" : localReview === "changes_requested" ? "amber" : "neutral";
+  const linkedRuns = ticket.events.filter((event) => event.type === "gateway.run_linked").slice(-5).reverse();
 
   useEffect(() => {
     setEditOpen(false);
@@ -190,6 +192,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
               <ClipboardCheckIcon /> Confirm local review
             </Button>
           ) : null}
+          {isTask ? <Button variant="outline" asChild><a href={`/agent?ticket=${ticket.id}`}><BotIcon />Open agent</a></Button> : null}
           <Button variant="outline" onClick={() => setEditOpen(true)}>
             <PencilIcon /> Edit
           </Button>
@@ -349,6 +352,13 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
               {openQuestions.trim() ? (
                 <SectionCard title={<span className="text-amber-600 dark:text-amber-400">Questions and answers</span>} className="border-amber-500/30 bg-amber-500/5">
                   <Markdown value={openQuestions} />
+                </SectionCard>
+              ) : null}
+              {linkedRuns.length ? (
+                <SectionCard title="Agent runs" action={<Button variant="outline" size="sm" asChild><a href={`/agent?ticket=${ticket.id}`}><BotIcon />Open console</a></Button>}>
+                  <div className="grid gap-2">
+                    {linkedRuns.map((event) => <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm" key={event.id}><span className="font-mono text-xs">{String(event.payload.run_id || "run")}</span><span className="text-xs text-muted-foreground">{String(event.payload.kind || "agent")} · {formatDate(event.created_at)}</span></div>)}
+                  </div>
                 </SectionCard>
               ) : null}
               <SectionCard title="Specification">

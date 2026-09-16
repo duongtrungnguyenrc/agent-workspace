@@ -8,6 +8,7 @@ export function createGatewayPersistenceRouter(service:any){
   router.get("/gateway/conversations/:id/history",(req,res)=>res.json(service.history(req.params.id,Number(req.query.after)||0)));
   router.post("/gateway/conversations/:id/messages",(req,res)=>res.status(201).json(service.repository.appendMessage({...req.body,conversationId:req.params.id})));
   router.post("/gateway/workspaces",(req,res)=>res.status(201).json(service.selectWorkspace(req.body)));
+  router.get("/gateway/workspaces/:id",(req,res)=>res.json(service.workspace(req.params.id)));
   router.post("/gateway/runs",(req,res)=>res.status(201).json(service.startRun(req.body)));
   router.get("/gateway/runs/:id",(req,res)=>res.json(service.run(req.params.id)));
   router.get("/gateway/runs/:id/events",(req,res)=>res.json(service.events(req.params.id,Number(req.query.after)||0,Number(req.query.limit)||500)));

@@ -27,6 +27,7 @@ export type ProviderDefinition = {
   protocol: ProviderProtocol;
   baseUrl: string;
   credentialRef?: CredentialReference;
+  timeoutMs: number;
   enabled: boolean;
 };
 
@@ -42,6 +43,21 @@ export type ModelDefinition = {
     outputPerMillion: number;
     cachedInputPerMillion?: number;
   };
+  enabled: boolean;
+};
+
+export type ProviderHealth = {
+  status: "unknown" | "healthy" | "degraded" | "unavailable";
+  checkedAt?: Timestamp;
+  latencyMs?: number;
+  error?: string;
+};
+
+export type RouteAlias = {
+  id: Id;
+  name: string;
+  modelId: Id;
+  description: string;
   enabled: boolean;
 };
 

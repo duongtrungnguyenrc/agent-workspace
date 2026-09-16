@@ -1,5 +1,6 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
 import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
+import type { GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -33,6 +34,18 @@ export const api = {
   testCredential: (id: string) => post<{ ok: boolean; checkedAt: string }>(`/api/credentials/${encodeURIComponent(id)}/test`, {}),
   deleteCredential: (id: string) => request<{ deleted: true; id: string }>(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
   rotateCredentials: () => post<{ rotated: true; credentialCount: number }>("/api/credentials/rotate", {}),
+  gatewayRegistry: () => request<GatewayRegistry>("/api/gateway/registry"),
+  saveProvider: (body: ProviderInput) => post<GatewayProvider>("/api/gateway/providers", body),
+  updateProvider: (id: string, body: Partial<ProviderInput>) => request<GatewayProvider>(`/api/gateway/providers/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  deleteProvider: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/providers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  probeProvider: (id: string) => post<GatewayProvider>(`/api/gateway/providers/${encodeURIComponent(id)}/health`, {}),
+  saveModel: (body: ModelInput) => post<GatewayModel>("/api/gateway/models", body),
+  updateModel: (id: string, body: Partial<ModelInput>) => request<GatewayModel>(`/api/gateway/models/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  deleteModel: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/models/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  saveRouteAlias: (body: RouteAliasInput) => post<GatewayRouteAlias>("/api/gateway/routes", body),
+  updateRouteAlias: (id: string, body: Partial<RouteAliasInput>) => request<GatewayRouteAlias>(`/api/gateway/routes/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  deleteRouteAlias: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/routes/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  resolveGatewayModel: (name: string) => request<{ requested: string; route?: GatewayRouteAlias; model: GatewayModel; provider: GatewayProvider }>(`/api/gateway/resolve/${encodeURIComponent(name)}`),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

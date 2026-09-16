@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { FileTextIcon, GitBranchIcon, MinusIcon, PlusIcon, Trash2Icon, WandSparklesIcon, ZoomInIcon } from "lucide-react";
+import { FileTextIcon, GitBranchIcon, MinusIcon, PlusIcon, Trash2Icon, WandSparklesIcon, WorkflowIcon, ZoomInIcon } from "lucide-react";
 import type { StageGate, WorkflowInput, WorkflowNodeInput } from "../types/workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -209,19 +209,20 @@ export function WorkflowGraph({ workflow, endKey, selected, onSelect, onChange }
   }, [endKey, patchNode, selectedEdge, workflow.nodes]);
 
   const addNode = useCallback(
-    (type: "stage" | "branch") => {
+    (type: "stage" | "branch" | "workflow") => {
       const taken = new Set(workflow.nodes.map((node) => node.key));
-      const key = uniqueKey(type === "branch" ? "branch" : "stage", taken);
+      const key = uniqueKey(type === "branch" ? "branch" : type === "workflow" ? "run_workflow" : "stage", taken);
       const rect = containerRef.current?.getBoundingClientRect();
       const center = rect ? toGraph(rect.left + rect.width / 2, rect.top + rect.height / 2) : { x: 0, y: 0 };
       const node: WorkflowNodeInput = {
         key,
-        title: type === "branch" ? "New decision?" : "New stage",
+        title: type === "branch" ? "New decision?" : type === "workflow" ? "Run another workflow" : "New stage",
         type,
         gate: "none",
         next: type === "branch" ? null : endKey,
         branches: type === "branch" ? [{ label: "Yes", next: endKey }, { label: "No", next: endKey }] : [],
         skills: [],
+        workflow: null,
         instructions: "",
         position: { x: Math.round(center.x - NODE_W / 2), y: Math.round(center.y - NODE_H / 2) },
       };
@@ -264,6 +265,9 @@ export function WorkflowGraph({ workflow, endKey, selected, onSelect, onChange }
         </Button>
         <Button variant="ghost" size="sm" onClick={() => addNode("branch")}>
           <GitBranchIcon /> Branch
+        </Button>
+        <Button variant="ghost" size="sm" onClick={() => addNode("workflow")}>
+          <WorkflowIcon /> Workflow
         </Button>
         <Button variant="ghost" size="sm" onClick={tidy}>
           <WandSparklesIcon /> Tidy up
@@ -404,7 +408,7 @@ export function WorkflowGraph({ workflow, endKey, selected, onSelect, onChange }
                   <div
                     className={cn(
                       "grid h-full cursor-grab content-start gap-1 overflow-hidden rounded-xl border border-l-[3px] bg-card p-3 shadow-md transition-shadow active:cursor-grabbing",
-                      tone(node.type === "branch" ? "amber" : gateTone[node.gate]).accent,
+                      tone(node.type === "branch" ? "amber" : node.type === "workflow" ? "indigo" : gateTone[node.gate]).accent,
                       isSelected && "ring-2 ring-primary",
                     )}
                     onPointerDown={(event) => {
@@ -421,11 +425,18 @@ export function WorkflowGraph({ workflow, endKey, selected, onSelect, onChange }
                       <span className="flex shrink-0 gap-1">
                         {isStart ? <Badge tone="violet">Start</Badge> : null}
                         {node.type === "branch" ? <Badge tone="amber">Branch</Badge> : null}
+                        {node.type === "workflow" ? <Badge tone="indigo">Workflow</Badge> : null}
                       </span>
                     </div>
                     <strong className="line-clamp-2 text-sm leading-5 font-semibold">{node.title}</strong>
                     <span className="flex flex-wrap items-center gap-1">
                       {node.type === "stage" && node.gate !== "none" ? <Badge tone={gateTone[node.gate]}>{gateLabel[node.gate]}</Badge> : null}
+                      {node.type === "workflow" ? (
+                        <span className="truncate font-mono text-[10px] text-indigo-600 dark:text-indigo-400">
+                          {node.workflow || "pick a workflow"}
+                          {node.next && node.next !== endKey ? " ↩" : ""}
+                        </span>
+                      ) : null}
                       {node.skills.map((skill) => (
                         <Badge key={skill} tone="teal">
                           {skill}

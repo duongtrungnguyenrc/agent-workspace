@@ -69,6 +69,63 @@ This script will:
 
 After running it, reload VS Code to ensure the agents, tasks, and rules are recognized.
 
+## Updating This Workspace
+
+After a new version is merged into the upstream repository, run the updater from
+this workspace root. No workspace path or separate configuration is needed:
+
+```bash
+pnpm workspace:update --dry-run
+pnpm workspace:update
+```
+
+The command fetches `origin/main`, checks whether it can merge cleanly, then
+merges it into the branch currently used by this workspace. Committed
+customizations remain as branch history. Uncommitted tracked and untracked files,
+including additional local skills under `.agents/skills/`, are preserved. Ignored
+local data such as the Vibe Kanban database, CodeGraph index, dependencies, and
+project source are not touched. Afterward, dependencies, type-checking, and the
+Vibe Kanban build are refreshed automatically.
+
+Each successful run records the installed upstream revision in the ignored
+`.agent-upstream.json`. If root `.git` was temporarily deleted to keep the IDE
+focused on a nested source repository, the next update automatically initializes
+Git, rebuilds the local workspace state on that recorded revision, performs the
+merge, and removes the temporary `.git` again. Local-only skills and other files
+remain part of that reconstructed customization snapshot.
+
+An empty `.git` created manually is handled the same way. If its current branch
+has no `HEAD` commit yet, the updater reconstructs that branch from local files
+before evaluating expressions such as `HEAD..origin/<branch>`.
+
+Before deleting `.git` for the first time, run `pnpm workspace:update` once so
+the revision is recorded. If both `.git` and the state file are already absent,
+the updater compares local file fingerprints with upstream history and infers the
+closest installed revision automatically. It stops without changing files when
+there are too few matches to make that inference safely.
+
+If upstream uses another remote or branch, override them explicitly:
+
+```bash
+pnpm workspace:update --remote upstream --branch stable
+```
+
+Use `--remote-url <url>` when temporary Git should fetch from a different URL,
+or `--keep-git` when the newly initialized `.git` should remain after updating.
+
+The preflight stops before changing workspace files when upstream conflicts with
+committed customizations. If restoring uncommitted changes conflicts, Git leaves
+the files ready for manual resolution and retains the backup stash.
+
+To deliberately accept the new upstream version for conflicting files, use
+`--force`. The updater shows which update will be applied and requires typing
+`APPLY` before it changes workspace files. Local-only files and skills remain;
+upstream wins only where the merge conflicts:
+
+```bash
+pnpm workspace:update --force
+```
+
 ## How It Fits Together
 
 The workspace separates product definition from implementation. Vibe Kanban is the
@@ -145,7 +202,8 @@ What the agents do lives in `.agents/workflows/`, one Markdown document per flow
 
 | Workflow | Runs when you ask for |
 | --- | --- |
-| `implementation` | Implementing a group, feature, task, or an external source ticket |
+| `task-planning` | Implementing a group, feature, task, or an external source ticket: reads it, explores the code, writes the plan you approve |
+| `task-implementation` | The half that writes code: branch, implement, verify, local review, commit, PR |
 | `documentation` | Product documentation from notes you provide |
 | `codebase-bootstrap` | Inferring stories from the code that already exists |
 | `design-extraction` | Capturing the project's visual system in `DESIGN.md` |
@@ -165,9 +223,9 @@ pnpm -s vk reload <task-id>    # after the CLI says you changed the workspace in
 The handoff order for a new project with code is: setup, optional `design-extraction` for UI projects, an explicit `codebase-bootstrap`, your review, `implementation` task planning, your approval, implementation, local review, commit, PR.
 
 - `documentation` and `codebase-bootstrap` both stop at `group -> feature[]`; they never create task tickets. The difference is the input: material you provide versus code that already exists.
-- `implementation` creates task tickets only when you ask to implement, and always after a fresh scan of the current code, because codebases drift.
+- `task-planning` creates task tickets only when you ask to implement, and always after a fresh scan of the current code, because codebases drift. It hands each approved task to `task-implementation`, so the planning half never writes code and the coding half never plans.
 - `clarification` is called by the other three whenever a decision needs a human. It keeps the ticket on `hold` and asks you before sending anything to a channel.
-- `design-extraction` produces the `DESIGN.md` contract that `implementation` reads before UI work.
+- `design-extraction` produces the `DESIGN.md` contract that `task-implementation` reads before UI work.
 - `github-issue-source` is the plugin path for reading a GitHub issue onto a ticket and posting questions back.
 
 ## Skills And Plugins
@@ -191,7 +249,7 @@ The same shape covers plugins, the connectors to systems this workspace does not
 The Vibe Kanban UI has two workspace pages next to the board:
 
 - **Skills** (`/skills`) lists the skills under `.agents/skills/`, lets you create one from the template, edit its files, choose the workflow it runs, and switch the `.claude/skills` and `.codex/skills` links per agent. A skill that runs a workflow, or that a stage hands off to, is marked as part of the flow and is protected from deletion. Edited content is read the next time an agent uses the plugin; new or removed ones are discovered when an agent session starts, so reload the agent after adding or removing one.
-- **Workflows** (`/workflows`) edits the Markdown documents in `.agents/workflows/`. Each defines the stages a task goes through, the branches between them, their gates (plan approval, local review, ask the user), the base branch, the implementation scope, the skills each stage uses, and the full instructions the agent follows in that stage. The **Graph** tab is a node canvas in the spirit of n8n: drag cards to arrange them, drag from a card's port onto another card to connect, and use branch nodes to fork the flow (for example "blocked on a human decision?" or "what did the local review say?"). The **Stages** tab is the same workflow as a list, and **Document** shows the file an agent reads. Keep as many workflows as the project needs; a skill runs the one named in its frontmatter and everything else runs the default.
+- **Workflows** (`/workflows`) edits the Markdown documents in `.agents/workflows/`. Each defines the stages a task goes through, the branches between them, their gates (plan approval, local review, ask the user), the base branch, the implementation scope, the skills each stage uses, and the full instructions the agent follows in that stage. The **Graph** tab is a node canvas in the spirit of n8n: drag cards to arrange them, drag from a card's port onto another card to connect, use branch nodes to fork the flow (for example "blocked on a human decision?"), and use workflow nodes to run another workflow. A workflow node that returns to a stage calls out and comes back, which is how every flow reaches `clarification`; one that ends hands the ticket over for good, so a planning flow can finish by giving the ticket to an implementation flow. The **Stages** tab is the same workflow as a list, and **Document** shows the file an agent reads. Keep as many workflows as the project needs; a skill runs the one named in its frontmatter and everything else runs the default.
 
 When you change a skill or a workflow, Vibe Kanban reminds you at the top of the page. Adding or removing a skill needs the agent session restarted, because an agent lists its skills when the session starts; editing the content of a skill or a workflow does not, because those are read again on next use. The reminder stays until you dismiss it with "I reloaded the agent", and it also appears for changes made in your editor or pulled from git.
 

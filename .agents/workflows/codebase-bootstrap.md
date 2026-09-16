@@ -47,10 +47,10 @@ Uncertainty only about labels or minor grouping is not a blocker: record the ass
 
 ## Ask before deciding the map
 
-> key: `ask` · gate: `ask_user` · next: `cluster`
-> Gate: stop and ask the user before continuing past this stage.
+> key: `ask` · type: `workflow` · workflow: `clarification` · next: `cluster`
+> Run the `clarification` workflow (`pnpm -s vk workflow clarification`) with this ticket, then come back and continue at `cluster`.
 
-Ask one concise question naming the discovered options. When the question belongs to an existing ticket and needs a product owner or designer rather than the developer in the chat, run the `clarification` workflow (`pnpm -s vk workflow clarification`).
+Ask one concise question naming the discovered options. When the question belongs to an existing ticket and needs a product owner or designer rather than the developer in the chat, the clarification flow records and routes it; clustering resumes with the answer.
 
 ## Create the ticket tree
 

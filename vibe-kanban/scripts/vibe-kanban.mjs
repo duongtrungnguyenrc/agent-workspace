@@ -74,6 +74,10 @@ const WORKFLOW_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const WORKFLOW_SETTING_KEYS = ["base_branch", "implementation_scope"];
 const GENERATED_INTRO = (start) =>
   `Start at \`${start}\` and follow each stage's \`next\`. A branch chooses the next stage from its conditions; \`${END_KEY}\` finishes the task.`;
+const handoffText = (node) =>
+  node.next && node.next !== END_KEY
+    ? `Run the \`${node.workflow}\` workflow (\`pnpm -s vk workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
+    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm -s vk workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
 const GATE_TEXT = {
   approval: "Gate: stop until the user approves the execution plan; `start` refuses an unapproved task.",
   local_review: "Gate: request the local review and stop until the user confirms; `add-commit` and `pr` refuse the task otherwise.",
@@ -688,6 +692,81 @@ function backfillPlanSteps(db) {
   }
 }
 
+// The plan stage asks for a specification and a top-level checklist. `approve` enforces the checklist at the end of
+// planning; saying it here means the agent hears it while it is still writing, not after.
+function lintExecutionPlan(ticket, plan) {
+  const warnings = [];
+  if (!parsePlanSteps(plan).length) {
+    warnings.push("the execution plan has no top-level checklist item (`- [ ]` at column 0), so `approve` will reject it");
+  }
+  if (!String(ticket.specification || "").trim()) {
+    warnings.push("this task has no specification; the plan stage asks you to rewrite the requirement before planning against it");
+  }
+  return warnings;
+}
+
+function reportPlanLint(ticket, plan) {
+  if (ticket.type !== "task" || !String(plan || "").trim()) return;
+  const warnings = lintExecutionPlan(ticket, plan);
+  // Printed on stderr so `--json` and `--quiet` output stay clean while the agent still hears it.
+  if (warnings.length) console.error(`execution plan does not match the plan stage yet:\n- ${warnings.join("\n- ")}`);
+}
+
+// The workflow, and the stage the ticket is actually sitting at, delivered where every flow already looks: `get`.
+function gateStageInChain(name) {
+  const collection = listWorkflows();
+  return (gate) => {
+    for (const workflow of workflowChain(name, collection)) {
+      const stage = workflow.nodes.find((node) => node.reachable && node.gate === gate);
+      if (stage) return { stage, workflow };
+    }
+    return null;
+  };
+}
+
+function ticketGuidance(ticket) {
+  if (!ticket.workflow_name) {
+    return {
+      name: null,
+      version: null,
+      path: null,
+      read: "pnpm -s vk workflows",
+      reason: "this ticket does not name a workflow; pick the one that matches what the user asked for",
+      stage: null,
+    };
+  }
+  const workflow = workflowForTicket(ticket);
+  const stageWithGate = gateStageInChain(workflow.name);
+  let found = null;
+  let reason = "";
+  if (ticket.type === "task" && !["closed", "cancelled"].includes(ticket.status)) {
+    if (!ticket.user_reviewed) {
+      found = stageWithGate("approval") || { stage: workflow.nodes.find((node) => node.key === workflow.start) || null, workflow };
+      reason = String(ticket.execution_plan || "").trim()
+        ? "the execution plan is written but not approved"
+        : "this task has no execution plan yet";
+    } else if (!ticket.commits.length && !["confirmed", "skipped"].includes(ticket.local_review)) {
+      found = stageWithGate("local_review");
+      reason = "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
+    }
+  }
+  const stage = found?.stage || null;
+  const owner = found?.workflow || workflow;
+  return {
+    name: workflow.name,
+    version: workflow.version,
+    path: workflow.path,
+    read: `pnpm -s vk workflow ${stage ? owner.name : workflow.name}`,
+    reason,
+    stage: stage ? { key: stage.key, title: stage.title, gate: stage.gate, workflow: owner.name, instructions: stage.instructions } : null,
+  };
+}
+
+function ticketWithGuidance(db, id) {
+  const ticket = requireTicket(db, id);
+  return { ...ticket, workflow: ticketGuidance(ticket) };
+}
+
 function requireTicket(db, id) {
   const ticket = db.prepare("SELECT * FROM tickets WHERE id = ?").get(Number(id));
   if (!ticket) fail(`ticket not found: ${id}`);
@@ -926,6 +1005,7 @@ function createTicket(db, args) {
   const executionPlan = readValue(args.execution_plan);
   const sourceSnapshot = readValue(args.source_snapshot);
   const sourceEvidence = normalizeSourceEvidence(args.source_evidence) || [];
+  const workflowName = args.workflow ? loadWorkflow(args.workflow).name : type === "task" ? listWorkflows().default_workflow : null;
   let kind = normalizeKind(args.kind);
   let kindSource = kind ? "explicit" : null;
   let kindDetection = null;
@@ -941,8 +1021,8 @@ function createTicket(db, args) {
       parent_id, title, raw_requirement, specification, execution_plan, source_type,
       source_id, source_url, source_snapshot, source_evidence, branch, base_commit, type, kind,
       head_commit, pr_url, pr_number, pr_status, pipeline_status, pipeline_url,
-      action_items, user_comments, open_questions, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      action_items, user_comments, open_questions, workflow_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     parentId,
     args.title,
@@ -967,6 +1047,7 @@ function createTicket(db, args) {
     readValue(args.action_items),
     readValue(args.user_comments),
     readValue(args.open_questions),
+    workflowName,
     stamp,
     stamp,
   );
@@ -974,6 +1055,7 @@ function createTicket(db, args) {
   if (specification) revision(db, ticketId, "specification", specification);
   if (executionPlan) revision(db, ticketId, "execution_plan", executionPlan);
   if (executionPlan) syncPlanSteps(db, ticketId, executionPlan);
+  if (executionPlan) reportPlanLint({ type, specification }, executionPlan);
   recordEvent(db, ticketId, "ticket.created", {
     title: args.title,
     type,
@@ -1066,6 +1148,7 @@ function updateTicket(db, id, args) {
         .run(Math.round((Number(counts.completed || 0) / Number(counts.total)) * 100), Number(id));
     }
     recordEvent(db, Number(id), "ticket.plan_updated");
+    reportPlanLint({ type: nextType, specification: fields.specification ?? ticket.specification }, fields.execution_plan);
   }
   const metadataChanged = names.filter((name) => !["updated_at", "user_reviewed", "approved_revision_id", "specification", "execution_plan"].includes(name));
   if (metadataChanged.length) {
@@ -1325,7 +1408,7 @@ function start(db, id, args = {}) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") fail("only task tickets can be started for implementation");
   const workflow = args.workflow ? loadWorkflow(args.workflow) : workflowForTicket(ticket);
-  if (workflow.gates.approval && !ticket.user_reviewed) {
+  if ((workflow.effective_gates || workflow.gates).approval && !ticket.user_reviewed) {
     fail("current execution plan is not approved; ask the user to review and approve it before implementation");
   }
   // The task now follows this workflow; later CLI calls warn when the user changes it or a skill in the UI.
@@ -1387,7 +1470,8 @@ function requireLocalReview(db, id, args, action) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") return ticket;
   if (ticket.local_review === "confirmed" || ticket.local_review === "skipped") return ticket;
-  if (!workflowForTicket(ticket).gates.local_review) return ticket;
+  const flow = workflowForTicket(ticket);
+  if (!(flow.effective_gates || flow.gates).local_review) return ticket;
   const reason = typeof args.skip_local_review === "string" ? readValue(args.skip_local_review).trim() : "";
   if (reason) {
     db.prepare("UPDATE tickets SET local_review = 'skipped', updated_at = ? WHERE id = ?").run(now(), Number(id));
@@ -1956,14 +2040,16 @@ function parseWorkflowDocument(text, name) {
       for (const pair of line.matchAll(/([A-Za-z_]+):\s*`([^`]*)`/g)) inline[pair[1].toLowerCase()] = pair[2].trim();
     }
     const key = inline.key || current.slug;
-    const type = branches.length || inline.type === "branch" ? "branch" : "stage";
+    const type = branches.length || inline.type === "branch" ? "branch" : inline.type === "workflow" ? "workflow" : "stage";
     nodes.push({
       key,
       title: current.title,
       type,
-      gate: type === "branch" ? "none" : STAGE_GATES.includes(inline.gate) ? inline.gate : "none",
+      gate: type === "stage" && STAGE_GATES.includes(inline.gate) ? inline.gate : "none",
       next: type === "branch" ? null : inline.next || END_KEY,
       branches: type === "branch" ? branches : [],
+      // A `workflow` node runs another document: `next` decides whether control comes back here or ends with it.
+      workflow: type === "workflow" ? String(inline.workflow || "").trim() : null,
       skills: String(inline.skills || "").split(",").map((item) => item.trim()).filter(Boolean),
       instructions: current.lines.join("\n").trim(),
       position: parsePosition(layout[key]),
@@ -2037,6 +2123,11 @@ function renderWorkflowDocument(workflow) {
       lines.push(`> key: \`${node.key}\` · type: \`branch\`${node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : ""}`);
       for (const branch of node.branches) lines.push(`> - **${branch.label}** → \`${branch.next}\``);
       lines.push("");
+    } else if (node.type === "workflow") {
+      const skills = node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : "";
+      lines.push(`> key: \`${node.key}\` · type: \`workflow\` · workflow: \`${node.workflow}\` · next: \`${node.next || END_KEY}\`${skills}`);
+      lines.push(`> ${handoffText(node)}`);
+      lines.push("");
     } else {
       const skills = node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : "";
       lines.push(`> key: \`${node.key}\` · gate: \`${node.gate}\` · next: \`${node.next || END_KEY}\`${skills}`);
@@ -2085,7 +2176,7 @@ function normalizeWorkflow(input, fallbackName) {
     const key = validateNodeKey(node.key);
     if (seen.has(key)) fail(`duplicate stage key: ${key}`);
     seen.add(key);
-    const type = node.type === "branch" ? "branch" : "stage";
+    const type = node.type === "branch" ? "branch" : node.type === "workflow" ? "workflow" : "stage";
     const title = String(node.title || "").trim();
     if (!title) fail(`stage ${key} needs a title`);
     const position = node.position && Number.isFinite(Number(node.position.x)) && Number.isFinite(Number(node.position.y))
@@ -2106,7 +2197,25 @@ function normalizeWorkflow(input, fallbackName) {
         return { label, next };
       });
       if (branches.length < 2) fail(`branch ${key} needs at least two conditions`);
-      return { key, title, type, gate: "none", next: null, branches, skills, instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(), position };
+      return { key, title, type, gate: "none", next: null, branches, skills, workflow: null, instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(), position };
+    }
+    if (type === "workflow") {
+      const target = String(node.workflow || "").trim();
+      if (!target) fail(`stage ${key} runs another workflow but does not say which one`);
+      validateWorkflowName(target);
+      if (target === name) fail(`stage ${key} runs the workflow it belongs to, which would never finish`);
+      return {
+        key,
+        title,
+        type,
+        gate: "none",
+        next: String(node.next || END_KEY).trim() || END_KEY,
+        branches: [],
+        skills,
+        workflow: target,
+        instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(),
+        position,
+      };
     }
     const gate = node.gate === undefined || node.gate === null || node.gate === "" ? "none" : String(node.gate);
     if (!STAGE_GATES.includes(gate)) fail(`invalid gate for stage ${key}: ${gate}. Expected one of: ${STAGE_GATES.join(", ")}`);
@@ -2118,6 +2227,7 @@ function normalizeWorkflow(input, fallbackName) {
       next: String(node.next || END_KEY).trim() || END_KEY,
       branches: [],
       skills,
+      workflow: null,
       instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(),
       position,
     };
@@ -2149,7 +2259,7 @@ function workflowVersion(workflow) {
     settings: workflow.settings,
     start: workflow.start,
     nodes: workflow.nodes
-      .map(({ key, title, type, gate, next, branches, skills, instructions }) => ({ key, title, type, gate, next, branches, skills, instructions }))
+      .map(({ key, title, type, gate, next, branches, skills, workflow, instructions }) => ({ key, title, type, gate, next, branches, skills, workflow, instructions }))
       .sort((a, b) => a.key.localeCompare(b.key)),
   }));
 }
@@ -2176,7 +2286,14 @@ function analyzeWorkflow(workflow, extra = {}) {
     }
   })();
   if (!keys.has(workflow.start)) warnings.push(`start stage "${workflow.start}" does not exist; the workflow cannot run`);
+  const installedWorkflows = new Set(workflowFiles().map((file) => file.name));
+  if (!installedWorkflows.size) installedWorkflows.add(DEFAULT_WORKFLOW_NAME);
   for (const node of workflow.nodes) {
+    if (node.type === "workflow") {
+      if (!node.workflow) warnings.push(`stage ${node.key} runs another workflow but does not say which one`);
+      else if (node.workflow === workflow.name) warnings.push(`stage ${node.key} runs the workflow it belongs to, which would never finish`);
+      else if (!installedWorkflows.has(node.workflow)) warnings.push(`stage ${node.key} runs the workflow "${node.workflow}", which does not exist`);
+    }
     for (const skill of node.skills || []) {
       if (installed && installed.size && !installed.has(skill)) warnings.push(`stage ${node.key} needs the skill "${skill}", which is not installed`);
     }
@@ -2195,6 +2312,8 @@ function analyzeWorkflow(workflow, extra = {}) {
     ...workflow,
     nodes: ordered,
     version: workflowVersion(workflow),
+    // The workflows this one hands off to or calls, so a reader can follow the chain without scanning every stage.
+    calls: [...new Set(ordered.filter((node) => node.type === "workflow" && node.workflow).map((node) => node.workflow))],
     gates,
     warnings,
     gate_options: STAGE_GATES,
@@ -2227,12 +2346,40 @@ function listWorkflows() {
   const workflows = files.map(readWorkflowFile).sort((a, b) => a.name.localeCompare(b.name));
   const list = workflows.length ? workflows : [builtinWorkflow()];
   const preferred = list.find((workflow) => workflow.default) || list.find((workflow) => workflow.name === DEFAULT_WORKFLOW_NAME) || list[0];
-  return {
+  const collection = {
     root: toPosix(relative(workspaceRoot, workflowsDir)),
     source: workflows.length ? "file" : "default",
     default_workflow: preferred?.name || DEFAULT_WORKFLOW_NAME,
     workflows: list.map((workflow) => ({ ...workflow, default: workflow.name === preferred?.name })),
   };
+  // What a ticket on this workflow actually has to satisfy, including the gates of the workflows it hands off to.
+  for (const workflow of collection.workflows) workflow.effective_gates = effectiveGates(workflow.name, collection);
+  return collection;
+}
+
+// Every document reachable from this one through `workflow` nodes, the calling one first.
+function workflowChain(name, collection) {
+  const chain = [];
+  const seen = new Set();
+  const visit = (current) => {
+    if (!current || seen.has(current)) return;
+    seen.add(current);
+    const workflow = collection.workflows.find((item) => item.name === current);
+    if (!workflow) return;
+    chain.push(workflow);
+    for (const node of workflow.nodes) {
+      if (node.type === "workflow" && node.workflow) visit(node.workflow);
+    }
+  };
+  visit(name);
+  return chain;
+}
+
+function effectiveGates(name, collection) {
+  return workflowChain(name, collection).reduce(
+    (gates, workflow) => ({ approval: gates.approval || workflow.gates.approval, local_review: gates.local_review || workflow.gates.local_review }),
+    { approval: false, local_review: false },
+  );
 }
 
 function loadWorkflow(name) {
@@ -2300,7 +2447,7 @@ function createWorkflow(args) {
     title: String(args.title || "").trim() || titleCase(name),
     description: String(args.description || "").trim() || template.description,
     default: false,
-    nodes: template.nodes.map(({ key, title, type, gate, next, branches, skills, instructions, position }) => ({ key, title, type, gate, next, branches, skills, instructions, position })),
+    nodes: template.nodes.map(({ key, title, type, gate, next, branches, skills, workflow, instructions, position }) => ({ key, title, type, gate, next, branches, skills, workflow, instructions, position })),
   };
   return saveWorkflow(workflow);
 }
@@ -2710,6 +2857,14 @@ function print(value, jsonOutput, quiet = false) {
   console.log(`#${value.id} [${value.type || "group"}${value.kind ? `:${value.kind}` : ""}:${value.status}] ${value.title}`);
   console.log(`reviewed: ${value.user_reviewed}`);
   console.log(`branch: ${value.branch || ""}`);
+  if (value.workflow) {
+    console.log(value.workflow.name ? `workflow: ${value.workflow.name} (${value.workflow.read})` : `workflow: none yet (${value.workflow.read})`);
+    if (value.workflow.stage) {
+      console.log(`stage: ${value.workflow.stage.key} — ${value.workflow.stage.title}${value.workflow.reason ? ` (${value.workflow.reason})` : ""}`);
+    } else if (value.workflow.reason) {
+      console.log(`note: ${value.workflow.reason}`);
+    }
+  }
   console.log("");
   console.log(value.execution_plan || value.specification || "");
 }
@@ -2847,7 +3002,7 @@ async function handleApi(req, res, db, notify = () => {}, notifyWorkspace = () =
     const id = Number(match[1]);
     const action = match[2];
     if (req.method === "GET" && !action) {
-      return send(res, 200, requireTicket(db, id), { "content-type": "application/json" });
+      return send(res, 200, ticketWithGuidance(db, id), { "content-type": "application/json" });
     }
     if (req.method === "DELETE" && !action) {
       const result = deleteTicket(db, id, { cascade: url.searchParams.get("cascade") === "true", actor: "user" });
@@ -3086,7 +3241,7 @@ function runCommand(db, command, id, args) {
     case "list": return listTickets(db);
     case "smart-search": return smartSearch(db, args);
     case "detect-kind": return detectKind({ title: readValue(args.query || id || "") });
-    case "get": return requireTicket(db, id);
+    case "get": return ticketWithGuidance(db, id);
     case "create": return createTicket(db, args);
     case "update": return updateTicket(db, id, args);
     case "delete": return deleteTicket(db, id, args);

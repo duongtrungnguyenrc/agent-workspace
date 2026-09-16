@@ -75,6 +75,8 @@ Prefer `@file` for non-trivial JSON so shell quoting cannot corrupt URLs or desc
 
 ## Workflows And Reload
 
+- `get <id>` names the workflow the ticket follows and the stage it sits at, with that stage's instructions, so reading a ticket is also reading what to do next. A task is stamped with the default workflow when it is created; `start --workflow <name>` changes it.
+- Writing an execution plan on a task warns on stderr when it has no top-level checklist item or the task has no specification, because the plan stage asks for both and `approve` refuses the first.
 - `workflow [<name>]` prints the document to follow; `workflows` lists them; `--skill <name>` resolves the workflow a plugin skill names in its frontmatter; `--json` returns the structure.
 - The `approval` and `local_review` gates are enforced only while a reachable stage of the ticket's workflow carries them, so `start --workflow <name>` changes what a task must satisfy.
 - `start` stamps the task with its workflow and the latest workspace revision. When the user edits a workflow or a skill in the UI, every ticket-scoped command prints a stderr warning; run `reload <task-id>`, read what it prints, then continue. Edits by an agent, an editor, or `git` do not raise the warning and must not trigger a reload.

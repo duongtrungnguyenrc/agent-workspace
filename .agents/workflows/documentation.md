@@ -46,10 +46,10 @@ A minor uncertainty that does not change product meaning is not a blocker: recor
 
 ## Ask the product owner
 
-> key: `clarify` · gate: `ask_user` · next: `shape`
-> Gate: stop and ask the user before continuing past this stage.
+> key: `clarify` · type: `workflow` · workflow: `clarification` · next: `shape`
+> Run the `clarification` workflow (`pnpm -s vk workflow clarification`) with this ticket, then come back and continue at `shape`.
 
-Run the `clarification` workflow (`pnpm -s vk workflow clarification`) with the ticket id and the situation. Story work mostly produces `requirement` questions for the BA or Product Owner and `design` questions for the Designer, written in product language with no code evidence. The ticket moves to `hold` until they are answered.
+Story work mostly produces `requirement` questions for the BA or Product Owner and `design` questions for the Designer, written in product language with no code evidence. The ticket stays on `hold` until they are answered, then shaping resumes with the answers.
 
 ## Write the tickets
 

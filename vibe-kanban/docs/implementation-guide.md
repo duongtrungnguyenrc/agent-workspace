@@ -491,7 +491,19 @@ Rules for the format:
 - `layout` in frontmatter holds canvas positions as `key: x,y`. Positions are presentation only and never affect the workflow version.
 - `next: \`end\`` (or no `next`) ends the task. The `version` is a short hash over settings, start, and nodes, so a `git pull` changes it the same way a UI save does.
 
-A node is either a `stage` (gate, one `next`, instructions) or a `branch` (two or more labelled conditions, each with a target). Either kind may name the `skills` a stage hands off to. The shipped workflows leave it empty, because they pick a plugin by description at the decision point rather than hardcoding one; it exists for a project that has decided, for example a `channel` stage that always posts through that team's `teams-notify`. A stage naming a skill that is not installed is reported as a warning, never an error. Cycles are allowed and useful: `clarify` loops back to `plan`, and a local review that requests changes loops back to `implement`. Reachability from `start` decides what actually runs, so a node left off the path is inert without being deleted.
+A node is a `stage` (gate, one `next`, instructions), a `branch` (two or more labelled conditions, each with a target), or a `workflow` (runs another document):
+
+```md
+## Blocking questions
+
+> key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
+
+## Hand off to implementation
+
+> key: `handoff` · type: `workflow` · workflow: `implementation` · next: `end`
+```
+
+A `workflow` node's `next` decides the shape of the call. A stage key means call and return: run that workflow with this ticket, then continue here, which is how `implementation` reaches `clarification` and comes back to `plan`. `end` means a tail handoff: the other workflow takes the ticket and this one is finished, which is how a planning flow can end by giving the ticket to an implementation flow. The explanation line under the metadata is generated from `workflow` and `next`, so it never drifts. A workflow node carries no gate, because the gates that matter live in the document it calls; it may still carry instructions, which are the context to hand over. Saving refuses a node that names no workflow, names one that does not exist, or names the document it belongs to; a hand-edited file reports the same things as warnings. Each analyzed workflow exposes `calls`, the documents it reaches, and `effective_gates`, the union of its own gates and those of the workflows it calls. Enforcement reads the effective set, which is what lets a flow be split without losing a gate: a task on `task-planning` is still refused a commit by the local review gate that now lives in `task-implementation`. Either kind may name the `skills` a stage hands off to. The shipped workflows leave it empty, because they pick a plugin by description at the decision point rather than hardcoding one; it exists for a project that has decided, for example a `channel` stage that always posts through that team's `teams-notify`. A stage naming a skill that is not installed is reported as a warning, never an error. Cycles are allowed and useful: `clarify` loops back to `plan`, and a local review that requests changes loops back to `implement`. Reachability from `start` decides what actually runs, so a node left off the path is inert without being deleted.
 
 ```text
 GET  /api/workflows                  -> { root, source, default_workflow, workflows[], drift[] }
@@ -501,6 +513,8 @@ POST /api/workflows/:name            { settings, start, nodes, ... }            
 POST /api/workflows/:name/default    make it the workspace default
 POST /api/workflows/:name/delete     remove the file (refused for the last workflow)
 ```
+
+A task is stamped with the default workflow when it is created, so `get <ticket-id>` can answer with the workflow it follows, the stage it currently sits at, and that stage's instructions. That is how the flow reaches an agent that would otherwise plan straight from the ticket: the guidance arrives in the call every flow already makes first. The stage is claimed only where ticket state makes it unambiguous, namely an unapproved plan and an unconfirmed local review; a ticket that names no workflow says so instead of guessing. Writing an execution plan on a task also lints it against the plan stage, warning on stderr when there is no top-level checklist item or no specification.
 
 `pnpm -s vk workflows` lists them; `pnpm -s vk workflow [name]` prints the document an agent follows, `--skill <name>` resolves the workflow through that skill, `--json` returns the structure, and `--set <json|@file>` writes one. A pre-existing `.agents/workflow.json` from the JSON-based version is migrated to `.agents/workflows/implementation.md` on first use.
 
@@ -512,7 +526,8 @@ The ordered steps used to live inside skill files. They now live in `.agents/wor
 
 | Workflow | Skill | What it covers |
 | --- | --- | --- |
-| `implementation` | `task-implementer` | Ticket intake, exploration, plan approval, branch, implementation, verification, local review, commit, PR, close |
+| `task-planning` | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-implementation` | (handed off to) | Branch, implement, verify, local review, commit, PR, close |
 | `documentation` | `documenter` | Product notes to a `group` with its `feature` children |
 | `codebase-bootstrap` | `doc-collector` | CodeGraph scan to an inferred `group -> feature[]` tree |
 | `clarification` | `clarifier` | Reasoning, audience classification, recording, channel delivery, storing answers |
@@ -555,7 +570,7 @@ Reloading a *task* is not the same as reloading an *agent session*. A session li
 - Skills page (`/skills`): cards grouped by role, filter, per-agent link switches, the workflow each skill runs, warnings, and a New skill sheet.
 - Skill detail (`/skills/<name>`): file list with add/delete, Preview (frontmatter as properties, GFM body) and Source (editor with save/revert, stale-on-disk banner), link switches, a Workflow selector that writes the `workflow` frontmatter, and confirmed delete (disabled for core skills).
 - Workflows page (`/workflows`, `/workflows/<name>`): workflow picker, version and gate badges, drift panel, make-default and delete, and three tabs.
-  - **Graph** is a node canvas in the spirit of n8n: pan, wheel zoom, drag cards to position them, drag from a card's bottom port onto another card to connect, click a connection to select and remove it, Add stage / Add branch / Tidy up, and an inspector beside the canvas for the selected node (title, key with reference-safe rename, gate, next or branch conditions, the skills it uses, Markdown instructions with a Write/Preview toggle, set as start, delete). Cards show the gate, the skill badges, and whether the stage carries instructions. Branch nodes show one port per condition with the condition as the edge label. Positions are saved to the document's `layout`.
+  - **Graph** is a node canvas in the spirit of n8n: pan, wheel zoom, drag cards to position them, drag from a card's bottom port onto another card to connect, click a connection to select and remove it, Add stage / Add branch / Add workflow / Tidy up, and an inspector beside the canvas for the selected node (title, key with reference-safe rename, gate, next or branch conditions, the skills it uses, Markdown instructions with a Write/Preview toggle, set as start, delete). Cards show the gate, the skill badges, and whether the stage carries instructions. Branch nodes show one port per condition with the condition as the edge label. Positions are saved to the document's `layout`.
   - **Stages** is the same workflow as an ordered list for keyboard editing: settings, then one card per node in flow order with title, key, gate, next, branch rows, a skill picker, and the instructions editor.
   - **Document** renders the saved Markdown file, which is exactly what `vk workflow` prints.
 

@@ -19,7 +19,7 @@ Each skill in `.agents/skills/` is a few lines naming the workflow it runs. Use 
 
 | The user asks for | Skill | Workflow |
 | --- | --- | --- |
-| Implementing a `group`, `feature`, `task`, or an external source ticket | `task-implementer` | `implementation` |
+| Implementing a `group`, `feature`, `task`, or an external source ticket | `task-implementer` | `task-planning`, which hands the approved task to `task-implementation` |
 | Product documentation from notes, requirements, scenarios, or acceptance criteria they provide | `documenter` | `documentation` |
 | Inferring stories from the existing codebase, explicitly asked for ("scan", "bootstrap", "infer") | `doc-collector` | `codebase-bootstrap` |
 | Capturing or refreshing the project's visual design system in `DESIGN.md` | `design-collector` | `design-extraction` |
@@ -27,6 +27,8 @@ Each skill in `.agents/skills/` is a few lines naming the workflow it runs. Use 
 | Reading a GitHub issue onto a ticket, or posting blocking questions back to it | `github-source` | `github-issue-source` |
 
 Direct Vibe Kanban operation (CLI, API, UI) needs no workflow: use the `vibe-kanban` skill, which is the contract itself. Changing the tool itself (schema, CLI, server, UI) starts with `vibe-kanban/docs/implementation-guide.md`; the tool is workspace infrastructure, so changes there are not gated by a task ticket unless the user asks for one.
+
+A workflow can run another one: a stage of type `workflow` either calls it and continues afterwards, or hands the ticket over and ends. Gates apply across that chain, so splitting a flow never drops one.
 
 A skill never restates the steps. When a skill and its workflow disagree, the workflow is right.
 

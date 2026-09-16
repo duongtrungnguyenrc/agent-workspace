@@ -35,10 +35,11 @@ interface WorkflowStagesProps {
   endKey: string;
   gateOptions: StageGate[];
   skills: SkillSummary[];
+  workflowNames: string[];
   onChange: (workflow: WorkflowInput) => void;
 }
 
-export function WorkflowStages({ workflow, endKey, gateOptions, skills, onChange }: WorkflowStagesProps) {
+export function WorkflowStages({ workflow, endKey, gateOptions, skills, workflowNames, onChange }: WorkflowStagesProps) {
   const ordered = flowOrder(workflow, endKey);
   const reachable = flowReachable(workflow, endKey);
   const unreachable = new Set(workflow.nodes.filter((node) => !reachable.has(node.key)).map((node) => node.key));
@@ -73,8 +74,41 @@ export function WorkflowStages({ workflow, endKey, gateOptions, skills, onChange
                     <div className="flex flex-wrap items-center gap-1.5">
                       {workflow.start === node.key ? <Badge tone="violet">Start</Badge> : null}
                       {node.type === "branch" ? <Badge tone="amber">Branch</Badge> : null}
+                      {node.type === "workflow" ? <Badge tone="indigo">Workflow</Badge> : null}
                       {unreachable.has(node.key) ? <Badge tone="rose">Never reached</Badge> : null}
-                      {node.type === "stage" ? (
+                      {node.type === "workflow" ? (
+                        <>
+                          <Select value={node.workflow || ""} onValueChange={(value) => patch(node.key, { workflow: value })}>
+                            <SelectTrigger size="sm" className="w-[190px] font-mono text-xs" aria-label="Workflow to run">
+                              <SelectValue placeholder="Pick a workflow" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {workflowNames
+                                .filter((item) => item !== workflow.name)
+                                .map((item) => (
+                                  <SelectItem key={item} value={item} className="font-mono text-xs">
+                                    {item}
+                                  </SelectItem>
+                                ))}
+                            </SelectContent>
+                          </Select>
+                          <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                            <CornerDownRightIcon className="size-3.5" /> then
+                          </span>
+                          <Select value={node.next || endKey} onValueChange={(value) => patch(node.key, { next: value })}>
+                            <SelectTrigger size="sm" className="w-[190px] font-mono text-xs" aria-label="After it finishes">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {targets.map((target) => (
+                                <SelectItem key={target} value={target} className="font-mono text-xs">
+                                  {target === endKey ? `${endKey} (hand over)` : `back to ${target}`}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </>
+                      ) : node.type === "stage" ? (
                         <>
                           <Select value={node.gate} onValueChange={(value) => patch(node.key, { gate: value as StageGate })}>
                             <SelectTrigger size="sm" className="w-[160px]" aria-label="Gate">
@@ -204,11 +238,26 @@ export function WorkflowStages({ workflow, endKey, gateOptions, skills, onChange
             const key = uniqueKey("stage", new Set(workflow.nodes.map((node) => node.key)));
             onChange({
               ...workflow,
-              nodes: [...workflow.nodes, { key, title: "New stage", type: "stage", gate: "none", next: endKey, branches: [], skills: [], instructions: "", position: null }],
+              nodes: [...workflow.nodes, { key, title: "New stage", type: "stage", gate: "none", next: endKey, branches: [], skills: [], workflow: null, instructions: "", position: null }],
             });
           }}
         >
           <PlusIcon /> Add stage
+        </Button>
+        <Button
+          variant="outline"
+          onClick={() => {
+            const key = uniqueKey("run_workflow", new Set(workflow.nodes.map((node) => node.key)));
+            onChange({
+              ...workflow,
+              nodes: [
+                ...workflow.nodes,
+                { key, title: "Run another workflow", type: "workflow", gate: "none", next: endKey, branches: [], skills: [], workflow: null, instructions: "", position: null },
+              ],
+            });
+          }}
+        >
+          <PlusIcon /> Add workflow call
         </Button>
         <Button
           variant="outline"
@@ -218,7 +267,7 @@ export function WorkflowStages({ workflow, endKey, gateOptions, skills, onChange
               ...workflow,
               nodes: [
                 ...workflow.nodes,
-                { key, title: "New decision?", type: "branch", gate: "none", next: null, branches: [{ label: "Yes", next: endKey }, { label: "No", next: endKey }], skills: [], instructions: "", position: null },
+                { key, title: "New decision?", type: "branch", gate: "none", next: null, branches: [{ label: "Yes", next: endKey }, { label: "No", next: endKey }], skills: [], workflow: null, instructions: "", position: null },
               ],
             });
           }}

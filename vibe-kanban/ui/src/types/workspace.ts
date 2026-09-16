@@ -45,7 +45,7 @@ export interface SkillDetail extends SkillSummary {
 }
 
 export type StageGate = "none" | "approval" | "local_review" | "ask_user";
-export type NodeType = "stage" | "branch";
+export type NodeType = "stage" | "branch" | "workflow";
 
 export interface NodePosition {
   x: number;
@@ -66,6 +66,8 @@ export interface WorkflowNodeInput {
   branches: WorkflowBranch[];
   /** Skills the agent must use in this stage. */
   skills: string[];
+  /** For a `workflow` node: the workflow this stage runs. `next` decides whether control returns here. */
+  workflow: string | null;
   instructions: string;
   position: NodePosition | null;
 }
@@ -117,6 +119,9 @@ export interface Workflow extends WorkflowInput {
   version: string;
   nodes: WorkflowNode[];
   gates: { approval: boolean; local_review: boolean };
+  /** The union of this workflow's gates and those of the workflows it hands off to. */
+  effective_gates: { approval: boolean; local_review: boolean };
+  calls: string[];
   warnings: string[];
   gate_options: StageGate[];
   end_key: string;

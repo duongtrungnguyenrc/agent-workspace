@@ -54,11 +54,12 @@ interface WorkflowInspectorProps {
   endKey: string;
   gateOptions: StageGate[];
   skills: SkillSummary[];
+  workflowNames: string[];
   onChange: (workflow: WorkflowInput) => void;
   onSelect: (key: string | null) => void;
 }
 
-export function WorkflowInspector({ workflow, node, endKey, gateOptions, skills, onChange, onSelect }: WorkflowInspectorProps) {
+export function WorkflowInspector({ workflow, node, endKey, gateOptions, skills, workflowNames, onChange, onSelect }: WorkflowInspectorProps) {
   const [tab, setTab] = useState("write");
   if (!node) {
     return (
@@ -79,7 +80,7 @@ export function WorkflowInspector({ workflow, node, endKey, gateOptions, skills,
   return (
     <div className="grid max-h-[min(720px,calc(100vh-320px))] content-start gap-3 overflow-y-auto rounded-xl border bg-card p-4">
       <div className="flex items-center justify-between gap-2">
-        <strong className="text-sm font-semibold">{node.type === "branch" ? "Branch" : "Stage"}</strong>
+        <strong className="text-sm font-semibold">{node.type === "branch" ? "Branch" : node.type === "workflow" ? "Runs a workflow" : "Stage"}</strong>
         <div className="flex gap-1">
           <Button
             variant="ghost"
@@ -126,7 +127,45 @@ export function WorkflowInspector({ workflow, node, endKey, gateOptions, skills,
         <span className="text-xs text-muted-foreground">Agents refer to stages by key; renaming updates every connection.</span>
       </div>
 
-      {node.type === "stage" ? (
+      {node.type === "workflow" ? (
+        <>
+          <div className="grid gap-1.5">
+            <Label className="text-xs text-muted-foreground">Workflow to run</Label>
+            <Select value={node.workflow || ""} onValueChange={(value) => patch({ workflow: value })}>
+              <SelectTrigger className="w-full font-mono text-xs">
+                <SelectValue placeholder="Pick a workflow" />
+              </SelectTrigger>
+              <SelectContent>
+                {workflowNames
+                  .filter((item) => item !== workflow.name)
+                  .map((item) => (
+                    <SelectItem key={item} value={item} className="font-mono text-xs">
+                      {item}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-1.5">
+            <Label className="text-xs text-muted-foreground">After it finishes</Label>
+            <Select value={node.next || endKey} onValueChange={(value) => patch({ next: value })}>
+              <SelectTrigger className="w-full font-mono text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {targets.map((target) => (
+                  <SelectItem key={target} value={target} className="font-mono text-xs">
+                    {target === endKey ? `${endKey} (hand over for good)` : `back to ${target}`}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-xs text-muted-foreground">
+              Pick a stage to come back to after that workflow finishes, or `{endKey}` to hand the ticket over and stop here.
+            </span>
+          </div>
+        </>
+      ) : node.type === "stage" ? (
         <>
           <div className="grid gap-1.5">
             <Label className="text-xs text-muted-foreground">Gate</Label>
@@ -270,6 +309,7 @@ export function addNodeAfter(workflow: WorkflowInput, afterKey: string, endKey: 
     next: after?.type === "stage" ? after.next || endKey : endKey,
     branches: [],
     skills: [],
+    workflow: null,
     instructions: "",
     position: null,
   };

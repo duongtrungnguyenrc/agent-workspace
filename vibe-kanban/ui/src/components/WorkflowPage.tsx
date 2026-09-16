@@ -50,7 +50,7 @@ function toInput(workflow: Workflow): WorkflowInput {
     default: workflow.default,
     settings: { ...workflow.settings },
     start: workflow.start,
-    nodes: workflow.nodes.map(({ key, title, type, gate, next, branches, skills, instructions, position }) => ({
+    nodes: workflow.nodes.map(({ key, title, type, gate, next, branches, skills, workflow: target, instructions, position }) => ({
       key,
       title,
       type,
@@ -58,13 +58,14 @@ function toInput(workflow: Workflow): WorkflowInput {
       next,
       branches: branches.map((branch) => ({ ...branch })),
       skills: [...(skills || [])],
+      workflow: target || null,
       instructions,
       position: position ? { ...position } : null,
     })),
   };
 }
 
-function problems(draft: WorkflowInput, endKey: string): string[] {
+function problems(draft: WorkflowInput, endKey: string, workflowNames: string[]): string[] {
   const issues: string[] = [];
   const keys = new Set<string>();
   for (const node of draft.nodes) {
@@ -75,6 +76,11 @@ function problems(draft: WorkflowInput, endKey: string): string[] {
     if (node.type === "branch" && node.branches.length < 2) issues.push(`Branch ${node.key} needs at least two conditions`);
     if (node.type === "branch" && node.branches.some((branch) => !branch.label.trim())) issues.push(`Branch ${node.key} has a condition without a label`);
     for (const skill of node.skills) if (!/^[a-z0-9][a-z0-9-]*$/.test(skill)) issues.push(`Stage ${node.key} names an invalid skill "${skill}"`);
+    if (node.type === "workflow") {
+      if (!node.workflow) issues.push(`Stage ${node.key} runs another workflow but does not say which one`);
+      else if (node.workflow === draft.name) issues.push(`Stage ${node.key} runs its own workflow, which would never finish`);
+      else if (workflowNames.length && !workflowNames.includes(node.workflow)) issues.push(`Stage ${node.key} runs "${node.workflow}", which does not exist`);
+    }
   }
   for (const node of draft.nodes) {
     const targets = node.type === "branch" ? node.branches.map((branch) => branch.next) : node.next ? [node.next] : [];
@@ -102,7 +108,8 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
   );
   const endKey = workflow?.end_key || "end";
   const dirty = Boolean(draft && baseline && JSON.stringify(draft) !== JSON.stringify(baseline));
-  const issues = useMemo(() => (draft ? problems(draft, endKey) : []), [draft, endKey]);
+  const workflowNames = useMemo(() => (collection?.workflows || []).map((item) => item.name), [collection]);
+  const issues = useMemo(() => (draft ? problems(draft, endKey, workflowNames) : []), [draft, endKey, workflowNames]);
 
   const load = useCallback(
     async (force = false) => {
@@ -191,8 +198,13 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
               v{workflow.version}
             </Badge>
             <Badge tone={workflow.source === "file" ? "sky" : "neutral"}>{workflow.source === "file" ? workflow.path : "Built-in default, not saved yet"}</Badge>
-            <Badge tone={workflow.gates.approval ? "emerald" : "rose"}>Approval gate {workflow.gates.approval ? "on" : "off"}</Badge>
-            <Badge tone={workflow.gates.local_review ? "emerald" : "rose"}>Local review gate {workflow.gates.local_review ? "on" : "off"}</Badge>
+            <Badge tone={workflow.effective_gates.approval ? "emerald" : "rose"}>
+              Approval gate {workflow.effective_gates.approval ? (workflow.gates.approval ? "on" : "on via a called workflow") : "off"}
+            </Badge>
+            <Badge tone={workflow.effective_gates.local_review ? "emerald" : "rose"}>
+              Local review gate {workflow.effective_gates.local_review ? (workflow.gates.local_review ? "on" : "on via a called workflow") : "off"}
+            </Badge>
+            {workflow.calls.length ? <Badge tone="indigo">calls {workflow.calls.join(", ")}</Badge> : null}
             {workflow.updated_at ? <span className="text-xs text-muted-foreground">Saved {formatDate(workflow.updated_at)}</span> : null}
           </div>
         </div>
@@ -319,6 +331,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
             endKey={endKey}
             gateOptions={workflow.gate_options}
             skills={skills}
+            workflowNames={workflowNames}
             onChange={setDraft}
             onSelect={setSelectedNode}
           />
@@ -365,7 +378,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
               </div>
             </CardContent>
           </Card>
-          <WorkflowStages workflow={draft} endKey={endKey} gateOptions={workflow.gate_options} skills={skills} onChange={setDraft} />
+          <WorkflowStages workflow={draft} endKey={endKey} gateOptions={workflow.gate_options} skills={skills} workflowNames={workflowNames} onChange={setDraft} />
         </TabsContent>
 
         <TabsContent value="document">

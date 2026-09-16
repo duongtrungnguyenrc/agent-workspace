@@ -388,6 +388,19 @@ function openDb() {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS gateway_policies (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      strategy TEXT NOT NULL CHECK(strategy IN ('fixed','capability','fallback','weighted')),
+      targets TEXT NOT NULL DEFAULT '[]',
+      requirements TEXT NOT NULL DEFAULT '{}',
+      max_estimated_cost_usd REAL,
+      max_concurrency INTEGER,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS gateway_conversations (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -500,6 +513,7 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
     CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
+    CREATE INDEX IF NOT EXISTS gateway_policies_enabled_idx ON gateway_policies(enabled, name);
     CREATE INDEX IF NOT EXISTS gateway_providers_enabled_idx ON gateway_providers(enabled);
     CREATE INDEX IF NOT EXISTS gateway_conversations_ticket_idx ON gateway_conversations(ticket_id, updated_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_runs_conversation_idx ON gateway_runs(conversation_id, created_at DESC);

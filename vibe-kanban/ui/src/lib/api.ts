@@ -1,6 +1,6 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
 import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
-import type { GatewayAgentSession, GatewayConversation, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
+import type { GatewayAgentSession, GatewayConversation, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRouteDecision, GatewayRoutingPolicy, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -65,6 +65,12 @@ export const api = {
   launchGatewayRuntime: (sessionId: string, body: { prompt: string; model?: string; resumeId?: string }) => post<GatewayAgentSession>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/launch`, body),
   sendGatewayRuntimeInput: (sessionId: string, input: string) => post<{ delivered: true }>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/runtime-input`, { input }),
   cancelGatewayRuntime: (sessionId: string) => post<GatewayAgentSession>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/runtime-cancel`, {}),
+  gatewayPolicies: () => request<GatewayRoutingPolicy[]>("/api/gateway/policies"),
+  saveGatewayPolicy: (body: Partial<GatewayRoutingPolicy>) => post<GatewayRoutingPolicy>("/api/gateway/policies", body),
+  updateGatewayPolicy: (id: string, body: Partial<GatewayRoutingPolicy>) => request<GatewayRoutingPolicy>(`/api/gateway/policies/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  deleteGatewayPolicy: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/policies/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  previewGatewayRoute: (body: Record<string, unknown>) => post<GatewayRouteDecision>("/api/gateway/routing/preview", body),
+  gatewayRouteDecisions: (policyId?: string) => request<Array<{ runId: string; sequence: number; payload: GatewayRouteDecision; createdAt: string }>>(`/api/gateway/routing/decisions${policyId ? `?policyId=${encodeURIComponent(policyId)}` : ""}`),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

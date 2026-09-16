@@ -132,6 +132,8 @@ The public proxy initially exposes OpenAI-compatible model listing and streaming
 
 Every decision emits the evaluated candidates, exclusions, selected provider/model/runtime, policy version, and reason. Provider-specific formats are normalized into ordered events for status, route selection, output deltas, input requests, tool activity, workspace changes, usage, errors, and completion.
 
+Routing policies are persisted independently from aliases and support fixed, capability-ranked, ordered fallback, and weighted strategies across model and runtime targets. The evaluator is pure and returns every considered candidate with its exclusion reason. It applies enabled/available/health state, capability and context requirements, active concurrency, and estimated-cost limits before selection. A manual target narrows evaluation to that target and is never silently replaced. Preview and decision-history APIs live under `/api/gateway/routing`.
+
 ### Provider Registry
 
 Provider configuration is persisted separately from credential material. `gateway_providers` owns protocol, API base URL, credential reference, timeout, enabled state, and the last redacted health result. `gateway_models` owns upstream identifiers, context/output limits, streaming/tool/vision/reasoning capabilities, and optional USD per-million-token prices. `gateway_routes` maps a friendly alias to one concrete model; routing policies remain a separate concern.

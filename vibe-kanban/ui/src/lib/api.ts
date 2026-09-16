@@ -71,6 +71,7 @@ export const api = {
   deleteGatewayPolicy: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/policies/${encodeURIComponent(id)}`, { method: "DELETE" }),
   previewGatewayRoute: (body: Record<string, unknown>) => post<GatewayRouteDecision>("/api/gateway/routing/preview", body),
   gatewayRouteDecisions: (policyId?: string) => request<Array<{ runId: string; sequence: number; payload: GatewayRouteDecision; createdAt: string }>>(`/api/gateway/routing/decisions${policyId ? `?policyId=${encodeURIComponent(policyId)}` : ""}`),
+  gatewayProxyModels: () => request<{ object: "list"; data: Array<{ id: string; object: "model"; owned_by: string }> }>("/v1/models"),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

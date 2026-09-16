@@ -15,6 +15,7 @@ export function createGatewayPersistence(db:any, emit:(event:any)=>void=()=>unde
   return {
     repository,
     conversations(){return repository.listConversations();},
+    conversation(id:string){return requireConversation(id);},
     createConversation(input:any){return repository.createConversation(input||{});},
     updateConversation(id:string,input:any){return repository.updateConversation(id,input||{});},
     history(id:string,after=0){requireConversation(id);const runs=repository.listRuns(id);return {conversation:repository.conversation(id),messages:repository.messages(id,0,500),runs:runs.map((run:any)=>({...run,session:repository.sessionForRun(run.id),usage:repository.usage(run.id),tools:repository.tools(run.id),events:repository.events(run.id,after,1000)}))};},

@@ -1,6 +1,6 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
 import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
-import type { GatewayAgentSession, GatewayConversation, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRun, GatewayRunEvent, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
+import type { GatewayAgentSession, GatewayConversation, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -60,6 +60,11 @@ export const api = {
   retryGatewayRun: (id: string, body: { idempotencyKey?: string } = {}) => post<GatewayRun>(`/api/gateway/runs/${encodeURIComponent(id)}/retry`, body),
   startAgentSession: (body: { runId: string; runtimeId: string; workspaceId: string; resumeId?: string }) => post<GatewayAgentSession>("/api/gateway/sessions", body),
   answerAgentInput: (sessionId: string, requestId: string, response: string) => post(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}`, { response }),
+  gatewayRuntimes: () => request<GatewayRuntime[]>("/api/gateway/runtimes"),
+  activeGatewayRuntimes: () => request<GatewayAgentSession[]>("/api/gateway/runtimes/active"),
+  launchGatewayRuntime: (sessionId: string, body: { prompt: string; model?: string; resumeId?: string }) => post<GatewayAgentSession>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/launch`, body),
+  sendGatewayRuntimeInput: (sessionId: string, input: string) => post<{ delivered: true }>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/runtime-input`, { input }),
+  cancelGatewayRuntime: (sessionId: string) => post<GatewayAgentSession>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/runtime-cancel`, {}),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

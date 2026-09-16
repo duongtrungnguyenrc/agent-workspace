@@ -144,6 +144,12 @@ Gateway Socket.IO events use their own namespace or event prefix and never reuse
 
 Usage records distinguish input, cached input, output, total tokens, latency, and estimated USD cost. Incremental values may update during a run; a terminal event settles final totals. Attribution includes provider, model, route/policy, runtime, conversation, ticket, and run so Operations can aggregate without copying prompt content.
 
+### Coding-Agent Runtimes
+
+Runtime adapters live under `server/gateway/runtimes/` and translate Codex JSONL and Claude Code stream-json into the same durable event, tool, usage, session, and cancellation contracts. The manager validates the persisted canonical workspace before launch, passes only an allowlisted host environment plus explicitly resolved run credentials, records the child PID and resume id, and escalates graceful termination to a forced kill after a bounded timeout. Server shutdown cancels every supervised child.
+
+Codex launches through `codex exec --json` and resumes through `codex exec resume`. Claude Code launches through print-mode bidirectional stream-json and resumes with `--resume`. Runtime detection is read-only (`--version`), fixture-backed tests are the default, and real-runtime execution is operator-initiated so verification never spends provider tokens implicitly.
+
 ### Delivery Sequence
 
 Implement gateway work in dependency order: contracts and state machines; credential/network security and provider registry; Codex/Claude runtime plus conversation persistence; proxy and routing; Agent Console; ticket dispatch; then operations, limits, regression, and recovery coverage. Each task remains independently approval-gated in Vibe Kanban.

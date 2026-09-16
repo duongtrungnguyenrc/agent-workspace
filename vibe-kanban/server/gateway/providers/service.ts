@@ -57,6 +57,18 @@ export function createProviderRegistry(db: any, vault: any, options: { fetcher?:
       if (!model.enabled || !provider.enabled) throw new Error("selected model or provider is disabled");
       return { requested: name, route: route || undefined, model, provider: publicProvider(provider) };
     },
+    async withRuntimeConfig(name: string, runtimeId: string, action: (config: { model: string; environment: Record<string, string> }) => Promise<any> | any) {
+      const direct = repository.model(name);
+      const route = direct ? null : repository.route(name);
+      const model = direct || (route ? requireModel(route.modelId) : null);
+      if (!model) throw new Error("model or route alias not found");
+      const provider = requireProvider(model.providerId);
+      if (!model.enabled || !provider.enabled || (route && !route.enabled)) throw new Error("selected model or provider is disabled");
+      const baseKey = runtimeId === "claude-code" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
+      const secretKey = runtimeId === "claude-code" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
+      const invoke = (secret?: string) => action({ model: model.upstreamId, environment: { [baseKey]: provider.baseUrl, ...(secret ? { [secretKey]: secret } : {}) } });
+      return provider.credentialId ? vault.withCredential(provider.credentialId, invoke) : invoke();
+    },
     async health(id: string) {
       const provider = requireProvider(id);
       const run = (secret: string | null) => probeProvider(provider, secret, options.fetcher);

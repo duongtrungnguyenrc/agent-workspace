@@ -34,11 +34,95 @@ Use local-first building blocks:
 - straightforward SQL instead of an ORM, unless the host project already uses one
 - every connection opens SQLite with `journal_mode = WAL`, `busy_timeout = 5000`, and `synchronous = NORMAL`, so the long-lived server connection and short-lived CLI commands can overlap without "database is locked" failures; the server never watches the database file's mtime (WAL writes do not change it) and logs, rather than dies on, a failed poll or request
 
-Do not introduce Python, external databases, authentication, cloud services, SSE, message queues, microservices, or broad project-management features.
+Do not introduce Python, external databases, cloud queues, microservices, or broad project-management features. Authentication is required only when the explicitly configured network mode exposes the gateway beyond loopback; local-only mode remains the default.
 
 Keep the CLI under `cli/*.mjs`: `index.mjs` owns process startup, `args.mjs` owns help and argument parsing, `commands.mjs` owns command dispatch, `output.mjs` owns human-readable rendering, `errors.mjs` owns CLI errors, and `domain.mjs` owns shared domain and persistence operations. Keep the Express runtime under `server/*.ts`: `api.ts` owns Express API routes, `http.ts` owns static SPA delivery and HTTP error handling, `watchers.ts` owns workspace file watching, and `index.ts` composes Express, HTTP, Socket.IO, polling, and shutdown. The server receives domain dependencies from `domain.mjs` so CLI and API behavior cannot drift.
 
 `vibe-kanban` stores source-ticket references and snapshots; it does not need to fetch or understand Jira, GitHub, Linear, or other external issue systems. Agents should use the source-specific skill or tool the user provides, then store the discovered snapshot on the Vibe Kanban work ticket.
+
+## Agent Gateway Architecture
+
+The gateway extends Vibe Kanban as a local control plane. It does not replace ticket approvals, workflows, skills, Git trace, or local review. It adds two execution paths behind shared routing, persistence, security, realtime, and usage contracts:
+
+```text
+OpenAI-compatible client ─┐
+Agent Console UI ─────────┼─> Express gateway ─> route evaluator ─> model provider adapter
+Approved task dispatch ───┘                       │
+                                                 └─> agent runtime adapter ─> Codex / Claude Code
+
+SQLite <─ repositories/state machines <─ gateway services ─> Socket.IO <─ React UI
+                         │
+                         └─> encrypted credential vault (master key stored separately)
+```
+
+### Component Boundaries
+
+- `server/gateway/contracts.ts` is the shared vocabulary for providers, models, aliases, policies, runtime sessions, workspace permissions, stream events, tool activity, usage, and public errors.
+- Provider adapters are stateless request/stream translators. They receive a resolved credential only for the duration of an outbound request and emit normalized gateway events.
+- Agent runtime adapters supervise stateful child processes such as Codex and Claude Code. They own launch, input, output, prompts, tool/command activity, cancellation, resume metadata, and process cleanup, but do not decide whether a task is approved.
+- The route evaluator is pure: it receives provider/runtime health, capabilities, policy, concurrency, and budget state and returns candidates, exclusions, the selected target, and a human-readable reason.
+- Repositories own SQLite access. Services own lifecycle rules and call repositories transactionally; Express and Socket.IO handlers do not issue gateway SQL directly.
+- The React UI consumes public DTOs and ordered events. It never receives upstream authorization headers, plaintext credentials, the vault master key, or unrelated child-process environment values.
+
+### Trust Boundaries
+
+Local-only mode binds to loopback and is the default. Network mode is an explicit operator setting and adds authentication consistently to the UI, REST APIs, OpenAI-compatible proxy, Socket.IO handshake, and agent-control actions. Enabling a non-loopback bind without configured authentication must fail closed.
+
+Coding-agent sessions may receive full workspace access because that is an explicit product requirement. Every launch must persist the canonical workspace root, permission mode, network mode, runtime, route, ticket, and initiating user before the process starts. The runtime adapter must reject unresolved or escaping workspace paths and must pass only an allowlisted environment plus the credentials needed for that run.
+
+Credentials entered in the UI cross into the trusted server only over the authenticated connection. The server encrypts them before persistence. SQLite stores ciphertext, nonce, algorithm/version, and masked metadata; the master key lives outside the database and normal workspace export. Read APIs return only label, presence, version, and timestamps. Logs, errors, ticket events, gateway events, and Socket.IO payloads pass through centralized redaction before storage or broadcast.
+
+### Lifecycle State Machines
+
+Proxy requests and agent sessions use separate state machines from `server/gateway/state-machines.ts`.
+
+```text
+proxy: queued -> routing -> connecting -> streaming -> completed
+          |         |           |            └──────> failed/cancelled
+          └─────────┴───────────> failed/cancelled
+
+agent: queued -> starting -> running <-> waiting_for_input
+                    |          |               |
+                    |          └-> stopping -> cancelled/completed/failed
+                    └────────────> interrupted/orphaned -> starting/cancelled
+
+lease: pending -> leased -> running -> completed/failed/cancelled
+                    └────────────> expired -> pending/cancelled
+```
+
+Terminal states are immutable. Automatic provider fallback is allowed only before any output or side effect makes a retry unsafe. Every state change is idempotent by run/session id and expected prior state. On restart, durable records are reconciled with live child processes: resumable sessions become `starting`, missing processes become `interrupted` or `orphaned`, and expired leases return to the queue only when their idempotency key has not completed.
+
+### Persistence Ownership
+
+Gateway migrations remain in the SQLite domain and introduce narrowly owned tables:
+
+```text
+gateway_providers, gateway_models, gateway_routes, gateway_policies
+gateway_credentials
+gateway_conversations, gateway_messages
+gateway_runs, gateway_run_events, gateway_usage
+gateway_agent_sessions, gateway_tool_activity
+gateway_execution_leases
+gateway_auth_sessions, gateway_audit_events
+```
+
+Provider/model/route configuration is independent from encrypted credential material. Conversations own ordered user/assistant messages. Runs own immutable sequenced events and incremental/final usage. Agent sessions own runtime process metadata and may reference a run, conversation, ticket, and workspace. Execution leases provide bounded concurrency and restart recovery. Ticket events store only gateway ids and summaries, never full transcripts, raw terminal output, or credentials.
+
+### Routing And Compatibility
+
+The public proxy initially exposes OpenAI-compatible model listing and streaming generation. A requested name may be a concrete model, a friendly route alias, or an automatic policy. Manual selection is pinned and cannot be silently overridden. Automatic policies may filter by capability, health, context window, tool support, availability, concurrency, and configured cost limits before applying fixed, fallback, or weighted selection.
+
+Every decision emits the evaluated candidates, exclusions, selected provider/model/runtime, policy version, and reason. Provider-specific formats are normalized into ordered events for status, route selection, output deltas, input requests, tool activity, workspace changes, usage, errors, and completion.
+
+### Realtime And Usage
+
+Gateway Socket.IO events use their own namespace or event prefix and never reuse `tickets:changed`. Each durable run event has a monotonically increasing sequence number so reconnecting clients request missed events before accepting live updates. High-frequency text and usage deltas may be coalesced for UI delivery, but durable ordering and final totals remain authoritative.
+
+Usage records distinguish input, cached input, output, total tokens, latency, and estimated USD cost. Incremental values may update during a run; a terminal event settles final totals. Attribution includes provider, model, route/policy, runtime, conversation, ticket, and run so Operations can aggregate without copying prompt content.
+
+### Delivery Sequence
+
+Implement gateway work in dependency order: contracts and state machines; credential/network security and provider registry; Codex/Claude runtime plus conversation persistence; proxy and routing; Agent Console; ticket dispatch; then operations, limits, regression, and recovery coverage. Each task remains independently approval-gated in Vibe Kanban.
 
 ## Ticket Types
 

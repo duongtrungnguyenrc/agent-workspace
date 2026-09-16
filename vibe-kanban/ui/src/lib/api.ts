@@ -1,6 +1,6 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
 import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
-import type { GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
+import type { GatewayAgentSession, GatewayConversation, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRun, GatewayRunEvent, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -46,6 +46,20 @@ export const api = {
   updateRouteAlias: (id: string, body: Partial<RouteAliasInput>) => request<GatewayRouteAlias>(`/api/gateway/routes/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   deleteRouteAlias: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/routes/${encodeURIComponent(id)}`, { method: "DELETE" }),
   resolveGatewayModel: (name: string) => request<{ requested: string; route?: GatewayRouteAlias; model: GatewayModel; provider: GatewayProvider }>(`/api/gateway/resolve/${encodeURIComponent(name)}`),
+  conversations: () => request<GatewayConversation[]>("/api/gateway/conversations"),
+  createConversation: (body: { title?: string; ticketId?: number }) => post<GatewayConversation>("/api/gateway/conversations", body),
+  updateConversation: (id: string, body: Partial<Pick<GatewayConversation, "title" | "ticketId" | "archived">>) => request<GatewayConversation>(`/api/gateway/conversations/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+  conversationHistory: (id: string, after = 0) => request<GatewayHistory>(`/api/gateway/conversations/${encodeURIComponent(id)}/history?after=${after}`),
+  appendMessage: (conversationId: string, body: { runId?: string; role: GatewayMessage["role"]; content: string; metadata?: Record<string, unknown> }) => post<GatewayMessage>(`/api/gateway/conversations/${encodeURIComponent(conversationId)}/messages`, body),
+  selectGatewayWorkspace: (body: Omit<GatewayWorkspace, "id" | "createdAt"> & { id?: string }) => post<GatewayWorkspace>("/api/gateway/workspaces", body),
+  startGatewayRun: (body: Partial<GatewayRun> & Pick<GatewayRun, "conversationId" | "kind"> & { idempotencyKey?: string; contextSnapshot?: Record<string, unknown> }) => post<GatewayRun>("/api/gateway/runs", body),
+  gatewayRun: (id: string) => request<GatewayRun>(`/api/gateway/runs/${encodeURIComponent(id)}`),
+  gatewayRunEvents: (id: string, after = 0) => request<GatewayRunEvent[]>(`/api/gateway/runs/${encodeURIComponent(id)}/events?after=${after}`),
+  transitionGatewayRun: (id: string, status: string) => post<GatewayRun>(`/api/gateway/runs/${encodeURIComponent(id)}/transition`, { status }),
+  cancelGatewayRun: (id: string) => post<GatewayRun>(`/api/gateway/runs/${encodeURIComponent(id)}/cancel`, {}),
+  retryGatewayRun: (id: string, body: { idempotencyKey?: string } = {}) => post<GatewayRun>(`/api/gateway/runs/${encodeURIComponent(id)}/retry`, body),
+  startAgentSession: (body: { runId: string; runtimeId: string; workspaceId: string; resumeId?: string }) => post<GatewayAgentSession>("/api/gateway/sessions", body),
+  answerAgentInput: (sessionId: string, requestId: string, response: string) => post(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}`, { response }),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

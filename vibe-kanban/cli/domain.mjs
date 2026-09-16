@@ -388,11 +388,127 @@ function openDb() {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS gateway_conversations (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+      archived INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_workspaces (
+      id TEXT PRIMARY KEY,
+      root TEXT NOT NULL,
+      permission_mode TEXT NOT NULL CHECK(permission_mode IN ('read-only','workspace-write','full-workspace')),
+      network_mode TEXT NOT NULL CHECK(network_mode IN ('restricted','enabled')),
+      approval_mode TEXT NOT NULL CHECK(approval_mode IN ('untrusted','on-failure','on-request','never')),
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_runs (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES gateway_conversations(id) ON DELETE CASCADE,
+      ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
+      kind TEXT NOT NULL CHECK(kind IN ('proxy','agent')),
+      status TEXT NOT NULL CHECK(status IN ('queued','routing','connecting','streaming','starting','running','waiting_for_input','stopping','completed','failed','cancelled','interrupted','orphaned')),
+      idempotency_key TEXT UNIQUE,
+      provider_id TEXT REFERENCES gateway_providers(id) ON DELETE SET NULL,
+      model_id TEXT REFERENCES gateway_models(id) ON DELETE SET NULL,
+      route_id TEXT REFERENCES gateway_routes(id) ON DELETE SET NULL,
+      runtime_id TEXT,
+      context_snapshot TEXT NOT NULL DEFAULT '{}',
+      retry_of TEXT REFERENCES gateway_runs(id) ON DELETE SET NULL,
+      cancel_requested_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_agent_sessions (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL UNIQUE REFERENCES gateway_runs(id) ON DELETE CASCADE,
+      runtime_id TEXT NOT NULL,
+      workspace_id TEXT NOT NULL REFERENCES gateway_workspaces(id) ON DELETE RESTRICT,
+      status TEXT NOT NULL CHECK(status IN ('queued','starting','running','waiting_for_input','stopping','completed','failed','cancelled','interrupted','orphaned')),
+      resume_id TEXT,
+      process_id INTEGER,
+      started_at TEXT,
+      last_seen_at TEXT NOT NULL,
+      completed_at TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_messages (
+      id TEXT PRIMARY KEY,
+      conversation_id TEXT NOT NULL REFERENCES gateway_conversations(id) ON DELETE CASCADE,
+      run_id TEXT REFERENCES gateway_runs(id) ON DELETE SET NULL,
+      sequence INTEGER NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('system','user','assistant','tool')),
+      content TEXT NOT NULL,
+      metadata TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      UNIQUE(conversation_id, sequence)
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_run_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL REFERENCES gateway_runs(id) ON DELETE CASCADE,
+      sequence INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      payload TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      UNIQUE(run_id, sequence)
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_inputs (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL REFERENCES gateway_agent_sessions(id) ON DELETE CASCADE,
+      request_id TEXT NOT NULL,
+      prompt TEXT NOT NULL,
+      sensitive INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','answered','delivered','cancelled')),
+      response TEXT,
+      created_at TEXT NOT NULL,
+      answered_at TEXT,
+      UNIQUE(session_id, request_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_tool_activity (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES gateway_runs(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('requested','running','completed','failed','cancelled')),
+      summary TEXT NOT NULL DEFAULT '',
+      started_at TEXT,
+      completed_at TEXT,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_usage (
+      run_id TEXT PRIMARY KEY REFERENCES gateway_runs(id) ON DELETE CASCADE,
+      input_tokens INTEGER NOT NULL DEFAULT 0,
+      cached_input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0,
+      total_tokens INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd REAL,
+      latency_ms INTEGER,
+      final INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
     CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
     CREATE INDEX IF NOT EXISTS gateway_providers_enabled_idx ON gateway_providers(enabled);
+    CREATE INDEX IF NOT EXISTS gateway_conversations_ticket_idx ON gateway_conversations(ticket_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS gateway_runs_conversation_idx ON gateway_runs(conversation_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS gateway_runs_status_idx ON gateway_runs(status, updated_at);
+    CREATE INDEX IF NOT EXISTS gateway_messages_conversation_idx ON gateway_messages(conversation_id, sequence);
+    CREATE INDEX IF NOT EXISTS gateway_run_events_run_idx ON gateway_run_events(run_id, sequence);
+    CREATE INDEX IF NOT EXISTS gateway_sessions_status_idx ON gateway_agent_sessions(status, last_seen_at);
+    CREATE INDEX IF NOT EXISTS gateway_inputs_pending_idx ON gateway_inputs(session_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS gateway_tool_run_idx ON gateway_tool_activity(run_id, updated_at);
   `);
   ensureColumn(db, "tickets", "type", "TEXT NOT NULL DEFAULT 'group'");
   ensureColumn(db, "tickets", "parent_id", "INTEGER REFERENCES tickets(id) ON DELETE SET NULL");

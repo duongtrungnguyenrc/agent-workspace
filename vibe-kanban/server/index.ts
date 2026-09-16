@@ -9,6 +9,8 @@ import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
 import { createSecurity } from "./security/index.ts";
 import { createProviderRegistry } from "./gateway/providers/service.ts";
 import { createProviderRouter } from "./gateway/providers/router.ts";
+import { createGatewayPersistence } from "./gateway/persistence/service.ts";
+import { createGatewayPersistenceRouter } from "./gateway/persistence/router.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
   const db = deps.openDb();
@@ -56,7 +58,9 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
+  const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event));
   app.use("/api", createProviderRouter(providerRegistry));
+  app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
   app.use("/v1", security.protect);
@@ -88,7 +92,19 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     socket.data.gatewaySession = session;
     next();
   });
-  io.on("connection", (socket) => socket.emit("tickets:ready", { connected: true }));
+  io.on("connection", (socket) => {
+    socket.emit("tickets:ready", { connected: true });
+    socket.on("gateway:catch-up", (request: { runId?: string; after?: number }, acknowledge?: (events: unknown[]) => void) => {
+      try {
+        const events = request?.runId ? gatewayPersistence.events(request.runId, Number(request.after) || 0, 1000) : [];
+        if (acknowledge) acknowledge(events);
+        else socket.emit("gateway:catch-up", { runId: request?.runId, events });
+      } catch (error) {
+        socket.emit("gateway:error", { message: error instanceof Error ? error.message : String(error) });
+      }
+    });
+  });
+  gatewayPersistence.recover();
 
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
   const closeWatchers = watchWorkspaceFiles({

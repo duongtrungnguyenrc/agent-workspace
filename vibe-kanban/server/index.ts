@@ -15,6 +15,8 @@ import { createRuntimeManager } from "./gateway/runtimes/service.ts";
 import { createRuntimeRouter } from "./gateway/runtimes/router.ts";
 import { createRoutingService } from "./gateway/routing/service.ts";
 import { createRoutingRouter } from "./gateway/routing/router.ts";
+import { createProxyService } from "./gateway/proxy/service.ts";
+import { createProxyRouter } from "./gateway/proxy/router.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
   const db = deps.openDb();
@@ -65,13 +67,14 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event));
   const runtimeManager = createRuntimeManager(gatewayPersistence, { withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action) });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
+  const proxy = createProxyService(providerRegistry, routing, gatewayPersistence);
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager));
   app.use("/api", createRoutingRouter(routing));
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
-  app.use("/v1", security.protect);
+  app.use("/v1", security.protect, createProxyRouter(proxy));
   configureHttp(app, dist);
   app.use(handleHttpError);
   const server = createServer(app);

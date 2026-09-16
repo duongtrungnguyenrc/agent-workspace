@@ -69,6 +69,12 @@ export function createProviderRegistry(db: any, vault: any, options: { fetcher?:
       const invoke = (secret?: string) => action({ model: model.upstreamId, environment: { [baseKey]: provider.baseUrl, ...(secret ? { [secretKey]: secret } : {}) } });
       return provider.credentialId ? vault.withCredential(provider.credentialId, invoke) : invoke();
     },
+    async withProxyConfig(name: string, action: (config: any) => Promise<any> | any) {
+      const direct = repository.model(name); const route = direct ? null : repository.route(name); const model = direct || (route ? requireModel(route.modelId) : null);
+      if (!model) throw new Error("model or route alias not found"); const provider=requireProvider(model.providerId); if(!model.enabled||!provider.enabled||(route&&!route.enabled))throw new Error("selected model or provider is disabled");
+      const invoke=(secret?:string)=>action({protocol:provider.protocol,baseUrl:provider.baseUrl,secret,upstreamId:model.upstreamId,timeoutMs:provider.timeoutMs,model,provider:publicProvider(provider)});
+      return provider.credentialId?vault.withCredential(provider.credentialId,invoke):invoke();
+    },
     async health(id: string) {
       const provider = requireProvider(id);
       const run = (secret: string | null) => probeProvider(provider, secret, options.fetcher);

@@ -1,0 +1,175 @@
+import type { TicketStatus } from "./kanban";
+
+export type SkillRole = "core" | "plugin";
+export type SkillAgent = "claude" | "codex";
+
+export interface SkillFile {
+  path: string;
+  size: number;
+  updated_at: string;
+}
+
+export interface SkillSummary {
+  name: string;
+  path: string;
+  title: string;
+  description: string;
+  workflow: string | null;
+  metadata: Record<string, string>;
+  role: SkillRole;
+  files: SkillFile[];
+  links: Record<SkillAgent, boolean>;
+  updated_at: string;
+  hash: string;
+  warnings: string[];
+}
+
+export interface SkillCollection {
+  root: string;
+  targets: Record<SkillAgent, boolean>;
+  template: boolean;
+  fingerprint: string;
+  snapshot: Record<string, string>;
+  skills: SkillSummary[];
+}
+
+export interface SkillDocument {
+  path: string;
+  content: string;
+}
+
+export interface SkillDetail extends SkillSummary {
+  content: string;
+  documents: SkillDocument[];
+  targets: Record<SkillAgent, boolean>;
+}
+
+export type StageGate = "none" | "approval" | "local_review" | "ask_user";
+export type NodeType = "stage" | "branch" | "workflow";
+
+export interface NodePosition {
+  x: number;
+  y: number;
+}
+
+export interface WorkflowBranch {
+  label: string;
+  next: string;
+}
+
+export interface WorkflowNodeInput {
+  key: string;
+  title: string;
+  type: NodeType;
+  gate: StageGate;
+  next: string | null;
+  branches: WorkflowBranch[];
+  /** Skills the agent must use in this stage. */
+  skills: string[];
+  /** For a `workflow` node: the workflow this stage runs. `next` decides whether control returns here. */
+  workflow: string | null;
+  instructions: string;
+  position: NodePosition | null;
+}
+
+export interface WorkflowNode extends WorkflowNodeInput {
+  order: number;
+  reachable: boolean;
+}
+
+export interface WorkflowSettings {
+  base_branch: string;
+  implementation_scope: string;
+}
+
+export interface WorkflowInput {
+  name: string;
+  title: string;
+  description: string;
+  intro: string;
+  default: boolean;
+  settings: WorkflowSettings;
+  start: string;
+  nodes: WorkflowNodeInput[];
+}
+
+export interface WorkspaceRevision {
+  id: number;
+  kind: "workflow" | "skill";
+  name: string;
+  change: string;
+  actor?: "user" | "file";
+  summary: string;
+  created_at: string;
+}
+
+export interface WorkflowDrift {
+  ticket_id: number;
+  title: string;
+  status: TicketStatus;
+  workflow_name: string | null;
+  workflow_version: string | null;
+  revisions: WorkspaceRevision[];
+}
+
+export interface Workflow extends WorkflowInput {
+  source: "default" | "file";
+  path: string;
+  updated_at: string | null;
+  version: string;
+  nodes: WorkflowNode[];
+  gates: { approval: boolean; local_review: boolean };
+  /** The union of this workflow's gates and those of the workflows it hands off to. */
+  effective_gates: { approval: boolean; local_review: boolean };
+  calls: string[];
+  warnings: string[];
+  gate_options: StageGate[];
+  end_key: string;
+  rendered: string;
+}
+
+export interface WorkflowCollection {
+  root: string;
+  source: "default" | "file";
+  default_workflow: string;
+  workflows: Workflow[];
+  drift: WorkflowDrift[];
+}
+
+export interface AgentReloadReminder {
+  acknowledged_revision: number;
+  latest_revision: number;
+  needs_restart: boolean;
+  skills: string[];
+  workflows: string[];
+  revisions: WorkspaceRevision[];
+}
+
+export interface WorkspaceStatus {
+  reminder: AgentReloadReminder;
+  drift: WorkflowDrift[];
+}
+
+export type InstructionName = "agents" | "projects";
+
+export interface InstructionDocument {
+  name: InstructionName;
+  title: string;
+  description: string;
+  path: "AGENTS.md" | "PROJECTS.md";
+  exists: boolean;
+  content: string;
+  hash: string;
+  updated_at: string | null;
+}
+
+export interface InstructionCollection {
+  root: string;
+  instructions: InstructionDocument[];
+}
+
+export interface WorkspaceChangeEvent {
+  kind: "skills" | "workflow" | "instructions";
+  source: "api" | "fs";
+  at: string;
+}

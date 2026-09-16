@@ -196,7 +196,7 @@ Use top-level Markdown checklist items (`- [ ]` at column 0) as ordered, monitor
 - tests to add or modify
 - important risks or constraints
 
-Group the execution plan by the child projects that actually exist under `source/**`, such as backend, frontend, mobile, or other project-specific areas. Do not invent groups that are not present in the repository.
+Group the execution plan by the child projects that actually exist inside the workflow's implementation scope, such as backend, frontend, mobile, or other project-specific areas. Do not invent groups that are not present in the repository.
 
 ## Git Trace
 
@@ -259,7 +259,9 @@ ticket.pipeline_updated
 ticket.action_logged
 ticket.user_commented
 ticket.questions_opened
+ticket.question_answered
 ticket.review_requested
+ticket.workspace_reloaded
 ticket.closed
 ```
 
@@ -313,6 +315,7 @@ vibe-kanban activity --limit 50 --before <event-id> --json
 vibe-kanban approve <ticket-id> --description <text> --quiet
 vibe-kanban comment <ticket-id> --comment <text> --actor user --quiet
 vibe-kanban questions <ticket-id> --category <requirement|design|technical|operations> --questions <text> --description <text> --dry-run --quiet
+vibe-kanban questions <ticket-id> --category <category> --question <number|exact-text> --answer <text> --actor <name> --quiet
 vibe-kanban questions <ticket-id> --clear --category <category> --quiet
 vibe-kanban start <ticket-id> --description <text> --quiet
 vibe-kanban progress <ticket-id> --percent <0-100> --note <text> --description <text> --quiet
@@ -325,6 +328,10 @@ vibe-kanban pr <ticket-id> --pr-url <url> --pr-status <status> --description <te
 vibe-kanban pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url> --description <text> --quiet
 vibe-kanban action-log <ticket-id> --action-type <type> --status <status> --url <url> --description <text> --quiet
 vibe-kanban events <ticket-id>
+vibe-kanban skills --json
+vibe-kanban workflows [--json]
+vibe-kanban workflow [<name>] [--skill <skill-name>] [--json] [--set @workflow.json]
+vibe-kanban reload <ticket-id>
 ```
 
 Support JSON output for agent-facing reads:
@@ -342,9 +349,9 @@ JSON should include enough ticket, specification, plan, approval, status, Git, a
 
 The `approve` and `start` commands must apply only to `task` tickets. The `start` command must enforce the approval gate: if the current execution plan is not approved, fail with a clear message and leave the ticket unchanged.
 
-Task tickets also carry a local review gate. `local_review` moves `pending -> requested` when the agent records what to review (`local_review_note` keeps the description), then `confirmed` or `changes_requested` by the user (UI action or CLI with `--actor user`). `add-commit` and `pr` must fail for task tickets unless `local_review` is `confirmed` or `skipped`; `--skip-local-review <reason>` sets `skipped` and records `ticket.local_review_skipped` so an explicit user instruction stays auditable. A specification or execution plan change resets the state to `pending`. Each transition records `ticket.local_review_<state>`.
+Task tickets also carry a local review gate. `local_review` moves `pending -> requested` when the agent records what to review (`local_review_note` keeps the description), then `confirmed` or `changes_requested` by the user (UI action or CLI with `--actor user`). `add-commit` and `pr` must fail for task tickets unless `local_review` is `confirmed` or `skipped`; `--skip-local-review <reason>` sets `skipped` and records `ticket.local_review_skipped` so an explicit user instruction stays auditable. A specification or execution-plan change re-arms the gate: `local_review` returns to `pending` so the work that follows gets its own review, even when the task already has commits. Only a `closed` or `cancelled` ticket is left alone. Each transition records `ticket.local_review_<state>`.
 
-The `comment` command appends a timestamped user comment and should not change approval state by itself. The `questions` command stores open questions as classified sections (`## <Category> — for <audience>`), replacing only the section for the given `--category`, and moves the ticket to `hold`. Categories and their content rules: `requirement` (BA / Product Owner) and `design` (Designer / UX) must not contain code evidence (file paths, identifiers, method calls, stack traces, SQL, endpoints, implementation terms); `technical` (Tech Lead / Developers) should cite evidence and gets a warning when it does not; `operations` (DevOps / Admin / PM) may reference systems. Every category rejects secret values. `--dry-run` validates without writing; `--clear [--category]` removes answered sections and records `ticket.questions_cleared`. The `ticket.questions_opened` payload carries `category`, `audience`, `count`, and lint `warnings` so notifications and plugins can route each section to the right people. Agents should use any available human-notification skill or tool after writing open questions; if none exists, the current conversation is the fallback notification channel.
+The `comment` command appends a timestamped user comment and should not change approval state by itself. The `questions` command stores open questions as classified sections (`## <Category> — for <audience>`), replacing only the section for the given `--category`, and moves the ticket to `hold`. Categories and their content rules: `requirement` (BA / Product Owner) and `design` (Designer / UX) must not contain code evidence (file paths, identifiers, method calls, stack traces, SQL, endpoints, implementation terms); `technical` (Tech Lead / Developers) should cite evidence and gets a warning when it does not; `operations` (DevOps / Admin / PM) may reference systems. Every category rejects secret values. `--dry-run` validates without writing. `--question <number|exact text> --answer <text|@file>` inserts an attributed answer directly below the matching top-level list question and records `ticket.question_answered`, including the number of unanswered questions left. `--clear [--category]` removes a question-and-answer section and records `ticket.questions_cleared`; it is no longer the normal answer path. The `ticket.questions_opened` payload carries `category`, `audience`, `count`, and lint `warnings` so notifications and plugins can route each section to the right people. Agents should use any available human-notification skill or tool after writing open questions; if none exists, the current conversation is the fallback notification channel.
 
 Status-changing commands should accept `--description <text|@file>` so agents can explain why a ticket moved. `progress-log` records implementation activity, optionally updates a derived checklist step, records `ticket.progress_logged`, and produces no CLI output by default unless `--json` is requested. When `--step-status` is given without `--percent`, `progress_percent` is recomputed as completed steps over total steps.
 
@@ -361,6 +368,7 @@ The UI should provide:
 - confirmed ticket deletion from the detail page, with cascade when children exist
 - drag-and-drop between any status columns, with server-side target-status validation
 - ticket detail view
+- workspace instruction editor for root `AGENTS.md` and `PROJECTS.md`, with Markdown preview, missing-file creation, and stale-write protection
 - folder-tree hierarchy List tab for scanning `group -> feature[] -> task[]` as nested tickets using the same filters as the Kanban board
 - horizontal draggable Graph tab for visualizing `group -> feature[] -> task[]` hierarchy with visible type-specific styling, contained viewport zoom, and enough zoom-out range for large trees
 - Markdown rendering
@@ -411,6 +419,161 @@ Expose a global activity endpoint and page from server-managed ticket events. Ag
 - Markdown fields (specification, execution plan, open questions, comments, action items, review notes, source snapshot) render through `react-markdown` with `remark-gfm` (tables, task lists, strikethrough, autolinks) and `remark-breaks` (single newlines become line breaks, matching how agents write). Element styling lives in `ui/src/lib/markdown.tsx` as a `components` map over theme tokens; raw HTML is never rendered.
 - Notifications use `sonner`; create and edit forms open in `Sheet` side panels; destructive confirmation uses `AlertDialog`; ticket detail groups content in `Tabs` (Overview, Plan, Delivery, Activity).
 
+## Workspace: Instructions, Skills, And Workflows
+
+Vibe Kanban also manages the workspace-level files an agent follows: root instructions, installed skills, and task workflows. They stay as versioned files in the workspace; the tool reads them on demand and never copies their content into SQLite.
+
+### Instructions
+
+The Instructions page edits only the two allowlisted root files that control agent behavior: `AGENTS.md` and `PROJECTS.md`. `PROJECTS.md` may be absent and is created on first save. Each response includes a content hash; saves send that hash back and fail when the file changed after it was loaded, so edits from another agent or editor are not overwritten silently. Root file watching emits `workspace:changed` with `kind=instructions` so an open page can refresh or mark a dirty editor stale.
+
+```text
+GET  /api/instructions                    -> { root, instructions[] }
+POST /api/instructions/:agents|projects  { content, expected_hash } -> saved document
+```
+
+### Skills
+
+A skill is a directory under `.agents/skills/<name>/` with a `SKILL.md` whose frontmatter `name` and `description` are the whole contract (see `AGENTS.md`). The server exposes:
+
+```text
+GET  /api/skills                       -> { root, targets, template, fingerprint, snapshot, skills[] }
+POST /api/skills                       { name, description, title? }   create from .agents/templates/plugin-skill
+GET  /api/skills/:name                 -> skill + content + documents[] (text files <= 256 KB) + targets
+POST /api/skills/:name/save            { path, content }              write one text file inside the skill directory
+POST /api/skills/:name/delete-file     { path }                       remove a file (never SKILL.md)
+POST /api/skills/:name/link            { claude?: bool, codex?: bool } create or remove the .claude/skills and .codex/skills symlinks
+POST /api/skills/:name/delete          { force? }                     remove the directory and its links; core skills need force
+```
+
+Each skill carries a `role` (`core` for the skills `AGENTS.md` routes to, `plugin` otherwise), `links` per agent, `warnings` when the frontmatter is missing or its `name` differs from the directory, and a content `hash` over every file. File paths are validated against traversal and limited to text extensions. `pnpm -s vk skills [--json]` prints the same list.
+
+### Workflows
+
+A workflow is a Markdown document under `.agents/workflows/**/*.md`, so an agent can read it without any tooling and a team versions it with the repository. `.agents/workflows/` may hold as many as the project needs; a skill points at the one it runs through its own `workflow` frontmatter key, and the workspace default is the workflow whose frontmatter says `default: true`.
+
+`base_branch` and `implementation_scope` are optional: a workflow that never touches Git leaves them out, and the document does not mention them. The document is the source of truth and round-trips losslessly through the editor:
+
+```md
+---
+name: implementation
+description: Default workflow for turning an approved task into a reviewed pull request.
+default: true
+base_branch: develop
+implementation_scope: source/**
+start: intake
+layout:
+  intake: 40,0
+---
+
+# Implementation
+
+> Start at `intake` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
+
+## Read the ticket and its source context
+
+> key: `intake` · gate: `none` · next: `explore`
+
+Instructions the agent must follow in this stage.
+
+## Blocked on a decision only a human can make?
+
+> key: `blocked` · type: `branch`
+> - **Yes: scope, UX, data contract, or risk is unresolved** → `clarify`
+> - **No** → `branch`
+```
+
+Rules for the format:
+
+- One `## Heading` per node. The blockquote directly under the heading carries the structure; everything after it is the stage's instructions.
+- Inline `key: value` pairs in the blockquote are read from backticks: `key`, `gate`, `type`, `next`, and `skills` (comma separated). Branch conditions are blockquote list items `- **label** → \`target\``.
+- Generated lines (the "how to read this" sentence, the gate explanation) live inside blockquotes precisely so the parser ignores them and re-saving never duplicates them.
+- `layout` in frontmatter holds canvas positions as `key: x,y`. Positions are presentation only and never affect the workflow version.
+- `next: \`end\`` (or no `next`) ends the task. The `version` is a short hash over settings, start, and nodes, so a `git pull` changes it the same way a UI save does.
+
+A node is a `stage` (gate, one `next`, instructions), a `branch` (two or more labelled conditions, each with a target), or a `workflow` (runs another document):
+
+```md
+## Blocking questions
+
+> key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
+
+## Hand off to implementation
+
+> key: `handoff` · type: `workflow` · workflow: `implementation` · next: `end`
+```
+
+A `workflow` node's `next` decides the shape of the call. A stage key means call and return: run that workflow with this ticket, then continue here, which is how `implementation` reaches `clarification` and comes back to `plan`. `end` means a tail handoff: the other workflow takes the ticket and this one is finished, which is how a planning flow can end by giving the ticket to an implementation flow. The explanation line under the metadata is generated from `workflow` and `next`, so it never drifts. A workflow node carries no gate, because the gates that matter live in the document it calls; it may still carry instructions, which are the context to hand over. Saving refuses a node that names no workflow, names one that does not exist, or names the document it belongs to; a hand-edited file reports the same things as warnings. Each analyzed workflow exposes `calls`, the documents it reaches, and `effective_gates`, the union of its own gates and those of the workflows it calls. Enforcement reads the effective set, which is what lets a flow be split without losing a gate: a task on `task-planning` is still refused a commit by the local review gate that now lives in `task-implementation`. Either kind may name the `skills` a stage hands off to. The shipped workflows leave it empty, because they pick a plugin by description at the decision point rather than hardcoding one; it exists for a project that has decided, for example a `channel` stage that always posts through that team's `teams-notify`. A stage naming a skill that is not installed is reported as a warning, never an error. Cycles are allowed and useful: `clarify` loops back to `plan`, and a local review that requests changes loops back to `implement`. Reachability from `start` decides what actually runs, so a node left off the path is inert without being deleted.
+
+```text
+GET  /api/workflows                  -> { root, source, default_workflow, workflows[], drift[] }
+POST /api/workflows                  { name, title?, description?, copy_from? }   create by copying an existing one
+GET  /api/workflows/:name            -> one workflow with its nodes, gates, warnings, and rendered document
+POST /api/workflows/:name            { settings, start, nodes, ... }               validate and write the Markdown file
+POST /api/workflows/:name/default    make it the workspace default
+POST /api/workflows/:name/delete     remove the file (refused for the last workflow)
+```
+
+A task is stamped with the default workflow when it is created, so `get <ticket-id>` can answer with the workflow it follows, the stage it currently sits at, and that stage's instructions. That is how the flow reaches an agent that would otherwise plan straight from the ticket: the guidance arrives in the call every flow already makes first. The stage is claimed only where ticket state makes it unambiguous, namely an unapproved plan and an unconfirmed local review; a ticket that names no workflow says so instead of guessing. Writing an execution plan on a task also lints it against the plan stage, warning on stderr when there is no top-level checklist item or no specification.
+
+`pnpm -s vk workflows` lists them; `pnpm -s vk workflow [name]` prints the document an agent follows, `--skill <name>` resolves the workflow through that skill, `--json` returns the structure, and `--set <json|@file>` writes one. A pre-existing `.agents/workflow.json` from the JSON-based version is migrated to `.agents/workflows/implementation.md` on first use.
+
+Gates are enforced per workflow, not globally: `start` checks plan approval only when a reachable stage of the ticket's workflow carries `gate: approval`, and `add-commit`/`pr` check the local review only when one carries `gate: local_review`. `ask_user` is an instruction, not an enforced gate. `start --workflow <name>` picks the workflow for a task; otherwise the ticket's own workflow, then the workspace default, applies.
+
+### Where Workflows Come From
+
+The ordered steps used to live inside skill files. They now live in `.agents/workflows/`, and each skill is a few lines naming the workflow it runs:
+
+| Workflow | Skill | What it covers |
+| --- | --- | --- |
+| `task-planning` | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-implementation` | (handed off to) | Branch, implement, verify, local review, commit, PR, close |
+| `documentation` | `documenter` | Product notes to a `group` with its `feature` children |
+| `codebase-bootstrap` | `doc-collector` | CodeGraph scan to an inferred `group -> feature[]` tree |
+| `clarification` | `clarifier` | Reasoning, audience classification, recording, channel delivery, storing answers |
+| `design-extraction` | `design-collector` | Reading existing UI sources into `DESIGN.md` |
+| `github-issue-source` | `github-source` | Reading a GitHub issue onto a work ticket and posting questions back |
+
+The split to keep when editing any of it:
+
+- **Skill**: the name and description the runtime surfaces, plus the workflow it runs. Nothing procedural, so it cannot drift from the behavior.
+- **Workflow document**: the stages, gates, branches, and the instructions for each stage. Invariants that hold across every stage of that one flow go in its intro.
+- **Reference** (`.agents/skills/<skill>/references/`): lookup material too long for a stage, kept next to the skill that owns it so the UI can edit it like any other skill file. A workflow links to it, including across skills when two flows share one, as `codebase-bootstrap` does with the documenter's templates.
+- **AGENTS.md**: routing and workspace-wide invariants.
+
+A skill counts as part of the flow, and is protected from deletion, when it runs a workflow that exists, a stage names it in `skills`, or a workflow document links into it. That last rule is what makes `vibe-kanban` part of the flow: it has no workflow because it is a contract rather than a procedure, and the stages link to it for the ticket model.
+
+### Reload
+
+Agents do not watch files, and most file changes must not disturb work in flight. Only changes the user makes **in the Vibe Kanban UI** count as a reason to reload:
+
+- Every workflow or skill mutation that arrives through the API inserts a `workspace_revisions` row (`kind`, `name`, `change`, `actor`, `summary`). Edits from git, an editor, or the agent itself write the same files without inserting a row, so they never interrupt a running task.
+- `start` stamps the task with `workflow_name`, `workflow_version`, and the latest revision id.
+- Every ticket-scoped mutation compares that stamp with the revision table and prints a stderr warning while the task is behind: `the user changed the workspace since VK-12 started: workflow implementation (updated); skill github-source (updated). Run pnpm -s vk reload 12 ...`. Stdout stays clean for `--json`.
+- `pnpm -s vk reload <task-id>` lists what changed with each file path, prints the current workflow document, re-stamps the task, and records `ticket.workspace_reloaded`. `POST /api/tickets/:id/reload` does the same from the UI.
+- Linking a skill to an agent folder is deliberately not a revision: it changes who can see the skill, not what it says.
+- The server watches `.agents/` (`fs.watch`, recursive, 300 ms debounce) and emits `workspace:changed { kind, source }` so the Skills and Workflow pages refresh and show a toast for changes made outside the UI. API writes suppress the watcher for 1.5 s so a change is announced once.
+- `GET /api/workflows` lists `drift`: in-progress, on-hold, or in-review tasks that have not seen the user's revisions.
+
+### Agent Session Reminder
+
+Reloading a *task* is not the same as reloading an *agent session*. A session lists the installed skills when it starts, so a skill that was added, removed, or renamed is invisible to a session already running, no matter who changed it. That case needs a human action the CLI cannot perform, so the UI asks for it:
+
+- The watcher records file-side changes as revisions with `actor = 'file'` (classified `created`, `updated`, or `deleted` by comparing against the roster the server holds), next to the `actor = 'user'` rows the API writes. Task drift reads only the `user` rows, so this never changes what interrupts a running task.
+- `GET /api/workspace` returns `{ reminder, drift }`. The reminder lists the revisions newer than the acknowledged one, the skill and workflow names involved, and `needs_restart`, which is true only when a skill was created or deleted. `POST /api/workspace/ack` stores the latest revision id in `workspace_settings` so the banner stays dismissed across page loads.
+- A banner at the top of every page says what changed and what to do: restart the agent session when a skill appeared or disappeared, otherwise carry on because edited skill content is read the next time an agent uses that skill and workflows are read per command. It always shows the `vk reload <task-id>` line for tasks already in flight.
+- A UI write also lands on disk, so the watcher would report it twice. Suppression is per item and consumed by one burst of file events, which keeps an unrelated change made in the same moment visible.
+
+### UI
+
+- Instructions page (`/instructions`): cards for `AGENTS.md` and `PROJECTS.md`, side-by-side source editing and Markdown preview on desktop, stacked layout on mobile, missing `PROJECTS.md` creation, unsaved indicators, and stale-on-disk protection.
+- Skills page (`/skills`): cards grouped by role, filter, per-agent link switches, the workflow each skill runs, warnings, and a New skill sheet.
+- Skill detail (`/skills/<name>`): file list with add/delete, Preview (frontmatter as properties, GFM body) and Source (editor with save/revert, stale-on-disk banner), link switches, a Workflow selector that writes the `workflow` frontmatter, and confirmed delete (disabled for core skills).
+- Workflows page (`/workflows`, `/workflows/<name>`): workflow picker, version and gate badges, drift panel, make-default and delete, and three tabs.
+  - **Graph** is a node canvas in the spirit of n8n: pan, wheel zoom, drag cards to position them, drag from a card's bottom port onto another card to connect, click a connection to select and remove it, Add stage / Add branch / Add workflow / Tidy up, and an inspector beside the canvas for the selected node (title, key with reference-safe rename, gate, next or branch conditions, the skills it uses, Markdown instructions with a Write/Preview toggle, set as start, delete). Cards show the gate, the skill badges, and whether the stage carries instructions. Branch nodes show one port per condition with the condition as the edge label. Positions are saved to the document's `layout`.
+  - **Stages** is the same workflow as an ordered list for keyboard editing: settings, then one card per node in flow order with title, key, gate, next, branch rows, a skill picker, and the instructions editor.
+  - **Document** renders the saved Markdown file, which is exactly what `vk workflow` prints.
+
 ## Validation
 
 When building the tool, verify the meaningful invariants:
@@ -419,11 +582,12 @@ When building the tool, verify the meaningful invariants:
 - implementation cannot start before plan approval
 - changing the plan after approval invalidates approval
 - pending approval accepts user comments without approving the task
-- open questions move the ticket to hold and remain visible on detail pages
+- open questions move the ticket to hold, inline answers remain attached to their questions, and both remain visible on detail pages
 - supported status moves work in both directions
 - unsupported status values fail clearly
 - JSON output contains enough state for agent continuation
 - the UI refreshes ticket changes through Socket.IO notifications
+- instruction APIs expose only `AGENTS.md` and `PROJECTS.md`, create a missing `PROJECTS.md`, and reject stale saves
 - Git commit records can be associated with a ticket
 - seeded sample tickets cover multiple ticket types and statuses
 - task progress can be updated by agent command and reflected in the UI progress bars
@@ -432,3 +596,9 @@ When building the tool, verify the meaningful invariants:
 - deleting a ticket with children fails without cascade, succeeds with cascade, and keeps `ticket.deleted` events in the activity log
 - the activity endpoint paginates by cursor without gaps or duplicates
 - CLI mutations reach connected browsers as full event notifications without duplicate emissions
+- a workflow document survives save -> read -> save with an unchanged version, and generated gate lines are never duplicated
+- a branch node round-trips its conditions and targets, and canvas positions land in `layout` without changing the version
+- `start` stamps the workflow; a later UI edit makes the next ticket command warn, an editor or git edit of the same file does not, and `reload` clears the warning
+- removing the `approval` or `local_review` gate from a workflow lifts the matching CLI check for tasks that run it, while tasks on another workflow stay gated
+- skill file writes reject paths outside the skill directory and non-text extensions; `SKILL.md` keeps a `name` and `description`
+- a skill pointing at a deleted workflow is reported as a warning rather than breaking the skill

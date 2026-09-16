@@ -42,3 +42,13 @@ Tie claims to observed sources without turning `DESIGN.md` into a source audit. 
 When source values disagree, document the dominant pattern and call out the exception. Do not silently normalize meaningful conflicts.
 
 When a value is approximated from screenshots or assets, say so near the relevant section.
+
+## Collection Guidance
+
+- Preserve stable token names that are already consumed by code or other tools.
+- Consolidate repeated one-off values into tokens only when the existing UI clearly treats them as a pattern.
+- Include component entries for primitives and repeated surfaces that future implementation will reuse, such as app shell rows, buttons, cards, inputs, modals, tables, badges, toasts, empty states, and feature-specific shells.
+- Keep examples (`ex-*`) illustrative and tied to real primitives. Do not let examples become fake product requirements.
+- Document interaction states only when source evidence exists, such as active, pressed, focus, selected, disabled, loading, or error.
+- Record source coverage in the Markdown body: name the files, routes, screenshots, or assets analyzed so future agents understand the evidence base.
+- Match the repository's existing format when it differs from this reference, and preserve its schema unless the user asks to replace it.

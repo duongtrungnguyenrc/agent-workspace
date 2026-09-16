@@ -1,7 +1,21 @@
 #!/usr/bin/env node
-import { existsSync, readFileSync, mkdirSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  unlinkSync,
+  watch,
+  writeFileSync,
+} from "node:fs";
+import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { dirname, extname, join, resolve } from "node:path";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
@@ -11,7 +25,6 @@ const STATUSES = ["open", "in_progress", "in_review", "closed", "hold", "cancell
 const TICKET_TYPES = ["group", "feature", "task"];
 const KINDS = ["feature", "bugfix", "refactor", "chore", "docs", "test"];
 const STEP_STATUSES = ["pending", "in_progress", "completed", "blocked"];
-const LOCAL_REVIEW_STATES = ["pending", "requested", "changes_requested", "confirmed", "skipped"];
 // Open questions are classified so they can be routed to the right people. Each category has an audience and content rules
 // that the `questions` command enforces: product-facing categories must not carry code evidence, technical ones should.
 const QUESTION_CATEGORIES = {
@@ -32,6 +45,163 @@ const KIND_SIGNALS = {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const skillRoot = resolve(__dirname, "..");
 const defaultDbPath = resolve(process.cwd(), ".vibe-kanban", "vibe-kanban.sqlite");
+
+// Workspace-level configuration the agent follows. Skills are directories under .agents/skills whose SKILL.md
+// frontmatter (`name`, `description`) is the whole contract; task workflows are Markdown documents under
+// .agents/workflows/**/*.md that an agent can read directly, and a skill points at one through its `workflow` frontmatter.
+const workspaceRoot = resolve(process.env.VIBE_KANBAN_WORKSPACE || process.cwd());
+const agentsDir = join(workspaceRoot, ".agents");
+const skillsDir = join(agentsDir, "skills");
+const skillTemplateDir = join(agentsDir, "templates", "plugin-skill");
+const workflowsDir = join(agentsDir, "workflows");
+const legacyWorkflowPath = join(agentsDir, "workflow.json");
+const SKILL_LINK_TARGETS = {
+  claude: join(workspaceRoot, ".claude", "skills"),
+  codex: join(workspaceRoot, ".codex", "skills"),
+};
+const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const SKILL_TEXT_EXTENSIONS = new Set([".md", ".markdown", ".yaml", ".yml", ".json", ".txt", ".sh", ".mjs", ".cjs", ".js", ".ts"]);
+const SKILL_FILE_LIMIT = 256 * 1024;
+const INSTRUCTION_FILE_LIMIT = 1024 * 1024;
+const INSTRUCTION_FILES = {
+  agents: { file: "AGENTS.md", title: "Agent instructions", description: "Workspace-wide rules that every coding agent must follow." },
+  projects: { file: "PROJECTS.md", title: "Project instructions", description: "Project-specific commands, boundaries, and repository guidance." },
+};
+const STAGE_GATES = ["none", "approval", "local_review", "ask_user"];
+const END_KEY = "end";
+const DEFAULT_WORKFLOW_NAME = "implementation";
+const WORKFLOW_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const WORKFLOW_SETTING_KEYS = ["base_branch", "implementation_scope"];
+const GENERATED_INTRO = (start) =>
+  `Start at \`${start}\` and follow each stage's \`next\`. A branch chooses the next stage from its conditions; \`${END_KEY}\` finishes the task.`;
+const handoffText = (node) =>
+  node.next && node.next !== END_KEY
+    ? `Run the \`${node.workflow}\` workflow (\`pnpm -s vk workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
+    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm -s vk workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
+const GATE_TEXT = {
+  approval: "Gate: stop until the user approves the execution plan; `start` refuses an unapproved task.",
+  local_review: "Gate: request the local review and stop until the user confirms; `add-commit` and `pr` refuse the task otherwise.",
+  ask_user: "Gate: stop and ask the user before continuing past this stage.",
+};
+// The workflow that applies while .agents/workflows/ has no file. Saving from the UI writes it out as Markdown.
+const BUILTIN_WORKFLOW = {
+  name: DEFAULT_WORKFLOW_NAME,
+  title: "Implementation",
+  description: "Default workflow for turning an approved Vibe Kanban task into a reviewed pull request.",
+  default: true,
+  settings: { base_branch: "develop", implementation_scope: "source/**" },
+  start: "intake",
+  nodes: [
+    {
+      key: "intake",
+      title: "Read the ticket and its source context",
+      type: "stage",
+      gate: "none",
+      next: "explore",
+      instructions: "Read the task with `get <id> --json`, its parent feature and group, and any external source ticket through the fitting plugin. Store source snapshots and evidence on the work ticket.",
+    },
+    {
+      key: "explore",
+      title: "Explore the codebase",
+      type: "stage",
+      gate: "none",
+      next: "plan",
+      instructions: "Recall project memory when a memory plugin exists, then explore the affected scope with CodeGraph first and targeted reads second. Use `smart-search` to find related tickets and likely parents.",
+    },
+    {
+      key: "plan",
+      title: "Specification and execution plan",
+      type: "stage",
+      gate: "approval",
+      next: "blocked",
+      instructions: "Rewrite the requirement into the specification and write the execution plan as top-level Markdown checklist steps grouped by the real projects inside the implementation scope. Stop for user approval.",
+    },
+    {
+      key: "blocked",
+      title: "Blocked on a decision only a human can make?",
+      type: "branch",
+      branches: [
+        { label: "Yes: intent, scope, UX, data contract, integration, or risk is unresolved", next: "clarify" },
+        { label: "No", next: "branch" },
+      ],
+    },
+    {
+      key: "clarify",
+      title: "Blocking questions",
+      type: "stage",
+      gate: "ask_user",
+      next: "plan",
+      instructions: "Run the `clarification` workflow with this ticket id and the situation: classified questions go on the ticket, the ticket moves to `hold`, and nothing is coded until they are answered. Update the specification or plan with the answers, which sends the plan back for approval.",
+    },
+    {
+      key: "branch",
+      title: "Create the working branch",
+      type: "stage",
+      gate: "none",
+      next: "implement",
+      instructions: "Check out a conventional branch from the base branch (`<prefix>/vk-<id>-<short-title>`), record `--branch` and `--base-commit` on the ticket, and log the checkout step.",
+    },
+    {
+      key: "implement",
+      title: "Implement the approved plan",
+      type: "stage",
+      gate: "none",
+      next: "verify",
+      instructions: "Run `start`, then execute the checklist steps in order. Mark each step `in_progress` before starting it and `completed` after verifying it with `progress-log --step`.",
+    },
+    {
+      key: "verify",
+      title: "Focused verification",
+      type: "stage",
+      gate: "none",
+      next: "local_review",
+      instructions: "Run the project's checks for the changed scope (type check, lint, focused tests, build) and record the commands and results on the verification step.",
+    },
+    {
+      key: "local_review",
+      title: "Local user review",
+      type: "stage",
+      gate: "local_review",
+      next: "reviewed",
+      instructions: "Review the diff, then request the local review with the changed files, verification results, and how to try the change. Stop until the user answers.",
+    },
+    {
+      key: "reviewed",
+      title: "What did the local review say?",
+      type: "branch",
+      branches: [
+        { label: "Confirmed", next: "commit" },
+        { label: "Changes requested", next: "implement" },
+      ],
+    },
+    {
+      key: "commit",
+      title: "Commit",
+      type: "stage",
+      gate: "none",
+      next: "pr",
+      instructions: "Stage only the task's files, commit with a ticket-aware conventional message, and record every commit with `add-commit`.",
+    },
+    {
+      key: "pr",
+      title: "Pull request",
+      type: "stage",
+      gate: "none",
+      next: "close",
+      instructions: "Push the branch, open the PR with GitHub CLI, record the PR, pipeline, and external actions on the ticket, and move the task to `in_review`.",
+    },
+    {
+      key: "close",
+      title: "Close",
+      type: "stage",
+      gate: "none",
+      next: END_KEY,
+      instructions: "Close the task only when the PR is merged or the user explicitly accepts the implementation.",
+    },
+  ],
+};
+// Ticket-scoped CLI commands after which the agent is told when the workflow or a skill changed under it.
+const TICKET_MUTATIONS = new Set(["update", "comment", "questions", "progress", "progress-log", "hold", "local-review", "review", "close", "cancel", "move", "add-commit", "pr", "pipeline", "action-log"]);
 
 class VibeKanbanError extends Error {
   constructor(message, code = 2) {
@@ -56,8 +226,9 @@ Commands:
   approve <ticket-id> [--actor <name>] [--description <text|@file>] [--quiet]
   comment <ticket-id> --comment <text|@file> [--actor <name>] [--quiet]
   questions <ticket-id> --category <requirement|design|technical|operations> --questions <text|@file> [--description <text|@file>] [--dry-run] [--quiet]
+  questions <ticket-id> --category <category> --question <number|exact text> --answer <text|@file> [--actor <name>] [--description <text|@file>] [--quiet]
   questions <ticket-id> --clear [--category <category>] [--description <text|@file>] [--quiet]
-  start <ticket-id> [--description <text|@file>] [--quiet]
+  start <ticket-id> [--workflow <workflow-name>] [--description <text|@file>] [--quiet]
   progress <ticket-id> --percent <0-100> [--note <text|@file>] [--description <text|@file>] [--quiet]
   progress-log <ticket-id> --description <text|@file> [--step <name|number>] [--step-status <pending|in_progress|completed|blocked>] [--percent <0-100>] [--quiet]
   hold <ticket-id> [--description <text|@file>] [--quiet]
@@ -72,6 +243,10 @@ Commands:
   action-log <ticket-id> --description <text|@file> [--action-type <type>] [--status <status>] [--url <url>] [--quiet]
   events <ticket-id> [--json]
   activity [--json] [--limit <n>] [--before <event-id>]
+  skills [--json]
+  workflows [--json]
+  workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
+  reload <ticket-id> [--json] [--quiet]
   seed [--json]
   serve [--host 127.0.0.1] [--port 8765]
 
@@ -98,15 +273,24 @@ Options:
   --open-questions <text|@file>
   --comment <text|@file>
   --questions <text|@file>
+  --question <number|text>
+  --answer <text|@file>
   --progress-percent <0-100>
   --query <text>
   --limit <n>
   --before <event-id>
   --cascade
   --parent-for <group|feature|task>
+  --workflow <name>        (start: the workflow the task follows; workflow: the one to print)
+  --skill <name>           (workflow: resolve the workflow through that skill's frontmatter)
 
 Database:
   Defaults to .vibe-kanban/vibe-kanban.sqlite. Override with VIBE_KANBAN_DB.
+
+Workspace:
+  Skills are read from .agents/skills/*/SKILL.md and task workflows from .agents/workflows/**/*.md
+  (built-in default when none exist). A skill names the workflow it runs in its "workflow" frontmatter.
+  Override the workspace root with VIBE_KANBAN_WORKSPACE.
 `.trim();
   console.log(text);
   process.exit(exitCode);
@@ -121,7 +305,7 @@ function parseArgs(argv) {
       continue;
     }
     const key = token.slice(2).replaceAll("-", "_");
-    if (key === "json" || key === "help" || key === "quiet" || key === "cascade" || key === "dry_run" || key === "clear") {
+    if (["json", "help", "quiet", "cascade", "dry_run", "clear", "reset", "force"].includes(key)) {
       args[key] = true;
       continue;
     }
@@ -239,6 +423,22 @@ function openDb() {
       payload TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS workspace_revisions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      change TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT 'user',
+      summary TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS workspace_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `);
   ensureColumn(db, "tickets", "type", "TEXT NOT NULL DEFAULT 'group'");
   ensureColumn(db, "tickets", "parent_id", "INTEGER REFERENCES tickets(id) ON DELETE SET NULL");
@@ -255,6 +455,10 @@ function openDb() {
   ensureColumn(db, "tickets", "kind", "TEXT");
   ensureColumn(db, "tickets", "local_review", "TEXT NOT NULL DEFAULT 'pending'");
   ensureColumn(db, "tickets", "local_review_note", "TEXT NOT NULL DEFAULT ''");
+  // The workflow a started task follows, and the last workspace revision it has seen.
+  ensureColumn(db, "tickets", "workflow_name", "TEXT");
+  ensureColumn(db, "tickets", "workflow_version", "TEXT");
+  ensureColumn(db, "tickets", "workspace_revision", "INTEGER");
   ensureColumn(db, "ticket_commits", "url", "TEXT");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
@@ -415,6 +619,9 @@ function boolRow(row) {
     local_review: row.local_review || "pending",
     local_review_note: row.local_review_note || "",
     action_items: row.action_items || "",
+    workflow_name: row.workflow_name || null,
+    workflow_version: row.workflow_version || null,
+    workspace_revision: row.workspace_revision ?? null,
   };
 }
 
@@ -483,6 +690,81 @@ function backfillPlanSteps(db) {
     const count = Number(db.prepare("SELECT COUNT(*) AS count FROM ticket_plan_steps WHERE ticket_id = ?").get(ticket.id).count);
     if (!count && parsePlanSteps(ticket.execution_plan).length) syncPlanSteps(db, ticket.id, ticket.execution_plan);
   }
+}
+
+// The plan stage asks for a specification and a top-level checklist. `approve` enforces the checklist at the end of
+// planning; saying it here means the agent hears it while it is still writing, not after.
+function lintExecutionPlan(ticket, plan) {
+  const warnings = [];
+  if (!parsePlanSteps(plan).length) {
+    warnings.push("the execution plan has no top-level checklist item (`- [ ]` at column 0), so `approve` will reject it");
+  }
+  if (!String(ticket.specification || "").trim()) {
+    warnings.push("this task has no specification; the plan stage asks you to rewrite the requirement before planning against it");
+  }
+  return warnings;
+}
+
+function reportPlanLint(ticket, plan) {
+  if (ticket.type !== "task" || !String(plan || "").trim()) return;
+  const warnings = lintExecutionPlan(ticket, plan);
+  // Printed on stderr so `--json` and `--quiet` output stay clean while the agent still hears it.
+  if (warnings.length) console.error(`execution plan does not match the plan stage yet:\n- ${warnings.join("\n- ")}`);
+}
+
+// The workflow, and the stage the ticket is actually sitting at, delivered where every flow already looks: `get`.
+function gateStageInChain(name) {
+  const collection = listWorkflows();
+  return (gate) => {
+    for (const workflow of workflowChain(name, collection)) {
+      const stage = workflow.nodes.find((node) => node.reachable && node.gate === gate);
+      if (stage) return { stage, workflow };
+    }
+    return null;
+  };
+}
+
+function ticketGuidance(ticket) {
+  if (!ticket.workflow_name) {
+    return {
+      name: null,
+      version: null,
+      path: null,
+      read: "pnpm -s vk workflows",
+      reason: "this ticket does not name a workflow; pick the one that matches what the user asked for",
+      stage: null,
+    };
+  }
+  const workflow = workflowForTicket(ticket);
+  const stageWithGate = gateStageInChain(workflow.name);
+  let found = null;
+  let reason = "";
+  if (ticket.type === "task" && !["closed", "cancelled"].includes(ticket.status)) {
+    if (!ticket.user_reviewed) {
+      found = stageWithGate("approval") || { stage: workflow.nodes.find((node) => node.key === workflow.start) || null, workflow };
+      reason = String(ticket.execution_plan || "").trim()
+        ? "the execution plan is written but not approved"
+        : "this task has no execution plan yet";
+    } else if (!ticket.commits.length && !["confirmed", "skipped"].includes(ticket.local_review)) {
+      found = stageWithGate("local_review");
+      reason = "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
+    }
+  }
+  const stage = found?.stage || null;
+  const owner = found?.workflow || workflow;
+  return {
+    name: workflow.name,
+    version: workflow.version,
+    path: workflow.path,
+    read: `pnpm -s vk workflow ${stage ? owner.name : workflow.name}`,
+    reason,
+    stage: stage ? { key: stage.key, title: stage.title, gate: stage.gate, workflow: owner.name, instructions: stage.instructions } : null,
+  };
+}
+
+function ticketWithGuidance(db, id) {
+  const ticket = requireTicket(db, id);
+  return { ...ticket, workflow: ticketGuidance(ticket) };
 }
 
 function requireTicket(db, id) {
@@ -723,6 +1005,7 @@ function createTicket(db, args) {
   const executionPlan = readValue(args.execution_plan);
   const sourceSnapshot = readValue(args.source_snapshot);
   const sourceEvidence = normalizeSourceEvidence(args.source_evidence) || [];
+  const workflowName = args.workflow ? loadWorkflow(args.workflow).name : type === "task" ? listWorkflows().default_workflow : null;
   let kind = normalizeKind(args.kind);
   let kindSource = kind ? "explicit" : null;
   let kindDetection = null;
@@ -738,8 +1021,8 @@ function createTicket(db, args) {
       parent_id, title, raw_requirement, specification, execution_plan, source_type,
       source_id, source_url, source_snapshot, source_evidence, branch, base_commit, type, kind,
       head_commit, pr_url, pr_number, pr_status, pipeline_status, pipeline_url,
-      action_items, user_comments, open_questions, created_at, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      action_items, user_comments, open_questions, workflow_name, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
     parentId,
     args.title,
@@ -764,6 +1047,7 @@ function createTicket(db, args) {
     readValue(args.action_items),
     readValue(args.user_comments),
     readValue(args.open_questions),
+    workflowName,
     stamp,
     stamp,
   );
@@ -771,6 +1055,7 @@ function createTicket(db, args) {
   if (specification) revision(db, ticketId, "specification", specification);
   if (executionPlan) revision(db, ticketId, "execution_plan", executionPlan);
   if (executionPlan) syncPlanSteps(db, ticketId, executionPlan);
+  if (executionPlan) reportPlanLint({ type, specification }, executionPlan);
   recordEvent(db, ticketId, "ticket.created", {
     title: args.title,
     type,
@@ -836,7 +1121,9 @@ function updateTicket(db, id, args) {
   if (specChanged || planChanged) {
     fields.user_reviewed = 0;
     fields.approved_revision_id = null;
-    if (!ticket.commits.length && ticket.local_review !== "pending" && ticket.local_review !== "skipped") fields.local_review = "pending";
+    // Changing what the task is supposed to do means the next commit carries work nobody has reviewed, so the gate
+    // re-arms even after earlier commits. A finished ticket is only bookkeeping, so leave it alone.
+    if (!["closed", "cancelled"].includes(ticket.status) && ticket.local_review !== "pending") fields.local_review = "pending";
   }
   if (Object.keys(fields).length === 0) return ticket;
 
@@ -854,7 +1141,14 @@ function updateTicket(db, id, args) {
   if (planChanged) {
     revision(db, Number(id), "execution_plan", fields.execution_plan);
     syncPlanSteps(db, Number(id), fields.execution_plan);
+    // The step count moved, so a percent derived from the old checklist no longer means anything.
+    const counts = db.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed FROM ticket_plan_steps WHERE ticket_id = ?").get(Number(id));
+    if (Number(counts.total)) {
+      db.prepare("UPDATE tickets SET progress_percent = ? WHERE id = ?")
+        .run(Math.round((Number(counts.completed || 0) / Number(counts.total)) * 100), Number(id));
+    }
     recordEvent(db, Number(id), "ticket.plan_updated");
+    reportPlanLint({ type: nextType, specification: fields.specification ?? ticket.specification }, fields.execution_plan);
   }
   const metadataChanged = names.filter((name) => !["updated_at", "user_reviewed", "approved_revision_id", "specification", "execution_plan"].includes(name));
   if (metadataChanged.length) {
@@ -972,10 +1266,74 @@ function renderQuestionSections(sections, legacy = "") {
   return parts.join("\n\n");
 }
 
+function questionItems(section) {
+  const lines = String(section || "").split("\n");
+  const items = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = lines[index].match(/^([-*]|\d+[.)])\s+(.+?)\s*$/);
+    if (!match) continue;
+    const text = match[2].replace(/^\[[ xX]\]\s+/, "").trim();
+    const next = lines.slice(index + 1).findIndex((line) => /^([-*]|\d+[.)])\s+/.test(line));
+    const end = next === -1 ? lines.length : index + 1 + next;
+    const answered = lines.slice(index + 1, end).some((line) => /^\s+>\s+\*\*Answer(?: \([^)]*\))?:\*\*/i.test(line));
+    items.push({ index, end, text, answered });
+  }
+  return { lines, items };
+}
+
+function answerQuestion(db, ticket, parsed, category, args) {
+  if (!QUESTION_CATEGORIES[category]) fail(`unknown question category: ${category}. Expected one of: ${Object.keys(QUESTION_CATEGORIES).join(", ")}`);
+  const section = parsed.sections[category];
+  if (!section) fail(`ticket ${ticket.id} has no ${category} questions`);
+  const answer = readValue(args.answer).trim();
+  if (!answer) fail("answer requires --answer <text|@file>");
+  for (const [pattern, label] of SECRET_PATTERNS) {
+    if (pattern.test(answer)) fail(`answer contains a ${label}; never put secrets in a ticket answer`);
+  }
+
+  const selector = String(args.question || "").trim();
+  if (!selector) fail("answer requires --question <number|exact text>");
+  const { lines, items } = questionItems(section);
+  if (!items.length) fail(`the ${category} section has no top-level list questions; rewrite each question as its own list item before answering`);
+  const position = Number(selector);
+  const normalizedSelector = selector.replace(/^([-*]|\d+[.)])\s+/, "").replace(/^\[[ xX]\]\s+/, "").trim();
+  const matches = Number.isInteger(position) && position > 0
+    ? items[position - 1] ? [items[position - 1]] : []
+    : items.filter((item) => item.text === normalizedSelector);
+  if (!matches.length) fail(`question not found in ${category}: ${selector}. Use a 1-based question number or its exact text`);
+  if (matches.length > 1) fail(`more than one ${category} question matches "${selector}"; use its 1-based number`);
+  const item = matches[0];
+  if (item.answered) fail(`question ${items.indexOf(item) + 1} in ${category} already has an inline answer`);
+
+  const actor = String(args.actor || "user").replace(/[\r\n]+/g, " ").replace(/[()[\]*_`<>]/g, "").trim() || "user";
+  const answerLines = answer.split(/\r?\n/);
+  const inline = [
+    `  > **Answer (${actor}):**${answerLines[0] ? ` ${answerLines[0]}` : ""}`,
+    ...answerLines.slice(1).map((line) => `  > ${line}`),
+  ];
+  lines.splice(item.index + 1, 0, ...inline);
+  parsed.sections[category] = lines.join("\n").trim();
+  const rendered = renderQuestionSections(parsed.sections, parsed.legacy);
+  const remaining = questionItems(parsed.sections[category]).items.filter((question) => !question.answered).length;
+  db.prepare("UPDATE tickets SET open_questions = ?, updated_at = ? WHERE id = ?").run(rendered, now(), Number(ticket.id));
+  recordEvent(db, Number(ticket.id), "ticket.question_answered", {
+    category,
+    audience: QUESTION_CATEGORIES[category].audience,
+    question_index: items.indexOf(item) + 1,
+    question: item.text,
+    answer,
+    remaining,
+    all_answered: remaining === 0,
+    description: eventDescription(args),
+  }, actor);
+  return requireTicket(db, ticket.id);
+}
+
 function setOpenQuestions(db, id, args) {
   const ticket = requireTicket(db, id);
   const parsed = parseQuestionSections(ticket.open_questions);
   const category = args.category ? String(args.category).toLowerCase() : "";
+  if (args.answer !== undefined) return answerQuestion(db, ticket, parsed, category, args);
   if (args.clear) {
     if (category && !QUESTION_CATEGORIES[category]) fail(`unknown question category: ${category}`);
     if (category) delete parsed.sections[category];
@@ -1022,11 +1380,11 @@ function eventDescription(args = {}) {
   return readValue(args.description || args.note || "");
 }
 
-function transition(db, id, to, eventType = "ticket.status_changed", args = {}) {
+function transition(db, id, to, eventType = "ticket.status_changed", args = {}, extra = {}) {
   const ticket = requireTicket(db, id);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
   db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(to, now(), Number(id));
-  recordEvent(db, Number(id), eventType, { from: ticket.status, to, description: eventDescription(args) });
+  recordEvent(db, Number(id), eventType, { from: ticket.status, to, ...extra, description: eventDescription(args) });
   return requireTicket(db, id);
 }
 
@@ -1049,10 +1407,13 @@ function approve(db, id, actor = "user", args = {}) {
 function start(db, id, args = {}) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") fail("only task tickets can be started for implementation");
-  if (!ticket.user_reviewed) {
+  const workflow = args.workflow ? loadWorkflow(args.workflow) : workflowForTicket(ticket);
+  if ((workflow.effective_gates || workflow.gates).approval && !ticket.user_reviewed) {
     fail("current execution plan is not approved; ask the user to review and approve it before implementation");
   }
-  return transition(db, id, "in_progress", "ticket.implementation_started", args);
+  // The task now follows this workflow; later CLI calls warn when the user changes it or a skill in the UI.
+  stampWorkspace(db, id, workflow);
+  return transition(db, id, "in_progress", "ticket.implementation_started", args, { workflow_name: workflow.name, workflow_version: workflow.version });
 }
 
 function updateProgress(db, id, args) {
@@ -1109,6 +1470,8 @@ function requireLocalReview(db, id, args, action) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") return ticket;
   if (ticket.local_review === "confirmed" || ticket.local_review === "skipped") return ticket;
+  const flow = workflowForTicket(ticket);
+  if (!(flow.effective_gates || flow.gates).local_review) return ticket;
   const reason = typeof args.skip_local_review === "string" ? readValue(args.skip_local_review).trim() : "";
   if (reason) {
     db.prepare("UPDATE tickets SET local_review = 'skipped', updated_at = ? WHERE id = ?").run(now(), Number(id));
@@ -1277,6 +1640,996 @@ function activityAfter(db, afterId, limit = 200) {
   return db.prepare(`${ACTIVITY_SELECT} WHERE ticket_events.id > ? ORDER BY ticket_events.id ASC LIMIT ?`)
     .all(Number(afterId), limit)
     .map(activityEvent);
+}
+
+// ---------------------------------------------------------------------------
+// Skills: directories under .agents/skills. Frontmatter `name` and `description` are the whole contract; the setup
+// script (and the link action below) symlink each skill into .claude/skills and .codex/skills so agents discover it.
+// ---------------------------------------------------------------------------
+
+// What the workflows say about skills: which workflow names a skill may point at, and which skills the stages depend
+// on. A skill a stage names is load-bearing for the flow, which is what makes it "core" rather than an optional plugin.
+function workflowSkillIndex() {
+  const workflows = new Set();
+  const required = new Set();
+  for (const file of workflowFiles()) {
+    workflows.add(file.name);
+    try {
+      const text = readFileSync(file.full, "utf8");
+      for (const node of parseWorkflowDocument(text, file.name).nodes) {
+        for (const skill of node.skills) required.add(skill);
+      }
+      // A stage that links to a skill's file depends on it just as much as one that names it.
+      for (const match of text.matchAll(/\.\.\/skills\/([a-z0-9-]+)\//g)) required.add(match[1]);
+    } catch (error) {
+      console.error(`[vibe-kanban] cannot read ${toPosix(relative(workspaceRoot, file.full))}: ${error.message}`);
+    }
+  }
+  if (!workflows.size) workflows.add(DEFAULT_WORKFLOW_NAME);
+  return { workflows, required };
+}
+
+function unquote(value) {
+  return String(value).replace(/^(["'])(.*)\1$/, "$2");
+}
+
+function parseFrontmatter(text) {
+  const source = String(text || "");
+  const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
+  if (!match) return { data: {}, body: source, present: false };
+  const data = {};
+  let nested = null;
+  for (const line of match[1].split(/\r?\n/)) {
+    const top = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
+    if (top) {
+      const value = top[2].trim();
+      if (value === "") {
+        nested = top[1];
+        data[nested] = {};
+      } else {
+        nested = null;
+        data[top[1]] = unquote(value);
+      }
+      continue;
+    }
+    const child = nested ? line.match(/^\s+([A-Za-z0-9_-]+):\s*(.*)$/) : null;
+    if (child) data[nested][child[1]] = unquote(child[2].trim());
+  }
+  return { data, body: source.slice(match[0].length), present: true };
+}
+
+function yamlScalar(value) {
+  const text = String(value);
+  return /[:#'"\n\\]|^[\s\-?&*!|>%@`{}[\],]|\s$/.test(text) ? JSON.stringify(text) : text;
+}
+
+function toPosix(path) {
+  return path.split(sep).join("/");
+}
+
+function shortHash(value) {
+  return createHash("sha1").update(value).digest("hex").slice(0, 10);
+}
+
+function readInstruction(name) {
+  const config = INSTRUCTION_FILES[name];
+  if (!config) fail(`unknown instruction document: ${name}. Expected one of: ${Object.keys(INSTRUCTION_FILES).join(", ")}`);
+  const path = join(workspaceRoot, config.file);
+  const exists = existsSync(path);
+  const content = exists ? readFileSync(path, "utf8") : "";
+  const stat = exists ? statSync(path) : null;
+  return {
+    name,
+    title: config.title,
+    description: config.description,
+    path: config.file,
+    exists,
+    content,
+    hash: shortHash(content),
+    updated_at: stat ? new Date(stat.mtimeMs).toISOString() : null,
+  };
+}
+
+function listInstructions() {
+  return { root: ".", instructions: Object.keys(INSTRUCTION_FILES).map(readInstruction) };
+}
+
+function saveInstruction(name, args = {}) {
+  const current = readInstruction(name);
+  if (typeof args.content !== "string") fail("instruction content must be a string");
+  if (Buffer.byteLength(args.content) > INSTRUCTION_FILE_LIMIT) fail(`instruction file is larger than ${INSTRUCTION_FILE_LIMIT / 1024} KB`);
+  if (args.expected_hash !== undefined && String(args.expected_hash) !== current.hash) {
+    fail(`${current.path} changed on disk after you opened it; reload before saving`);
+  }
+  writeFileSync(join(workspaceRoot, current.path), args.content);
+  return readInstruction(name);
+}
+
+function walkFiles(dir, base = dir) {
+  const files = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name.startsWith(".")) continue;
+    const full = join(dir, entry.name);
+    let stat;
+    try {
+      stat = statSync(full);
+    } catch {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      files.push(...walkFiles(full, base));
+      continue;
+    }
+    if (!stat.isFile()) continue;
+    files.push({ path: toPosix(relative(base, full)), full, size: stat.size, mtime: stat.mtimeMs });
+  }
+  return files;
+}
+
+function validateSkillName(name) {
+  const value = String(name || "").trim();
+  if (!SKILL_NAME_PATTERN.test(value)) fail(`invalid skill name: ${name || "(empty)"}. Use lowercase letters, digits, and dashes`);
+  return value;
+}
+
+function skillDir(name) {
+  return join(skillsDir, validateSkillName(name));
+}
+
+function skillLinks(name) {
+  const links = {};
+  for (const [agent, target] of Object.entries(SKILL_LINK_TARGETS)) {
+    try {
+      const stat = lstatSync(join(target, name));
+      links[agent] = stat.isSymbolicLink() || stat.isDirectory();
+    } catch {
+      links[agent] = false;
+    }
+  }
+  return links;
+}
+
+function readSkill(name, index = null) {
+  const dir = skillDir(name);
+  const skillFile = join(dir, "SKILL.md");
+  if (!existsSync(skillFile)) fail(`skill not found: ${name}`);
+  const files = walkFiles(dir);
+  const text = readFileSync(skillFile, "utf8");
+  const { data, present } = parseFrontmatter(text);
+  const warnings = [];
+  if (!present) warnings.push("SKILL.md has no frontmatter; agents need `name` and `description` to consider this skill");
+  if (present && !data.name) warnings.push("frontmatter is missing `name`");
+  if (present && !data.description) warnings.push("frontmatter is missing `description`");
+  if (data.name && data.name !== name) warnings.push(`frontmatter name "${data.name}" differs from the directory name "${name}"`);
+  const workflow = typeof data.workflow === "string" && data.workflow.trim() ? data.workflow.trim() : null;
+  if (workflow && index && !index.workflows.has(workflow)) {
+    warnings.push(`names the workflow "${workflow}", which does not exist; pick another one or clear it`);
+  }
+  const hash = createHash("sha1");
+  for (const file of files) {
+    hash.update(`${file.path}\n`);
+    if (file.size <= SKILL_FILE_LIMIT * 4) hash.update(readFileSync(file.full));
+    else hash.update(`${file.size}:${Math.round(file.mtime)}`);
+  }
+  return {
+    name,
+    path: toPosix(relative(workspaceRoot, dir)),
+    title: (text.match(/^#\s+(.+)$/m) || [])[1]?.trim() || (typeof data.name === "string" ? data.name : name),
+    description: typeof data.description === "string" ? data.description : "",
+    // The workflow this skill executes. Agents read it from the frontmatter; the UI sets it from the skill page.
+    workflow,
+    metadata: data.metadata && typeof data.metadata === "object" ? data.metadata : {},
+    // Part of the flow when it runs a workflow or a stage hands off to it; otherwise an optional connector.
+    role: index && (index.required.has(name) || (workflow && index.workflows.has(workflow))) ? "core" : "plugin",
+    files: files.map((file) => ({ path: file.path, size: file.size, updated_at: new Date(file.mtime).toISOString() })),
+    links: skillLinks(name),
+    updated_at: new Date(Math.max(...files.map((file) => file.mtime))).toISOString(),
+    hash: hash.digest("hex").slice(0, 10),
+    warnings,
+  };
+}
+
+function listSkills() {
+  const skills = [];
+  const index = workflowSkillIndex();
+  if (existsSync(skillsDir)) {
+    for (const entry of readdirSync(skillsDir).sort()) {
+      if (!SKILL_NAME_PATTERN.test(entry) || !existsSync(join(skillsDir, entry, "SKILL.md"))) continue;
+      skills.push(readSkill(entry, index));
+    }
+  }
+  const snapshot = Object.fromEntries(skills.map((skill) => [skill.name, skill.hash]));
+  return {
+    root: toPosix(relative(workspaceRoot, skillsDir)),
+    targets: Object.fromEntries(Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [agent, existsSync(dirname(target))])),
+    template: existsSync(join(skillTemplateDir, "SKILL.md")),
+    fingerprint: shortHash(JSON.stringify(snapshot)),
+    snapshot,
+    skills,
+  };
+}
+
+function getSkill(name) {
+  const skill = readSkill(name, workflowSkillIndex());
+  const dir = skillDir(name);
+  const documents = skill.files
+    .filter((file) => SKILL_TEXT_EXTENSIONS.has(extname(file.path)) && file.size <= SKILL_FILE_LIMIT)
+    .map((file) => ({ path: file.path, content: readFileSync(join(dir, file.path), "utf8") }));
+  return {
+    ...skill,
+    content: documents.find((doc) => doc.path === "SKILL.md")?.content || "",
+    documents,
+    targets: Object.fromEntries(Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [agent, existsSync(dirname(target))])),
+  };
+}
+
+function resolveSkillFile(name, relPath) {
+  const dir = skillDir(name);
+  const cleaned = String(relPath || "").replace(/\\/g, "/").replace(/^\/+/, "");
+  if (!cleaned || cleaned.split("/").some((part) => part === "" || part === "." || part === "..")) fail(`invalid skill file path: ${relPath || "(empty)"}`);
+  if (!SKILL_TEXT_EXTENSIONS.has(extname(cleaned))) fail(`only text files can be edited here: ${cleaned}`);
+  const full = resolve(dir, cleaned);
+  if (!full.startsWith(dir + sep)) fail(`file is outside the skill directory: ${relPath}`);
+  return { full, path: cleaned };
+}
+
+function saveSkillFile(name, relPath, content) {
+  readSkill(name);
+  const target = resolveSkillFile(name, relPath || "SKILL.md");
+  if (typeof content !== "string") fail("content must be a string");
+  if (Buffer.byteLength(content) > SKILL_FILE_LIMIT) fail(`file is larger than ${SKILL_FILE_LIMIT / 1024} KB`);
+  if (target.path === "SKILL.md") {
+    const { data, present } = parseFrontmatter(content);
+    if (!present || !data.name || !data.description) fail("SKILL.md must start with frontmatter that sets `name` and `description`");
+  }
+  mkdirSync(dirname(target.full), { recursive: true });
+  writeFileSync(target.full, content);
+  return getSkill(name);
+}
+
+function deleteSkillFile(name, relPath) {
+  readSkill(name);
+  const target = resolveSkillFile(name, relPath);
+  if (target.path === "SKILL.md") fail("SKILL.md cannot be removed; delete the whole skill instead");
+  if (!existsSync(target.full)) fail(`file not found: ${target.path}`);
+  rmSync(target.full);
+  return getSkill(name);
+}
+
+// Rewrites only the `workflow:` line of SKILL.md so the rest of the frontmatter and the body stay byte-identical.
+function setSkillWorkflow(name, workflow) {
+  readSkill(name);
+  const wanted = workflow === null || workflow === undefined || String(workflow).trim() === "" ? null : validateWorkflowName(workflow);
+  if (wanted) loadWorkflow(wanted);
+  const path = join(skillDir(name), "SKILL.md");
+  const text = readFileSync(path, "utf8");
+  const match = text.match(/^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/);
+  if (!match) fail("SKILL.md has no frontmatter to write the workflow into");
+  const lines = match[2].split(/\r?\n/).filter((line) => !/^workflow:\s*/.test(line));
+  if (wanted) lines.push(`workflow: ${yamlScalar(wanted)}`);
+  writeFileSync(path, `${match[1]}${lines.join("\n")}${match[3]}${text.slice(match[0].length)}`);
+  return getSkill(name);
+}
+
+function linkSkill(name, targets) {
+  readSkill(name);
+  for (const [agent, wanted] of Object.entries(targets || {})) {
+    const target = SKILL_LINK_TARGETS[agent];
+    if (!target) fail(`unknown agent: ${agent}. Expected one of: ${Object.keys(SKILL_LINK_TARGETS).join(", ")}`);
+    if (typeof wanted !== "boolean") continue;
+    const linkPath = join(target, name);
+    let current = null;
+    try {
+      current = lstatSync(linkPath);
+    } catch {
+      current = null;
+    }
+    if (wanted) {
+      if (current) continue;
+      mkdirSync(target, { recursive: true });
+      symlinkSync(join("..", "..", ".agents", "skills", name), linkPath, "dir");
+    } else if (current) {
+      if (!current.isSymbolicLink()) fail(`${toPosix(relative(workspaceRoot, linkPath))} is not a symlink; remove it manually`);
+      unlinkSync(linkPath);
+    }
+  }
+  return getSkill(name);
+}
+
+function createSkill(args) {
+  const name = validateSkillName(args.name);
+  const description = String(args.description || "").trim();
+  if (!description) fail("a skill needs a one-sentence description; agents use it to judge when the skill fits");
+  const dir = skillDir(name);
+  if (existsSync(dir)) fail(`skill already exists: ${name}`);
+  const title = String(args.title || "").trim() || name.split("-").map((part) => part.charAt(0).toUpperCase() + part.slice(1)).join(" ");
+  mkdirSync(dir, { recursive: true });
+  if (existsSync(join(skillTemplateDir, "SKILL.md"))) cpSync(skillTemplateDir, dir, { recursive: true });
+  const skillFile = join(dir, "SKILL.md");
+  const existing = existsSync(skillFile)
+    ? readFileSync(skillFile, "utf8")
+    : "---\nname: my-plugin\ndescription: placeholder\n---\n\n# My Plugin\n\nDescribe when this skill applies and the exact steps to follow.\n";
+  const body = parseFrontmatter(existing).body.replace(/^#\s+.+$/m, `# ${title}`).replace(/^\n+/, "");
+  writeFileSync(skillFile, `---\nname: ${name}\ndescription: ${yamlScalar(description)}\n---\n\n${body}`);
+  const openai = join(dir, "agents", "openai.yaml");
+  if (existsSync(openai)) {
+    const short = description.length > 80 ? `${description.slice(0, 77)}...` : description;
+    writeFileSync(openai, `interface:\n  display_name: ${yamlScalar(title)}\n  short_description: ${yamlScalar(short)}\n`);
+  }
+  // Link into every agent folder that setup already created so the new skill is discoverable without rerunning setup.
+  linkSkill(name, Object.fromEntries(Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [agent, existsSync(dirname(target))])));
+  return getSkill(name);
+}
+
+function deleteSkill(name, args = {}) {
+  // The index is what tells a flow skill from a standalone one, so the guard below needs it.
+  const skill = readSkill(name, workflowSkillIndex());
+  if (skill.role === "core" && !args.force) fail(`${name} is part of the workspace flow: it runs a workflow, a stage hands off to it, or a workflow links into it. Detach it from the workflows first, or pass force to delete it anyway`);
+  linkSkill(name, Object.fromEntries(Object.keys(SKILL_LINK_TARGETS).map((agent) => [agent, false])));
+  rmSync(skillDir(name), { recursive: true, force: true });
+  return { deleted: true, name };
+}
+
+// ---------------------------------------------------------------------------
+// Workflows: Markdown documents under .agents/workflows/**/*.md. The file is what the agent reads, so it stays
+// hand-editable; the graph structure lives in a metadata blockquote under each stage heading and the canvas layout
+// in frontmatter. A skill points at the workflow it executes through its own `workflow` frontmatter key.
+// ---------------------------------------------------------------------------
+
+function validateWorkflowName(name) {
+  const value = String(name || "").trim();
+  if (!WORKFLOW_NAME_PATTERN.test(value)) fail(`invalid workflow name: ${name || "(empty)"}. Use lowercase letters, digits, and dashes`);
+  return value;
+}
+
+function validateNodeKey(value) {
+  const key = String(value || "").trim();
+  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(key)) fail(`invalid stage key: ${value || "(empty)"}. Use lowercase letters, digits, dashes, or underscores`);
+  if (key === END_KEY) fail(`"${END_KEY}" is reserved for the end of the workflow`);
+  return key;
+}
+
+function titleCase(name) {
+  return String(name)
+    .split("-")
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function workflowFiles() {
+  if (!existsSync(workflowsDir)) return [];
+  return walkFiles(workflowsDir)
+    .filter((file) => extname(file.path).toLowerCase() === ".md")
+    .map((file) => ({ ...file, name: file.path.replace(/\.md$/i, "").split("/").pop() }));
+}
+
+function findWorkflowFile(name) {
+  return workflowFiles().find((file) => file.name === name) || null;
+}
+
+function workflowFilePath(name) {
+  return findWorkflowFile(name)?.full || join(workflowsDir, `${name}.md`);
+}
+
+function parsePosition(value) {
+  const match = String(value || "").match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
+  return match ? { x: Number(match[1]), y: Number(match[2]) } : null;
+}
+
+// One `## Heading` per node; the blockquote right under it carries the structure and everything after it is prose.
+function parseWorkflowDocument(text, name) {
+  const { data, body } = parseFrontmatter(text);
+  const lines = body.split(/\r?\n/);
+  const layout = data.layout && typeof data.layout === "object" ? data.layout : {};
+  const nodes = [];
+  let title = "";
+  let intro = [];
+  let current = null;
+  let meta = [];
+  let inMeta = false;
+  const pushNode = () => {
+    if (!current) return;
+    const inline = {};
+    const branches = [];
+    for (const line of meta) {
+      const item = line.match(/^[-*]\s+(?:\*\*(.+?)\*\*|(.+?))\s*(?:→|->)\s*`([^`]+)`\s*$/);
+      if (item) {
+        branches.push({ label: (item[1] || item[2] || "").trim(), next: item[3].trim() });
+        continue;
+      }
+      for (const pair of line.matchAll(/([A-Za-z_]+):\s*`([^`]*)`/g)) inline[pair[1].toLowerCase()] = pair[2].trim();
+    }
+    const key = inline.key || current.slug;
+    const type = branches.length || inline.type === "branch" ? "branch" : inline.type === "workflow" ? "workflow" : "stage";
+    nodes.push({
+      key,
+      title: current.title,
+      type,
+      gate: type === "stage" && STAGE_GATES.includes(inline.gate) ? inline.gate : "none",
+      next: type === "branch" ? null : inline.next || END_KEY,
+      branches: type === "branch" ? branches : [],
+      // A `workflow` node runs another document: `next` decides whether control comes back here or ends with it.
+      workflow: type === "workflow" ? String(inline.workflow || "").trim() : null,
+      skills: String(inline.skills || "").split(",").map((item) => item.trim()).filter(Boolean),
+      instructions: current.lines.join("\n").trim(),
+      position: parsePosition(layout[key]),
+    });
+    current = null;
+    meta = [];
+    inMeta = false;
+  };
+  for (const line of lines) {
+    const heading = line.match(/^##\s+(.+?)\s*$/);
+    if (heading) {
+      pushNode();
+      const heading1 = heading[1].trim();
+      current = { title: heading1, slug: heading1.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || `stage_${nodes.length + 1}`, lines: [] };
+      inMeta = true;
+      continue;
+    }
+    if (!current) {
+      const main = line.match(/^#\s+(.+?)\s*$/);
+      if (main && !title) title = main[1].trim();
+      // The generated "how to read this" blockquote is re-rendered on save, so it never becomes part of the intro.
+      else if (title && !line.startsWith(">")) intro.push(line);
+      continue;
+    }
+    if (inMeta && line.startsWith(">")) {
+      meta.push(line.replace(/^>\s?/, "").trim());
+      continue;
+    }
+    if (inMeta && !line.trim() && !meta.length) continue;
+    inMeta = false;
+    current.lines.push(line);
+  }
+  pushNode();
+  return {
+    name,
+    title: title || titleCase(name),
+    description: typeof data.description === "string" ? data.description : "",
+    intro: intro.join("\n").trim(),
+    default: String(data.default || "") === "true",
+    settings: {
+      base_branch: String(data.base_branch || "").trim(),
+      implementation_scope: String(data.implementation_scope || "").trim(),
+    },
+    start: String(data.start || nodes[0]?.key || ""),
+    nodes,
+  };
+}
+
+function renderWorkflowDocument(workflow) {
+  const positioned = workflow.nodes.filter((node) => node.position);
+  const front = [
+    "---",
+    `name: ${yamlScalar(workflow.name)}`,
+    `description: ${yamlScalar(workflow.description || "")}`,
+    `default: ${workflow.default ? "true" : "false"}`,
+  ];
+  for (const key of WORKFLOW_SETTING_KEYS) {
+    if (workflow.settings[key]) front.push(`${key}: ${yamlScalar(workflow.settings[key])}`);
+  }
+  front.push(`start: ${yamlScalar(workflow.start)}`);
+  if (positioned.length) {
+    front.push("layout:");
+    for (const node of positioned) front.push(`  ${node.key}: ${Math.round(node.position.x)},${Math.round(node.position.y)}`);
+  }
+  front.push("---", "");
+  const lines = [...front, `# ${workflow.title}`, "", `> ${GENERATED_INTRO(workflow.start)}`, ""];
+  if (workflow.intro) lines.push(workflow.intro, "");
+  for (const node of orderedNodes(workflow)) {
+    lines.push(`## ${node.title}`, "");
+    if (node.type === "branch") {
+      lines.push(`> key: \`${node.key}\` · type: \`branch\`${node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : ""}`);
+      for (const branch of node.branches) lines.push(`> - **${branch.label}** → \`${branch.next}\``);
+      lines.push("");
+    } else if (node.type === "workflow") {
+      const skills = node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : "";
+      lines.push(`> key: \`${node.key}\` · type: \`workflow\` · workflow: \`${node.workflow}\` · next: \`${node.next || END_KEY}\`${skills}`);
+      lines.push(`> ${handoffText(node)}`);
+      lines.push("");
+    } else {
+      const skills = node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : "";
+      lines.push(`> key: \`${node.key}\` · gate: \`${node.gate}\` · next: \`${node.next || END_KEY}\`${skills}`);
+      // Generated lines live inside the blockquote: the parser ignores them, so re-saving never duplicates them.
+      if (GATE_TEXT[node.gate]) lines.push(`> ${GATE_TEXT[node.gate]}`);
+      lines.push("");
+    }
+    if (node.instructions) lines.push(node.instructions, "");
+  }
+  return `${lines.join("\n").trimEnd()}\n`;
+}
+
+// Breadth-first from the start node so the document and the list editor read in execution order.
+function orderedNodes(workflow) {
+  const byKey = new Map(workflow.nodes.map((node) => [node.key, node]));
+  const ordered = [];
+  const seen = new Set();
+  const queue = [workflow.start].filter((key) => byKey.has(key));
+  while (queue.length) {
+    const key = queue.shift();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const node = byKey.get(key);
+    if (!node) continue;
+    ordered.push(node);
+    for (const next of nodeTargets(node)) if (byKey.has(next) && !seen.has(next)) queue.push(next);
+  }
+  for (const node of workflow.nodes) if (!seen.has(node.key)) ordered.push(node);
+  return ordered;
+}
+
+function nodeTargets(node) {
+  return node.type === "branch" ? node.branches.map((branch) => branch.next) : [node.next].filter(Boolean);
+}
+
+function normalizeWorkflow(input, fallbackName) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) fail("workflow must be an object with `name`, `settings`, and `nodes`");
+  const name = validateWorkflowName(input.name || fallbackName);
+  // Left empty, a setting simply does not apply to this workflow, so the document does not mention it.
+  const settings = Object.fromEntries(WORKFLOW_SETTING_KEYS.map((key) => [key, String(input.settings?.[key] ?? "").trim()]));
+  const rawNodes = Array.isArray(input.nodes) ? input.nodes : [];
+  if (!rawNodes.length) fail("a workflow needs at least one stage");
+  const seen = new Set();
+  const nodes = rawNodes.map((node, index) => {
+    if (!node || typeof node !== "object") fail(`stage ${index + 1} must be an object`);
+    const key = validateNodeKey(node.key);
+    if (seen.has(key)) fail(`duplicate stage key: ${key}`);
+    seen.add(key);
+    const type = node.type === "branch" ? "branch" : node.type === "workflow" ? "workflow" : "stage";
+    const title = String(node.title || "").trim();
+    if (!title) fail(`stage ${key} needs a title`);
+    const position = node.position && Number.isFinite(Number(node.position.x)) && Number.isFinite(Number(node.position.y))
+      ? { x: Number(node.position.x), y: Number(node.position.y) }
+      : null;
+    const skills = (Array.isArray(node.skills) ? node.skills : String(node.skills || "").split(","))
+      .map((item) => String(item || "").trim())
+      .filter(Boolean);
+    for (const skill of skills) {
+      if (!SKILL_NAME_PATTERN.test(skill)) fail(`stage ${key} names an invalid skill: ${skill}`);
+    }
+    if (type === "branch") {
+      const branches = (Array.isArray(node.branches) ? node.branches : []).map((branch, branchIndex) => {
+        const label = String(branch?.label || "").trim();
+        const next = String(branch?.next || "").trim();
+        if (!label) fail(`branch ${branchIndex + 1} of ${key} needs a condition label`);
+        if (!next) fail(`branch "${label}" of ${key} needs a target stage`);
+        return { label, next };
+      });
+      if (branches.length < 2) fail(`branch ${key} needs at least two conditions`);
+      return { key, title, type, gate: "none", next: null, branches, skills, workflow: null, instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(), position };
+    }
+    if (type === "workflow") {
+      const target = String(node.workflow || "").trim();
+      if (!target) fail(`stage ${key} runs another workflow but does not say which one`);
+      validateWorkflowName(target);
+      if (target === name) fail(`stage ${key} runs the workflow it belongs to, which would never finish`);
+      return {
+        key,
+        title,
+        type,
+        gate: "none",
+        next: String(node.next || END_KEY).trim() || END_KEY,
+        branches: [],
+        skills,
+        workflow: target,
+        instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(),
+        position,
+      };
+    }
+    const gate = node.gate === undefined || node.gate === null || node.gate === "" ? "none" : String(node.gate);
+    if (!STAGE_GATES.includes(gate)) fail(`invalid gate for stage ${key}: ${gate}. Expected one of: ${STAGE_GATES.join(", ")}`);
+    return {
+      key,
+      title,
+      type,
+      gate,
+      next: String(node.next || END_KEY).trim() || END_KEY,
+      branches: [],
+      skills,
+      workflow: null,
+      instructions: String(node.instructions || "").replace(/\r\n/g, "\n").trim(),
+      position,
+    };
+  });
+  const keys = new Set(nodes.map((node) => node.key));
+  for (const node of nodes) {
+    for (const target of nodeTargets(node)) {
+      if (target !== END_KEY && !keys.has(target)) fail(`stage ${node.key} points at "${target}", which is not a stage in this workflow`);
+    }
+  }
+  const start = String(input.start || nodes[0].key).trim();
+  if (!keys.has(start)) fail(`start stage "${start}" is not one of this workflow's stages`);
+  return {
+    name,
+    title: String(input.title || "").trim() || titleCase(name),
+    description: String(input.description || "").trim(),
+    intro: String(input.intro || "").replace(/\r\n/g, "\n").trim(),
+    default: Boolean(input.default),
+    settings,
+    start,
+    nodes,
+  };
+}
+
+// Hashed over the nodes sorted by key: the order they appear in the document is presentation, and the same graph
+// written in a different order must produce the same version.
+function workflowVersion(workflow) {
+  return shortHash(JSON.stringify({
+    settings: workflow.settings,
+    start: workflow.start,
+    nodes: workflow.nodes
+      .map(({ key, title, type, gate, next, branches, skills, workflow, instructions }) => ({ key, title, type, gate, next, branches, skills, workflow, instructions }))
+      .sort((a, b) => a.key.localeCompare(b.key)),
+  }));
+}
+
+// Reachability decides what actually runs, so a stage left off the path is inert without deleting it.
+function analyzeWorkflow(workflow, extra = {}) {
+  const keys = new Set(workflow.nodes.map((node) => node.key));
+  const reachable = new Set();
+  const queue = keys.has(workflow.start) ? [workflow.start] : [];
+  while (queue.length) {
+    const key = queue.shift();
+    if (reachable.has(key)) continue;
+    reachable.add(key);
+    const node = workflow.nodes.find((item) => item.key === key);
+    if (!node) continue;
+    for (const target of nodeTargets(node)) if (target !== END_KEY && keys.has(target) && !reachable.has(target)) queue.push(target);
+  }
+  const warnings = [];
+  const installed = (() => {
+    try {
+      return new Set(existsSync(skillsDir) ? readdirSync(skillsDir).filter((entry) => existsSync(join(skillsDir, entry, "SKILL.md"))) : []);
+    } catch {
+      return null;
+    }
+  })();
+  if (!keys.has(workflow.start)) warnings.push(`start stage "${workflow.start}" does not exist; the workflow cannot run`);
+  const installedWorkflows = new Set(workflowFiles().map((file) => file.name));
+  if (!installedWorkflows.size) installedWorkflows.add(DEFAULT_WORKFLOW_NAME);
+  for (const node of workflow.nodes) {
+    if (node.type === "workflow") {
+      if (!node.workflow) warnings.push(`stage ${node.key} runs another workflow but does not say which one`);
+      else if (node.workflow === workflow.name) warnings.push(`stage ${node.key} runs the workflow it belongs to, which would never finish`);
+      else if (!installedWorkflows.has(node.workflow)) warnings.push(`stage ${node.key} runs the workflow "${node.workflow}", which does not exist`);
+    }
+    for (const skill of node.skills || []) {
+      if (installed && installed.size && !installed.has(skill)) warnings.push(`stage ${node.key} needs the skill "${skill}", which is not installed`);
+    }
+    for (const target of nodeTargets(node)) {
+      if (target !== END_KEY && !keys.has(target)) warnings.push(`stage ${node.key} points at "${target}", which does not exist`);
+    }
+    if (node.type === "branch" && node.branches.length < 2) warnings.push(`branch ${node.key} has fewer than two conditions`);
+    if (!reachable.has(node.key)) warnings.push(`stage ${node.key} is never reached from ${workflow.start}`);
+  }
+  const ordered = orderedNodes(workflow).map((node, index) => ({ ...node, position: node.position, order: index + 1, reachable: reachable.has(node.key) }));
+  const gates = {
+    approval: ordered.some((node) => node.reachable && node.gate === "approval"),
+    local_review: ordered.some((node) => node.reachable && node.gate === "local_review"),
+  };
+  const result = {
+    ...workflow,
+    nodes: ordered,
+    version: workflowVersion(workflow),
+    // The workflows this one hands off to or calls, so a reader can follow the chain without scanning every stage.
+    calls: [...new Set(ordered.filter((node) => node.type === "workflow" && node.workflow).map((node) => node.workflow))],
+    gates,
+    warnings,
+    gate_options: STAGE_GATES,
+    end_key: END_KEY,
+    ...extra,
+  };
+  result.rendered = renderWorkflowDocument(result);
+  return result;
+}
+
+function builtinWorkflow() {
+  return analyzeWorkflow(normalizeWorkflow({ ...BUILTIN_WORKFLOW, nodes: BUILTIN_WORKFLOW.nodes.map((node) => ({ ...node })) }), {
+    source: "default",
+    path: toPosix(relative(workspaceRoot, join(workflowsDir, `${BUILTIN_WORKFLOW.name}.md`))),
+    updated_at: null,
+  });
+}
+
+function readWorkflowFile(file) {
+  const workflow = parseWorkflowDocument(readFileSync(file.full, "utf8"), file.name);
+  return analyzeWorkflow(workflow, {
+    source: "file",
+    path: toPosix(relative(workspaceRoot, file.full)),
+    updated_at: new Date(file.mtime).toISOString(),
+  });
+}
+
+function listWorkflows() {
+  const files = workflowFiles();
+  const workflows = files.map(readWorkflowFile).sort((a, b) => a.name.localeCompare(b.name));
+  const list = workflows.length ? workflows : [builtinWorkflow()];
+  const preferred = list.find((workflow) => workflow.default) || list.find((workflow) => workflow.name === DEFAULT_WORKFLOW_NAME) || list[0];
+  const collection = {
+    root: toPosix(relative(workspaceRoot, workflowsDir)),
+    source: workflows.length ? "file" : "default",
+    default_workflow: preferred?.name || DEFAULT_WORKFLOW_NAME,
+    workflows: list.map((workflow) => ({ ...workflow, default: workflow.name === preferred?.name })),
+  };
+  // What a ticket on this workflow actually has to satisfy, including the gates of the workflows it hands off to.
+  for (const workflow of collection.workflows) workflow.effective_gates = effectiveGates(workflow.name, collection);
+  return collection;
+}
+
+// Every document reachable from this one through `workflow` nodes, the calling one first.
+function workflowChain(name, collection) {
+  const chain = [];
+  const seen = new Set();
+  const visit = (current) => {
+    if (!current || seen.has(current)) return;
+    seen.add(current);
+    const workflow = collection.workflows.find((item) => item.name === current);
+    if (!workflow) return;
+    chain.push(workflow);
+    for (const node of workflow.nodes) {
+      if (node.type === "workflow" && node.workflow) visit(node.workflow);
+    }
+  };
+  visit(name);
+  return chain;
+}
+
+function effectiveGates(name, collection) {
+  return workflowChain(name, collection).reduce(
+    (gates, workflow) => ({ approval: gates.approval || workflow.gates.approval, local_review: gates.local_review || workflow.gates.local_review }),
+    { approval: false, local_review: false },
+  );
+}
+
+function loadWorkflow(name) {
+  const collection = listWorkflows();
+  const wanted = name ? validateWorkflowName(name) : collection.default_workflow;
+  const workflow = collection.workflows.find((item) => item.name === wanted);
+  if (!workflow) {
+    if (name) fail(`workflow not found: ${name}. Available: ${collection.workflows.map((item) => item.name).join(", ")}`);
+    return builtinWorkflow();
+  }
+  return workflow;
+}
+
+// The workflow a ticket runs: the one stamped on it, else the skill's, else the workspace default.
+function workflowForTicket(ticket) {
+  const collection = listWorkflows();
+  const wanted = ticket?.workflow_name;
+  return collection.workflows.find((item) => item.name === wanted) || collection.workflows.find((item) => item.name === collection.default_workflow) || builtinWorkflow();
+}
+
+function writeWorkflowFile(workflow) {
+  mkdirSync(workflowsDir, { recursive: true });
+  const path = workflowFilePath(workflow.name);
+  writeFileSync(path, renderWorkflowDocument(workflow));
+  return path;
+}
+
+function saveWorkflow(input, fallbackName) {
+  const workflow = normalizeWorkflow(input, fallbackName);
+  const existing = workflowFiles();
+  // The first save materializes the built-in default too, so a customized workflow never silently replaces it.
+  if (!existing.length && workflow.name !== BUILTIN_WORKFLOW.name) writeWorkflowFile(normalizeWorkflow(BUILTIN_WORKFLOW));
+  writeWorkflowFile(workflow);
+  if (workflow.default) clearOtherDefaults(workflow.name);
+  return loadWorkflow(workflow.name);
+}
+
+function clearOtherDefaults(name) {
+  for (const file of workflowFiles()) {
+    if (file.name === name) continue;
+    const text = readFileSync(file.full, "utf8");
+    if (/^default:\s*true\s*$/m.test(text)) writeFileSync(file.full, text.replace(/^default:\s*true\s*$/m, "default: false"));
+  }
+}
+
+function setDefaultWorkflow(name) {
+  const workflow = loadWorkflow(name);
+  if (workflow.source === "default") saveWorkflow({ ...workflow, default: true });
+  else {
+    const path = workflowFilePath(workflow.name);
+    const text = readFileSync(path, "utf8");
+    writeFileSync(path, /^default:\s*\w+\s*$/m.test(text) ? text.replace(/^default:\s*\w+\s*$/m, "default: true") : text.replace(/^---\s*$/m, "---\ndefault: true"));
+    clearOtherDefaults(workflow.name);
+  }
+  return loadWorkflow(name);
+}
+
+function createWorkflow(args) {
+  const name = validateWorkflowName(args.name);
+  if (findWorkflowFile(name)) fail(`workflow already exists: ${name}`);
+  const template = args.copy_from ? loadWorkflow(args.copy_from) : builtinWorkflow();
+  const workflow = {
+    ...template,
+    name,
+    title: String(args.title || "").trim() || titleCase(name),
+    description: String(args.description || "").trim() || template.description,
+    default: false,
+    nodes: template.nodes.map(({ key, title, type, gate, next, branches, skills, workflow, instructions, position }) => ({ key, title, type, gate, next, branches, skills, workflow, instructions, position })),
+  };
+  return saveWorkflow(workflow);
+}
+
+function deleteWorkflow(name) {
+  const file = findWorkflowFile(validateWorkflowName(name));
+  if (!file) fail(`workflow not found: ${name}`);
+  if (workflowFiles().length === 1) fail("this is the last workflow; keep at least one so tasks have something to follow");
+  rmSync(file.full);
+  return { deleted: true, name };
+}
+
+// A pre-existing .agents/workflow.json from the JSON-based version becomes a Markdown workflow on first read.
+function migrateLegacyWorkflow() {
+  if (!existsSync(legacyWorkflowPath) || workflowFiles().length) return;
+  try {
+    const stored = JSON.parse(readFileSync(legacyWorkflowPath, "utf8"));
+    const stages = (Array.isArray(stored.stages) ? stored.stages : []).filter((stage) => stage && stage.enabled !== false);
+    if (!stages.length) return;
+    const nodes = stages.map((stage, index) => ({
+      key: stage.key,
+      title: stage.title || titleCase(String(stage.key || `stage-${index + 1}`)),
+      type: "stage",
+      gate: stage.gate || "none",
+      next: stages[index + 1]?.key || END_KEY,
+      instructions: stage.instructions || BUILTIN_WORKFLOW.nodes.find((node) => node.key === stage.key)?.instructions || "",
+    }));
+    writeWorkflowFile(normalizeWorkflow({ name: DEFAULT_WORKFLOW_NAME, settings: stored.settings, start: nodes[0].key, nodes, default: true }));
+    rmSync(legacyWorkflowPath);
+  } catch (error) {
+    console.error(`[vibe-kanban] cannot migrate ${toPosix(relative(workspaceRoot, legacyWorkflowPath))}: ${error.message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Reload: a running task follows the workflow and skills it started with. Only changes the user makes in the Vibe
+// Kanban UI count as a reason to reload: those are recorded as workspace revisions, ticket commands warn while a task
+// is behind them, and `reload` re-stamps the task once the agent has re-read what changed. Edits from git, an editor,
+// or the agent itself change the files without interrupting a task in flight.
+// ---------------------------------------------------------------------------
+
+function recordWorkspaceRevision(db, kind, name, change, summary = "", actor = "user") {
+  db.prepare("INSERT INTO workspace_revisions(kind, name, change, actor, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(kind, String(name || ""), change, actor, String(summary || ""), now());
+}
+
+function setting(db, key, fallback = null) {
+  const row = db.prepare("SELECT value FROM workspace_settings WHERE key = ?").get(key);
+  return row ? row.value : fallback;
+}
+
+function setSetting(db, key, value) {
+  db.prepare("INSERT INTO workspace_settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .run(key, String(value), now());
+}
+
+// Agents load the installed skills when their session starts, so a new, removed, or renamed skill is invisible to an
+// already-running session no matter who edited it. This reminder covers that: it counts file edits as well as UI edits,
+// and stays until the user says they restarted the agent.
+function agentReloadReminder(db) {
+  const acknowledged = Number(setting(db, "agent_reload_ack", "0")) || 0;
+  const revisions = db.prepare("SELECT * FROM workspace_revisions WHERE id > ? ORDER BY id").all(acknowledged);
+  const skills = [...new Set(revisions.filter((revision) => revision.kind === "skill").map((revision) => revision.name))];
+  const workflows = [...new Set(revisions.filter((revision) => revision.kind === "workflow").map((revision) => revision.name))];
+  // Only the skill roster is baked into a session; workflows are read per command, so they never force a restart.
+  const needsRestart = revisions.some((revision) => revision.kind === "skill" && ["created", "deleted"].includes(revision.change));
+  return {
+    acknowledged_revision: acknowledged,
+    latest_revision: latestRevision(db),
+    needs_restart: needsRestart,
+    skills,
+    workflows,
+    revisions: revisions.map((revision) => ({ id: revision.id, kind: revision.kind, name: revision.name, change: revision.change, actor: revision.actor, summary: revision.summary, created_at: revision.created_at })),
+  };
+}
+
+// A watcher event only says "something under this path changed". Comparing against the roster the server has seen
+// tells a new or removed skill (which an already-running agent session cannot see) from an edit to an existing one.
+function classifyDiskChange(entry, known) {
+  const id = `${entry.kind}:${entry.name}`;
+  const exists = entry.kind === "workflow" ? Boolean(findWorkflowFile(entry.name)) : existsSync(join(skillsDir, entry.name, "SKILL.md"));
+  if (!exists) {
+    const change = known.has(id) ? "deleted" : null;
+    known.delete(id);
+    return change;
+  }
+  if (known.has(id)) return "updated";
+  known.add(id);
+  return "created";
+}
+
+function knownWorkspaceEntries() {
+  const known = new Set(workflowFiles().map((file) => `workflow:${file.name}`));
+  if (existsSync(skillsDir)) {
+    for (const entry of readdirSync(skillsDir)) {
+      if (SKILL_NAME_PATTERN.test(entry) && existsSync(join(skillsDir, entry, "SKILL.md"))) known.add(`skill:${entry}`);
+    }
+  }
+  return known;
+}
+
+function latestRevision(db) {
+  return Number(db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM workspace_revisions").get().id);
+}
+
+function revisionLabel(revision) {
+  const what = revision.kind === "workflow" ? `workflow ${revision.name}` : `skill ${revision.name}`;
+  return `${what} (${revision.change})`;
+}
+
+// Revisions a task has not seen: its own workflow, plus every skill, since any skill can be picked at a decision point.
+function ticketRevisions(db, ticket) {
+  // Revision 0 is a valid stamp: it means the task started before the user had changed anything.
+  if (ticket.type !== "task" || ticket.workspace_revision === null || ticket.workspace_revision === undefined) return [];
+  return db.prepare("SELECT * FROM workspace_revisions WHERE id > ? AND actor = 'user' ORDER BY id").all(Number(ticket.workspace_revision))
+    .filter((revision) => revision.kind !== "workflow" || revision.name === (ticket.workflow_name || ""));
+}
+
+function ticketDrift(db, ticket) {
+  const revisions = ticketRevisions(db, ticket);
+  if (!revisions.length) return null;
+  return {
+    ticket_id: ticket.id,
+    title: ticket.title,
+    status: ticket.status,
+    workflow_name: ticket.workflow_name || null,
+    workflow_version: ticket.workflow_version || null,
+    revisions: revisions.map((revision) => ({ id: revision.id, kind: revision.kind, name: revision.name, change: revision.change, summary: revision.summary, created_at: revision.created_at })),
+  };
+}
+
+function workspaceDrift(db) {
+  return db.prepare("SELECT * FROM tickets WHERE type = 'task' AND workspace_revision IS NOT NULL AND status IN ('in_progress', 'hold', 'in_review') ORDER BY updated_at DESC")
+    .all()
+    .map((ticket) => ticketDrift(db, boolRow(ticket)))
+    .filter(Boolean);
+}
+
+function stampWorkspace(db, id, workflow) {
+  db.prepare("UPDATE tickets SET workflow_name = ?, workflow_version = ?, workspace_revision = ?, updated_at = ? WHERE id = ?")
+    .run(workflow.name, workflow.version, latestRevision(db), now(), Number(id));
+}
+
+function warnWorkspaceDrift(db, id) {
+  let drift = null;
+  try {
+    const ticket = db.prepare("SELECT * FROM tickets WHERE id = ?").get(Number(id));
+    if (!ticket) return;
+    drift = ticketDrift(db, boolRow(ticket));
+  } catch (error) {
+    console.error(`[vibe-kanban] cannot check workspace changes: ${error.message}`);
+    return;
+  }
+  if (!drift) return;
+  console.error(
+    `[vibe-kanban] the user changed the workspace since VK-${Number(id)} started: ${drift.revisions.map(revisionLabel).join("; ")}. ` +
+      `Run \`pnpm -s vk reload ${Number(id)}\`, read what it prints, and follow the current workflow before continuing.`,
+  );
+}
+
+function reloadWorkspace(db, id, args = {}) {
+  const ticket = requireTicket(db, id);
+  if (ticket.type !== "task") fail("reload applies to task tickets");
+  const revisions = ticketRevisions(db, ticket);
+  const workflow = args.workflow ? loadWorkflow(args.workflow) : workflowForTicket(ticket);
+  stampWorkspace(db, id, workflow);
+  recordEvent(db, Number(id), "ticket.workspace_reloaded", {
+    workflow_name: workflow.name,
+    workflow_version: workflow.version,
+    previous_version: ticket.workflow_version,
+    changes: revisions.map(revisionLabel),
+    description: eventDescription(args),
+  }, args.actor || "agent");
+  return {
+    reloaded: true,
+    ticket_id: Number(id),
+    workflow,
+    changes: revisions.map((revision) => ({
+      ...revision,
+      path: revision.kind === "skill" ? `${toPosix(relative(workspaceRoot, skillsDir))}/${revision.name}/SKILL.md` : toPosix(relative(workspaceRoot, workflowFilePath(revision.name))),
+    })),
+  };
 }
 
 function seedTickets(db) {
@@ -1457,6 +2810,39 @@ function print(value, jsonOutput, quiet = false) {
     if (value.has_more) console.log(`more: --before ${value.next_cursor}`);
     return;
   }
+  if (value && value.reloaded) {
+    if (value.changes.length) {
+      console.log("The user changed this while the task was running; re-read each file before continuing:");
+      for (const change of value.changes) console.log(`- ${change.kind} ${change.name}: ${change.change}${change.summary ? ` — ${change.summary}` : ""} (${change.path})`);
+      console.log("");
+    }
+    console.log(value.workflow.rendered.trimEnd());
+    return;
+  }
+  if (value && Array.isArray(value.workflows)) {
+    for (const workflow of value.workflows) {
+      console.log(`${workflow.name}${workflow.default ? " (default)" : ""} [${workflow.source}] ${workflow.nodes.length} stages · ${workflow.path}`);
+    }
+    return;
+  }
+  if (value && Array.isArray(value.nodes) && value.rendered) {
+    console.log(value.rendered.trimEnd());
+    for (const warning of value.warnings) console.error(`! ${warning}`);
+    return;
+  }
+  if (value && Array.isArray(value.skills) && "fingerprint" in value) {
+    for (const skill of value.skills) {
+      const linked = Object.entries(skill.links).filter(([, on]) => on).map(([agent]) => agent).join(",") || "none";
+      console.log(`${skill.name} [${skill.role}] linked=${linked}${skill.workflow ? ` workflow=${skill.workflow}` : ""} ${skill.description}`);
+      for (const warning of skill.warnings) console.log(`  ! ${warning}`);
+    }
+    if (!value.skills.length) console.log(`no skills under ${value.root}`);
+    return;
+  }
+  if (value && value.deleted && value.name) {
+    console.log(`deleted ${value.name}`);
+    return;
+  }
   if (value && value.deleted) {
     for (const ticket of value.deleted_tickets) {
       console.log(`deleted #${ticket.id} [${ticket.type}:${ticket.status}] ${ticket.title}`);
@@ -1471,6 +2857,14 @@ function print(value, jsonOutput, quiet = false) {
   console.log(`#${value.id} [${value.type || "group"}${value.kind ? `:${value.kind}` : ""}:${value.status}] ${value.title}`);
   console.log(`reviewed: ${value.user_reviewed}`);
   console.log(`branch: ${value.branch || ""}`);
+  if (value.workflow) {
+    console.log(value.workflow.name ? `workflow: ${value.workflow.name} (${value.workflow.read})` : `workflow: none yet (${value.workflow.read})`);
+    if (value.workflow.stage) {
+      console.log(`stage: ${value.workflow.stage.key} — ${value.workflow.stage.title}${value.workflow.reason ? ` (${value.workflow.reason})` : ""}`);
+    } else if (value.workflow.reason) {
+      console.log(`note: ${value.workflow.reason}`);
+    }
+  }
   console.log("");
   console.log(value.execution_plan || value.specification || "");
 }
@@ -1496,9 +2890,96 @@ function readBody(req) {
   });
 }
 
-async function handleApi(req, res, db, notify = () => {}) {
+async function handleApi(req, res, db, notify = () => {}, notifyWorkspace = () => {}) {
   const url = new URL(req.url, "http://local");
+  const json = { "content-type": "application/json" };
   try {
+    if (url.pathname === "/api/workspace") {
+      if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, json);
+      return send(res, 200, { reminder: agentReloadReminder(db), drift: workspaceDrift(db) }, json);
+    }
+    if (url.pathname === "/api/workspace/ack") {
+      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
+      setSetting(db, "agent_reload_ack", latestRevision(db));
+      return send(res, 200, { reminder: agentReloadReminder(db) }, json);
+    }
+    if (url.pathname === "/api/instructions") {
+      if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, json);
+      return send(res, 200, listInstructions(), json);
+    }
+    const instructionMatch = url.pathname.match(/^\/api\/instructions\/(agents|projects)$/);
+    if (instructionMatch) {
+      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
+      const result = saveInstruction(instructionMatch[1], await readBody(req));
+      notifyWorkspace("instructions", instructionMatch[1]);
+      return send(res, 200, result, json);
+    }
+    if (url.pathname === "/api/skills") {
+      if (req.method === "GET") return send(res, 200, listSkills(), json);
+      if (req.method === "POST") {
+        const result = createSkill(await readBody(req));
+        recordWorkspaceRevision(db, "skill", result.name, "created", result.description);
+        notifyWorkspace("skills", result.name);
+        return send(res, 201, result, json);
+      }
+      return send(res, 405, { error: "method not allowed" }, json);
+    }
+    const skillMatch = url.pathname.match(/^\/api\/skills\/([a-z0-9-]+)(?:\/([a-z-]+))?$/);
+    if (skillMatch) {
+      const [, name, action] = skillMatch;
+      if (req.method === "GET" && !action) return send(res, 200, getSkill(name), json);
+      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
+      const body = await readBody(req);
+      let result;
+      let change = null;
+      if (action === "save") {
+        result = saveSkillFile(name, body.path, body.content);
+        change = ["updated", `edited ${body.path || "SKILL.md"}`];
+      } else if (action === "delete-file") {
+        result = deleteSkillFile(name, body.path);
+        change = ["updated", `removed ${body.path}`];
+      } else if (action === "link") {
+        // Linking only changes which agent can see the skill, so it is not a reason to interrupt a running task.
+        result = linkSkill(name, { claude: body.claude, codex: body.codex });
+      } else if (action === "workflow") {
+        result = setSkillWorkflow(name, body.workflow);
+        change = ["updated", result.workflow ? `now runs the ${result.workflow} workflow` : "no longer names a workflow"];
+      } else if (action === "delete") {
+        result = deleteSkill(name, body);
+        change = ["deleted", ""];
+      } else return send(res, 404, { error: "unknown action" }, json);
+      if (change) recordWorkspaceRevision(db, "skill", name, change[0], change[1]);
+      notifyWorkspace("skills", name);
+      return send(res, 200, result, json);
+    }
+    if (url.pathname === "/api/workflows") {
+      if (req.method === "GET") return send(res, 200, { ...listWorkflows(), drift: workspaceDrift(db) }, json);
+      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
+      const created = createWorkflow(await readBody(req));
+      recordWorkspaceRevision(db, "workflow", created.name, "created", created.description);
+      notifyWorkspace("workflow", created.name);
+      return send(res, 201, created, json);
+    }
+    const workflowMatch = url.pathname.match(/^\/api\/workflows\/([a-z0-9-]+)(?:\/([a-z-]+))?$/);
+    if (workflowMatch) {
+      const [, name, action] = workflowMatch;
+      if (req.method === "GET" && !action) return send(res, 200, loadWorkflow(name), json);
+      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
+      const body = await readBody(req);
+      let result;
+      let change = "updated";
+      if (!action) result = saveWorkflow({ ...body, name }, name);
+      else if (action === "default") {
+        result = setDefaultWorkflow(name);
+        change = "default";
+      } else if (action === "delete") {
+        result = deleteWorkflow(name);
+        change = "deleted";
+      } else return send(res, 404, { error: "unknown action" }, json);
+      recordWorkspaceRevision(db, "workflow", name, change, change === "updated" ? "stages or settings changed" : "");
+      notifyWorkspace("workflow", name);
+      return send(res, 200, change === "deleted" ? result : { ...result, drift: workspaceDrift(db) }, json);
+    }
     if (req.method === "GET" && url.pathname === "/api/tickets") {
       return send(res, 200, { statuses: STATUSES, types: TICKET_TYPES, kinds: KINDS, tickets: listTickets(db) }, { "content-type": "application/json" });
     }
@@ -1521,7 +3002,7 @@ async function handleApi(req, res, db, notify = () => {}) {
     const id = Number(match[1]);
     const action = match[2];
     if (req.method === "GET" && !action) {
-      return send(res, 200, requireTicket(db, id), { "content-type": "application/json" });
+      return send(res, 200, ticketWithGuidance(db, id), { "content-type": "application/json" });
     }
     if (req.method === "DELETE" && !action) {
       const result = deleteTicket(db, id, { cascade: url.searchParams.get("cascade") === "true", actor: "user" });
@@ -1550,6 +3031,7 @@ async function handleApi(req, res, db, notify = () => {}) {
     else if (action === "pr") result = updatePr(db, id, body);
     else if (action === "pipeline") result = updatePipeline(db, id, body);
     else if (action === "action-log") result = actionLog(db, id, body);
+    else if (action === "reload") result = reloadWorkspace(db, id, { ...body, actor: body.actor || "user" });
     else return send(res, 404, { error: "unknown action" }, { "content-type": "application/json" });
     notify();
     return send(res, 200, result, { "content-type": "application/json" });
@@ -1572,6 +3054,7 @@ function serve(args) {
   const host = args.host || "127.0.0.1";
   const port = Number(args.port || 8765);
   const db = openDb();
+  migrateLegacyWorkflow();
   const databasePath = dbPath();
   const assets = resolve(skillRoot, "assets");
   const dist = join(assets, "dist");
@@ -1598,13 +3081,35 @@ function serve(args) {
       else res.end();
     }
   });
+  // Skill and workflow files can change from the UI, an agent, an editor, or a git pull. The UI is told either way:
+  // API writes emit directly and suppress the watcher briefly so a change is announced once.
+  // A UI write lands on disk too, so the watcher would report it a second time. Suppress just the item that was
+  // written, and only briefly, so an unrelated file change in the same moment is still seen.
+  const suppressed = new Map();
+  // Roster of the skills and workflows on disk, kept in step with UI writes so the watcher can tell a new file from an edit.
+  const known = knownWorkspaceEntries();
+  const emitWorkspace = (kind, source) => io.emit("workspace:changed", { kind, source, at: now() });
+  const notifyWorkspace = (kind, name) => {
+    const prefix = kind === "workflow" ? "workflow" : kind === "instructions" ? "instruction" : "skill";
+    if (name) suppressed.set(`${prefix}:${name}`, Date.now() + 1500);
+    if (kind !== "instructions") {
+      known.clear();
+      for (const id of knownWorkspaceEntries()) known.add(id);
+    }
+    emitWorkspace(kind, "api");
+  };
   const handleRequest = (req, res) => {
     const url = new URL(req.url, "http://local");
-    if (url.pathname.startsWith("/api/")) return handleApi(req, res, db, () => emitNewEvents("api"));
+    if (url.pathname.startsWith("/api/")) return handleApi(req, res, db, () => emitNewEvents("api"), notifyWorkspace);
     if (
       url.pathname === "/" ||
       url.pathname === "/index.html" ||
       url.pathname === "/activity" ||
+      url.pathname === "/instructions" ||
+      url.pathname === "/workflows" ||
+      url.pathname === "/skills" ||
+      /^\/workflows\/[a-z0-9-]+$/.test(url.pathname) ||
+      /^\/skills\/[a-z0-9-]+$/.test(url.pathname) ||
       /^\/tickets\/\d+$/.test(url.pathname)
     ) {
       if (!existsSync(indexPath)) {
@@ -1632,8 +3137,83 @@ function serve(args) {
   // CLI writes land in the WAL file, so the main database file's mtime is not a reliable change signal.
   // Poll the event tail instead; the query is indexed on the primary key and returns nothing when idle.
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
+  let watcher = null;
+  let instructionWatcher = null;
+  if (existsSync(agentsDir)) {
+    try {
+      const pending = new Map();
+      let timer = null;
+      watcher = watch(agentsDir, { recursive: true }, (_event, filename) => {
+        const path = toPosix(String(filename || ""));
+        const workflow = path.match(/^workflows\/(.+)\.md$/);
+        const skill = path.match(/^skills\/([^/]+)(?:\/|$)/);
+        const entry = workflow ? { kind: "workflow", name: workflow[1].split("/").pop() } : skill ? { kind: "skill", name: skill[1] } : null;
+        if (!entry) return;
+        pending.set(`${entry.kind}:${entry.name}`, entry);
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          const kinds = new Set();
+          for (const [id, entry] of pending) {
+            // One UI write produces one burst of file events; it is consumed here so the next change is still seen.
+            const until = suppressed.get(id);
+            if (until && until > Date.now()) {
+              suppressed.delete(id);
+              continue;
+            }
+            suppressed.delete(id);
+            // Recorded as `file` so a running task is not interrupted, while the agent-session reminder still sees it.
+            try {
+              const change = classifyDiskChange(entry, known);
+              if (change) recordWorkspaceRevision(db, entry.kind, entry.name, change, "changed outside the UI", "file");
+            } catch (error) {
+              console.error(`[vibe-kanban] cannot record workspace change: ${error.message}`);
+            }
+            kinds.add(entry.kind === "workflow" ? "workflow" : "skills");
+          }
+          pending.clear();
+          for (const kind of kinds) emitWorkspace(kind, "fs");
+        }, 300);
+      });
+      watcher.on("error", (error) => console.error(`[vibe-kanban] workspace watch failed: ${error.message}`));
+    } catch (error) {
+      console.error(`[vibe-kanban] cannot watch ${agentsDir}: ${error.message}`);
+    }
+  }
+  try {
+    let instructionTimer = null;
+    const pendingInstructions = new Map();
+    instructionWatcher = watch(workspaceRoot, { recursive: false }, (_event, filename) => {
+      const file = String(filename || "");
+      const name = Object.entries(INSTRUCTION_FILES).find(([, config]) => config.file === file)?.[0];
+      if (!name) return;
+      pendingInstructions.set(name, true);
+      if (instructionTimer) clearTimeout(instructionTimer);
+      instructionTimer = setTimeout(() => {
+        instructionTimer = null;
+        let changed = false;
+        for (const name of pendingInstructions.keys()) {
+          const id = `instruction:${name}`;
+          const until = suppressed.get(id);
+          if (until && until > Date.now()) {
+            suppressed.delete(id);
+            continue;
+          }
+          suppressed.delete(id);
+          changed = true;
+        }
+        pendingInstructions.clear();
+        if (changed) emitWorkspace("instructions", "fs");
+      }, 300);
+    });
+    instructionWatcher.on("error", (error) => console.error(`[vibe-kanban] instruction watch failed: ${error.message}`));
+  } catch (error) {
+    console.error(`[vibe-kanban] cannot watch workspace instructions: ${error.message}`);
+  }
   server.on("close", () => {
     clearInterval(poll);
+    if (watcher) watcher.close();
+    if (instructionWatcher) instructionWatcher.close();
   });
   // A local dev server should log unexpected errors rather than die while agents are mid-workflow.
   process.on("uncaughtException", (error) => {
@@ -1653,39 +3233,69 @@ function serve(args) {
   });
 }
 
+// Commands whose output is trace noise for agents: silent unless --json or an explicit --quiet false.
+const QUIET_BY_DEFAULT = new Set(["progress-log", "local-review", "action-log"]);
+
+function runCommand(db, command, id, args) {
+  switch (command) {
+    case "list": return listTickets(db);
+    case "smart-search": return smartSearch(db, args);
+    case "detect-kind": return detectKind({ title: readValue(args.query || id || "") });
+    case "get": return ticketWithGuidance(db, id);
+    case "create": return createTicket(db, args);
+    case "update": return updateTicket(db, id, args);
+    case "delete": return deleteTicket(db, id, args);
+    case "activity": return listActivity(db, args);
+    case "approve": return approve(db, id, args.actor || "user", args);
+    case "comment": return commentTicket(db, id, args);
+    case "questions": return setOpenQuestions(db, id, args);
+    case "start": return start(db, id, args);
+    case "progress": return updateProgress(db, id, args);
+    case "progress-log": return progressLog(db, id, args);
+    case "hold": return transition(db, id, "hold", "ticket.status_changed", args);
+    case "local-review": return localReview(db, id, args);
+    case "review": return transition(db, id, "in_review", "ticket.review_requested", args);
+    case "close": return transition(db, id, "closed", "ticket.closed", args);
+    case "cancel": return transition(db, id, "cancelled", "ticket.status_changed", args);
+    case "move": return moveTicket(db, id, args.status, args);
+    case "add-commit": return addCommit(db, id, args);
+    case "pr": return updatePr(db, id, args);
+    case "pipeline": return updatePipeline(db, id, args);
+    case "action-log": return actionLog(db, id, args);
+    case "events": return ticketEvents(db, id);
+    case "skills": return listSkills();
+    case "workflows": return listWorkflows();
+    case "workflow": {
+      migrateLegacyWorkflow();
+      const wanted = args.skill ? readSkill(args.skill).workflow || undefined : id;
+      if (args.set !== undefined) {
+        let input;
+        try {
+          input = JSON.parse(readValue(args.set));
+        } catch (error) {
+          fail(`--set expects JSON or @file with JSON: ${error.message}`);
+        }
+        return saveWorkflow(input, wanted);
+      }
+      return loadWorkflow(wanted);
+    }
+    case "reload": return reloadWorkspace(db, id, args);
+    case "seed": return seedTickets(db);
+    default: return undefined;
+  }
+}
+
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
   if (command === "serve") return serve(args);
   const db = openDb();
-  if (command === "list") return print(listTickets(db), args.json, args.quiet);
-  if (command === "smart-search") return print(smartSearch(db, args), args.json, args.quiet);
-  if (command === "detect-kind") return print(detectKind({ title: readValue(args.query || id || "") }), args.json, args.quiet);
-  if (command === "get") return print(requireTicket(db, id), args.json, args.quiet);
-  if (command === "create") return print(createTicket(db, args), args.json, args.quiet);
-  if (command === "update") return print(updateTicket(db, id, args), args.json, args.quiet);
-  if (command === "delete") return print(deleteTicket(db, id, args), args.json, args.quiet);
-  if (command === "activity") return print(listActivity(db, args), args.json, args.quiet);
-  if (command === "approve") return print(approve(db, id, args.actor || "user", args), args.json, args.quiet);
-  if (command === "comment") return print(commentTicket(db, id, args), args.json, args.quiet);
-  if (command === "questions") return print(setOpenQuestions(db, id, args), args.json, args.quiet);
-  if (command === "start") return print(start(db, id, args), args.json, args.quiet);
-  if (command === "progress") return print(updateProgress(db, id, args), args.json, args.quiet);
-  if (command === "progress-log") return print(progressLog(db, id, args), args.json, args.quiet ?? !args.json);
-  if (command === "hold") return print(transition(db, id, "hold", "ticket.status_changed", args), args.json, args.quiet);
-  if (command === "local-review") return print(localReview(db, id, args), args.json, args.quiet ?? !args.json);
-  if (command === "review") return print(transition(db, id, "in_review", "ticket.review_requested", args), args.json, args.quiet);
-  if (command === "close") return print(transition(db, id, "closed", "ticket.closed", args), args.json, args.quiet);
-  if (command === "cancel") return print(transition(db, id, "cancelled", "ticket.status_changed", args), args.json, args.quiet);
-  if (command === "move") return print(moveTicket(db, id, args.status, args), args.json, args.quiet);
-  if (command === "add-commit") return print(addCommit(db, id, args), args.json, args.quiet);
-  if (command === "pr") return print(updatePr(db, id, args), args.json, args.quiet);
-  if (command === "pipeline") return print(updatePipeline(db, id, args), args.json, args.quiet);
-  if (command === "action-log") return print(actionLog(db, id, args), args.json, args.quiet ?? !args.json);
-  if (command === "events") return print(ticketEvents(db, id), args.json, args.quiet);
-  if (command === "seed") return print(seedTickets(db), args.json, args.quiet);
-  usage(2);
+  const result = runCommand(db, command, id, args);
+  if (result === undefined) usage(2);
+  print(result, args.json, args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false));
+  // Told on stderr so --json stdout stays parseable; the agent sees it on the next ticket command it runs.
+  if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
 }
 
 try {

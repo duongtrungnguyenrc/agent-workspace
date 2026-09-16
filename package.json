@@ -7,6 +7,7 @@
     "vk:serve": "node --no-warnings=ExperimentalWarning vibe-kanban/scripts/vibe-kanban.mjs serve",
     "vk:dev": "pnpm --filter vibe-kanban run dev",
     "vk:build": "pnpm --filter vibe-kanban run build",
-    "vk:check": "pnpm --filter vibe-kanban run check"
+    "vk:check": "pnpm --filter vibe-kanban run check",
+    "workspace:update": "node scripts/update-workspace.mjs"
   }
 }

@@ -142,7 +142,7 @@ Use task templates only when implementation has been requested and the current c
 
 ## `task` Execution Plan
 
-Create this only after enough source exploration to produce a grounded plan. Group by child projects that actually exist under `source/**`, such as `source/backend`, `source/frontend`, or `source/mobile`. If source exploration is not sufficient, leave the task `execution_plan` empty or mark it as requiring exploration instead of inventing file paths or implementation steps.
+Create this only after enough source exploration to produce a grounded plan. Group by the child projects that actually exist inside the workflow's implementation scope, such as `source/backend`, `source/frontend`, or `source/mobile`. If source exploration is not sufficient, leave the task `execution_plan` empty or mark it as requiring exploration instead of inventing file paths or implementation steps.
 
 ```markdown
 # Execution Plan
@@ -230,3 +230,15 @@ Record blocking questions per audience with `pnpm -s vk questions <ticket-id> --
 - The `recipients.enabled` flag is nullable in the current migration; treat `NULL` as enabled or disabled?
 ```
 
+
+## Use Case Writing Standard
+
+Applies to every `group` and `feature` specification:
+
+- Name use cases with `Verb + Noun`, such as `Create Invoice`, `Approve Order`, or `Reset Password`.
+- Split use cases by distinct actor intent or system outcome. Prefer several focused use cases under one `group` over one oversized use case with unrelated flows.
+- Focus on what the actor and system do, not implementation details such as service names, repositories, database tables, or framework calls.
+- Write main flows as meaningful steps alternating between actor action and system response where applicable.
+- Separate valid business alternatives from exceptions. Alternative flows still complete or redirect the business goal; exception flows describe failure or inability to complete.
+- Keep business rules separate when they are reusable, complex, or referenced by multiple steps.
+- One `group` commonly has many `feature` children. Do not collapse unrelated goals into one broad feature because they share a group.

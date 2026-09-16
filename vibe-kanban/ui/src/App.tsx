@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircleIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon } from "lucide-react";
+import { AlertCircleIcon, BlocksIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
+import type { WorkspaceChangeEvent } from "./types/workspace";
 import type {
   ActivityEvent,
   GroupBy,
@@ -14,12 +15,17 @@ import type {
   TicketType,
 } from "./types/kanban";
 import { ActivityPage } from "./components/ActivityPage";
+import { AgentReloadBanner } from "./components/AgentReloadBanner";
 import { Filters, type BoardView } from "./components/Filters";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
 import { HierarchyPage } from "./components/HierarchyPage";
+import { InstructionsPage } from "./components/InstructionsPage";
 import { KanbanBoard } from "./components/KanbanBoard";
 import { MindMapPage } from "./components/MindMapPage";
+import { SkillDetailPage } from "./components/SkillDetailPage";
+import { SkillsPage } from "./components/SkillsPage";
 import { Summary } from "./components/Summary";
+import { WorkflowPage } from "./components/WorkflowPage";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
@@ -46,8 +52,20 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-function pageFromPath() {
-  return window.location.pathname === "/activity" ? "activity" : "board";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow";
+
+function pageFromPath(): Page {
+  const path = window.location.pathname;
+  if (path === "/activity") return "activity";
+  if (path === "/instructions") return "instructions";
+  if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
+  if (path === "/skills" || path.startsWith("/skills/")) return "skills";
+  return "board";
+}
+
+function nameFromPath(section: string) {
+  const match = window.location.pathname.match(new RegExp(`^/${section}/([a-z0-9-]+)$`));
+  return match ? match[1] : null;
 }
 
 function mergeEvents(incoming: ActivityEvent[], current: ActivityEvent[]) {
@@ -102,7 +120,11 @@ function DetailSkeleton() {
 export default function App() {
   const [collection, setCollection] = useState<TicketCollection>(defaultCollection);
   const [selectedId, setSelectedId] = useState<number | null>(selectedIdFromPath);
-  const [page, setPage] = useState<"board" | "activity">(pageFromPath);
+  const [page, setPage] = useState<Page>(pageFromPath);
+  const [skillName, setSkillName] = useState<string | null>(() => nameFromPath("skills"));
+  const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
+  // Bumped when skills or the workflow change (from the UI, an agent, an editor, or git) so those pages refetch.
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [boardView, setBoardView] = useState<BoardView>("kanban");
   const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
@@ -147,6 +169,41 @@ export default function App() {
     setPage("board");
     setSelectedId(id);
     window.history.pushState({}, "", `/tickets/${id}`);
+  }, []);
+
+  const openSkills = useCallback(() => {
+    setPage("skills");
+    setSkillName(null);
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/skills");
+  }, []);
+
+  const openInstructions = useCallback(() => {
+    setPage("instructions");
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/instructions");
+  }, []);
+
+  const openSkill = useCallback((name: string) => {
+    setPage("skills");
+    setSkillName(name);
+    window.history.pushState({}, "", `/skills/${name}`);
+  }, []);
+
+  const openWorkflow = useCallback(() => {
+    setPage("workflow");
+    setWorkflowName(null);
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/workflows");
+  }, []);
+
+  const openWorkflowNamed = useCallback((name: string) => {
+    setPage("workflow");
+    setWorkflowName(name || null);
+    window.history.pushState({}, "", name ? `/workflows/${name}` : "/workflows");
   }, []);
 
   const refreshDetail = useCallback(
@@ -211,6 +268,7 @@ export default function App() {
       await refreshTickets();
       await refreshDetail(selectedId);
       if (page === "activity") await refreshActivity();
+      if (page === "instructions") setWorkspaceVersion((value) => value + 1);
     } finally {
       setRefreshing(false);
     }
@@ -238,12 +296,30 @@ export default function App() {
         api.ticket(event.ticket_id).then(setMonitoredTicket).catch(() => setMonitoredTicket(null));
       }
       if (event.type === "ticket.deleted" && event.ticket_id === selectedIdRef.current) backToBoard();
+      // Starting or reloading a task changes which tasks drift from the workflow.
+      if (event.type === "ticket.implementation_started" || event.type === "ticket.workspace_reloaded") setWorkspaceVersion((value) => value + 1);
       scheduleRefresh();
     },
     [backToBoard, monitoredTicket?.id, openTicket, scheduleRefresh],
   );
 
-  useSocketTickets(handleSocketChange);
+  const handleWorkspaceChange = useCallback(
+    (event: WorkspaceChangeEvent) => {
+      setWorkspaceVersion((value) => value + 1);
+      // UI-originated changes are already visible to the person who made them; announce the others.
+      if (event.source !== "fs") return;
+      const label = event.kind === "workflow" ? "Workflow changed on disk" : event.kind === "instructions" ? "Instructions changed on disk" : "Skills changed on disk";
+      const action = event.kind === "workflow" ? { label: "Open workflow", onClick: openWorkflow } : event.kind === "instructions" ? { label: "Open instructions", onClick: openInstructions } : { label: "Open skills", onClick: openSkills };
+      toast.info(label, {
+        id: `workspace-${event.kind}`,
+        description: event.kind === "instructions" ? "AGENTS.md or PROJECTS.md changed outside Vibe Kanban." : "Edited by an agent, an editor, or a git checkout. Running tasks are told to reload on their next command.",
+        action,
+      });
+    },
+    [openInstructions, openSkills, openWorkflow],
+  );
+
+  useSocketTickets(handleSocketChange, handleWorkspaceChange);
 
   useEffect(() => {
     refreshAll();
@@ -253,6 +329,8 @@ export default function App() {
     const onPopState = () => {
       setSelectedId(selectedIdFromPath());
       setPage(pageFromPath());
+      setSkillName(nameFromPath("skills"));
+      setWorkflowName(nameFromPath("workflows"));
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -402,12 +480,21 @@ export default function App() {
               <span className="block truncate text-[11px] leading-tight text-muted-foreground">Agent tickets · plans · trace</span>
             </span>
           </button>
-          <nav className="ml-3 flex items-center gap-1" aria-label="Pages">
+          <nav className="ml-2 flex items-center gap-1 sm:ml-3" aria-label="Pages">
             <Button variant="ghost" size="sm" className={navClass(page === "board")} onClick={backToBoard}>
               <KanbanSquareIcon /> Board
             </Button>
-            <Button variant="ghost" size="sm" className={navClass(page === "activity")} onClick={openActivity}>
-              <HistoryIcon /> Activity
+            <Button variant="ghost" size="sm" aria-label="Activity" className={navClass(page === "activity")} onClick={openActivity}>
+              <HistoryIcon /> <span className="max-lg:hidden">Activity</span>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Instructions" className={navClass(page === "instructions")} onClick={openInstructions}>
+              <ScrollTextIcon /> <span className="max-lg:hidden">Instructions</span>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Skills" className={navClass(page === "skills")} onClick={openSkills}>
+              <BlocksIcon /> <span className="max-lg:hidden">Skills</span>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Workflows" className={navClass(page === "workflow")} onClick={openWorkflow}>
+              <WorkflowIcon /> <span className="max-lg:hidden">Workflows</span>
             </Button>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
@@ -441,6 +528,8 @@ export default function App() {
           </div>
         ) : null}
 
+        <AgentReloadBanner refreshKey={workspaceVersion} onOpenSkills={openSkills} onOpenWorkflows={openWorkflow} />
+
         {page === "activity" ? (
           <ActivityPage
             events={activity}
@@ -449,6 +538,29 @@ export default function App() {
             onLoadMore={loadMoreActivity}
             onBack={backToBoard}
             onOpen={openTicket}
+          />
+        ) : page === "instructions" ? (
+          <InstructionsPage refreshKey={workspaceVersion} onBack={backToBoard} onError={setError} />
+        ) : page === "skills" ? (
+          skillName ? (
+            <SkillDetailPage
+              name={skillName}
+              refreshKey={workspaceVersion}
+              onBack={openSkills}
+              onOpenWorkflow={openWorkflowNamed}
+              onError={setError}
+            />
+          ) : (
+            <SkillsPage refreshKey={workspaceVersion} onBack={backToBoard} onOpen={openSkill} onError={setError} />
+          )
+        ) : page === "workflow" ? (
+          <WorkflowPage
+            name={workflowName}
+            refreshKey={workspaceVersion}
+            onBack={backToBoard}
+            onSelectWorkflow={openWorkflowNamed}
+            onOpenTicket={openTicket}
+            onError={setError}
           />
         ) : selectedId ? (
           detail && detail.id === selectedId ? (

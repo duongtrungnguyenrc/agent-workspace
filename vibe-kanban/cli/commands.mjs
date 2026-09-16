@@ -1,0 +1,88 @@
+import {
+  actionLog,
+  addCommit,
+  approve,
+  commentTicket,
+  createTicket,
+  deleteTicket,
+  detectKind,
+  listActivity,
+  listSkills,
+  listTickets,
+  listWorkflows,
+  loadWorkflow,
+  localReview,
+  migrateLegacyWorkflow,
+  moveTicket,
+  progressLog,
+  readSkill,
+  readValue,
+  reloadWorkspace,
+  saveWorkflow,
+  seedTickets,
+  setOpenQuestions,
+  smartSearch,
+  start,
+  ticketEvents,
+  ticketWithGuidance,
+  transition,
+  updatePipeline,
+  updatePr,
+  updateProgress,
+  updateTicket,
+} from "./domain.mjs";
+import { fail } from "./errors.mjs";
+
+const QUIET_BY_DEFAULT = new Set(["progress-log", "local-review", "action-log"]);
+const TICKET_MUTATIONS = new Set(["update", "comment", "questions", "progress", "progress-log", "hold", "local-review", "review", "close", "cancel", "move", "add-commit", "pr", "pipeline", "action-log"]);
+
+function runCommand(db, command, id, args) {
+  switch (command) {
+    case "list": return listTickets(db);
+    case "smart-search": return smartSearch(db, args);
+    case "detect-kind": return detectKind({ title: readValue(args.query || id || "") });
+    case "get": return ticketWithGuidance(db, id);
+    case "create": return createTicket(db, args);
+    case "update": return updateTicket(db, id, args);
+    case "delete": return deleteTicket(db, id, args);
+    case "activity": return listActivity(db, args);
+    case "approve": return approve(db, id, args.actor || "user", args);
+    case "comment": return commentTicket(db, id, args);
+    case "questions": return setOpenQuestions(db, id, args);
+    case "start": return start(db, id, args);
+    case "progress": return updateProgress(db, id, args);
+    case "progress-log": return progressLog(db, id, args);
+    case "hold": return transition(db, id, "hold", "ticket.status_changed", args);
+    case "local-review": return localReview(db, id, args);
+    case "review": return transition(db, id, "in_review", "ticket.review_requested", args);
+    case "close": return transition(db, id, "closed", "ticket.closed", args);
+    case "cancel": return transition(db, id, "cancelled", "ticket.status_changed", args);
+    case "move": return moveTicket(db, id, args.status, args);
+    case "add-commit": return addCommit(db, id, args);
+    case "pr": return updatePr(db, id, args);
+    case "pipeline": return updatePipeline(db, id, args);
+    case "action-log": return actionLog(db, id, args);
+    case "events": return ticketEvents(db, id);
+    case "skills": return listSkills();
+    case "workflows": return listWorkflows();
+    case "workflow": return workflowCommand(id, args);
+    case "reload": return reloadWorkspace(db, id, args);
+    case "seed": return seedTickets(db);
+    default: return undefined;
+  }
+}
+
+function workflowCommand(id, args) {
+  migrateLegacyWorkflow();
+  const wanted = args.skill ? readSkill(args.skill).workflow || undefined : id;
+  if (args.set === undefined) return loadWorkflow(wanted);
+  let input;
+  try {
+    input = JSON.parse(readValue(args.set));
+  } catch (error) {
+    fail(`--set expects JSON or @file with JSON: ${error.message}`);
+  }
+  return saveWorkflow(input, wanted);
+}
+
+export { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand };

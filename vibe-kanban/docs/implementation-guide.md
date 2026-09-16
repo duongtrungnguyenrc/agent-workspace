@@ -27,7 +27,7 @@ Keep the implementation deliberately small and local to the project.
 Use local-first building blocks:
 
 - SQLite for persistence
-- a local HTTP server
+- a local Express HTTP server
 - React 19, Vite, TypeScript, and Tailwind CSS v4 for the UI, with shadcn/ui components (`radix-ui`, `class-variance-authority`, `lucide-react`, `sonner`) as the component layer and a few ReactBits pieces for motion accents
 - Node.js scripts for the agent CLI and local server
 - lightweight Socket.IO events for realtime UI refresh
@@ -35,6 +35,8 @@ Use local-first building blocks:
 - every connection opens SQLite with `journal_mode = WAL`, `busy_timeout = 5000`, and `synchronous = NORMAL`, so the long-lived server connection and short-lived CLI commands can overlap without "database is locked" failures; the server never watches the database file's mtime (WAL writes do not change it) and logs, rather than dies on, a failed poll or request
 
 Do not introduce Python, external databases, authentication, cloud services, SSE, message queues, microservices, or broad project-management features.
+
+Keep the CLI under `cli/*.mjs`: `index.mjs` owns process startup, `args.mjs` owns help and argument parsing, `commands.mjs` owns command dispatch, `output.mjs` owns human-readable rendering, `errors.mjs` owns CLI errors, and `domain.mjs` owns shared domain and persistence operations. Keep the Express runtime under `server/*.ts`: `api.ts` owns Express API routes, `http.ts` owns static SPA delivery and HTTP error handling, `watchers.ts` owns workspace file watching, and `index.ts` composes Express, HTTP, Socket.IO, polling, and shutdown. The server receives domain dependencies from `domain.mjs` so CLI and API behavior cannot drift.
 
 `vibe-kanban` stores source-ticket references and snapshots; it does not need to fetch or understand Jira, GitHub, Linear, or other external issue systems. Agents should use the source-specific skill or tool the user provides, then store the discovered snapshot on the Vibe Kanban work ticket.
 

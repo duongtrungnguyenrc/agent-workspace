@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 import {
   cpSync,
   existsSync,
@@ -10,16 +9,15 @@ import {
   statSync,
   symlinkSync,
   unlinkSync,
-  watch,
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { createServer } from "node:http";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { Server as SocketServer } from "socket.io";
+import { startServer } from "../server/index.ts";
+import { fail } from "./errors.mjs";
 
 const STATUSES = ["open", "in_progress", "in_review", "closed", "hold", "cancelled"];
 const TICKET_TYPES = ["group", "feature", "task"];
@@ -200,129 +198,6 @@ const BUILTIN_WORKFLOW = {
     },
   ],
 };
-// Ticket-scoped CLI commands after which the agent is told when the workflow or a skill changed under it.
-const TICKET_MUTATIONS = new Set(["update", "comment", "questions", "progress", "progress-log", "hold", "local-review", "review", "close", "cancel", "move", "add-commit", "pr", "pipeline", "action-log"]);
-
-class VibeKanbanError extends Error {
-  constructor(message, code = 2) {
-    super(message);
-    this.name = "VibeKanbanError";
-    this.code = code;
-  }
-}
-
-function usage(exitCode = 0) {
-  const text = `
-vibe-kanban <command> [options]
-
-Commands:
-  list [--json]
-  smart-search <query> [--json] [--type <type>] [--kind <kind>] [--status <status>] [--parent-for <type>] [--limit <n>]
-  detect-kind <text> [--json]
-  get <ticket-id> [--json]
-  create --title <title> [--kind <kind>] [--raw-requirement <text|@file>] [--specification <text|@file>] [--execution-plan <text|@file>]
-  update <ticket-id> [--title <title>] [--type <group|feature|task>] [--kind <kind>] [--parent-id <id>] [--specification <text|@file>] [--execution-plan <text|@file>]
-  delete <ticket-id> [--cascade] [--description <text|@file>] [--json] [--quiet]
-  approve <ticket-id> [--actor <name>] [--description <text|@file>] [--quiet]
-  comment <ticket-id> --comment <text|@file> [--actor <name>] [--quiet]
-  questions <ticket-id> --category <requirement|design|technical|operations> --questions <text|@file> [--description <text|@file>] [--dry-run] [--quiet]
-  questions <ticket-id> --category <category> --question <number|exact text> --answer <text|@file> [--actor <name>] [--description <text|@file>] [--quiet]
-  questions <ticket-id> --clear [--category <category>] [--description <text|@file>] [--quiet]
-  start <ticket-id> [--workflow <workflow-name>] [--description <text|@file>] [--quiet]
-  progress <ticket-id> --percent <0-100> [--note <text|@file>] [--description <text|@file>] [--quiet]
-  progress-log <ticket-id> --description <text|@file> [--step <name|number>] [--step-status <pending|in_progress|completed|blocked>] [--percent <0-100>] [--quiet]
-  hold <ticket-id> [--description <text|@file>] [--quiet]
-  local-review <ticket-id> --status <requested|changes_requested|confirmed> [--description <text|@file>] [--actor <name>] [--quiet]
-  review <ticket-id> [--description <text|@file>] [--quiet]
-  close <ticket-id> [--description <text|@file>] [--quiet]
-  cancel <ticket-id> [--description <text|@file>] [--quiet]
-  move <ticket-id> --status <open|in_progress|hold|cancelled|in_review|closed> [--description <text|@file>] [--quiet]
-  add-commit <ticket-id> --commit-hash <hash> [--url <url>] [--parent-hash <hash>] [--branch <branch>] [--message <message>] [--author <author>] [--skip-local-review <reason>]
-  pr <ticket-id> [--pr-url <url>] [--pr-number <number>] [--pr-status <status>] [--description <text|@file>] [--skip-local-review <reason>] [--quiet]
-  pipeline <ticket-id> [--pipeline-status <status>] [--pipeline-url <url>] [--description <text|@file>] [--quiet]
-  action-log <ticket-id> --description <text|@file> [--action-type <type>] [--status <status>] [--url <url>] [--quiet]
-  events <ticket-id> [--json]
-  activity [--json] [--limit <n>] [--before <event-id>]
-  skills [--json]
-  workflows [--json]
-  workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
-  reload <ticket-id> [--json] [--quiet]
-  seed [--json]
-  serve [--host 127.0.0.1] [--port 8765]
-
-Options:
-  --type <group|feature|task>
-  --kind <feature|bugfix|refactor|chore|docs|test>  (task kind; auto-detected on create when omitted)
-  --status <open|in_progress|hold|cancelled|in_review|closed>
-  --parent-id <id>
-  --source-type <type>
-  --source-id <id>
-  --source-url <url>
-  --source-snapshot <text|@file>
-  --source-evidence <json|@file>
-  --branch <branch>
-  --base-commit <hash>
-  --head-commit <hash>
-  --pr-url <url>
-  --pr-number <number>
-  --pr-status <status>
-  --pipeline-status <status>
-  --pipeline-url <url>
-  --action-items <text|@file>
-  --user-comments <text|@file>
-  --open-questions <text|@file>
-  --comment <text|@file>
-  --questions <text|@file>
-  --question <number|text>
-  --answer <text|@file>
-  --progress-percent <0-100>
-  --query <text>
-  --limit <n>
-  --before <event-id>
-  --cascade
-  --parent-for <group|feature|task>
-  --workflow <name>        (start: the workflow the task follows; workflow: the one to print)
-  --skill <name>           (workflow: resolve the workflow through that skill's frontmatter)
-
-Database:
-  Defaults to .vibe-kanban/vibe-kanban.sqlite. Override with VIBE_KANBAN_DB.
-
-Workspace:
-  Skills are read from .agents/skills/*/SKILL.md and task workflows from .agents/workflows/**/*.md
-  (built-in default when none exist). A skill names the workflow it runs in its "workflow" frontmatter.
-  Override the workspace root with VIBE_KANBAN_WORKSPACE.
-`.trim();
-  console.log(text);
-  process.exit(exitCode);
-}
-
-function parseArgs(argv) {
-  const args = { _: [] };
-  for (let i = 0; i < argv.length; i += 1) {
-    const token = argv[i];
-    if (!token.startsWith("--")) {
-      args._.push(token);
-      continue;
-    }
-    const key = token.slice(2).replaceAll("-", "_");
-    if (["json", "help", "quiet", "cascade", "dry_run", "clear", "reset", "force"].includes(key)) {
-      args[key] = true;
-      continue;
-    }
-    const value = argv[i + 1];
-    if (value === undefined || value.startsWith("--")) {
-      fail(`missing value for ${token}`);
-    }
-    args[key] = value;
-    i += 1;
-  }
-  return args;
-}
-
-function fail(message, code = 2) {
-  throw new VibeKanbanError(message, code);
-}
-
 function now() {
   return new Date().toISOString();
 }
@@ -2769,545 +2644,100 @@ function repairSampleHierarchy(db) {
   }
 }
 
-function printTicketLines(items) {
-  for (const item of items) {
-    const ticket = item.ticket || item;
-    const prefix = item.ticket ? `score=${item.score} ` : "";
-    const matched = item.matched_fields?.length ? ` matched=${item.matched_fields.join(",")}` : "";
-    const parent = item.parent ? ` parent=#${item.parent.id}` : "";
-    const via = item.related_children?.length ? ` via=${item.related_children.map((child) => `#${child.ticket_id}`).join(",")}` : "";
-    const kind = ticket.kind ? `:${ticket.kind}` : "";
-    console.log(`${prefix}#${ticket.id} [${ticket.type || "group"}${kind}:${ticket.status}] ${ticket.title} reviewed=${ticket.user_reviewed}${parent}${matched}${via}`);
-  }
-}
-
-function print(value, jsonOutput, quiet = false) {
-  if (quiet) return;
-  if (jsonOutput) {
-    console.log(JSON.stringify(value, null, 2));
-    return;
-  }
-  if (Array.isArray(value)) {
-    printTicketLines(value);
-    return;
-  }
-  if (value && Array.isArray(value.results)) {
-    const detection = value.kind_detection;
-    console.log(`kind: ${detection?.kind || "unknown"} (${detection?.confidence || "none"})`);
-    if (value.parent_suggestion) {
-      const suggestion = value.parent_suggestion;
-      console.log(`suggested parent: #${suggestion.ticket_id} [${suggestion.type}] ${suggestion.title} (${suggestion.confidence}) - ${suggestion.reason}`);
-    } else if (value.parent_for) {
-      console.log("suggested parent: none");
-    }
-    printTicketLines(value.results);
-    return;
-  }
-  if (value && Array.isArray(value.events) && "has_more" in value) {
-    for (const event of value.events) {
-      console.log(`#${event.id} ${event.created_at} ${event.type} ticket=${event.ticket_id}${event.ticket_exists ? "" : " (deleted)"} actor=${event.actor}`);
-    }
-    if (value.has_more) console.log(`more: --before ${value.next_cursor}`);
-    return;
-  }
-  if (value && value.reloaded) {
-    if (value.changes.length) {
-      console.log("The user changed this while the task was running; re-read each file before continuing:");
-      for (const change of value.changes) console.log(`- ${change.kind} ${change.name}: ${change.change}${change.summary ? ` — ${change.summary}` : ""} (${change.path})`);
-      console.log("");
-    }
-    console.log(value.workflow.rendered.trimEnd());
-    return;
-  }
-  if (value && Array.isArray(value.workflows)) {
-    for (const workflow of value.workflows) {
-      console.log(`${workflow.name}${workflow.default ? " (default)" : ""} [${workflow.source}] ${workflow.nodes.length} stages · ${workflow.path}`);
-    }
-    return;
-  }
-  if (value && Array.isArray(value.nodes) && value.rendered) {
-    console.log(value.rendered.trimEnd());
-    for (const warning of value.warnings) console.error(`! ${warning}`);
-    return;
-  }
-  if (value && Array.isArray(value.skills) && "fingerprint" in value) {
-    for (const skill of value.skills) {
-      const linked = Object.entries(skill.links).filter(([, on]) => on).map(([agent]) => agent).join(",") || "none";
-      console.log(`${skill.name} [${skill.role}] linked=${linked}${skill.workflow ? ` workflow=${skill.workflow}` : ""} ${skill.description}`);
-      for (const warning of skill.warnings) console.log(`  ! ${warning}`);
-    }
-    if (!value.skills.length) console.log(`no skills under ${value.root}`);
-    return;
-  }
-  if (value && value.deleted && value.name) {
-    console.log(`deleted ${value.name}`);
-    return;
-  }
-  if (value && value.deleted) {
-    for (const ticket of value.deleted_tickets) {
-      console.log(`deleted #${ticket.id} [${ticket.type}:${ticket.status}] ${ticket.title}`);
-    }
-    return;
-  }
-  if (value && "kind" in value && "confidence" in value) {
-    console.log(`kind: ${value.kind || "unknown"} (${value.confidence})`);
-    if (value.evidence?.length) console.log(`evidence: ${value.evidence.join(", ")}`);
-    return;
-  }
-  console.log(`#${value.id} [${value.type || "group"}${value.kind ? `:${value.kind}` : ""}:${value.status}] ${value.title}`);
-  console.log(`reviewed: ${value.user_reviewed}`);
-  console.log(`branch: ${value.branch || ""}`);
-  if (value.workflow) {
-    console.log(value.workflow.name ? `workflow: ${value.workflow.name} (${value.workflow.read})` : `workflow: none yet (${value.workflow.read})`);
-    if (value.workflow.stage) {
-      console.log(`stage: ${value.workflow.stage.key} — ${value.workflow.stage.title}${value.workflow.reason ? ` (${value.workflow.reason})` : ""}`);
-    } else if (value.workflow.reason) {
-      console.log(`note: ${value.workflow.reason}`);
-    }
-  }
-  console.log("");
-  console.log(value.execution_plan || value.specification || "");
-}
-
-function send(res, status, payload, headers = {}) {
-  const body = typeof payload === "string" || payload instanceof Uint8Array ? payload : JSON.stringify(payload);
-  res.writeHead(status, {
-    "content-length": Buffer.byteLength(body),
-    ...headers,
-  });
-  res.end(body);
-}
-
-function readBody(req) {
-  return new Promise((resolveBody, reject) => {
-    let body = "";
-    req.on("data", (chunk) => {
-      body += chunk;
-      if (body.length > 1_000_000) reject(new Error("request body too large"));
-    });
-    req.on("end", () => resolveBody(body ? JSON.parse(body) : {}));
-    req.on("error", reject);
-  });
-}
-
-async function handleApi(req, res, db, notify = () => {}, notifyWorkspace = () => {}) {
-  const url = new URL(req.url, "http://local");
-  const json = { "content-type": "application/json" };
-  try {
-    if (url.pathname === "/api/workspace") {
-      if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, json);
-      return send(res, 200, { reminder: agentReloadReminder(db), drift: workspaceDrift(db) }, json);
-    }
-    if (url.pathname === "/api/workspace/ack") {
-      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
-      setSetting(db, "agent_reload_ack", latestRevision(db));
-      return send(res, 200, { reminder: agentReloadReminder(db) }, json);
-    }
-    if (url.pathname === "/api/instructions") {
-      if (req.method !== "GET") return send(res, 405, { error: "method not allowed" }, json);
-      return send(res, 200, listInstructions(), json);
-    }
-    const instructionMatch = url.pathname.match(/^\/api\/instructions\/(agents|projects)$/);
-    if (instructionMatch) {
-      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
-      const result = saveInstruction(instructionMatch[1], await readBody(req));
-      notifyWorkspace("instructions", instructionMatch[1]);
-      return send(res, 200, result, json);
-    }
-    if (url.pathname === "/api/skills") {
-      if (req.method === "GET") return send(res, 200, listSkills(), json);
-      if (req.method === "POST") {
-        const result = createSkill(await readBody(req));
-        recordWorkspaceRevision(db, "skill", result.name, "created", result.description);
-        notifyWorkspace("skills", result.name);
-        return send(res, 201, result, json);
-      }
-      return send(res, 405, { error: "method not allowed" }, json);
-    }
-    const skillMatch = url.pathname.match(/^\/api\/skills\/([a-z0-9-]+)(?:\/([a-z-]+))?$/);
-    if (skillMatch) {
-      const [, name, action] = skillMatch;
-      if (req.method === "GET" && !action) return send(res, 200, getSkill(name), json);
-      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
-      const body = await readBody(req);
-      let result;
-      let change = null;
-      if (action === "save") {
-        result = saveSkillFile(name, body.path, body.content);
-        change = ["updated", `edited ${body.path || "SKILL.md"}`];
-      } else if (action === "delete-file") {
-        result = deleteSkillFile(name, body.path);
-        change = ["updated", `removed ${body.path}`];
-      } else if (action === "link") {
-        // Linking only changes which agent can see the skill, so it is not a reason to interrupt a running task.
-        result = linkSkill(name, { claude: body.claude, codex: body.codex });
-      } else if (action === "workflow") {
-        result = setSkillWorkflow(name, body.workflow);
-        change = ["updated", result.workflow ? `now runs the ${result.workflow} workflow` : "no longer names a workflow"];
-      } else if (action === "delete") {
-        result = deleteSkill(name, body);
-        change = ["deleted", ""];
-      } else return send(res, 404, { error: "unknown action" }, json);
-      if (change) recordWorkspaceRevision(db, "skill", name, change[0], change[1]);
-      notifyWorkspace("skills", name);
-      return send(res, 200, result, json);
-    }
-    if (url.pathname === "/api/workflows") {
-      if (req.method === "GET") return send(res, 200, { ...listWorkflows(), drift: workspaceDrift(db) }, json);
-      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
-      const created = createWorkflow(await readBody(req));
-      recordWorkspaceRevision(db, "workflow", created.name, "created", created.description);
-      notifyWorkspace("workflow", created.name);
-      return send(res, 201, created, json);
-    }
-    const workflowMatch = url.pathname.match(/^\/api\/workflows\/([a-z0-9-]+)(?:\/([a-z-]+))?$/);
-    if (workflowMatch) {
-      const [, name, action] = workflowMatch;
-      if (req.method === "GET" && !action) return send(res, 200, loadWorkflow(name), json);
-      if (req.method !== "POST") return send(res, 405, { error: "method not allowed" }, json);
-      const body = await readBody(req);
-      let result;
-      let change = "updated";
-      if (!action) result = saveWorkflow({ ...body, name }, name);
-      else if (action === "default") {
-        result = setDefaultWorkflow(name);
-        change = "default";
-      } else if (action === "delete") {
-        result = deleteWorkflow(name);
-        change = "deleted";
-      } else return send(res, 404, { error: "unknown action" }, json);
-      recordWorkspaceRevision(db, "workflow", name, change, change === "updated" ? "stages or settings changed" : "");
-      notifyWorkspace("workflow", name);
-      return send(res, 200, change === "deleted" ? result : { ...result, drift: workspaceDrift(db) }, json);
-    }
-    if (req.method === "GET" && url.pathname === "/api/tickets") {
-      return send(res, 200, { statuses: STATUSES, types: TICKET_TYPES, kinds: KINDS, tickets: listTickets(db) }, { "content-type": "application/json" });
-    }
-    if (req.method === "GET" && url.pathname === "/api/activity") {
-      return send(res, 200, listActivity(db, { limit: url.searchParams.get("limit"), before: url.searchParams.get("before") }), { "content-type": "application/json" });
-    }
-    if (req.method === "GET" && url.pathname === "/api/search") {
-      const query = url.searchParams.get("q") || "";
-      const result = smartSearch(db, { _: ["smart-search", query], type: url.searchParams.get("type") || undefined, kind: url.searchParams.get("kind") || undefined, status: url.searchParams.get("status") || undefined, parent_for: url.searchParams.get("parent_for") || undefined, limit: url.searchParams.get("limit") || undefined });
-      return send(res, 200, result, { "content-type": "application/json" });
-    }
-    if (req.method === "POST" && url.pathname === "/api/tickets") {
-      const body = await readBody(req);
-      const result = createTicket(db, { ...body, actor: body.actor || "user" });
-      notify();
-      return send(res, 201, result, { "content-type": "application/json" });
-    }
-    const match = url.pathname.match(/^\/api\/tickets\/(\d+)(?:\/([a-z-]+))?$/);
-    if (!match) return send(res, 404, { error: "not found" }, { "content-type": "application/json" });
-    const id = Number(match[1]);
-    const action = match[2];
-    if (req.method === "GET" && !action) {
-      return send(res, 200, ticketWithGuidance(db, id), { "content-type": "application/json" });
-    }
-    if (req.method === "DELETE" && !action) {
-      const result = deleteTicket(db, id, { cascade: url.searchParams.get("cascade") === "true", actor: "user" });
-      notify();
-      return send(res, 200, result, { "content-type": "application/json" });
-    }
-    if (req.method !== "POST") {
-      return send(res, 405, { error: "method not allowed" }, { "content-type": "application/json" });
-    }
-    const body = await readBody(req);
-    let result;
-    if (action === "delete") result = deleteTicket(db, id, { ...body, actor: body.actor || "user" });
-    else if (action === "approve") result = approve(db, id, body.actor || "user", body);
-    else if (action === "start") result = start(db, id, body);
-    else if (action === "hold") result = transition(db, id, "hold", "ticket.status_changed", body);
-    else if (action === "comment") result = commentTicket(db, id, body);
-    else if (action === "questions") result = setOpenQuestions(db, id, body);
-    else if (action === "local-review") result = localReview(db, id, body);
-    else if (action === "review") result = transition(db, id, "in_review", "ticket.review_requested", body);
-    else if (action === "close") result = transition(db, id, "closed", "ticket.closed", body);
-    else if (action === "cancel") result = transition(db, id, "cancelled", "ticket.status_changed", body);
-    else if (action === "update") result = updateTicket(db, id, body);
-    else if (action === "progress") result = updateProgress(db, id, body);
-    else if (action === "progress-log") result = progressLog(db, id, body);
-    else if (action === "move") result = moveTicket(db, id, body.status, body);
-    else if (action === "pr") result = updatePr(db, id, body);
-    else if (action === "pipeline") result = updatePipeline(db, id, body);
-    else if (action === "action-log") result = actionLog(db, id, body);
-    else if (action === "reload") result = reloadWorkspace(db, id, { ...body, actor: body.actor || "user" });
-    else return send(res, 404, { error: "unknown action" }, { "content-type": "application/json" });
-    notify();
-    return send(res, 200, result, { "content-type": "application/json" });
-  } catch (error) {
-    return send(res, 400, { error: error.message }, { "content-type": "application/json" });
-  }
-}
-
-function contentType(pathname) {
-  const extension = extname(pathname);
-  if (extension === ".html") return "text/html; charset=utf-8";
-  if (extension === ".js") return "text/javascript; charset=utf-8";
-  if (extension === ".css") return "text/css; charset=utf-8";
-  if (extension === ".svg") return "image/svg+xml";
-  if (extension === ".json") return "application/json; charset=utf-8";
-  return "application/octet-stream";
-}
-
 function serve(args) {
-  const host = args.host || "127.0.0.1";
-  const port = Number(args.port || 8765);
-  const db = openDb();
-  migrateLegacyWorkflow();
-  const databasePath = dbPath();
-  const assets = resolve(skillRoot, "assets");
-  const dist = join(assets, "dist");
-  const indexPath = join(dist, "index.html");
-  let lastEventId = Number(db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events").get().id);
-  // Every mutation (API or CLI) records ticket events, so the event tail is the single notification source.
-  // A failed poll (for example a CLI write holding the lock longer than busy_timeout) is logged and retried on the next tick.
-  const emitNewEvents = (source) => {
-    try {
-      for (const event of activityAfter(db, lastEventId)) {
-        lastEventId = event.id;
-        io.emit("tickets:changed", { ...event, source, updated_at: event.created_at });
-      }
-    } catch (error) {
-      console.error(`[vibe-kanban] event poll failed (${source}): ${error.message}`);
-    }
-  };
-  const server = createServer((req, res) => {
-    try {
-      handleRequest(req, res);
-    } catch (error) {
-      console.error(`[vibe-kanban] request failed: ${error.message}`);
-      if (!res.headersSent) send(res, 500, { error: error.message }, { "content-type": "application/json" });
-      else res.end();
-    }
-  });
-  // Skill and workflow files can change from the UI, an agent, an editor, or a git pull. The UI is told either way:
-  // API writes emit directly and suppress the watcher briefly so a change is announced once.
-  // A UI write lands on disk too, so the watcher would report it a second time. Suppress just the item that was
-  // written, and only briefly, so an unrelated file change in the same moment is still seen.
-  const suppressed = new Map();
-  // Roster of the skills and workflows on disk, kept in step with UI writes so the watcher can tell a new file from an edit.
-  const known = knownWorkspaceEntries();
-  const emitWorkspace = (kind, source) => io.emit("workspace:changed", { kind, source, at: now() });
-  const notifyWorkspace = (kind, name) => {
-    const prefix = kind === "workflow" ? "workflow" : kind === "instructions" ? "instruction" : "skill";
-    if (name) suppressed.set(`${prefix}:${name}`, Date.now() + 1500);
-    if (kind !== "instructions") {
-      known.clear();
-      for (const id of knownWorkspaceEntries()) known.add(id);
-    }
-    emitWorkspace(kind, "api");
-  };
-  const handleRequest = (req, res) => {
-    const url = new URL(req.url, "http://local");
-    if (url.pathname.startsWith("/api/")) return handleApi(req, res, db, () => emitNewEvents("api"), notifyWorkspace);
-    if (
-      url.pathname === "/" ||
-      url.pathname === "/index.html" ||
-      url.pathname === "/activity" ||
-      url.pathname === "/instructions" ||
-      url.pathname === "/workflows" ||
-      url.pathname === "/skills" ||
-      /^\/workflows\/[a-z0-9-]+$/.test(url.pathname) ||
-      /^\/skills\/[a-z0-9-]+$/.test(url.pathname) ||
-      /^\/tickets\/\d+$/.test(url.pathname)
-    ) {
-      if (!existsSync(indexPath)) {
-        return send(
-          res,
-          503,
-          "React UI is not built. Run `pnpm install && pnpm vk:build` from the workspace root.",
-          { "content-type": "text/plain; charset=utf-8" },
-        );
-      }
-      return send(res, 200, readFileSync(indexPath, "utf8"), { "content-type": "text/html; charset=utf-8" });
-    }
-    const assetPath = join(dist, url.pathname);
-    if (assetPath.startsWith(dist) && existsSync(assetPath)) {
-      return send(res, 200, readFileSync(assetPath), { "content-type": contentType(assetPath) });
-    }
-    return send(res, 404, "not found", { "content-type": "text/plain" });
-  };
-  const io = new SocketServer(server, {
-    cors: { origin: "*" },
-  });
-  io.on("connection", (socket) => {
-    socket.emit("tickets:ready", { connected: true });
-  });
-  // CLI writes land in the WAL file, so the main database file's mtime is not a reliable change signal.
-  // Poll the event tail instead; the query is indexed on the primary key and returns nothing when idle.
-  const poll = setInterval(() => emitNewEvents("sqlite"), 500);
-  let watcher = null;
-  let instructionWatcher = null;
-  if (existsSync(agentsDir)) {
-    try {
-      const pending = new Map();
-      let timer = null;
-      watcher = watch(agentsDir, { recursive: true }, (_event, filename) => {
-        const path = toPosix(String(filename || ""));
-        const workflow = path.match(/^workflows\/(.+)\.md$/);
-        const skill = path.match(/^skills\/([^/]+)(?:\/|$)/);
-        const entry = workflow ? { kind: "workflow", name: workflow[1].split("/").pop() } : skill ? { kind: "skill", name: skill[1] } : null;
-        if (!entry) return;
-        pending.set(`${entry.kind}:${entry.name}`, entry);
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          timer = null;
-          const kinds = new Set();
-          for (const [id, entry] of pending) {
-            // One UI write produces one burst of file events; it is consumed here so the next change is still seen.
-            const until = suppressed.get(id);
-            if (until && until > Date.now()) {
-              suppressed.delete(id);
-              continue;
-            }
-            suppressed.delete(id);
-            // Recorded as `file` so a running task is not interrupted, while the agent-session reminder still sees it.
-            try {
-              const change = classifyDiskChange(entry, known);
-              if (change) recordWorkspaceRevision(db, entry.kind, entry.name, change, "changed outside the UI", "file");
-            } catch (error) {
-              console.error(`[vibe-kanban] cannot record workspace change: ${error.message}`);
-            }
-            kinds.add(entry.kind === "workflow" ? "workflow" : "skills");
-          }
-          pending.clear();
-          for (const kind of kinds) emitWorkspace(kind, "fs");
-        }, 300);
-      });
-      watcher.on("error", (error) => console.error(`[vibe-kanban] workspace watch failed: ${error.message}`));
-    } catch (error) {
-      console.error(`[vibe-kanban] cannot watch ${agentsDir}: ${error.message}`);
-    }
-  }
-  try {
-    let instructionTimer = null;
-    const pendingInstructions = new Map();
-    instructionWatcher = watch(workspaceRoot, { recursive: false }, (_event, filename) => {
-      const file = String(filename || "");
-      const name = Object.entries(INSTRUCTION_FILES).find(([, config]) => config.file === file)?.[0];
-      if (!name) return;
-      pendingInstructions.set(name, true);
-      if (instructionTimer) clearTimeout(instructionTimer);
-      instructionTimer = setTimeout(() => {
-        instructionTimer = null;
-        let changed = false;
-        for (const name of pendingInstructions.keys()) {
-          const id = `instruction:${name}`;
-          const until = suppressed.get(id);
-          if (until && until > Date.now()) {
-            suppressed.delete(id);
-            continue;
-          }
-          suppressed.delete(id);
-          changed = true;
-        }
-        pendingInstructions.clear();
-        if (changed) emitWorkspace("instructions", "fs");
-      }, 300);
-    });
-    instructionWatcher.on("error", (error) => console.error(`[vibe-kanban] instruction watch failed: ${error.message}`));
-  } catch (error) {
-    console.error(`[vibe-kanban] cannot watch workspace instructions: ${error.message}`);
-  }
-  server.on("close", () => {
-    clearInterval(poll);
-    if (watcher) watcher.close();
-    if (instructionWatcher) instructionWatcher.close();
-  });
-  // A local dev server should log unexpected errors rather than die while agents are mid-workflow.
-  process.on("uncaughtException", (error) => {
-    console.error(`[vibe-kanban] uncaught exception: ${error.stack || error.message}`);
-  });
-  process.on("unhandledRejection", (reason) => {
-    console.error(`[vibe-kanban] unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}`);
-  });
-  // Failing to bind (port in use, bad host) must exit rather than be swallowed by the guards above.
-  server.on("error", (error) => {
-    console.error(`[vibe-kanban] cannot listen on ${host}:${port}: ${error.message}`);
-    process.exit(1);
-  });
-  server.listen(port, host, () => {
-    console.log(`Vibe Kanban running at http://${host}:${server.address().port}`);
-    console.log(`SQLite database: ${databasePath}`);
+  return startServer(args, {
+    STATUSES,
+    TICKET_TYPES,
+    KINDS,
+    INSTRUCTION_FILES,
+    agentsDir,
+    workspaceRoot,
+    skillRoot,
+    openDb,
+    dbPath,
+    migrateLegacyWorkflow,
+    activityAfter,
+    knownWorkspaceEntries,
+    classifyDiskChange,
+    recordWorkspaceRevision,
+    now,
+    toPosix,
+    agentReloadReminder,
+    workspaceDrift,
+    setSetting,
+    latestRevision,
+    listInstructions,
+    saveInstruction,
+    listSkills,
+    createSkill,
+    getSkill,
+    saveSkillFile,
+    deleteSkillFile,
+    linkSkill,
+    setSkillWorkflow,
+    deleteSkill,
+    listWorkflows,
+    createWorkflow,
+    loadWorkflow,
+    saveWorkflow,
+    setDefaultWorkflow,
+    deleteWorkflow,
+    listTickets,
+    listActivity,
+    smartSearch,
+    createTicket,
+    ticketWithGuidance,
+    deleteTicket,
+    approve,
+    start,
+    transition,
+    commentTicket,
+    setOpenQuestions,
+    localReview,
+    updateTicket,
+    updateProgress,
+    progressLog,
+    moveTicket,
+    updatePr,
+    updatePipeline,
+    actionLog,
+    reloadWorkspace,
   });
 }
 
-// Commands whose output is trace noise for agents: silent unless --json or an explicit --quiet false.
-const QUIET_BY_DEFAULT = new Set(["progress-log", "local-review", "action-log"]);
-
-function runCommand(db, command, id, args) {
-  switch (command) {
-    case "list": return listTickets(db);
-    case "smart-search": return smartSearch(db, args);
-    case "detect-kind": return detectKind({ title: readValue(args.query || id || "") });
-    case "get": return ticketWithGuidance(db, id);
-    case "create": return createTicket(db, args);
-    case "update": return updateTicket(db, id, args);
-    case "delete": return deleteTicket(db, id, args);
-    case "activity": return listActivity(db, args);
-    case "approve": return approve(db, id, args.actor || "user", args);
-    case "comment": return commentTicket(db, id, args);
-    case "questions": return setOpenQuestions(db, id, args);
-    case "start": return start(db, id, args);
-    case "progress": return updateProgress(db, id, args);
-    case "progress-log": return progressLog(db, id, args);
-    case "hold": return transition(db, id, "hold", "ticket.status_changed", args);
-    case "local-review": return localReview(db, id, args);
-    case "review": return transition(db, id, "in_review", "ticket.review_requested", args);
-    case "close": return transition(db, id, "closed", "ticket.closed", args);
-    case "cancel": return transition(db, id, "cancelled", "ticket.status_changed", args);
-    case "move": return moveTicket(db, id, args.status, args);
-    case "add-commit": return addCommit(db, id, args);
-    case "pr": return updatePr(db, id, args);
-    case "pipeline": return updatePipeline(db, id, args);
-    case "action-log": return actionLog(db, id, args);
-    case "events": return ticketEvents(db, id);
-    case "skills": return listSkills();
-    case "workflows": return listWorkflows();
-    case "workflow": {
-      migrateLegacyWorkflow();
-      const wanted = args.skill ? readSkill(args.skill).workflow || undefined : id;
-      if (args.set !== undefined) {
-        let input;
-        try {
-          input = JSON.parse(readValue(args.set));
-        } catch (error) {
-          fail(`--set expects JSON or @file with JSON: ${error.message}`);
-        }
-        return saveWorkflow(input, wanted);
-      }
-      return loadWorkflow(wanted);
-    }
-    case "reload": return reloadWorkspace(db, id, args);
-    case "seed": return seedTickets(db);
-    default: return undefined;
-  }
-}
-
-function main() {
-  const args = parseArgs(process.argv.slice(2));
-  if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
-  const [command, id] = args._;
-  if (command === "serve") return serve(args);
-  const db = openDb();
-  const result = runCommand(db, command, id, args);
-  if (result === undefined) usage(2);
-  print(result, args.json, args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false));
-  // Told on stderr so --json stdout stays parseable; the agent sees it on the next ticket command it runs.
-  if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
-}
-
-try {
-  main();
-} catch (error) {
-  if (error instanceof VibeKanbanError) {
-    console.error(error.message);
-    process.exit(error.code);
-  }
-  if (error && error.code === "ERR_SQLITE_ERROR" && /locked|busy/i.test(String(error.message))) {
-    console.error(`database is busy (${error.message}); another process held the lock for more than 5s. Retry the command.`);
-    process.exit(3);
-  }
-  throw error;
-}
+export {
+  actionLog,
+  addCommit,
+  approve,
+  commentTicket,
+  createTicket,
+  deleteTicket,
+  detectKind,
+  listActivity,
+  listSkills,
+  listTickets,
+  listWorkflows,
+  loadWorkflow,
+  localReview,
+  migrateLegacyWorkflow,
+  moveTicket,
+  openDb,
+  progressLog,
+  readSkill,
+  readValue,
+  reloadWorkspace,
+  saveWorkflow,
+  seedTickets,
+  serve,
+  setOpenQuestions,
+  smartSearch,
+  start,
+  ticketEvents,
+  ticketWithGuidance,
+  transition,
+  updatePipeline,
+  updatePr,
+  updateProgress,
+  updateTicket,
+  warnWorkspaceDrift,
+};

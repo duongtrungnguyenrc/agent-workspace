@@ -1,10 +1,13 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
-import type { InstructionCollection, InstructionDocument, InstructionName, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
+import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
   const data = await response.json();
   if (!response.ok) {
+    if (response.status === 401 && path !== "/api/security/status" && path !== "/api/security/login") {
+      window.dispatchEvent(new Event("vibe-kanban:unauthorized"));
+    }
     throw new Error(data.error || response.statusText);
   }
   return data as T;
@@ -19,6 +22,17 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
+  securityStatus: () => request<SecurityStatus>("/api/security/status"),
+  login: (password: string) => post<{ authenticated: boolean; expiresAt?: string }>("/api/security/login", { password }),
+  securitySettings: () => request<SecuritySettings>("/api/security/settings"),
+  saveSecuritySettings: (body: { password?: string; lanEnabled?: boolean; bindHost?: string; sessionTtlHours?: number; allowedOrigins?: string[] }) =>
+    post<{ saved: true; restartRequired: true }>("/api/security/settings", body),
+  logout: () => post<{ authenticated: false }>("/api/security/logout", {}),
+  revokeSession: (id: string) => post<{ revoked: boolean; id: string }>(`/api/security/sessions/${encodeURIComponent(id)}/revoke`, {}),
+  saveCredential: (body: { id?: string; label: string; secret: string }) => post<CredentialMetadata>("/api/credentials", body),
+  testCredential: (id: string) => post<{ ok: boolean; checkedAt: string }>(`/api/credentials/${encodeURIComponent(id)}/test`, {}),
+  deleteCredential: (id: string) => request<{ deleted: true; id: string }>(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  rotateCredentials: () => post<{ rotated: true; credentialCount: number }>("/api/credentials/rotate", {}),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

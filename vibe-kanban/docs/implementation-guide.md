@@ -72,6 +72,18 @@ Coding-agent sessions may receive full workspace access because that is an expli
 
 Credentials entered in the UI cross into the trusted server only over the authenticated connection. The server encrypts them before persistence. SQLite stores ciphertext, nonce, algorithm/version, and masked metadata; the master key lives outside the database and normal workspace export. Read APIs return only label, presence, version, and timestamps. Logs, errors, ticket events, gateway events, and Socket.IO payloads pass through centralized redaction before storage or broadcast.
 
+### Credential And Network Security
+
+The local threat model assumes workspace files, exported SQLite databases, browser state, logs, and realtime payloads may be inspected independently. They must not reveal provider credentials or reusable session tokens. An attacker who can read both the running user's external master-key file and the database is outside this boundary, as is a fully compromised operating-system account.
+
+- Credentials use AES-256-GCM with a fresh 96-bit nonce and authentication tag per write. SQLite stores only ciphertext, nonce, tag, algorithm, key version, a short non-secret display hint, and timestamps.
+- The master key comes from a 32-byte base64/hex `VIBE_KANBAN_MASTER_KEY`, `VIBE_KANBAN_MASTER_KEY_FILE`, or a generated `~/.config/vibe-kanban/master.key` file with mode `0600`. It never enters SQLite or API responses. Missing or mismatched keys fail decryption explicitly; file-backed keys can be rotated after all values decrypt successfully, retaining a `.previous` recovery key that the operator removes only after validating the new database/key pair.
+- Credential values exist in process memory only while sealing them or while a provider/runtime callback executes. List and mutation responses expose masked metadata, never plaintext. Deletion is irreversible unless the operator separately backed up both database and matching master key.
+- LAN mode, bind host, allowed origins, password verifier, and session lifetime are operator settings. Loopback mode is the default. A non-loopback bind fails at startup unless LAN mode and a password verifier are both configured.
+- Password verifiers use scrypt with a random salt. Login creates a random opaque token, stores only its SHA-256 hash, and sends the plaintext token in an HttpOnly, SameSite=Strict cookie. Explicit non-browser login may return the one-time bearer value instead; later read APIs never expose it. Password replacement revokes active sessions.
+- When LAN mode is active, the same authentication middleware protects ordinary APIs, gateway/proxy paths, agent controls, and Socket.IO handshakes. Cookie-authenticated mutations additionally require a same-origin or explicitly allowed Origin. Login attempts are rate limited, and security-sensitive mutations and failures are written to the redacted audit log.
+- Network configuration changes take effect after restart so the listener and Socket.IO origin policy cannot drift from the displayed configuration. TLS termination remains an operator responsibility when LAN traffic leaves a trusted machine or network.
+
 ### Lifecycle State Machines
 
 Proxy requests and agent sessions use separate state machines from `server/gateway/state-machines.ts`.

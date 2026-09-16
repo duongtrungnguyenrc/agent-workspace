@@ -173,3 +173,51 @@ export interface WorkspaceChangeEvent {
   source: "api" | "fs";
   at: string;
 }
+
+export interface SecurityStatus {
+  lanEnabled: boolean;
+  authenticationRequired: boolean;
+  authenticated: boolean;
+}
+
+export interface CredentialMetadata {
+  id: string;
+  label: string;
+  present: true;
+  version: number;
+  hint: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthSession {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string;
+  remoteAddress: string;
+  userAgent: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  action: string;
+  status: string;
+  actor: string;
+  remote_address: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SecuritySettings {
+  lanEnabled: boolean;
+  bindHost: string;
+  authConfigured: boolean;
+  sessionTtlHours: number;
+  allowedOrigins: string[];
+  restartRequired: boolean;
+  vault: { available: boolean; valid: boolean; error: string; source: "environment" | "file" | "missing"; credentialCount: number };
+  credentials: CredentialMetadata[];
+  sessions: AuthSession[];
+  audit: AuditEvent[];
+}

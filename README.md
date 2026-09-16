@@ -186,6 +186,8 @@ Vibe Kanban holds the plan, the approval, the progress, and the Git trace throug
 │   └── setup.sh             # AI workspace environment setup
 ├── source/                  # Project source files
 ├── vibe-kanban/             # Vibe Kanban core: CLI, local server, React UI, docs
+│   ├── cli/                 # CLI entrypoint, parsing, dispatch, output, and domain logic
+│   └── server/              # HTTP API, static serving, Socket.IO, and watchers
 ├── .agents/
 │   ├── workflows/          # What the agents do, stage by stage (Markdown)
 │   ├── skills/             # Entry points and plugins, with their references
@@ -259,7 +261,7 @@ Agents read the workflow with `pnpm -s vk workflow` and follow it over the defau
 
 ## Vibe Kanban CLI
 
-Run it through the root `package.json` script (`vk` wraps `node vibe-kanban/scripts/vibe-kanban.mjs`; `-s` keeps pnpm from echoing the command so `--quiet` and `--json` output stay clean):
+Run it through the root `package.json` script (`vk` wraps `node vibe-kanban/cli/index.mjs`; `-s` keeps pnpm from echoing the command so `--quiet` and `--json` output stay clean):
 
 ```bash
 pnpm -s vk <command>

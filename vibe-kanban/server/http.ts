@@ -1,0 +1,37 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import express, { type ErrorRequestHandler, type Express } from "express";
+
+const SPA_ROUTES = ["/", "/index.html", "/activity", "/instructions", "/workflows", "/skills"];
+
+export function configureHttp(app: Express, dist: string) {
+  app.use(express.static(dist, { index: false, fallthrough: true }));
+
+  const serveApp: express.RequestHandler = (_req, res) => {
+    const indexPath = join(dist, "index.html");
+    if (!existsSync(indexPath)) {
+      res.status(503).type("text/plain").send("React UI is not built. Run `pnpm install && pnpm vk:build` from the workspace root.");
+      return;
+    }
+    res.sendFile(indexPath);
+  };
+
+  app.get(SPA_ROUTES, serveApp);
+  app.get(/^\/(?:workflows|skills)\/[a-z0-9-]+$/, serveApp);
+  app.get(/^\/tickets\/\d+$/, serveApp);
+  app.use((_req, res) => res.status(404).type("text/plain").send("not found"));
+}
+
+export const handleHttpError: ErrorRequestHandler = (error, req, res, _next) => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(`[vibe-kanban] request failed: ${message}`);
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  if (req.path.startsWith("/api/")) {
+    res.status(400).json({ error: message });
+    return;
+  }
+  res.status(500).json({ error: message });
+};

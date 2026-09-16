@@ -349,8 +349,50 @@ function openDb() {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS gateway_providers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      protocol TEXT NOT NULL,
+      base_url TEXT NOT NULL,
+      credential_id TEXT REFERENCES gateway_credentials(id) ON DELETE SET NULL,
+      timeout_ms INTEGER NOT NULL DEFAULT 30000,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      health_status TEXT NOT NULL DEFAULT 'unknown',
+      health_checked_at TEXT,
+      health_latency_ms INTEGER,
+      health_error TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_models (
+      id TEXT PRIMARY KEY,
+      provider_id TEXT NOT NULL REFERENCES gateway_providers(id) ON DELETE CASCADE,
+      upstream_id TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      capabilities TEXT NOT NULL,
+      pricing TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(provider_id, upstream_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS gateway_routes (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      model_id TEXT NOT NULL REFERENCES gateway_models(id) ON DELETE CASCADE,
+      description TEXT NOT NULL DEFAULT '',
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
+    CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
+    CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
+    CREATE INDEX IF NOT EXISTS gateway_providers_enabled_idx ON gateway_providers(enabled);
   `);
   ensureColumn(db, "tickets", "type", "TEXT NOT NULL DEFAULT 'group'");
   ensureColumn(db, "tickets", "parent_id", "INTEGER REFERENCES tickets(id) ON DELETE SET NULL");

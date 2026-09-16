@@ -126,6 +126,12 @@ The public proxy initially exposes OpenAI-compatible model listing and streaming
 
 Every decision emits the evaluated candidates, exclusions, selected provider/model/runtime, policy version, and reason. Provider-specific formats are normalized into ordered events for status, route selection, output deltas, input requests, tool activity, workspace changes, usage, errors, and completion.
 
+### Provider Registry
+
+Provider configuration is persisted separately from credential material. `gateway_providers` owns protocol, API base URL, credential reference, timeout, enabled state, and the last redacted health result. `gateway_models` owns upstream identifiers, context/output limits, streaming/tool/vision/reasoning capabilities, and optional USD per-million-token prices. `gateway_routes` maps a friendly alias to one concrete model; routing policies remain a separate concern.
+
+Registry APIs live under `/api/gateway`: registry listing, provider/model/alias CRUD, provider health probes, and model-or-alias resolution. Provider responses replace `credential_id` with masked vault metadata. Health probes resolve the secret only inside the outbound callback, refuse redirects, apply the configured timeout, and persist only status, latency, timestamp, and a redacted error. Editing a provider invalidates its previous health result. Alias resolution fails when the alias, model, or provider is disabled.
+
 ### Realtime And Usage
 
 Gateway Socket.IO events use their own namespace or event prefix and never reuse `tickets:changed`. Each durable run event has a monotonically increasing sequence number so reconnecting clients request missed events before accepting live updates. High-frequency text and usage deltas may be coalesced for UI delivery, but durable ordering and final totals remain authoritative.

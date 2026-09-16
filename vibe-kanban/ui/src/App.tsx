@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircleIcon, BlocksIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, WorkflowIcon } from "lucide-react";
+import { AlertCircleIcon, BlocksIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, SettingsIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
-import type { WorkspaceChangeEvent } from "./types/workspace";
+import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
 import type {
   ActivityEvent,
   GroupBy,
@@ -29,6 +29,8 @@ import { WorkflowPage } from "./components/WorkflowPage";
 import { ThemeToggle } from "./components/ThemeToggle";
 import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
+import { LoginPage } from "./components/LoginPage";
+import { SettingsPage } from "./components/SettingsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
@@ -52,7 +54,7 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type Page = "board" | "activity" | "instructions" | "skills" | "workflow";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -60,6 +62,7 @@ function pageFromPath(): Page {
   if (path === "/instructions") return "instructions";
   if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
+  if (path === "/settings") return "settings";
   return "board";
 }
 
@@ -118,6 +121,7 @@ function DetailSkeleton() {
 }
 
 export default function App() {
+  const [securityStatus, setSecurityStatus] = useState<SecurityStatus | null>(null);
   const [collection, setCollection] = useState<TicketCollection>(defaultCollection);
   const [selectedId, setSelectedId] = useState<number | null>(selectedIdFromPath);
   const [page, setPage] = useState<Page>(pageFromPath);
@@ -204,6 +208,13 @@ export default function App() {
     setPage("workflow");
     setWorkflowName(name || null);
     window.history.pushState({}, "", name ? `/workflows/${name}` : "/workflows");
+  }, []);
+
+  const openSettings = useCallback(() => {
+    setPage("settings");
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/settings");
   }, []);
 
   const refreshDetail = useCallback(
@@ -319,11 +330,24 @@ export default function App() {
     [openInstructions, openSkills, openWorkflow],
   );
 
-  useSocketTickets(handleSocketChange, handleWorkspaceChange);
+  const authenticated = Boolean(securityStatus?.authenticated);
+  useSocketTickets(handleSocketChange, handleWorkspaceChange, authenticated);
 
   useEffect(() => {
-    refreshAll();
-  }, [refreshAll]);
+    api.securityStatus()
+      .then(setSecurityStatus)
+      .catch(() => setSecurityStatus({ lanEnabled: true, authenticationRequired: true, authenticated: false }));
+  }, []);
+
+  useEffect(() => {
+    const handleUnauthorized = () => setSecurityStatus((value) => value ? { ...value, authenticated: false, authenticationRequired: true } : value);
+    window.addEventListener("vibe-kanban:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("vibe-kanban:unauthorized", handleUnauthorized);
+  }, []);
+
+  useEffect(() => {
+    if (authenticated) refreshAll();
+  }, [authenticated, refreshAll]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -467,6 +491,14 @@ export default function App() {
   const navClass = (active: boolean) =>
     cn("h-8 gap-1.5 px-2.5 text-muted-foreground", active && "bg-accent text-foreground");
 
+  if (!securityStatus) {
+    return <div className="grid min-h-screen place-items-center bg-background"><RotateCwIcon className="size-6 animate-spin text-muted-foreground" /></div>;
+  }
+
+  if (!securityStatus.authenticated) {
+    return <LoginPage onAuthenticated={() => setSecurityStatus((value) => value ? { ...value, authenticated: true, authenticationRequired: false } : value)} />;
+  }
+
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
@@ -495,6 +527,9 @@ export default function App() {
             </Button>
             <Button variant="ghost" size="sm" aria-label="Workflows" className={navClass(page === "workflow")} onClick={openWorkflow}>
               <WorkflowIcon /> <span className="max-lg:hidden">Workflows</span>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Settings" className={navClass(page === "settings")} onClick={openSettings}>
+              <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
             </Button>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
@@ -553,6 +588,12 @@ export default function App() {
           ) : (
             <SkillsPage refreshKey={workspaceVersion} onBack={backToBoard} onOpen={openSkill} onError={setError} />
           )
+        ) : page === "settings" ? (
+          <SettingsPage
+            onBack={backToBoard}
+            onError={setError}
+            onLogout={() => setSecurityStatus((value) => value ? { ...value, authenticated: false, authenticationRequired: true } : value)}
+          />
         ) : page === "workflow" ? (
           <WorkflowPage
             name={workflowName}

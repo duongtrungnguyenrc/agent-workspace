@@ -5,11 +5,14 @@ import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
 import { watchWorkspaceFiles } from "./watchers.ts";
+import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
+import { createSecurity } from "./security/index.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
-  const host = args.host || "127.0.0.1";
-  const port = Number(args.port || 8765);
   const db = deps.openDb();
+  const initialNetworkConfig = readNetworkConfig(db, deps.setting);
+  const host = resolveServerHost(args.host, initialNetworkConfig);
+  const port = Number(args.port || 8765);
   deps.migrateLegacyWorkflow();
   const databasePath = deps.dbPath();
   const dist = join(resolve(deps.skillRoot, "assets"), "dist");
@@ -47,11 +50,40 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     if (req.body === undefined) req.body = {};
     next();
   });
+  const security = createSecurity({ db, setting: deps.setting, setSetting: deps.setSetting });
+  app.use("/api", security.publicRouter);
+  app.use("/api", security.protectedRouter);
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
+  // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
+  app.use("/v1", security.protect);
   configureHttp(app, dist);
   app.use(handleHttpError);
   const server = createServer(app);
-  io = new SocketServer(server, { cors: { origin: "*" } });
+  io = new SocketServer(server, {
+    cors: {
+      origin(origin, callback) {
+        if (!origin || !security.config.lanEnabled || security.config.allowedOrigins.includes(origin)) return callback(null, true);
+        try { new URL(origin); callback(null, true); } catch { callback(new Error("origin is not allowed"), false); }
+      },
+      credentials: true,
+    },
+  });
+  io.use((socket, next) => {
+    const origin = socket.handshake.headers.origin;
+    if (security.config.lanEnabled && origin) {
+      try {
+        const originHost = new URL(origin).host.toLowerCase();
+        const requestHost = String(socket.handshake.headers.host || "").toLowerCase();
+        if (originHost !== requestHost && !security.config.allowedOrigins.includes(origin)) return next(new Error("origin is not allowed"));
+      } catch {
+        return next(new Error("origin is not allowed"));
+      }
+    }
+    const session = security.auth.authenticateSocket(socket.handshake.headers as Record<string, string | string[] | undefined>);
+    if (!session) return next(new Error("authentication required"));
+    socket.data.gatewaySession = session;
+    next();
+  });
   io.on("connection", (socket) => socket.emit("tickets:ready", { connected: true }));
 
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);

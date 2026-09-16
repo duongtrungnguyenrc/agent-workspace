@@ -103,3 +103,17 @@ test("health failures redact recognizable secrets from persisted errors", async 
   const stored = db.prepare("SELECT health_error FROM gateway_providers WHERE id = 'openai'").get() as { health_error: string };
   assert.equal(stored.health_error.includes("sk-provider-secret"), false);
 });
+
+test("runtime configuration resolves upstream models and credentials only inside the callback", async () => {
+  const { registry } = seedRegistry();
+  let captured: any;
+  const result = await registry.withRuntimeConfig("fast", "codex", (config: any) => {
+    captured = config;
+    return "launched";
+  });
+  assert.equal(result, "launched");
+  assert.equal(captured.model, "gpt-coding-1");
+  assert.equal(captured.environment.OPENAI_BASE_URL, "https://api.example.test/v1");
+  assert.equal(captured.environment.OPENAI_API_KEY, "sk-provider-secret-123456");
+  assert.equal(JSON.stringify(registry.list()).includes("sk-provider-secret"), false);
+});

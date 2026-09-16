@@ -11,6 +11,8 @@ import { createProviderRegistry } from "./gateway/providers/service.ts";
 import { createProviderRouter } from "./gateway/providers/router.ts";
 import { createGatewayPersistence } from "./gateway/persistence/service.ts";
 import { createGatewayPersistenceRouter } from "./gateway/persistence/router.ts";
+import { createRuntimeManager } from "./gateway/runtimes/service.ts";
+import { createRuntimeRouter } from "./gateway/runtimes/router.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
   const db = deps.openDb();
@@ -59,8 +61,10 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
   const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event));
+  const runtimeManager = createRuntimeManager(gatewayPersistence, { withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action) });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
+  app.use("/api", createRuntimeRouter(runtimeManager));
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
   app.use("/v1", security.protect);
@@ -122,6 +126,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   server.on("close", () => {
     clearInterval(poll);
     closeWatchers();
+    void runtimeManager.close();
   });
 
   process.on("uncaughtException", (error) => console.error(`[vibe-kanban] uncaught exception: ${error.stack || error.message}`));

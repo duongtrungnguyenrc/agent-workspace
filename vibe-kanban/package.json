@@ -6,7 +6,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "check": "tsc --noEmit",
-    "test:gateway": "node --no-warnings=ExperimentalWarning --experimental-strip-types --test server/gateway/*.test.ts server/gateway/providers/*.test.ts server/security/*.test.ts"
+    "test:gateway": "node --no-warnings=ExperimentalWarning --experimental-strip-types --test server/gateway/*.test.ts server/gateway/providers/*.test.ts server/gateway/persistence/*.test.ts server/security/*.test.ts"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",

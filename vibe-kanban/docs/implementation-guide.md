@@ -120,6 +120,12 @@ gateway_auth_sessions, gateway_audit_events
 
 Provider/model/route configuration is independent from encrypted credential material. Conversations own ordered user/assistant messages. Runs own immutable sequenced events and incremental/final usage. Agent sessions own runtime process metadata and may reference a run, conversation, ticket, and workspace. Execution leases provide bounded concurrency and restart recovery. Ticket events store only gateway ids and summaries, never full transcripts, raw terminal output, or credentials.
 
+Conversation APIs live under `/api/gateway`. Conversations own append-only, monotonically sequenced messages; their history response joins runs with session metadata, usage, tool activity, and durable events. Run creation accepts an optional idempotency key and a redacted context snapshot capped at 64 KiB. Event payloads are redacted, capped at 64 KiB, retained to the latest 1,000 events per run by default, and returned in sequence order.
+
+Agent sessions reference a canonical workspace path and validated permission, network, and approval modes. Input requests are durable and idempotent by session/request id. Non-sensitive replies may wait for a runtime reconnect; sensitive replies fail closed unless a runtime is currently attached and persist only a redacted marker after delivery. On restart, unfinished sessions with a resume id become `interrupted`, while sessions without one become `orphaned`; the corresponding run and ordered status event are updated without replaying provider work.
+
+Socket.IO emits each durable record as `gateway:event` with `{ runId, sequence, type, payload, createdAt }`. Clients reconnect with `gateway:catch-up`, passing `{ runId, after }`; the acknowledgement (or fallback event of the same name) returns events strictly after that sequence. Ticket activity stores only the linked run id, conversation id, and run kind.
+
 ### Routing And Compatibility
 
 The public proxy initially exposes OpenAI-compatible model listing and streaming generation. A requested name may be a concrete model, a friendly route alias, or an automatic policy. Manual selection is pinned and cannot be silently overridden. Automatic policies may filter by capability, health, context window, tool support, availability, concurrency, and configured cost limits before applying fixed, fallback, or weighted selection.

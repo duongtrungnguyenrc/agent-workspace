@@ -76,3 +76,11 @@ export interface GatewayRegistry {
 export type ProviderInput = Omit<GatewayProvider, "credentialRef" | "health" | "createdAt" | "updatedAt"> & { credentialId?: string | null };
 export type ModelInput = Omit<GatewayModel, "createdAt" | "updatedAt">;
 export type RouteAliasInput = Omit<GatewayRouteAlias, "createdAt" | "updatedAt">;
+
+export interface GatewayConversation { id: string; title: string; ticketId: number | null; archived: boolean; createdAt: string; updatedAt: string }
+export interface GatewayMessage { id: string; conversationId: string; runId: string | null; sequence: number; role: "system" | "user" | "assistant" | "tool"; content: string; metadata: Record<string, unknown>; createdAt: string }
+export interface GatewayRun { id: string; conversationId: string; ticketId: number | null; kind: "proxy" | "agent"; status: string; providerId: string | null; modelId: string | null; routeId: string | null; runtimeId: string | null; retryOf: string | null; createdAt: string; updatedAt: string; completedAt: string | null }
+export interface GatewayRunEvent { runId: string; sequence: number; type: string; payload: Record<string, unknown>; createdAt: string }
+export interface GatewayAgentSession { id: string; runId: string; runtimeId: string; workspaceId: string; status: string; resumeId: string | null; processId: number | null; lastSeenAt: string }
+export interface GatewayWorkspace { id: string; root: string; permissionMode: "read-only" | "workspace-write" | "full-workspace"; networkMode: "restricted" | "enabled"; approvalMode: "untrusted" | "on-failure" | "on-request" | "never"; createdAt: string }
+export interface GatewayHistory { conversation: GatewayConversation; messages: GatewayMessage[]; runs: Array<GatewayRun & { session: GatewayAgentSession | null; usage: Record<string, unknown> | null; tools: Record<string, unknown>[]; events: GatewayRunEvent[] }> }

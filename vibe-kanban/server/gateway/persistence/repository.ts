@@ -1,0 +1,85 @@
+import { randomUUID } from "node:crypto";
+import { redactSensitiveValue } from "../security.ts";
+
+const json = (value: string | null) => JSON.parse(value || "{}");
+const now = () => new Date().toISOString();
+const MAX_CONTEXT_SNAPSHOT_BYTES = 65_536;
+
+function boundedJson(value: unknown, label: string) {
+  const safe = redactSensitiveValue(value ?? {});
+  const serialized = JSON.stringify(safe);
+  if (Buffer.byteLength(serialized) > MAX_CONTEXT_SNAPSHOT_BYTES) throw new Error(`${label} must not exceed 64 KiB`);
+  return serialized;
+}
+
+export function createGatewayRepository(db: any) {
+  const conversation = (id: string) => { const row=db.prepare("SELECT id,title,ticket_id AS ticketId,archived,created_at AS createdAt,updated_at AS updatedAt FROM gateway_conversations WHERE id=?").get(id) as any; return row?{...row,archived:Boolean(row.archived)}:null; };
+  const run = (id: string) => {
+    const row = db.prepare("SELECT * FROM gateway_runs WHERE id=?").get(id) as any;
+    return row ? { id: row.id, conversationId: row.conversation_id, ticketId: row.ticket_id, kind: row.kind, status: row.status, idempotencyKey: row.idempotency_key, providerId: row.provider_id, modelId: row.model_id, routeId: row.route_id, runtimeId: row.runtime_id, contextSnapshot: json(row.context_snapshot), retryOf: row.retry_of, cancelRequestedAt: row.cancel_requested_at, createdAt: row.created_at, updatedAt: row.updated_at, completedAt: row.completed_at } : null;
+  };
+  const session = (id: string) => {
+    const row = db.prepare("SELECT * FROM gateway_agent_sessions WHERE id=?").get(id) as any;
+    return row ? { id: row.id, runId: row.run_id, runtimeId: row.runtime_id, workspaceId: row.workspace_id, status: row.status, resumeId: row.resume_id, processId: row.process_id, startedAt: row.started_at, lastSeenAt: row.last_seen_at, completedAt: row.completed_at } : null;
+  };
+  return {
+    conversation,
+    createConversation(input: any) {
+      const id = input.id || randomUUID(); const at = now();
+      db.prepare("INSERT INTO gateway_conversations(id,title,ticket_id,created_at,updated_at) VALUES (?,?,?,?,?)").run(id, input.title || "New conversation", input.ticketId || null, at, at);
+      return conversation(id);
+    },
+    listConversations() { return db.prepare("SELECT id,title,ticket_id AS ticketId,archived,created_at AS createdAt,updated_at AS updatedAt FROM gateway_conversations ORDER BY updated_at DESC").all().map((row:any)=>({...row,archived:Boolean(row.archived)})); },
+    updateConversation(id:string,input:any){const current=conversation(id);if(!current)throw new Error("conversation not found");db.prepare("UPDATE gateway_conversations SET title=?,ticket_id=?,archived=?,updated_at=? WHERE id=?").run(input.title??current.title,input.ticketId===undefined?current.ticketId:input.ticketId,input.archived===undefined?current.archived:(input.archived?1:0),now(),id);return conversation(id);},
+    appendMessage(input: any) {
+      const id = input.id || randomUUID(); const at = now();
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const sequence = Number((db.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM gateway_messages WHERE conversation_id=?").get(input.conversationId) as any).sequence);
+        const content = String(redactSensitiveValue(input.content)).slice(0, 262_144);
+        db.prepare("INSERT INTO gateway_messages(id,conversation_id,run_id,sequence,role,content,metadata,created_at) VALUES (?,?,?,?,?,?,?,?)")
+          .run(id, input.conversationId, input.runId || null, sequence, input.role, content, JSON.stringify(redactSensitiveValue(input.metadata || {})), at);
+        db.prepare("UPDATE gateway_conversations SET updated_at=? WHERE id=?").run(at, input.conversationId);
+        db.exec("COMMIT");
+        return { id, conversationId: input.conversationId, runId: input.runId || null, sequence, role: input.role, content, metadata: redactSensitiveValue(input.metadata || {}), createdAt: at };
+      } catch (error) { try { db.exec("ROLLBACK"); } catch {} throw error; }
+    },
+    messages(conversationId: string, after = 0, limit = 200) {
+      return db.prepare("SELECT id,conversation_id AS conversationId,run_id AS runId,sequence,role,content,metadata,created_at AS createdAt FROM gateway_messages WHERE conversation_id=? AND sequence>? ORDER BY sequence LIMIT ?")
+        .all(conversationId, after, Math.min(Math.max(limit, 1), 500)).map((row: any) => ({ ...row, metadata: json(row.metadata) }));
+    },
+    run,
+    listRuns(conversationId:string){return db.prepare("SELECT id FROM gateway_runs WHERE conversation_id=? ORDER BY created_at").all(conversationId).map((row:any)=>run(row.id));},
+    findRunByKey(key: string) { const row = db.prepare("SELECT id FROM gateway_runs WHERE idempotency_key=?").get(key) as any; return row ? run(row.id) : null; },
+    createRun(input: any) {
+      const id = input.id || randomUUID(); const at = now();
+      db.prepare("INSERT INTO gateway_runs(id,conversation_id,ticket_id,kind,status,idempotency_key,provider_id,model_id,route_id,runtime_id,context_snapshot,retry_of,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(id,input.conversationId,input.ticketId||null,input.kind,input.status||"queued",input.idempotencyKey||null,input.providerId||null,input.modelId||null,input.routeId||null,input.runtimeId||null,boundedJson(input.contextSnapshot,"context snapshot"),input.retryOf||null,at,at);
+      if (input.ticketId) db.prepare("INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)").run(input.ticketId,"gateway.run_linked","agent",JSON.stringify({ run_id:id, conversation_id:input.conversationId, kind:input.kind }),at);
+      return run(id);
+    },
+    transitionRun(id: string, status: string) { const at=now(); db.prepare("UPDATE gateway_runs SET status=?,updated_at=?,completed_at=CASE WHEN ? IN ('completed','failed','cancelled','orphaned') THEN ? ELSE completed_at END WHERE id=?").run(status,at,status,at,id); return run(id); },
+    requestCancel(id: string) { const at=now(); db.prepare("UPDATE gateway_runs SET cancel_requested_at=?,updated_at=? WHERE id=?").run(at,at,id); return run(id); },
+    appendEvent(runId: string, type: string, payload: unknown, retention = 1000) {
+      const at=now(); db.exec("BEGIN IMMEDIATE");
+      try { const sequence=Number((db.prepare("SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM gateway_run_events WHERE run_id=?").get(runId) as any).sequence); let safe=redactSensitiveValue(payload||{}); if(Buffer.byteLength(JSON.stringify(safe))>65_536)safe={truncated:true,summary:"event payload exceeded 64 KiB"}; db.prepare("INSERT INTO gateway_run_events(run_id,sequence,type,payload,created_at) VALUES (?,?,?,?,?)").run(runId,sequence,type,JSON.stringify(safe),at); db.prepare("DELETE FROM gateway_run_events WHERE run_id=? AND id NOT IN (SELECT id FROM gateway_run_events WHERE run_id=? ORDER BY sequence DESC LIMIT ?)").run(runId,runId,retention); db.exec("COMMIT"); return { runId,sequence,type,payload:safe,createdAt:at }; } catch(error){ try{db.exec("ROLLBACK");}catch{} throw error; }
+    },
+    events(runId:string,after=0,limit=500){return db.prepare("SELECT run_id AS runId,sequence,type,payload,created_at AS createdAt FROM gateway_run_events WHERE run_id=? AND sequence>? ORDER BY sequence LIMIT ?").all(runId,after,Math.min(Math.max(limit,1),1000)).map((row:any)=>({...row,payload:json(row.payload)}));},
+    saveWorkspace(input:any){const id=input.id||randomUUID();db.prepare("INSERT INTO gateway_workspaces(id,root,permission_mode,network_mode,approval_mode,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET root=excluded.root,permission_mode=excluded.permission_mode,network_mode=excluded.network_mode,approval_mode=excluded.approval_mode").run(id,input.root,input.permissionMode,input.networkMode,input.approvalMode,now());return db.prepare("SELECT id,root,permission_mode AS permissionMode,network_mode AS networkMode,approval_mode AS approvalMode,created_at AS createdAt FROM gateway_workspaces WHERE id=?").get(id);},
+    session,
+    sessionForRun(runId:string){const row=db.prepare("SELECT id FROM gateway_agent_sessions WHERE run_id=?").get(runId) as any;return row?session(row.id):null;},
+    createSession(input:any){const id=input.id||randomUUID();const at=now();db.prepare("INSERT INTO gateway_agent_sessions(id,run_id,runtime_id,workspace_id,status,resume_id,process_id,started_at,last_seen_at) VALUES (?,?,?,?,?,?,?,?,?)").run(id,input.runId,input.runtimeId,input.workspaceId,input.status||"queued",input.resumeId||null,input.processId||null,input.startedAt||null,at);return session(id);},
+    transitionSession(id:string,status:string,extra:any={}){const at=now();db.prepare("UPDATE gateway_agent_sessions SET status=?,resume_id=COALESCE(?,resume_id),process_id=CASE WHEN ? THEN NULL ELSE COALESCE(?,process_id) END,last_seen_at=?,started_at=COALESCE(started_at,?),completed_at=CASE WHEN ? IN ('completed','failed','cancelled','orphaned') THEN ? ELSE completed_at END WHERE id=?").run(status,extra.resumeId||null,extra.clearProcessId?1:0,extra.processId??null,at,status==="running"?at:null,status,at,id);return session(id);},
+    createInput(input:any){const id=input.id||randomUUID();const at=now();db.prepare("INSERT INTO gateway_inputs(id,session_id,request_id,prompt,sensitive,created_at) VALUES (?,?,?,?,?,?) ON CONFLICT(session_id,request_id) DO NOTHING").run(id,input.sessionId,input.requestId,String(redactSensitiveValue(input.prompt)),input.sensitive?1:0,at);return db.prepare("SELECT id,session_id AS sessionId,request_id AS requestId,prompt,sensitive,status,created_at AS createdAt,answered_at AS answeredAt FROM gateway_inputs WHERE session_id=? AND request_id=?").get(input.sessionId,input.requestId);},
+    inputRequest(sessionId:string,requestId:string){return db.prepare("SELECT id,session_id AS sessionId,request_id AS requestId,prompt,sensitive,status,response,created_at AS createdAt,answered_at AS answeredAt FROM gateway_inputs WHERE session_id=? AND request_id=?").get(sessionId,requestId)||null;},
+    answerInput(sessionId:string,requestId:string,response:string){const at=now();const request=db.prepare("SELECT sensitive FROM gateway_inputs WHERE session_id=? AND request_id=? AND status='pending'").get(sessionId,requestId) as any;if(!request)throw new Error("pending input request not found");const status=request.sensitive?"delivered":"answered";db.prepare("UPDATE gateway_inputs SET status=?,response=?,answered_at=? WHERE session_id=? AND request_id=? AND status='pending'").run(status,request.sensitive?"[REDACTED]":String(redactSensitiveValue(response)).slice(0,262_144),at,sessionId,requestId);return {sessionId,requestId,status,answeredAt:at};},
+    pendingInputs(sessionId:string){return db.prepare("SELECT id,session_id AS sessionId,request_id AS requestId,prompt,sensitive,status,created_at AS createdAt FROM gateway_inputs WHERE session_id=? AND status='pending' ORDER BY created_at").all(sessionId);},
+    answeredInputs(sessionId:string){return db.prepare("SELECT id,session_id AS sessionId,request_id AS requestId,response,status,answered_at AS answeredAt FROM gateway_inputs WHERE session_id=? AND status='answered' ORDER BY answered_at").all(sessionId);},
+    markInputDelivered(sessionId:string,requestId:string){db.prepare("UPDATE gateway_inputs SET status='delivered' WHERE session_id=? AND request_id=? AND status='answered'").run(sessionId,requestId);},
+    saveUsage(runId:string,input:any){const at=now();const total=Number(input.totalTokens??Number(input.inputTokens||0)+Number(input.outputTokens||0));db.prepare("INSERT INTO gateway_usage(run_id,input_tokens,cached_input_tokens,output_tokens,total_tokens,estimated_cost_usd,latency_ms,final,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET input_tokens=excluded.input_tokens,cached_input_tokens=excluded.cached_input_tokens,output_tokens=excluded.output_tokens,total_tokens=excluded.total_tokens,estimated_cost_usd=excluded.estimated_cost_usd,latency_ms=excluded.latency_ms,final=excluded.final,updated_at=excluded.updated_at").run(runId,input.inputTokens||0,input.cachedInputTokens||0,input.outputTokens||0,total,input.estimatedCostUsd??null,input.latencyMs??null,input.final?1:0,at);return db.prepare("SELECT run_id AS runId,input_tokens AS inputTokens,cached_input_tokens AS cachedInputTokens,output_tokens AS outputTokens,total_tokens AS totalTokens,estimated_cost_usd AS estimatedCostUsd,latency_ms AS latencyMs,final,updated_at AS updatedAt FROM gateway_usage WHERE run_id=?").get(runId);},
+    usage(runId:string){const row=db.prepare("SELECT run_id AS runId,input_tokens AS inputTokens,cached_input_tokens AS cachedInputTokens,output_tokens AS outputTokens,total_tokens AS totalTokens,estimated_cost_usd AS estimatedCostUsd,latency_ms AS latencyMs,final,updated_at AS updatedAt FROM gateway_usage WHERE run_id=?").get(runId) as any;return row?{...row,final:Boolean(row.final)}:null;},
+    saveTool(input:any){const at=now();db.prepare("INSERT INTO gateway_tool_activity(id,run_id,name,status,summary,started_at,completed_at,updated_at) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,summary=excluded.summary,started_at=COALESCE(gateway_tool_activity.started_at,excluded.started_at),completed_at=excluded.completed_at,updated_at=excluded.updated_at").run(input.id,input.runId,input.name,input.status,String(redactSensitiveValue(input.summary||"")).slice(0,8192),input.startedAt||null,input.completedAt||null,at);return db.prepare("SELECT id,run_id AS runId,name,status,summary,started_at AS startedAt,completed_at AS completedAt,updated_at AS updatedAt FROM gateway_tool_activity WHERE id=?").get(input.id);},
+    tools(runId:string){return db.prepare("SELECT id,run_id AS runId,name,status,summary,started_at AS startedAt,completed_at AS completedAt,updated_at AS updatedAt FROM gateway_tool_activity WHERE run_id=? ORDER BY updated_at").all(runId);},
+    recoverableSessions(){return db.prepare("SELECT id,resume_id AS resumeId,status FROM gateway_agent_sessions WHERE status IN ('starting','running','waiting_for_input','stopping')").all();},
+  };
+}

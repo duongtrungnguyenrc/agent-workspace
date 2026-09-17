@@ -1,6 +1,6 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
 import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
-import type { GatewayAgentSession, GatewayConversation, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRouteDecision, GatewayRoutingPolicy, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
+import type { GatewayAgentSession, GatewayConversation, GatewayExecutionLease, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRouteDecision, GatewayRoutingPolicy, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -76,6 +76,9 @@ export const api = {
   previewGatewayRoute: (body: Record<string, unknown>) => post<GatewayRouteDecision>("/api/gateway/routing/preview", body),
   gatewayRouteDecisions: (policyId?: string) => request<Array<{ runId: string; sequence: number; payload: GatewayRouteDecision; createdAt: string }>>(`/api/gateway/routing/decisions${policyId ? `?policyId=${encodeURIComponent(policyId)}` : ""}`),
   gatewayProxyModels: () => request<{ object: "list"; data: Array<{ id: string; object: "model"; owned_by: string }> }>("/v1/models"),
+  ticketExecutions: (ticketId: number) => request<GatewayExecutionLease[]>(`/api/tickets/${ticketId}/executions`),
+  dispatchTicket: (ticketId: number, body: Record<string, unknown>) => post<{ primary: GatewayExecutionLease; executions: GatewayExecutionLease[]; idempotent: boolean }>(`/api/tickets/${ticketId}/dispatch`, body),
+  controlExecution: (id: string, action: "cancel" | "retry" | "resume" | "input", body: Record<string, unknown> = {}) => post<GatewayExecutionLease>(`/api/gateway/executions/${encodeURIComponent(id)}/${action}`, body),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

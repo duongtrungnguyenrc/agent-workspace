@@ -17,6 +17,8 @@ import { createRoutingService } from "./gateway/routing/service.ts";
 import { createRoutingRouter } from "./gateway/routing/router.ts";
 import { createProxyService } from "./gateway/proxy/service.ts";
 import { createProxyRouter } from "./gateway/proxy/router.ts";
+import { createDispatchService } from "./gateway/dispatch/service.ts";
+import { createDispatchRouter } from "./gateway/dispatch/router.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
   const db = deps.openDb();
@@ -64,14 +66,17 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
+  let dispatch: any;
   const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event));
-  const runtimeManager = createRuntimeManager(gatewayPersistence, { withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action) });
+  const runtimeManager = createRuntimeManager(gatewayPersistence, { withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action), onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId) });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
   const proxy = createProxyService(providerRegistry, routing, gatewayPersistence);
+  dispatch = createDispatchService({ db, deps, persistence: gatewayPersistence, runtimes: runtimeManager, routing, registry: providerRegistry });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager));
   app.use("/api", createRoutingRouter(routing));
+  app.use("/api", createDispatchRouter(dispatch));
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
   app.use("/v1", security.protect, createProxyRouter(proxy));
@@ -118,6 +123,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   gatewayPersistence.recover();
 
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
+  const dispatchPoll = setInterval(() => { void dispatch.pump().catch((error: unknown) => console.error(`[vibe-kanban] dispatch pump failed: ${error instanceof Error ? error.message : String(error)}`)); }, 1000);
   const closeWatchers = watchWorkspaceFiles({
     agentsDir: deps.agentsDir,
     workspaceRoot: deps.workspaceRoot,
@@ -132,6 +138,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   });
   server.on("close", () => {
     clearInterval(poll);
+    clearInterval(dispatchPoll);
     closeWatchers();
     void runtimeManager.close();
   });

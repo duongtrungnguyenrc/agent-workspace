@@ -12,7 +12,7 @@ function environment(extra: Record<string, string> = {}) {
   return { ...safe, VIBE_KANBAN_RUNTIME: "1", NO_COLOR: "1" };
 }
 
-export function createRuntimeManager(persistence: any, options: { runtimes?: RuntimeDefinition[]; killAfterMs?: number; withLaunchConfig?:(input:{runtimeId:string;model:string},action:(config:{model?:string;environment?:Record<string,string>})=>any)=>Promise<any> } = {}) {
+export function createRuntimeManager(persistence: any, options: { runtimes?: RuntimeDefinition[]; killAfterMs?: number; withLaunchConfig?:(input:{runtimeId:string;model:string},action:(config:{model?:string;environment?:Record<string,string>})=>any)=>Promise<any>; onHeartbeat?:(session:any)=>void } = {}) {
   const definitions = new Map((options.runtimes || [codexRuntime, claudeRuntime]).map((item) => [item.id, item]));
   const running = new Map<string, RunningRuntime>();
   const emit = (session: any, type: string, payload: any) => {
@@ -39,8 +39,10 @@ export function createRuntimeManager(persistence: any, options: { runtimes?: Run
       const launchWith = (resolved: { model?: string; environment?: Record<string,string> } = {}) => {
       persistence.transitionSession(session.id, "starting", { resumeId: input.resumeId });
       const child = spawn(definition.executable, definition.buildArgs({ ...input, model: resolved.model || input.model, workspace }), { cwd: workspace.root, env: environment(resolved.environment || input.environment), stdio: ["pipe", "pipe", "pipe"] });
+      const heartbeat = setInterval(() => options.onHeartbeat?.(session), 30_000); heartbeat.unref();
       let stdout = ""; let stderr = ""; let stopping = false;
       const consume = (channel: "stdout" | "stderr", chunk: Buffer) => {
+        options.onHeartbeat?.(session);
         if (channel === "stderr") { stderr += chunk.toString(); while (stderr.includes("\n")) { const [line, ...rest] = stderr.split("\n"); stderr = rest.join("\n"); if (line) emit(session, "output.delta", { channel, delta: line }); } return; }
         stdout += chunk.toString(); while (stdout.includes("\n")) { const [line, ...rest] = stdout.split("\n"); stdout = rest.join("\n"); for (const event of definition.parseLine(line)) emit(session, event.type, event.payload); }
       };
@@ -55,7 +57,7 @@ export function createRuntimeManager(persistence: any, options: { runtimes?: Run
       child.once("spawn", () => { persistence.transitionSession(session.id, "running", { processId: child.pid }); if(definition.promptOnStdin)runtime.input(input.prompt); });
       child.stdout.on("data", (chunk) => consume("stdout", chunk)); child.stderr.on("data", (chunk) => consume("stderr", chunk));
       child.once("error", (error) => emit(session, "run.error", { code: "runtime_unavailable", message: error.message, retryable: false }));
-      child.once("close", (code) => { running.delete(session.id);detach();if (stdout.trim()) for (const event of definition.parseLine(stdout.trim())) emit(session,event.type,event.payload); if (stderr.trim()) emit(session,"output.delta",{channel:"stderr",delta:stderr.trim()}); const current=persistence.session(session.id); if (!["completed","failed","cancelled"].includes(current.status)){const terminal=stopping?"cancelled":code===0&&current.status!=="waiting_for_input"?"completed":"failed";persistence.transitionSession(session.id,terminal);} });
+      child.once("close", (code) => { clearInterval(heartbeat);running.delete(session.id);detach();if (stdout.trim()) for (const event of definition.parseLine(stdout.trim())) emit(session,event.type,event.payload); if (stderr.trim()) emit(session,"output.delta",{channel:"stderr",delta:stderr.trim()}); const current=persistence.session(session.id); if (!["completed","failed","cancelled"].includes(current.status)){const terminal=stopping?"cancelled":code===0&&current.status!=="waiting_for_input"?"completed":"failed";persistence.transitionSession(session.id,terminal);} });
       return persistence.session(session.id);
       };
       return input.model&&options.withLaunchConfig ? options.withLaunchConfig({runtimeId:session.runtimeId,model:input.model},launchWith) : launchWith();

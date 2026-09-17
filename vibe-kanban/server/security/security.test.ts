@@ -12,7 +12,7 @@ import { createAuthService, hashPassword } from "./auth.ts";
 import { isLoopbackHost, resolveServerHost, type NetworkSecurityConfig } from "./config.ts";
 import { createSecurity } from "./index.ts";
 import { createCredentialVault } from "./vault.ts";
-import { redactSensitiveValue } from "../gateway/security.ts";
+import { redactSensitiveValue, registerSensitiveValue } from "../gateway/security.ts";
 
 function database() {
   const db = new DatabaseSync(":memory:");
@@ -113,6 +113,8 @@ test("redaction removes sensitive fields and recognizable tokens", () => {
   const redacted = redactSensitiveValue({ authorization: "Bearer hidden", message: "upstream rejected sk-1234567890abcdef", nested: { password: "secret" } });
   assert.deepEqual(redacted, { authorization: "[REDACTED]", message: "upstream rejected [REDACTED]", nested: { password: "[REDACTED]" } });
 });
+
+test("redaction removes configured credentials without relying on token prefixes",()=>{const secret="plain-custom-credential-value";registerSensitiveValue(secret);assert.deepEqual(redactSensitiveValue({message:`provider echoed ${secret}`,summary:secret}),{message:"provider echoed [REDACTED]",summary:"[REDACTED]"});});
 
 test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boundary", async () => {
   const db = database();

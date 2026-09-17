@@ -6,9 +6,10 @@ import test from "node:test";
 // @ts-expect-error production domain is JavaScript without declarations
 import { approve, createTicket, loadWorkflow, openDb, ticketWithGuidance } from "../../../cli/domain.mjs";
 import { createGatewayPersistence } from "../persistence/service.ts";
+import { createOperationsService } from "../operations/service.ts";
 import { createDispatchService } from "./service.ts";
 
-function setup(options: { launchError?: string } = {}) {
+function setup(options: { launchError?: string; launchFailures?: number; operations?: any; registry?: any } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "vk-dispatch-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
@@ -17,9 +18,10 @@ function setup(options: { launchError?: string } = {}) {
   const task = createTicket(db, { title: "Approved dispatch", type: "task", kind: "feature", specification: "Implement safely", execution_plan: "- [ ] Build\n- [ ] Verify", actor: "agent" });
   approve(db, task.id, "user");
   const launches: string[] = [];
+  let launchFailures=Number(options.launchFailures||0);
   const runtimes = {
     list: () => [{ id: "codex", available: true }],
-    async launch(input: any) { launches.push(input.sessionId); if (options.launchError) throw new Error(options.launchError); persistence.transitionSession(input.sessionId, "starting", { resumeId: input.resumeId }); persistence.transitionSession(input.sessionId, "running"); return persistence.session(input.sessionId); },
+    async launch(input: any) { launches.push(input.sessionId); if (options.launchError||launchFailures>0){if(launchFailures>0)launchFailures-=1;throw new Error(options.launchError||"runtime unavailable");} persistence.transitionSession(input.sessionId, "starting", { resumeId: input.resumeId }); persistence.transitionSession(input.sessionId, "running"); return persistence.session(input.sessionId); },
     input: () => ({ delivered: true }),
   };
   const deps = {
@@ -28,7 +30,7 @@ function setup(options: { launchError?: string } = {}) {
     loadWorkflow,
     getSkill: (name: string) => ({ name, description: name, workflow: null, documents: [{ path: "SKILL.md", content: name }] }),
   };
-  const service = createDispatchService({ db, deps, persistence, runtimes, routing: { preview: () => ({ mode: "automatic", policyId: "auto", selected: { runtimeId: "codex" }, candidates: [], reason: "selected" }) }, registry: { resolve: () => { throw new Error("not used"); } }, maxConcurrency: 2 });
+  const service = createDispatchService({ db, deps, persistence, runtimes, routing: { preview: () => ({ mode: "automatic", policyId: "auto", selected: { runtimeId: "codex" }, candidates: [], reason: "selected" }) }, registry: options.registry || { resolve: () => { throw new Error("not used"); } }, operations: options.operations, maxConcurrency: 2 });
   const close = () => { db.close(); if (previous === undefined) delete process.env.VIBE_KANBAN_DB; else process.env.VIBE_KANBAN_DB = previous; rmSync(directory, { recursive: true, force: true }); };
   return { db, persistence, service, taskId: task.id, launches, close };
 }
@@ -127,3 +129,9 @@ test("failed graph creation rolls back earlier executions and heartbeat preserve
     assert.equal(service.repository.get(result.primary.id)?.state, "running");
   } finally { close(); }
 });
+
+test("dispatch applies provider-scoped limits before creating an execution graph",async()=>{const checked:any[]=[];const operations={assertAllowed:(context:any)=>{checked.push(context);throw Object.assign(new Error("provider budget exhausted"),{code:"budget_exceeded"});},settings:()=>({})};const registry={resolve:(id:string)=>({model:{id,providerId:"provider-a"}})};const{db,service,taskId,close}=setup({operations,registry});try{await assert.rejects(()=>service.dispatch(taskId,{idempotencyKey:"provider-limit",runtimeId:"codex",modelId:"model-a",workspace:{root:process.cwd()}}),/provider budget exhausted/);assert.equal(checked[0].providerId,"provider-a");assert.equal(db.prepare("SELECT COUNT(*) AS count FROM gateway_runs WHERE ticket_id=?").get(taskId).count,0);}finally{close();}});
+
+test("scoped concurrency queues graph nodes while current limits block retry and resume",async()=>{let actual:any;let blocked=false;const operations={assertAllowed:(...args:any[])=>{if(blocked)throw Object.assign(new Error("budget exhausted"),{code:"budget_exceeded"});return actual.assertAllowed(...args);},settings:(context:any)=>actual.settings(context),recordExceeded:(detail:any)=>actual.recordExceeded(detail)};const{db,persistence,service,taskId,close}=setup({operations});try{actual=createOperationsService(db,persistence,{list:()=>({providers:[],models:[],routes:[]})});actual.saveLimit({scopeType:"global",maxConcurrency:1,maxRetries:2});const result=await service.dispatch(taskId,{idempotencyKey:"bounded-graph",runtimeId:"codex",workspace:{root:process.cwd()},specialists:[{key:"review"}]});assert.equal(result.executions.length,3);assert.equal(result.executions.filter((item:any)=>item.state==="running").length,1);assert.ok(result.executions.some((item:any)=>item.state==="pending"));const running=result.executions.find((item:any)=>item.state==="running");const session=persistence.repository.sessionForRun(running.runId);assert.ok(session);persistence.transitionSession(session.id,"failed");await service.pump();const failed=service.repository.get(running.id);assert.ok(failed);blocked=true;await assert.rejects(()=>service.retry(failed.id,"blocked-retry"),/budget exhausted/);const resumable=result.executions.find((item:any)=>item.id!==running.id&&service.repository.get(item.id)?.state==="running");if(resumable){const resumableSession=persistence.repository.sessionForRun(resumable.runId);assert.ok(resumableSession);persistence.transitionSession(resumableSession.id,"interrupted");service.executions(taskId);await assert.rejects(()=>service.resume(resumable.id),/budget exhausted/);}}finally{close();}});
+
+test("primary retry reparents aggregation and retry limits cover the whole lineage",async()=>{let actual:any;const operations={assertAllowed:(...args:any[])=>actual.assertAllowed(...args),settings:(context:any)=>actual.settings(context),recordExceeded:(detail:any)=>actual.recordExceeded(detail)};const{db,persistence,service,taskId,close}=setup({operations,launchFailures:1});try{actual=createOperationsService(db,persistence,{list:()=>({providers:[],models:[],routes:[]})});actual.saveLimit({scopeType:"global",maxRetries:1});const result=await service.dispatch(taskId,{idempotencyKey:"retry-graph",runtimeId:"codex",workspace:{root:process.cwd()},specialists:[{key:"review"}]});const primary=result.primary;assert.ok(primary);assert.equal(service.repository.get(primary.id)?.state,"failed");const retried=await service.retry(primary.id,"retry-primary");assert.ok(retried);const aggregation=service.repository.forTicket(taskId).find((item:any)=>item.role==="aggregation");assert.equal(aggregation.parentLeaseId,retried.id);await assert.rejects(()=>service.retry(primary.id,"retry-primary-again"),/retry limit of 1 reached/);const retriedSession=persistence.repository.sessionForRun(retried.runId);assert.ok(retriedSession);persistence.transitionSession(retriedSession.id,"completed");for(const specialist of service.repository.forTicket(taskId).filter((item:any)=>item.role==="specialist"&&item.state==="running")){const session=persistence.repository.sessionForRun(specialist.runId);assert.ok(session);persistence.transitionSession(session.id,"completed");}await service.pump();assert.equal(service.repository.get(aggregation.id)?.state,"running");}finally{close();}});

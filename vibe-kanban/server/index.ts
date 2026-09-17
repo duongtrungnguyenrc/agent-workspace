@@ -19,6 +19,9 @@ import { createProxyService } from "./gateway/proxy/service.ts";
 import { createProxyRouter } from "./gateway/proxy/router.ts";
 import { createDispatchService } from "./gateway/dispatch/service.ts";
 import { createDispatchRouter } from "./gateway/dispatch/router.ts";
+import { createOperationsService } from "./gateway/operations/service.ts";
+import { createOperationsRouter } from "./gateway/operations/router.ts";
+import { logger } from "./logging.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
   const db = deps.openDb();
@@ -38,7 +41,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
         io.emit("tickets:changed", { ...event, source, updated_at: event.created_at });
       }
     } catch (error) {
-      console.error(`[vibe-kanban] event poll failed (${source}): ${error instanceof Error ? error.message : String(error)}`);
+      logger.error("event poll failed", { source, error: error instanceof Error ? error.message : String(error) });
     }
   };
 
@@ -66,17 +69,19 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
-  let dispatch: any;
-  const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event));
+  let dispatch: any; let operations: any;
+  const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event), (run,usage) => operations?.enforceUsage(run,usage));
   const runtimeManager = createRuntimeManager(gatewayPersistence, { withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action), onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId) });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
-  const proxy = createProxyService(providerRegistry, routing, gatewayPersistence);
-  dispatch = createDispatchService({ db, deps, persistence: gatewayPersistence, runtimes: runtimeManager, routing, registry: providerRegistry });
+  operations = createOperationsService(db, gatewayPersistence, providerRegistry);
+  const proxy = createProxyService(providerRegistry, routing, gatewayPersistence, { operations });
+  dispatch = createDispatchService({ db, deps, persistence: gatewayPersistence, runtimes: runtimeManager, routing, registry: providerRegistry, operations });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager));
   app.use("/api", createRoutingRouter(routing));
   app.use("/api", createDispatchRouter(dispatch));
+  app.use("/api", createOperationsRouter(operations));
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
   app.use("/v1", security.protect, createProxyRouter(proxy));
@@ -116,14 +121,15 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
         if (acknowledge) acknowledge(events);
         else socket.emit("gateway:catch-up", { runId: request?.runId, events });
       } catch (error) {
-        socket.emit("gateway:error", { message: error instanceof Error ? error.message : String(error) });
+        socket.emit("gateway:error", { message: "Gateway catch-up failed" });
+        logger.error("gateway catch-up failed", { runId: request?.runId, error: error instanceof Error ? error.message : String(error) });
       }
     });
   });
   gatewayPersistence.recover();
 
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
-  const dispatchPoll = setInterval(() => { void dispatch.pump().catch((error: unknown) => console.error(`[vibe-kanban] dispatch pump failed: ${error instanceof Error ? error.message : String(error)}`)); }, 1000);
+  const dispatchPoll = setInterval(() => { void dispatch.pump().catch((error: unknown) => logger.error("dispatch pump failed", { error: error instanceof Error ? error.message : String(error) })); }, 1000);
   const closeWatchers = watchWorkspaceFiles({
     agentsDir: deps.agentsDir,
     workspaceRoot: deps.workspaceRoot,
@@ -143,10 +149,10 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     void runtimeManager.close();
   });
 
-  process.on("uncaughtException", (error) => console.error(`[vibe-kanban] uncaught exception: ${error.stack || error.message}`));
-  process.on("unhandledRejection", (reason) => console.error(`[vibe-kanban] unhandled rejection: ${reason instanceof Error ? reason.stack : String(reason)}`));
+  process.on("uncaughtException", (error) => logger.error("uncaught exception", { error: error.stack || error.message }));
+  process.on("unhandledRejection", (reason) => logger.error("unhandled rejection", { reason: reason instanceof Error ? reason.stack : String(reason) }));
   server.on("error", (error) => {
-    console.error(`[vibe-kanban] cannot listen on ${host}:${port}: ${error.message}`);
+    logger.error("cannot listen", { host, port, error: error.message });
     process.exit(1);
   });
   server.listen(port, host, () => {

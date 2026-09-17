@@ -58,6 +58,8 @@ export function createGatewayRepository(db: any) {
       if (input.ticketId) db.prepare("INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)").run(input.ticketId,"gateway.run_linked","agent",JSON.stringify({ run_id:id, conversation_id:input.conversationId, kind:input.kind }),at);
       return run(id);
     },
+    updateRunTarget(id:string,input:any){db.prepare("UPDATE gateway_runs SET provider_id=COALESCE(?,provider_id),model_id=COALESCE(?,model_id),route_id=COALESCE(?,route_id),runtime_id=COALESCE(?,runtime_id),updated_at=? WHERE id=?").run(input.providerId||null,input.modelId||null,input.routeId||null,input.runtimeId||null,now(),id);return run(id);},
+    updateRunContext(id:string,contextSnapshot:any){db.prepare("UPDATE gateway_runs SET context_snapshot=?,updated_at=? WHERE id=?").run(boundedJson(contextSnapshot,"context snapshot"),now(),id);return run(id);},
     transitionRun(id: string, status: string) { const at=now(); db.prepare("UPDATE gateway_runs SET status=?,updated_at=?,completed_at=CASE WHEN ? IN ('completed','failed','cancelled','orphaned') THEN ? ELSE completed_at END WHERE id=?").run(status,at,status,at,id); return run(id); },
     requestCancel(id: string) { const at=now(); db.prepare("UPDATE gateway_runs SET cancel_requested_at=?,updated_at=? WHERE id=?").run(at,at,id); return run(id); },
     appendEvent(runId: string, type: string, payload: unknown, retention = 1000) {

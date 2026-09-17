@@ -1,8 +1,10 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
+import { redactSensitiveValue } from "./gateway/security.ts";
+import { logger } from "./logging.ts";
 
-const SPA_ROUTES = ["/", "/index.html", "/activity", "/agent", "/instructions", "/workflows", "/skills", "/settings"];
+const SPA_ROUTES = ["/", "/index.html", "/activity", "/agent", "/operations", "/instructions", "/workflows", "/skills", "/settings"];
 
 export function configureHttp(app: Express, dist: string) {
   app.use(express.static(dist, { index: false, fallthrough: true }));
@@ -23,8 +25,8 @@ export function configureHttp(app: Express, dist: string) {
 }
 
 export const handleHttpError: ErrorRequestHandler = (error, req, res, _next) => {
-  const message = error instanceof Error ? error.message : String(error);
-  console.error(`[vibe-kanban] request failed: ${message}`);
+  const message = String(redactSensitiveValue(error instanceof Error ? error.message : String(error)));
+  logger.error("request failed", { method: req.method, path: req.path, message });
   if (res.headersSent) {
     res.end();
     return;

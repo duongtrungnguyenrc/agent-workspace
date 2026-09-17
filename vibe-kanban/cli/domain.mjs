@@ -527,8 +527,24 @@ function openDb() {
       completed_at TEXT
     );
 
+    CREATE TABLE IF NOT EXISTS gateway_limits (
+      id TEXT PRIMARY KEY,
+      scope_type TEXT NOT NULL CHECK(scope_type IN ('global','provider','model','runtime','policy')),
+      scope_id TEXT NOT NULL DEFAULT '',
+      budget_usd REAL,
+      max_concurrency INTEGER,
+      timeout_ms INTEGER,
+      max_retries INTEGER,
+      retention_days INTEGER,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(scope_type, scope_id)
+    );
+
     CREATE INDEX IF NOT EXISTS gateway_execution_leases_state_idx ON gateway_execution_leases(state, priority DESC, created_at);
     CREATE INDEX IF NOT EXISTS gateway_execution_leases_ticket_idx ON gateway_execution_leases(ticket_id, created_at);
+    CREATE INDEX IF NOT EXISTS gateway_limits_scope_idx ON gateway_limits(scope_type, scope_id, enabled);
 
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);

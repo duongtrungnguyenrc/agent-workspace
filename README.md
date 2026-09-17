@@ -126,6 +126,16 @@ upstream wins only where the merge conflicts:
 pnpm workspace:update --force
 ```
 
+## Agent Gateway Operations
+
+After `pnpm vk:build`, start Vibe Kanban with `pnpm vk:serve` and open `/operations` for live token usage, estimated cost, provider health, routes, errors, active agent sessions, scoped limits, cancellation, and retention.
+
+Provider credentials are encrypted and never returned by read APIs. Configure providers and models in Settings, then use `/v1/models` and `/v1/chat/completions` for OpenAI-compatible clients, `/agent` for interactive Codex/Claude Code sessions, or a ticket detail page to dispatch an approved plan.
+
+Limits can be global or scoped to a provider, model, runtime, or routing policy. Budget and concurrency rejection happens before provider/runtime side effects and writes a redacted audit record. Specialists run read-only by default. Running dispatch leases heartbeat while the child process is alive; a lost worker is cancelled after the lease timeout.
+
+Operational data stays in `.vibe-kanban/vibe-kanban.sqlite`. Before an upgrade, back up this database and the separately stored master key. See `vibe-kanban/docs/gateway-operations.md` for configuration, monitoring, migration, recovery, troubleshooting, and rollback.
+
 ## How It Fits Together
 
 The workspace separates product definition from implementation. Vibe Kanban is the

@@ -115,10 +115,12 @@ gateway_conversations, gateway_messages
 gateway_runs, gateway_run_events, gateway_usage
 gateway_agent_sessions, gateway_tool_activity
 gateway_execution_leases
-gateway_auth_sessions, gateway_audit_events
+gateway_auth_sessions, gateway_audit_events, gateway_limits
 ```
 
 Provider/model/route configuration is independent from encrypted credential material. Conversations own ordered user/assistant messages. Runs own immutable sequenced events and incremental/final usage. Agent sessions own runtime process metadata and may reference a run, conversation, ticket, and workspace. Execution leases provide bounded concurrency and restart recovery. Ticket events store only gateway ids and summaries, never full transcripts, raw terminal output, or credentials.
+
+Operations and safety behavior is documented in `docs/gateway-operations.md`. Limit enforcement runs before proxy connections and agent dispatch persistence. The Operations UI reads bounded SQLite aggregates and realtime invalidations; it does not add an external telemetry service.
 
 Conversation APIs live under `/api/gateway`. Conversations own append-only, monotonically sequenced messages; their history response joins runs with session metadata, usage, tool activity, and durable events. Run creation accepts an optional idempotency key and a redacted context snapshot capped at 64 KiB. Event payloads are redacted, capped at 64 KiB, retained to the latest 1,000 events per run by default, and returned in sequence order.
 

@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { dirname } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { masterKeyPath } from "./config.ts";
+import { registerSensitiveValue } from "../gateway/security.ts";
 
 const ALGORITHM = "aes-256-gcm";
 const KEY_VERSION = 1;
@@ -110,6 +111,7 @@ export function createCredentialVault(db: any, options: { keyPath?: string } = {
         ON CONFLICT(id) DO UPDATE SET label=excluded.label, ciphertext=excluded.ciphertext, nonce=excluded.nonce, auth_tag=excluded.auth_tag,
           algorithm=excluded.algorithm, key_version=excluded.key_version, secret_hint=excluded.secret_hint, updated_at=excluded.updated_at`)
         .run(id, label, sealed.ciphertext, sealed.nonce, sealed.authTag, ALGORITHM, KEY_VERSION, hint(secret), current?.created_at || at, at);
+      registerSensitiveValue(secret);
       return publicCredential(getRow(id));
     },
     remove(id: string) {
@@ -118,10 +120,11 @@ export function createCredentialVault(db: any, options: { keyPath?: string } = {
       return { deleted: true, id };
     },
     resolve(id: string) {
-      return decrypt(getRow(id), requireKey(false).key);
+      const secret=decrypt(getRow(id), requireKey(false).key);registerSensitiveValue(secret);return secret;
     },
     async withCredential<T>(id: string, action: (secret: string) => Promise<T> | T) {
       const secret = decrypt(getRow(id), requireKey(false).key);
+      registerSensitiveValue(secret);
       return await action(secret);
     },
     test(id: string) {

@@ -40,6 +40,7 @@ import { ExternalLink } from "./ExternalLink";
 import { LinkText } from "./LinkText";
 import { PlanStepper } from "./PlanStepper";
 import { ProgressBar } from "./ProgressBar";
+import { TicketAgentControls } from "./TicketAgentControls";
 import { Field, eligibleParents } from "./TicketComposer";
 
 interface TicketDetailPageProps {
@@ -96,6 +97,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
   const [editParent, setEditParent] = useState<string>(ticket.parent_id ? String(ticket.parent_id) : NONE);
   const [comment, setComment] = useState("");
   const [reviewNote, setReviewNote] = useState("");
+  const [dispatchError, setDispatchError] = useState("");
   const [tab, setTab] = useState("overview");
   const parents = eligibleParents(editType, tickets, ticket.id);
   const progress = progressFor(ticket);
@@ -354,6 +356,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
                   <Markdown value={openQuestions} />
                 </SectionCard>
               ) : null}
+              {isTask ? <><TicketAgentControls ticketId={ticket.id} onError={setDispatchError} />{dispatchError ? <p className="text-sm text-destructive">{dispatchError}</p> : null}</> : null}
               {linkedRuns.length ? (
                 <SectionCard title="Agent runs" action={<Button variant="outline" size="sm" asChild><a href={`/agent?ticket=${ticket.id}`}><BotIcon />Open console</a></Button>}>
                   <div className="grid gap-2">

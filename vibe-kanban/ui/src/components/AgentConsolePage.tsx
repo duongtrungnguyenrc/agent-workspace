@@ -75,11 +75,12 @@ function TimelineEntry({ item }: { item: TimelineItem }) {
 
 export function AgentConsolePage({ onBack, onError }: { onBack: () => void; onError: (message: string) => void }) {
   const initialTicketId = Number(new URLSearchParams(window.location.search).get("ticket")) || 0;
+  const initialConversationId = new URLSearchParams(window.location.search).get("conversation") || "";
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
   const [ticketId, setTicketId] = useState(initialTicketId);
   const [includeTicketContext, setIncludeTicketContext] = useState(Boolean(initialTicketId));
   const [conversations, setConversations] = useState<GatewayConversation[]>([]);
-  const [conversationId, setConversationId] = useState("");
+  const [conversationId, setConversationId] = useState(initialConversationId);
   const [history, setHistory] = useState<GatewayHistory | null>(null);
   const [runtimes, setRuntimes] = useState<GatewayRuntime[]>([]);
   const [registry, setRegistry] = useState<GatewayRegistry | null>(null);

@@ -79,6 +79,12 @@ export const api = {
   ticketExecutions: (ticketId: number) => request<GatewayExecutionLease[]>(`/api/tickets/${ticketId}/executions`),
   dispatchTicket: (ticketId: number, body: Record<string, unknown>) => post<{ primary: GatewayExecutionLease; executions: GatewayExecutionLease[]; idempotent: boolean }>(`/api/tickets/${ticketId}/dispatch`, body),
   controlExecution: (id: string, action: "cancel" | "retry" | "resume" | "input", body: Record<string, unknown> = {}) => post<GatewayExecutionLease>(`/api/gateway/executions/${encodeURIComponent(id)}/${action}`, body),
+  gatewayOperations: () => request<Record<string, any>>("/api/gateway/operations/summary"),
+  saveGatewayLimit: (body: Record<string, unknown>) => post<Record<string, unknown>>("/api/gateway/limits", body),
+  deleteGatewayLimit: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/limits/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  cancelOperationsRun: (id: string) => post<GatewayRun>(`/api/gateway/operations/runs/${encodeURIComponent(id)}/cancel`, {}),
+  previewRetention: (days: number) => post<{ count: number }>("/api/gateway/operations/retention/preview", { days }),
+  applyRetention: (days: number) => post<{ deletedConversations: number }>("/api/gateway/operations/retention/apply", { days }),
   tickets: () => request<TicketCollection>("/api/tickets"),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();

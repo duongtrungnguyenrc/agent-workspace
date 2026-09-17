@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircleIcon, BlocksIcon, BotIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, SettingsIcon, WorkflowIcon } from "lucide-react";
+import { ActivityIcon, AlertCircleIcon, BlocksIcon, BotIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, SettingsIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
 import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
@@ -32,6 +32,7 @@ import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { AgentConsolePage } from "./components/AgentConsolePage";
+import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
@@ -55,7 +56,7 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | "agent";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | "agent" | "operations";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -65,6 +66,7 @@ function pageFromPath(): Page {
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
   if (path === "/agent") return "agent";
+  if (path === "/operations") return "operations";
   return "board";
 }
 
@@ -224,6 +226,13 @@ export default function App() {
     setSelectedId(null);
     setDetail(null);
     window.history.pushState({}, "", "/agent");
+  }, []);
+
+  const openOperations = useCallback(() => {
+    setPage("operations");
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/operations");
   }, []);
 
   const refreshDetail = useCallback(
@@ -531,6 +540,9 @@ export default function App() {
             <Button variant="ghost" size="sm" aria-label="Agent Console" className={navClass(page === "agent")} onClick={openAgent}>
               <BotIcon /> <span className="max-lg:hidden">Agent</span>
             </Button>
+            <Button variant="ghost" size="sm" aria-label="Gateway Operations" className={navClass(page === "operations")} onClick={openOperations}>
+              <ActivityIcon /> <span className="max-lg:hidden">Operations</span>
+            </Button>
             <Button variant="ghost" size="sm" aria-label="Instructions" className={navClass(page === "instructions")} onClick={openInstructions}>
               <ScrollTextIcon /> <span className="max-lg:hidden">Instructions</span>
             </Button>
@@ -588,6 +600,8 @@ export default function App() {
           />
         ) : page === "agent" ? (
           <AgentConsolePage onBack={backToBoard} onError={setError} />
+        ) : page === "operations" ? (
+          <OperationsPage onBack={backToBoard} onError={setError} />
         ) : page === "instructions" ? (
           <InstructionsPage refreshKey={workspaceVersion} onBack={backToBoard} onError={setError} />
         ) : page === "skills" ? (

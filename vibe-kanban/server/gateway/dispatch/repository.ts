@@ -71,5 +71,7 @@ export function createDispatchRepository(db: any) {
     },
     staleRunning() { return db.prepare("SELECT id FROM gateway_execution_leases WHERE state='running' AND lease_expires_at IS NOT NULL AND lease_expires_at<?").all(now()).map((row: any) => get(row.id)); },
     heartbeatRun(runId: string, leaseMs: number) { const at=now(); const expires=new Date(Date.now()+leaseMs).toISOString(); db.prepare("UPDATE gateway_execution_leases SET lease_expires_at=?,updated_at=? WHERE run_id=? AND state='running'").run(expires,at,runId); },
+    reparentDependents(fromId:string,toId:string){db.prepare("UPDATE gateway_execution_leases SET parent_lease_id=?,updated_at=? WHERE parent_lease_id=?").run(toId,now(),fromId);},
+    retryState(runId:string){return db.prepare(`WITH RECURSIVE ancestors(id,retry_of) AS (SELECT id,retry_of FROM gateway_runs WHERE id=? UNION ALL SELECT run.id,run.retry_of FROM gateway_runs run JOIN ancestors child ON child.retry_of=run.id),root(id) AS (SELECT id FROM ancestors WHERE retry_of IS NULL LIMIT 1),lineage(id) AS (SELECT id FROM root UNION ALL SELECT run.id FROM gateway_runs run JOIN lineage parent ON run.retry_of=parent.id) SELECT COUNT(*)-1 AS retries,COALESCE(MAX(lease.attempt),1) AS maxAttempt FROM lineage JOIN gateway_execution_leases lease ON lease.run_id=lineage.id`).get(runId);},
   };
 }

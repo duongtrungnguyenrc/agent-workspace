@@ -1,31 +1,82 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { ActivityIcon, KeyRoundIcon, LoaderCircleIcon, PlusIcon, ServerIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  ActivityIcon,
+  KeyRoundIcon,
+  LoaderCircleIcon,
+  PlusIcon,
+  ServerIcon,
+  Trash2Icon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type { CredentialMetadata } from "../types/workspace";
-import type { GatewayModel, GatewayProvider, GatewayRegistry, ProviderProtocol, ProviderRuntimeEnv, ProviderWireApi } from "../types/gateway";
+import type {
+  GatewayModel,
+  GatewayProvider,
+  GatewayRegistry,
+  ProviderProtocol,
+  ProviderRuntimeEnv,
+  ProviderWireApi,
+} from "../types/gateway";
 import { Badge } from "./Badge";
 import { ProviderModels } from "./ProviderModels";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 
 /** What each protocol's agent runtimes read, mirrored from the server so the form can prefill. */
 const ENV_DEFAULTS: Record<ProviderProtocol, ProviderRuntimeEnv> = {
-  "anthropic-compatible": { baseUrlVar: "ANTHROPIC_BASE_URL", authVar: "ANTHROPIC_AUTH_TOKEN", wireApi: "chat", extra: {} },
-  "openai-compatible": { baseUrlVar: "OPENAI_BASE_URL", authVar: "OPENAI_API_KEY", wireApi: "chat", extra: {} },
-  custom: { baseUrlVar: "OPENAI_BASE_URL", authVar: "OPENAI_API_KEY", wireApi: "chat", extra: {} },
+  "anthropic-compatible": {
+    baseUrlVar: "ANTHROPIC_BASE_URL",
+    authVar: "ANTHROPIC_AUTH_TOKEN",
+    wireApi: "chat",
+    extra: {},
+  },
+  "openai-compatible": {
+    baseUrlVar: "OPENAI_BASE_URL",
+    authVar: "OPENAI_API_KEY",
+    wireApi: "chat",
+    extra: {},
+  },
+  custom: {
+    baseUrlVar: "OPENAI_BASE_URL",
+    authVar: "OPENAI_API_KEY",
+    wireApi: "chat",
+    extra: {},
+  },
 };
 
-const HEALTH_TONE: Record<string, string> = { healthy: "emerald", degraded: "amber", unavailable: "rose", unknown: "neutral" };
+const HEALTH_TONE: Record<string, string> = {
+  healthy: "emerald",
+  degraded: "amber",
+  unavailable: "rose",
+  unknown: "neutral",
+};
 
 /** A readable id derived from the name, so nobody has to invent a slug. */
 function slugify(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 60);
 }
 
 const emptyProvider = {
@@ -49,21 +100,32 @@ function parseExtra(text: string) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const index = trimmed.indexOf("=");
-    if (index < 1) throw new Error(`"${trimmed}" must be written as NAME=value`);
+    if (index < 1)
+      throw new Error(`"${trimmed}" must be written as NAME=value`);
     extra[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim();
   }
   return extra;
 }
 
 function formatExtra(extra: Record<string, string>) {
-  return Object.entries(extra || {}).map(([key, value]) => `${key}=${value}`).join("\n");
+  return Object.entries(extra || {})
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
 }
 
 /**
  * Registers the endpoints the agents talk to. A proxy or router that fronts several vendors is an ordinary provider:
  * a base URL, a stored credential, and the environment variable names its runtimes expect.
  */
-export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: { credentials: CredentialMetadata[]; onError: (message: string | null) => void; onCredentialsChanged?: () => Promise<void> | void }) {
+export function ProvidersPanel({
+  credentials,
+  onError,
+  onCredentialsChanged,
+}: {
+  credentials: CredentialMetadata[];
+  onError: (message: string | null) => void;
+  onCredentialsChanged?: () => Promise<void> | void;
+}) {
   const [registry, setRegistry] = useState<GatewayRegistry | null>(null);
   const [provider, setProvider] = useState(emptyProvider);
   const [busy, setBusy] = useState<string | null>(null);
@@ -76,13 +138,22 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
       setRegistry(await api.gatewayRegistry());
       onError(null);
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Failed to load the provider registry");
+      onError(
+        error instanceof Error
+          ? error.message
+          : "Failed to load the provider registry",
+      );
     }
   }, [onError]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  const editing = useMemo(() => registry?.providers.some((item) => item.id === provider.id) ?? false, [provider.id, registry]);
+  const editing = useMemo(
+    () => registry?.providers.some((item) => item.id === provider.id) ?? false,
+    [provider.id, registry],
+  );
 
   const edit = (item: GatewayProvider) => {
     setProvider({
@@ -93,7 +164,8 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
       baseUrl: item.baseUrl,
       credentialId: item.credentialRef?.id || "",
       timeoutMs: item.timeoutMs,
-      baseUrlVar: item.runtimeEnv?.baseUrlVar || ENV_DEFAULTS[item.protocol].baseUrlVar,
+      baseUrlVar:
+        item.runtimeEnv?.baseUrlVar || ENV_DEFAULTS[item.protocol].baseUrlVar,
       authVar: item.runtimeEnv?.authVar || ENV_DEFAULTS[item.protocol].authVar,
       wireApi: item.runtimeEnv?.wireApi || ENV_DEFAULTS[item.protocol].wireApi,
       extra: formatExtra(item.runtimeEnv?.extra || {}),
@@ -104,14 +176,21 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
   const addCredential = async () => {
     setBusy("credential");
     try {
-      const saved = await api.saveCredential({ label: secret.label.trim(), secret: secret.value });
+      const saved = await api.saveCredential({
+        label: secret.label.trim(),
+        secret: secret.value,
+      });
       setProvider((current) => ({ ...current, credentialId: saved.id }));
       setSecret({ label: "", value: "" });
       setAdding(false);
       toast.success(`${saved.label} stored`);
       await onCredentialsChanged?.();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Could not store the credential");
+      onError(
+        error instanceof Error
+          ? error.message
+          : "Could not store the credential",
+      );
     } finally {
       setBusy(null);
     }
@@ -128,104 +207,223 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
         baseUrl: provider.baseUrl.trim(),
         credentialId: provider.credentialId || null,
         timeoutMs: Number(provider.timeoutMs),
-        runtimeEnv: { baseUrlVar: provider.baseUrlVar.trim(), authVar: provider.authVar.trim(), wireApi: provider.wireApi, extra: parseExtra(provider.extra) },
+        runtimeEnv: {
+          baseUrlVar: provider.baseUrlVar.trim(),
+          authVar: provider.authVar.trim(),
+          wireApi: provider.wireApi,
+          extra: parseExtra(provider.extra),
+        },
         enabled: provider.enabled,
       };
       if (editing) await api.updateProvider(body.id, body);
       else await api.saveProvider(body as never);
-      toast.success(`${body.name} saved`, { description: "Agent runtimes launched for this provider receive these variables." });
+      toast.success(`${body.name} saved`, {
+        description:
+          "Agent runtimes launched for this provider receive these variables.",
+      });
       setProvider(emptyProvider);
       await load();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Could not save the provider");
+      onError(
+        error instanceof Error ? error.message : "Could not save the provider",
+      );
     } finally {
       setBusy(null);
     }
   };
 
   const act = async (item: GatewayProvider, action: "health" | "delete") => {
-    if (action === "delete" && !window.confirm(`Delete ${item.name}? Its models and routes go with it.`)) return;
+    if (
+      action === "delete" &&
+      !window.confirm(`Delete ${item.name}? Its models and routes go with it.`)
+    )
+      return;
     setBusy(item.id);
     try {
       if (action === "health") {
         const probed = await api.probeProvider(item.id);
-        toast[probed.health.status === "healthy" ? "success" : "warning"](`${item.name} is ${probed.health.status}`, { description: probed.health.error || `${probed.health.latencyMs ?? 0} ms` });
+        toast[probed.health.status === "healthy" ? "success" : "warning"](
+          `${item.name} is ${probed.health.status}`,
+          {
+            description:
+              probed.health.error || `${probed.health.latencyMs ?? 0} ms`,
+          },
+        );
       } else {
         await api.deleteProvider(item.id);
         toast.success(`${item.name} deleted`);
       }
       await load();
     } catch (error) {
-      onError(error instanceof Error ? error.message : `Provider ${action} failed`);
+      onError(
+        error instanceof Error ? error.message : `Provider ${action} failed`,
+      );
     } finally {
       setBusy(null);
     }
   };
 
-  const modelsOf = (providerId: string) => (registry?.models || []).filter((item: GatewayModel) => item.providerId === providerId);
+  const modelsOf = (providerId: string) =>
+    (registry?.models || []).filter(
+      (item: GatewayModel) => item.providerId === providerId,
+    );
 
   return (
     <Card className="p-5">
       <div className="mb-5">
-        <h2 className="flex items-center gap-2 font-semibold"><ServerIcon className="size-4 text-primary" /> Agent providers</h2>
+        <h2 className="flex items-center gap-2 font-semibold">
+          <ServerIcon className="size-4 text-primary" /> Agent providers
+        </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          The endpoints the agents talk to. A proxy or router that fronts several vendors is an ordinary provider: give it a base URL, point it at a stored
-          credential, and name the environment variables its runtimes read. Those variables are what the console runtime is launched with, the same way the editor
-          extensions launch the CLI.
+          The endpoints the agents talk to. A proxy or router that fronts
+          several vendors is an ordinary provider: give it a base URL, point it
+          at a stored credential, and name the environment variables its
+          runtimes read. Those variables are what the console runtime is
+          launched with, the same way the editor extensions launch the CLI.
         </p>
       </div>
 
       <div className="grid gap-3">
-        {registry?.providers.length ? registry.providers.map((item) => (
-          <div className="rounded-xl border p-3" key={item.id}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong className="truncate text-sm">{item.name}</strong>
-                  <Badge tone={HEALTH_TONE[item.health.status] || "neutral"}>{item.health.status}</Badge>
-                  {item.enabled ? null : <Badge tone="neutral">disabled</Badge>}
-                </div>
-                <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">{item.baseUrl}</span>
-                <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
-                  {item.runtimeEnv?.baseUrlVar} · {item.runtimeEnv?.authVar} · {item.runtimeEnv?.wireApi || "chat"} API
-                  {item.credentialRef ? ` · ${item.credentialRef.label}` : " · no credential"}
-                </span>
-                {modelsOf(item.id).length ? null : (
-                  <span className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-                    <TriangleAlertIcon className="size-3.5" />No model yet. Until one is added, runs fall back to the agent's own configuration and never reach this provider.
+        {registry?.providers.length ? (
+          registry.providers.map((item) => (
+            <div className="rounded-xl border p-3" key={item.id}>
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong className="truncate text-sm">{item.name}</strong>
+                    <Badge tone={HEALTH_TONE[item.health.status] || "neutral"}>
+                      {item.health.status}
+                    </Badge>
+                    {item.enabled ? null : (
+                      <Badge tone="neutral">disabled</Badge>
+                    )}
+                  </div>
+                  <span className="mt-1 block truncate font-mono text-xs text-muted-foreground">
+                    {item.baseUrl}
                   </span>
-                )}
+                  <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
+                    {item.runtimeEnv?.baseUrlVar} · {item.runtimeEnv?.authVar} ·{" "}
+                    {item.runtimeEnv?.wireApi || "chat"} API
+                    {item.credentialRef
+                      ? ` · ${item.credentialRef.label}`
+                      : " · no credential"}
+                  </span>
+                  {modelsOf(item.id).length ? null : (
+                    <span className="mt-1 flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      <TriangleAlertIcon className="size-3.5" />
+                      No model yet. Until one is added, runs fall back to the
+                      agent's own configuration and never reach this provider.
+                    </span>
+                  )}
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy === item.id}
+                    onClick={() => act(item, "health")}
+                  >
+                    <ActivityIcon /> Check
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => edit(item)}
+                  >
+                    Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive hover:text-destructive"
+                    disabled={busy === item.id}
+                    onClick={() => act(item, "delete")}
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </div>
               </div>
-              <div className="flex shrink-0 gap-1">
-                <Button size="sm" variant="outline" disabled={busy === item.id} onClick={() => act(item, "health")}><ActivityIcon /> Check</Button>
-                <Button size="sm" variant="outline" onClick={() => edit(item)}>Edit</Button>
-                <Button size="sm" variant="outline" className="text-destructive hover:text-destructive" disabled={busy === item.id} onClick={() => act(item, "delete")}><Trash2Icon /></Button>
-              </div>
+              {item.health.checkedAt ? (
+                <span className="mt-2 block text-[11px] text-muted-foreground">
+                  Checked {formatDate(item.health.checkedAt)}
+                </span>
+              ) : null}
+              <ProviderModels
+                provider={item}
+                models={modelsOf(item.id)}
+                onError={onError}
+                onChanged={load}
+              />
             </div>
-            {item.health.checkedAt ? <span className="mt-2 block text-[11px] text-muted-foreground">Checked {formatDate(item.health.checkedAt)}</span> : null}
-            <ProviderModels provider={item} models={modelsOf(item.id)} onError={onError} onChanged={load} />
-          </div>
-        )) : <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No providers yet. Add one below to give the agents somewhere to talk to.</p>}
+          ))
+        ) : (
+          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+            No providers yet. Add one below to give the agents somewhere to talk
+            to.
+          </p>
+        )}
       </div>
 
       <form className="mt-5 grid gap-4 border-t pt-5" onSubmit={saveProvider}>
         <div>
-          <h3 className="text-sm font-semibold">{editing ? `Edit ${provider.name || provider.id}` : "Add a provider"}</h3>
-          <p className="mt-1 text-xs text-muted-foreground">The endpoint and the secret it needs. Everything else has a sensible default.</p>
+          <h3 className="text-sm font-semibold">
+            {editing
+              ? `Edit ${provider.name || provider.id}`
+              : "Add a provider"}
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The endpoint and the secret it needs. Everything else has a sensible
+            default.
+          </p>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="grid gap-1.5">
             <Label className="text-xs text-muted-foreground">Name</Label>
-            <Input value={provider.name} required placeholder="Team router" onChange={(event) => setProvider({ ...provider, name: event.target.value, id: editing || provider.idTouched ? provider.id : slugify(event.target.value) })} />
+            <Input
+              value={provider.name}
+              required
+              placeholder="Team router"
+              onChange={(event) =>
+                setProvider({
+                  ...provider,
+                  name: event.target.value,
+                  id:
+                    editing || provider.idTouched
+                      ? provider.id
+                      : slugify(event.target.value),
+                })
+              }
+            />
           </div>
           <div className="grid gap-1.5">
             <Label className="text-xs text-muted-foreground">Id</Label>
-            <Input value={provider.id} required readOnly={editing} placeholder="team-router" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, id: event.target.value, idTouched: true })} />
+            <Input
+              value={provider.id}
+              required
+              readOnly={editing}
+              placeholder="team-router"
+              className="font-mono text-xs"
+              onChange={(event) =>
+                setProvider({
+                  ...provider,
+                  id: event.target.value,
+                  idTouched: true,
+                })
+              }
+            />
           </div>
           <div className="grid gap-1.5 sm:col-span-2">
             <Label className="text-xs text-muted-foreground">Base URL</Label>
-            <Input value={provider.baseUrl} required placeholder="https://router.internal/v1" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, baseUrl: event.target.value })} />
+            <Input
+              value={provider.baseUrl}
+              required
+              placeholder="https://router.internal/v1"
+              className="font-mono text-xs"
+              onChange={(event) =>
+                setProvider({ ...provider, baseUrl: event.target.value })
+              }
+            />
           </div>
           <div className="grid gap-1.5">
             <Label className="text-xs text-muted-foreground">Protocol</Label>
@@ -234,13 +432,25 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
               onValueChange={(value) => {
                 const protocol = value as ProviderProtocol;
                 const defaults = ENV_DEFAULTS[protocol];
-                setProvider((current) => ({ ...current, protocol, baseUrlVar: defaults.baseUrlVar, authVar: defaults.authVar, wireApi: defaults.wireApi }));
+                setProvider((current) => ({
+                  ...current,
+                  protocol,
+                  baseUrlVar: defaults.baseUrlVar,
+                  authVar: defaults.authVar,
+                  wireApi: defaults.wireApi,
+                }));
               }}
             >
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                <SelectItem value="openai-compatible">OpenAI compatible</SelectItem>
-                <SelectItem value="anthropic-compatible">Anthropic compatible</SelectItem>
+                <SelectItem value="openai-compatible">
+                  OpenAI compatible
+                </SelectItem>
+                <SelectItem value="anthropic-compatible">
+                  Anthropic compatible
+                </SelectItem>
                 <SelectItem value="custom">Custom</SelectItem>
               </SelectContent>
             </Select>
@@ -249,49 +459,154 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
             <Label className="text-xs text-muted-foreground">Credential</Label>
             {adding ? (
               <div className="grid gap-2 rounded-lg border bg-muted/20 p-2">
-                <Input value={secret.label} placeholder="Label, such as Router key" className="h-8 text-xs" onChange={(event) => setSecret({ ...secret, label: event.target.value })} />
-                <Input value={secret.value} type="password" autoComplete="off" placeholder="Paste the key" className="h-8 text-xs" onChange={(event) => setSecret({ ...secret, value: event.target.value })} />
+                <Input
+                  value={secret.label}
+                  placeholder="Label, such as Router key"
+                  className="h-8 text-xs"
+                  onChange={(event) =>
+                    setSecret({ ...secret, label: event.target.value })
+                  }
+                />
+                <Input
+                  value={secret.value}
+                  type="password"
+                  autoComplete="off"
+                  placeholder="Paste the key"
+                  className="h-8 text-xs"
+                  onChange={(event) =>
+                    setSecret({ ...secret, value: event.target.value })
+                  }
+                />
                 <div className="flex gap-2">
-                  <Button type="button" size="sm" disabled={busy === "credential" || !secret.label.trim() || !secret.value.trim()} onClick={addCredential}>
-                    {busy === "credential" ? <LoaderCircleIcon className="animate-spin" /> : <KeyRoundIcon />} Store it
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={
+                      busy === "credential" ||
+                      !secret.label.trim() ||
+                      !secret.value.trim()
+                    }
+                    onClick={addCredential}
+                  >
+                    {busy === "credential" ? (
+                      <LoaderCircleIcon className="animate-spin" />
+                    ) : (
+                      <KeyRoundIcon />
+                    )}{" "}
+                    Store it
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => { setAdding(false); setSecret({ label: "", value: "" }); }}>Cancel</Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setAdding(false);
+                      setSecret({ label: "", value: "" });
+                    }}
+                  >
+                    Cancel
+                  </Button>
                 </div>
-                <span className="text-[11px] text-muted-foreground">Encrypted here and never shown again, the same vault the Credentials tab manages.</span>
+                <span className="text-[11px] text-muted-foreground">
+                  Encrypted here and never shown again, the same vault the
+                  Credentials tab manages.
+                </span>
               </div>
             ) : (
               <div className="flex gap-2">
-                <Select value={provider.credentialId || "__none__"} onValueChange={(value) => setProvider({ ...provider, credentialId: value === "__none__" ? "" : value })}>
-                  <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <Select
+                  value={provider.credentialId || "__none__"}
+                  onValueChange={(value) =>
+                    setProvider({
+                      ...provider,
+                      credentialId: value === "__none__" ? "" : value,
+                    })
+                  }
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="__none__">No credential</SelectItem>
-                    {credentials.map((item) => <SelectItem key={item.id} value={item.id}>{item.label}</SelectItem>)}
+                    {credentials.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.label}
+                      </SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
-                <Button type="button" size="icon" variant="outline" aria-label="Add a credential" onClick={() => setAdding(true)}><PlusIcon /></Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="outline"
+                  aria-label="Add a credential"
+                  onClick={() => setAdding(true)}
+                >
+                  <PlusIcon />
+                </Button>
               </div>
             )}
           </div>
         </div>
 
         <details className="rounded-lg border bg-muted/10 px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium">How the agent runtime reaches this provider</summary>
+          <summary className="cursor-pointer text-xs font-medium">
+            How the agent runtime reaches this provider
+          </summary>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            These default from the protocol and only matter for a proxy that expects names of its own. The credential is injected under the variable named here, never stored in it.
+            These default from the protocol and only matter for a proxy that
+            expects names of its own. The credential is injected under the
+            variable named here, never stored in it.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">Base URL variable</Label>
-              <Input value={provider.baseUrlVar} required className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, baseUrlVar: event.target.value.toUpperCase() })} />
+              <Label className="text-xs text-muted-foreground">
+                Base URL variable
+              </Label>
+              <Input
+                value={provider.baseUrlVar}
+                required
+                className="font-mono text-xs"
+                onChange={(event) =>
+                  setProvider({
+                    ...provider,
+                    baseUrlVar: event.target.value.toUpperCase(),
+                  })
+                }
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">Credential variable</Label>
-              <Input value={provider.authVar} required className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, authVar: event.target.value.toUpperCase() })} />
+              <Label className="text-xs text-muted-foreground">
+                Credential variable
+              </Label>
+              <Input
+                value={provider.authVar}
+                required
+                className="font-mono text-xs"
+                onChange={(event) =>
+                  setProvider({
+                    ...provider,
+                    authVar: event.target.value.toUpperCase(),
+                  })
+                }
+              />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">Codex wire API</Label>
-              <Select value={provider.wireApi} onValueChange={(value) => setProvider({ ...provider, wireApi: value as ProviderWireApi })}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <Label className="text-xs text-muted-foreground">
+                Codex wire API
+              </Label>
+              <Select
+                value={provider.wireApi}
+                onValueChange={(value) =>
+                  setProvider({
+                    ...provider,
+                    wireApi: value as ProviderWireApi,
+                  })
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="chat">chat completions</SelectItem>
                   <SelectItem value="responses">responses</SelectItem>
@@ -299,24 +614,65 @@ export function ProvidersPanel({ credentials, onError, onCredentialsChanged }: {
               </Select>
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">Timeout (ms)</Label>
-              <Input type="number" min={1000} max={300000} value={provider.timeoutMs} onChange={(event) => setProvider({ ...provider, timeoutMs: Number(event.target.value) })} />
+              <Label className="text-xs text-muted-foreground">
+                Timeout (ms)
+              </Label>
+              <Input
+                type="number"
+                min={1000}
+                max={300000}
+                value={provider.timeoutMs}
+                onChange={(event) =>
+                  setProvider({
+                    ...provider,
+                    timeoutMs: Number(event.target.value),
+                  })
+                }
+              />
             </div>
             <div className="grid gap-1.5 sm:col-span-2">
-              <Label className="text-xs text-muted-foreground">Extra variables</Label>
-              <Input value={provider.extra} placeholder="ROUTER_PROFILE=team" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, extra: event.target.value })} />
-              <span className="text-[11px] text-muted-foreground">One NAME=value per line. Anything that looks like a key is refused, because secrets belong in the vault.</span>
+              <Label className="text-xs text-muted-foreground">
+                Extra variables
+              </Label>
+              <Input
+                value={provider.extra}
+                placeholder="ROUTER_PROFILE=team"
+                className="font-mono text-xs"
+                onChange={(event) =>
+                  setProvider({ ...provider, extra: event.target.value })
+                }
+              />
+              <span className="text-[11px] text-muted-foreground">
+                One NAME=value per line. Anything that looks like a key is
+                refused, because secrets belong in the vault.
+              </span>
             </div>
           </div>
         </details>
 
         <div className="flex items-center justify-between gap-2">
           <label className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Switch checked={provider.enabled} onCheckedChange={(checked) => setProvider({ ...provider, enabled: checked })} /> Enabled
+            <Switch
+              checked={provider.enabled}
+              onCheckedChange={(checked) =>
+                setProvider({ ...provider, enabled: checked })
+              }
+            />{" "}
+            Enabled
           </label>
           <div className="flex gap-2">
-            {editing ? <Button type="button" variant="outline" onClick={() => setProvider(emptyProvider)}>Cancel</Button> : null}
-            <Button type="submit" disabled={busy === "provider"}><PlusIcon /> {editing ? "Save provider" : "Add provider"}</Button>
+            {editing ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setProvider(emptyProvider)}
+              >
+                Cancel
+              </Button>
+            ) : null}
+            <Button type="submit" disabled={busy === "provider"}>
+              <PlusIcon /> {editing ? "Save provider" : "Add provider"}
+            </Button>
           </div>
         </div>
       </form>

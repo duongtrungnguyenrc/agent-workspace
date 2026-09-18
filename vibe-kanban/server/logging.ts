@@ -1,7 +1,12 @@
 import { redactSensitiveValue } from "./gateway/security.ts";
 
 function write(level: string, message: string, detail?: unknown) {
-  const record = redactSensitiveValue({ timestamp: new Date().toISOString(), level, message, detail });
+  const record = redactSensitiveValue({
+    timestamp: new Date().toISOString(),
+    level,
+    message,
+    detail,
+  });
   const line = JSON.stringify(record);
   if (level === "error") console.error(line);
   else if (level === "warn") console.warn(line);

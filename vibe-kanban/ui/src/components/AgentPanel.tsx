@@ -11,7 +11,9 @@ const STORAGE_KEY = "vibe-kanban:agent-panel-width";
 export function readPanelWidth() {
   try {
     const stored = Number(window.localStorage.getItem(STORAGE_KEY));
-    return Number.isFinite(stored) && stored >= MIN_WIDTH ? Math.min(stored, MAX_WIDTH) : 460;
+    return Number.isFinite(stored) && stored >= MIN_WIDTH
+      ? Math.min(stored, MAX_WIDTH)
+      : 460;
   } catch {
     return 460;
   }
@@ -22,7 +24,14 @@ export function readPanelWidth() {
  * scrollable and clickable while a run is going, with no overlay and no focus trap. Below a wide screen there is no
  * room to split, so it sits over the page instead, still without blocking what is behind it.
  */
-export function AgentPanel({ open, sessionKey, width, onWidth, onClose, onError }: {
+export function AgentPanel({
+  open,
+  sessionKey,
+  width,
+  onWidth,
+  onClose,
+  onError,
+}: {
   open: boolean;
   sessionKey: number;
   width: number;
@@ -33,13 +42,21 @@ export function AgentPanel({ open, sessionKey, width, onWidth, onClose, onError 
   const [dragging, setDragging] = useState(false);
   const frame = useRef<number | null>(null);
 
-  const onPointerMove = useCallback((event: PointerEvent) => {
-    if (frame.current !== null) return;
-    frame.current = window.requestAnimationFrame(() => {
-      frame.current = null;
-      onWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - event.clientX)));
-    });
-  }, [onWidth]);
+  const onPointerMove = useCallback(
+    (event: PointerEvent) => {
+      if (frame.current !== null) return;
+      frame.current = window.requestAnimationFrame(() => {
+        frame.current = null;
+        onWidth(
+          Math.min(
+            MAX_WIDTH,
+            Math.max(MIN_WIDTH, window.innerWidth - event.clientX),
+          ),
+        );
+      });
+    },
+    [onWidth],
+  );
 
   useEffect(() => {
     if (!dragging) return;
@@ -55,7 +72,11 @@ export function AgentPanel({ open, sessionKey, width, onWidth, onClose, onError 
       document.body.style.userSelect = "";
       if (frame.current !== null) window.cancelAnimationFrame(frame.current);
       frame.current = null;
-      try { window.localStorage.setItem(STORAGE_KEY, String(width)); } catch { /* a private window keeps the default */ }
+      try {
+        window.localStorage.setItem(STORAGE_KEY, String(width));
+      } catch {
+        /* a private window keeps the default */
+      }
     };
   }, [dragging, onPointerMove, width]);
 
@@ -68,7 +89,11 @@ export function AgentPanel({ open, sessionKey, width, onWidth, onClose, onError 
         // Narrow screens have nothing to split, so the panel sits over the page instead of pushing it.
         "max-xl:fixed max-xl:inset-y-0 max-xl:top-[var(--app-bar-height)] max-xl:right-0 max-xl:h-[calc(100dvh-var(--app-bar-height))] max-xl:w-[min(28rem,100vw)] max-xl:shadow-2xl",
       )}
-      style={{ ["--agent-panel-width" as string]: `${width}px` } as React.CSSProperties}
+      style={
+        {
+          ["--agent-panel-width" as string]: `${width}px`,
+        } as React.CSSProperties
+      }
       aria-label="Agent"
     >
       <div
@@ -76,7 +101,10 @@ export function AgentPanel({ open, sessionKey, width, onWidth, onClose, onError 
         aria-label="Resize the agent panel"
         aria-orientation="vertical"
         className="absolute inset-y-0 -left-1 w-2 cursor-col-resize max-xl:hidden hover:bg-primary/20"
-        onPointerDown={(event) => { event.preventDefault(); setDragging(true); }}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
       />
       {/* The console carries its own title and conversation picker, so the panel adds only the way out. */}
       <div className="flex min-h-0 flex-1 flex-col p-3">
@@ -84,7 +112,13 @@ export function AgentPanel({ open, sessionKey, width, onWidth, onClose, onError 
           key={sessionKey}
           onError={onError}
           action={
-            <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" aria-label="Close the agent panel" onClick={onClose}>
+            <Button
+              size="icon"
+              variant="ghost"
+              className="size-7 text-muted-foreground"
+              aria-label="Close the agent panel"
+              onClick={onClose}
+            >
               <PanelRightCloseIcon className="size-4" />
             </Button>
           }

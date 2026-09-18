@@ -39,6 +39,7 @@ Not every request is a user story. For UAT feedback, QC feedback, maintenance, o
 ## Does the material leave product meaning open?
 
 > key: `ambiguous` · type: `branch`
+>
 > - **Yes: competing intents, conflicting actors or goals, unclear hierarchy, or acceptance that changes behavior** → `clarify`
 > - **No** → `write`
 

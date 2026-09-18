@@ -171,8 +171,6 @@ flowchart TD
 
 Each box is a Markdown document in `.agents/workflows/`. The stages inside it, their gates, and the branches between them are what the agent actually follows, and you edit them on the Workflows page.
 
-
-
 ### New project sequence
 
 1. Check the prerequisites: VS Code auto tasks, Git, Node.js, pnpm, and the required tools.
@@ -212,15 +210,15 @@ Vibe Kanban holds the plan, the approval, the progress, and the Git trace throug
 
 What the agents do lives in `.agents/workflows/`, one Markdown document per flow. Each names its stages, the branches between them, the gates where work stops for you, and the instructions the agent follows in each stage. Edit them on the Workflows page of the Vibe Kanban UI, or by hand; agents read them with the CLI.
 
-| Workflow | Runs when you ask for |
-| --- | --- |
-| `task-planning` | Implementing a group, feature, task, or an external source ticket: reads it, explores the code, writes the plan you approve |
-| `task-implementation` | The half that writes code: branch, implement, verify, local review, commit, PR |
-| `documentation` | Product documentation from notes you provide |
-| `codebase-bootstrap` | Inferring stories from the code that already exists |
-| `design-extraction` | Capturing the project's visual system in `DESIGN.md` |
-| `clarification` | Getting an answer only a BA, designer, tech lead, or ops owner can give |
-| `github-issue-source` | Reading a GitHub issue onto a ticket, or posting questions back to it |
+| Workflow              | Runs when you ask for                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `task-planning`       | Implementing a group, feature, task, or an external source ticket: reads it, explores the code, writes the plan you approve |
+| `task-implementation` | The half that writes code: branch, implement, verify, local review, commit, PR                                              |
+| `documentation`       | Product documentation from notes you provide                                                                                |
+| `codebase-bootstrap`  | Inferring stories from the code that already exists                                                                         |
+| `design-extraction`   | Capturing the project's visual system in `DESIGN.md`                                                                        |
+| `clarification`       | Getting an answer only a BA, designer, tech lead, or ops owner can give                                                     |
+| `github-issue-source` | Reading a GitHub issue onto a ticket, or posting questions back to it                                                       |
 
 Longer lookup material sits next to the skill that owns it and is read only when a stage points at it: the Git and PR mechanics plus the React UI guidance under `task-implementer`, the ticket specification templates and use case writing standard under `documenter`, the `DESIGN.md` schema under `design-collector`. The Vibe Kanban ticket model, the source-ticket contract, and the CLI contract are the `vibe-kanban` skill itself.
 

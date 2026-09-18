@@ -5,9 +5,14 @@ import { logger } from "../logging.ts";
 test("structured logging redacts secret keys and token-shaped values", () => {
   const original = console.error;
   let output = "";
-  console.error = (value?: unknown) => { output += String(value); };
+  console.error = (value?: unknown) => {
+    output += String(value);
+  };
   try {
-    logger.error("provider failed", { authorization: "Bearer hidden-token", message: "rejected sk-1234567890abcdef" });
+    logger.error("provider failed", {
+      authorization: "Bearer hidden-token",
+      message: "rejected sk-1234567890abcdef",
+    });
   } finally {
     console.error = original;
   }

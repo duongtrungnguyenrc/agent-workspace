@@ -1,33 +1,14 @@
 export type TicketStatus =
-  | "open"
-  | "in_progress"
-  | "hold"
-  | "cancelled"
-  | "in_review"
-  | "closed";
+  "open" | "in_progress" | "hold" | "cancelled" | "in_review" | "closed";
 export type TicketType = "group" | "feature" | "task";
 export type TicketKind =
-  | "feature"
-  | "bugfix"
-  | "refactor"
-  | "chore"
-  | "docs"
-  | "test";
+  "feature" | "bugfix" | "refactor" | "chore" | "docs" | "test";
 export type ReviewFilter = "" | "approved" | "pending";
 export type GroupBy =
-  | "status"
-  | "type"
-  | "kind"
-  | "review"
-  | "branch"
-  | "parent";
+  "status" | "type" | "kind" | "review" | "branch" | "parent";
 
 export type LocalReviewState =
-  | "pending"
-  | "requested"
-  | "changes_requested"
-  | "confirmed"
-  | "skipped";
+  "pending" | "requested" | "changes_requested" | "confirmed" | "skipped";
 
 export interface SourceEvidence {
   type: "link" | "image";
@@ -37,10 +18,7 @@ export interface SourceEvidence {
 }
 
 export type PlanStepStatus =
-  | "pending"
-  | "in_progress"
-  | "completed"
-  | "blocked";
+  "pending" | "in_progress" | "completed" | "blocked";
 
 export interface PlanStep {
   id: number;

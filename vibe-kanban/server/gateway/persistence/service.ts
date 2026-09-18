@@ -260,7 +260,10 @@ export function createGatewayPersistence(
       const inherited =
         input.resumeId || input.fresh
           ? null
-          : repository.lastSessionForConversation(run.conversationId, input.runtimeId)?.resumeId || null;
+          : repository.lastSessionForConversation(
+              run.conversationId,
+              input.runtimeId,
+            )?.resumeId || null;
       const created = repository.createSession({
         ...input,
         resumeId: input.resumeId || inherited,
@@ -281,9 +284,15 @@ export function createGatewayPersistence(
     conversationDigestForRun(runId: string, limit = 12) {
       const run = repository.run(runId);
       if (!run) return "";
-      const messages = repository.conversationMessages(run.conversationId, limit);
+      const messages = repository.conversationMessages(
+        run.conversationId,
+        limit,
+      );
       if (!messages.length) return "";
-      const lines = messages.map((message: any) => `${message.role === "user" ? "User" : "You"}: ${String(message.content).replace(/\s+/g, " ").slice(0, 600)}`);
+      const lines = messages.map(
+        (message: any) =>
+          `${message.role === "user" ? "User" : "You"}: ${String(message.content).replace(/\s+/g, " ").slice(0, 600)}`,
+      );
       return `Earlier in this conversation (summarised, the original session could not be resumed):\n${lines.join("\n")}`;
     },
     session(id: string) {

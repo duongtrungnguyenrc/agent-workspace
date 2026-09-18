@@ -6,7 +6,11 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) {
+export function LoginPage({
+  onAuthenticated,
+}: {
+  onAuthenticated: () => void;
+}) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -34,20 +38,42 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
           <div className="mb-5 grid size-12 place-items-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/20">
             <ShieldCheckIcon className="size-6" />
           </div>
-          <h1 className="text-2xl font-semibold tracking-tight">Secure workspace access</h1>
-          <p className="mt-2 text-sm leading-6 text-muted-foreground">This Vibe Kanban instance is available on the local network. Authenticate before opening tickets, agents, or gateway controls.</p>
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Secure workspace access
+          </h1>
+          <p className="mt-2 text-sm leading-6 text-muted-foreground">
+            This Vibe Kanban instance is available on the local network.
+            Authenticate before opening tickets, agents, or gateway controls.
+          </p>
         </div>
         <form className="grid gap-4 px-7 py-6" onSubmit={submit}>
           <div className="grid gap-2">
             <Label htmlFor="workspace-password">Workspace password</Label>
             <div className="relative">
               <KeyRoundIcon className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input id="workspace-password" className="pl-9" type="password" autoFocus autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+              <Input
+                id="workspace-password"
+                className="pl-9"
+                type="password"
+                autoFocus
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
             </div>
           </div>
-          {error ? <p className="m-0 text-sm text-destructive" role="alert">{error}</p> : null}
+          {error ? (
+            <p className="m-0 text-sm text-destructive" role="alert">
+              {error}
+            </p>
+          ) : null}
           <Button type="submit" disabled={!password || loading}>
-            {loading ? <LoaderCircleIcon className="animate-spin" /> : <ShieldCheckIcon />} Authenticate
+            {loading ? (
+              <LoaderCircleIcon className="animate-spin" />
+            ) : (
+              <ShieldCheckIcon />
+            )}{" "}
+            Authenticate
           </Button>
         </form>
       </Card>

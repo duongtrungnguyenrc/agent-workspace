@@ -31,6 +31,7 @@ Prefer exact values from source over visual approximation, and label anything ap
 ## Does the evidence point in several directions?
 
 > key: `conflicting` · type: `branch`
+>
 > - **Yes: materially different directions, a conflict with a supplied brand reference, or a gap only new product decisions could fill** → `ask`
 > - **No** → `write`
 

@@ -1,7 +1,8 @@
 export type Id = string;
 export type Timestamp = string;
 
-export type ProviderProtocol = "openai-compatible" | "anthropic-compatible" | "custom";
+export type ProviderProtocol =
+  "openai-compatible" | "anthropic-compatible" | "custom";
 export type AgentRuntimeKind = "codex" | "claude-code" | "custom";
 export type RouteMode = "manual" | "automatic";
 
@@ -140,8 +141,15 @@ export type GatewayRequest = {
   conversationId?: Id;
   ticketId?: number;
   route: { mode: "manual"; modelId: Id } | { mode: "automatic"; policyId: Id };
-  messages: Array<{ role: "system" | "user" | "assistant" | "tool"; content: string }>;
-  tools?: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>;
+  messages: Array<{
+    role: "system" | "user" | "assistant" | "tool";
+    content: string;
+  }>;
+  tools?: Array<{
+    name: string;
+    description: string;
+    inputSchema: Record<string, unknown>;
+  }>;
   stream: true;
 };
 
@@ -178,15 +186,29 @@ type EventBase = {
 };
 
 export type GatewayEvent =
-  | EventBase & { type: "run.status"; status: string; reason?: string }
-  | EventBase & { type: "route.selected"; selection: RouteSelection }
-  | EventBase & { type: "output.delta"; channel: "answer" | "reasoning" | "stdout" | "stderr"; delta: string }
-  | EventBase & { type: "input.requested"; requestId: Id; prompt: string; sensitive: boolean }
-  | EventBase & { type: "tool.activity"; activity: ToolActivity }
-  | EventBase & { type: "workspace.changed"; paths: string[] }
-  | EventBase & { type: "usage.updated"; usage: Usage }
-  | EventBase & { type: "run.error"; code: string; message: string; retryable: boolean }
-  | EventBase & { type: "run.completed"; usage: Usage; finishReason: string };
+  | (EventBase & { type: "run.status"; status: string; reason?: string })
+  | (EventBase & { type: "route.selected"; selection: RouteSelection })
+  | (EventBase & {
+      type: "output.delta";
+      channel: "answer" | "reasoning" | "stdout" | "stderr";
+      delta: string;
+    })
+  | (EventBase & {
+      type: "input.requested";
+      requestId: Id;
+      prompt: string;
+      sensitive: boolean;
+    })
+  | (EventBase & { type: "tool.activity"; activity: ToolActivity })
+  | (EventBase & { type: "workspace.changed"; paths: string[] })
+  | (EventBase & { type: "usage.updated"; usage: Usage })
+  | (EventBase & {
+      type: "run.error";
+      code: string;
+      message: string;
+      retryable: boolean;
+    })
+  | (EventBase & { type: "run.completed"; usage: Usage; finishReason: string });
 
 export type GatewayErrorCode =
   | "authentication_required"

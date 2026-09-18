@@ -22,14 +22,21 @@ export function SpotlightCard({
 
   const handleMove = (event: MouseEvent<HTMLDivElement>) => {
     const rect = ref.current?.getBoundingClientRect();
-    if (rect) setPosition({ x: event.clientX - rect.left, y: event.clientY - rect.top });
+    if (rect)
+      setPosition({
+        x: event.clientX - rect.left,
+        y: event.clientY - rect.top,
+      });
     onMouseMove?.(event);
   };
 
   return (
     <div
       ref={ref}
-      className={cn("relative overflow-hidden rounded-xl border bg-card text-card-foreground", className)}
+      className={cn(
+        "relative overflow-hidden rounded-xl border bg-card text-card-foreground",
+        className,
+      )}
       onMouseMove={handleMove}
       onMouseEnter={(event) => {
         setOpacity(1);

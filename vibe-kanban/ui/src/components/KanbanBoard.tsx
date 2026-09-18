@@ -1,8 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import { InboxIcon } from "lucide-react";
-import { formatKind, formatStatus, formatType, parentLabel } from "../lib/format";
+import {
+  formatKind,
+  formatStatus,
+  formatType,
+  parentLabel,
+} from "../lib/format";
 import { kindTone, statusTone, tone, typeTone } from "../lib/styles";
-import type { GroupBy, TicketKind, TicketListItem, TicketStatus, TicketType } from "../types/kanban";
+import type {
+  GroupBy,
+  TicketKind,
+  TicketListItem,
+  TicketStatus,
+  TicketType,
+} from "../types/kanban";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { TicketCard } from "./TicketCard";
@@ -46,31 +57,56 @@ function groupsFor(props: KanbanBoardProps): Group[] {
         tone: kindTone[kind],
         tickets: props.tickets.filter((ticket) => ticket.kind === kind),
       })),
-      { key: "no-kind", label: "No kind", tone: "neutral", tickets: props.tickets.filter((ticket) => !ticket.kind) },
+      {
+        key: "no-kind",
+        label: "No kind",
+        tone: "neutral",
+        tickets: props.tickets.filter((ticket) => !ticket.kind),
+      },
     ];
   }
   if (props.groupBy === "review") {
     return [
-      { key: "pending", label: "Needs review", tone: "orange", tickets: props.tickets.filter((ticket) => !ticket.user_reviewed) },
-      { key: "approved", label: "Approved", tone: "emerald", tickets: props.tickets.filter((ticket) => ticket.user_reviewed) },
+      {
+        key: "pending",
+        label: "Needs review",
+        tone: "orange",
+        tickets: props.tickets.filter((ticket) => !ticket.user_reviewed),
+      },
+      {
+        key: "approved",
+        label: "Approved",
+        tone: "emerald",
+        tickets: props.tickets.filter((ticket) => ticket.user_reviewed),
+      },
     ];
   }
   if (props.groupBy === "branch") {
-    const branches = [...new Set(props.tickets.map((ticket) => ticket.branch || "No branch"))].sort();
+    const branches = [
+      ...new Set(props.tickets.map((ticket) => ticket.branch || "No branch")),
+    ].sort();
     return branches.map((branch) => ({
       key: branch,
       label: branch,
       tone: "neutral",
-      tickets: props.tickets.filter((ticket) => (ticket.branch || "No branch") === branch),
+      tickets: props.tickets.filter(
+        (ticket) => (ticket.branch || "No branch") === branch,
+      ),
     }));
   }
   if (props.groupBy === "parent") {
-    const parentLabels = [...new Set(props.tickets.map((ticket) => parentLabel(ticket, props.allTickets)))].sort();
+    const parentLabels = [
+      ...new Set(
+        props.tickets.map((ticket) => parentLabel(ticket, props.allTickets)),
+      ),
+    ].sort();
     return parentLabels.map((label) => ({
       key: label,
       label,
       tone: "neutral",
-      tickets: props.tickets.filter((ticket) => parentLabel(ticket, props.allTickets) === label),
+      tickets: props.tickets.filter(
+        (ticket) => parentLabel(ticket, props.allTickets) === label,
+      ),
     }));
   }
   return props.statuses.map((status) => ({
@@ -127,7 +163,16 @@ interface KanbanGroupProps {
   onDragTarget: (key: string | null) => void;
 }
 
-function KanbanGroup({ group, isStatusBoard, isDragTarget, allTickets, onOpen, onMove, onAction, onDragTarget }: KanbanGroupProps) {
+function KanbanGroup({
+  group,
+  isStatusBoard,
+  isDragTarget,
+  allTickets,
+  onOpen,
+  onMove,
+  onAction,
+  onDragTarget,
+}: KanbanGroupProps) {
   const [visibleCount, setVisibleCount] = useState(TICKETS_PER_BATCH);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
@@ -144,7 +189,8 @@ function KanbanGroup({ group, isStatusBoard, isDragTarget, allTickets, onOpen, o
     if (!loadMore || !hasMore) return;
     const observer = new IntersectionObserver(
       ([entry]) => {
-        if (entry.isIntersecting) setVisibleCount((count) => count + TICKETS_PER_BATCH);
+        if (entry.isIntersecting)
+          setVisibleCount((count) => count + TICKETS_PER_BATCH);
       },
       { root: scrollContainerRef.current, rootMargin: "240px 0px" },
     );
@@ -170,7 +216,8 @@ function KanbanGroup({ group, isStatusBoard, isDragTarget, allTickets, onOpen, o
         onDragTarget(group.key);
       }}
       onDragLeave={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onDragTarget(null);
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          onDragTarget(null);
       }}
       onDrop={(event) => {
         if (!group.status) return;
@@ -183,7 +230,13 @@ function KanbanGroup({ group, isStatusBoard, isDragTarget, allTickets, onOpen, o
     >
       <header className="flex shrink-0 items-center justify-between gap-2 px-3 pt-3 pb-2">
         <h2 className="m-0 flex min-w-0 items-center gap-2 text-sm font-semibold capitalize">
-          <span className={cn("size-2 shrink-0 rounded-full", tone(group.tone).fill)} aria-hidden="true" />
+          <span
+            className={cn(
+              "size-2 shrink-0 rounded-full",
+              tone(group.tone).fill,
+            )}
+            aria-hidden="true"
+          />
           <span className="truncate">{group.label}</span>
         </h2>
         <Badge variant="secondary" className="tabular-nums">
@@ -197,13 +250,24 @@ function KanbanGroup({ group, isStatusBoard, isDragTarget, allTickets, onOpen, o
         </div>
       ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" ref={scrollContainerRef}>
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-2"
+        ref={scrollContainerRef}
+      >
         {visibleTickets.length ? (
           <div className="grid w-full min-w-0 gap-2">
             {visibleTickets.map((ticket) => (
-              <TicketCard key={ticket.id} ticket={ticket} tickets={allTickets} onOpen={onOpen} onAction={onAction} />
+              <TicketCard
+                key={ticket.id}
+                ticket={ticket}
+                tickets={allTickets}
+                onOpen={onOpen}
+                onAction={onAction}
+              />
             ))}
-            {hasMore ? <div aria-hidden="true" className="h-2" ref={loadMoreRef} /> : null}
+            {hasMore ? (
+              <div aria-hidden="true" className="h-2" ref={loadMoreRef} />
+            ) : null}
           </div>
         ) : (
           <div className="grid h-full place-items-center rounded-lg border border-dashed text-center text-xs text-muted-foreground">

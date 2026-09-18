@@ -70,6 +70,7 @@ New or changed plans stay `open` and unapproved. Stop and hand the tickets back 
 ## Blocked on a decision only a human can make?
 
 > key: `blocked` · type: `branch`
+>
 > - **Yes: intent, scope, UX, data contract, integration, or risk is unresolved** → `clarify`
 > - **No: the plan is approved and ready to build** → `task_approval`
 
@@ -85,6 +86,7 @@ Hand over this ticket id and the situation. Do not plan around an open question.
 ## Pending user review and approval
 
 > key: `task_approval` · type: `branch`
+>
 > - **Yes** → `handoff`
 > - **No** → `plan`
 

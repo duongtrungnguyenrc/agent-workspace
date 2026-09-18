@@ -27,7 +27,10 @@ export type RuntimeLaunch = {
 
 export type RuntimeInputResponse = string | Record<string, unknown>;
 export type RuntimeEvent = { type: string; payload: any };
-export type RuntimeTerminal = { status: "completed" | "failed" | "cancelled"; error?: Error };
+export type RuntimeTerminal = {
+  status: "completed" | "failed" | "cancelled";
+  error?: Error;
+};
 
 export type RuntimeDetection = {
   id: RuntimeKind;
@@ -51,7 +54,10 @@ export type RuntimeBackendLaunch = RuntimeLaunch & {
 export type RuntimeHandle = {
   processId?: number;
   input(value: string): void | Promise<void>;
-  answer?(requestId: string, response: RuntimeInputResponse): void | Promise<void>;
+  answer?(
+    requestId: string,
+    response: RuntimeInputResponse,
+  ): void | Promise<void>;
   cancel(): Promise<void>;
   close?(): Promise<void>;
   done: Promise<RuntimeTerminal>;

@@ -8,7 +8,11 @@ let socket: Socket | null = null;
 let holders = 0;
 
 export function acquireSocket() {
-  if (!socket) socket = io("/", { transports: ["websocket", "polling"], reconnection: true });
+  if (!socket)
+    socket = io("/", {
+      transports: ["websocket", "polling"],
+      reconnection: true,
+    });
   holders += 1;
   const current = socket;
   let released = false;

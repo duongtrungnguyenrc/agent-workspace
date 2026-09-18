@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { GatewayEvent, GatewayRequest, PublicGatewayError, RouteSelection } from "./contracts.ts";
+import type {
+  GatewayEvent,
+  GatewayRequest,
+  PublicGatewayError,
+  RouteSelection,
+} from "./contracts.ts";
 import { assertSafePublicValue } from "./security.ts";
 
 test("manual routes preserve the requested model and decision evidence", () => {
@@ -15,7 +20,14 @@ test("manual routes preserve the requested model and decision evidence", () => {
     requestedModel: request.route.modelId,
     providerId: "anthropic",
     modelId: "claude-sonnet",
-    candidates: [{ providerId: "anthropic", modelId: "claude-sonnet", eligible: true, reason: "manually pinned" }],
+    candidates: [
+      {
+        providerId: "anthropic",
+        modelId: "claude-sonnet",
+        eligible: true,
+        reason: "manually pinned",
+      },
+    ],
     reason: "manual selections cannot be silently overridden",
   } satisfies RouteSelection;
 
@@ -30,8 +42,18 @@ test("automatic route events retain policy and candidate attribution", () => {
     providerId: "openai",
     modelId: "codex",
     candidates: [
-      { providerId: "openai", modelId: "codex", eligible: true, reason: "healthy and tool-capable" },
-      { providerId: "anthropic", modelId: "claude", eligible: false, reason: "concurrency limit reached" },
+      {
+        providerId: "openai",
+        modelId: "codex",
+        eligible: true,
+        reason: "healthy and tool-capable",
+      },
+      {
+        providerId: "anthropic",
+        modelId: "claude",
+        eligible: false,
+        reason: "concurrency limit reached",
+      },
     ],
     reason: "first eligible fallback target",
   } satisfies RouteSelection;
@@ -64,7 +86,10 @@ test("terminal usage events carry settled totals and estimated cost", () => {
     },
   } satisfies GatewayEvent;
 
-  assert.equal(event.usage.totalTokens, event.usage.inputTokens + event.usage.outputTokens);
+  assert.equal(
+    event.usage.totalTokens,
+    event.usage.inputTokens + event.usage.outputTokens,
+  );
   assert.equal(event.usage.final, true);
   assertSafePublicValue(event);
 });

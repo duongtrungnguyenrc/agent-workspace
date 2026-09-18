@@ -1,10 +1,28 @@
 import { useMemo, useState } from "react";
 import { CheckIcon, GitBranchIcon } from "lucide-react";
-import { formatKind, formatStatus, formatType, hasChecklistSteps, parentLabel, progressFor, ticketCode } from "../lib/format";
-import { kindTone, statusTone, ticketCodeClass, tone, typeTone } from "../lib/styles";
+import {
+  formatKind,
+  formatStatus,
+  formatType,
+  hasChecklistSteps,
+  parentLabel,
+  progressFor,
+  ticketCode,
+} from "../lib/format";
+import {
+  kindTone,
+  statusTone,
+  ticketCodeClass,
+  tone,
+  typeTone,
+} from "../lib/styles";
 import type { TicketListItem } from "../types/kanban";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Badge } from "./Badge";
 import { parseTicketQuestions, unansweredCount } from "../lib/ticket-questions";
@@ -18,12 +36,21 @@ interface TicketCardProps {
   onAction: (id: number, action: string) => Promise<void>;
 }
 
-export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProps) {
+export function TicketCard({
+  ticket,
+  tickets,
+  onOpen,
+  onAction,
+}: TicketCardProps) {
   const progress = progressFor(ticket);
   // Only questions still waiting on someone are worth a badge: answers live in the same text.
-  const waitingQuestions = useMemo(() => unansweredCount(parseTicketQuestions(ticket.open_questions)), [ticket.open_questions]);
+  const waitingQuestions = useMemo(
+    () => unansweredCount(parseTicketQuestions(ticket.open_questions)),
+    [ticket.open_questions],
+  );
   const [dragging, setDragging] = useState(false);
-  const needsApproval = ticket.type === "task" && !ticket.user_reviewed && ticket.status === "open";
+  const needsApproval =
+    ticket.type === "task" && !ticket.user_reviewed && ticket.status === "open";
   const hasExecutionPlan = hasChecklistSteps(ticket.execution_plan);
   const parent = parentLabel(ticket, tickets);
 
@@ -61,19 +88,37 @@ export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProp
           <Badge tone={statusTone[ticket.status]} className="capitalize">
             {formatStatus(ticket.status)}
           </Badge>
-          {ticket.kind ? <Badge tone={kindTone[ticket.kind]}>{formatKind(ticket.kind)}</Badge> : null}
-          {ticket.type === "task" && ticket.local_review === "requested" ? <Badge tone="orange">Review needed</Badge> : null}
-          {waitingQuestions ? <Badge tone="amber">{waitingQuestions} question{waitingQuestions === 1 ? "" : "s"}</Badge> : null}
+          {ticket.kind ? (
+            <Badge tone={kindTone[ticket.kind]}>
+              {formatKind(ticket.kind)}
+            </Badge>
+          ) : null}
+          {ticket.type === "task" && ticket.local_review === "requested" ? (
+            <Badge tone="orange">Review needed</Badge>
+          ) : null}
+          {waitingQuestions ? (
+            <Badge tone="amber">
+              {waitingQuestions} question{waitingQuestions === 1 ? "" : "s"}
+            </Badge>
+          ) : null}
         </div>
-        <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">{progress}%</span>
+        <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+          {progress}%
+        </span>
       </div>
 
-      <ProgressBar percent={progress} tone={statusTone[ticket.status]} className="h-1.5" />
+      <ProgressBar
+        percent={progress}
+        tone={statusTone[ticket.status]}
+        className="h-1.5"
+      />
 
       <footer className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
         <span className="inline-flex min-w-0 items-center gap-1">
           <GitBranchIcon className="size-3 shrink-0" />
-          <span className="truncate font-mono text-[11px]">{ticket.branch || "no branch"}</span>
+          <span className="truncate font-mono text-[11px]">
+            {ticket.branch || "no branch"}
+          </span>
         </span>
         {needsApproval ? (
           <Tooltip>
@@ -93,13 +138,17 @@ export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProp
               </span>
             </TooltipTrigger>
             <TooltipContent>
-              {hasExecutionPlan ? "Approve this task for implementation" : "Add a checklist execution plan before approval"}
+              {hasExecutionPlan
+                ? "Approve this task for implementation"
+                : "Add a checklist execution plan before approval"}
             </TooltipContent>
           </Tooltip>
         ) : null}
       </footer>
       {parent !== "Top level" ? (
-        <p className="m-0 truncate rounded-md bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">{parent}</p>
+        <p className="m-0 truncate rounded-md bg-muted/60 px-2 py-1 text-[11px] text-muted-foreground">
+          {parent}
+        </p>
       ) : null}
     </SpotlightCard>
   );

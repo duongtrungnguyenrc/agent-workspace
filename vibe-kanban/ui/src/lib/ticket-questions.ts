@@ -36,22 +36,45 @@ const PARENTHETICAL = /\(([^()]{2,80})\)\s*\??\s*$/;
 
 /** Choices the question already names, so the common answer is one click rather than a sentence. */
 function optionsFrom(text: string, nested: string[]) {
-  const clean = (value: string) => value.replace(/^(?:or|hoặc)\s+/i, "").replace(/[.?]+$/, "").trim();
-  if (nested.length > 1) return nested.map(clean).filter((value) => value && value.length <= 80).slice(0, 6);
+  const clean = (value: string) =>
+    value
+      .replace(/^(?:or|hoặc)\s+/i, "")
+      .replace(/[.?]+$/, "")
+      .trim();
+  if (nested.length > 1)
+    return nested
+      .map(clean)
+      .filter((value) => value && value.length <= 80)
+      .slice(0, 6);
   const parenthetical = PARENTHETICAL.exec(text);
   if (parenthetical) {
     const inside = parenthetical[1];
-    const parts = inside.includes("/") ? inside.split("/") : / or /i.test(inside) ? inside.split(/\s+or\s+/i) : [];
+    const parts = inside.includes("/")
+      ? inside.split("/")
+      : / or /i.test(inside)
+        ? inside.split(/\s+or\s+/i)
+        : [];
     const options = parts.map(clean).filter(Boolean);
-    if (options.length > 1 && options.length <= 6 && options.every((value) => value.length <= 40)) return options;
+    if (
+      options.length > 1 &&
+      options.length <= 6 &&
+      options.every((value) => value.length <= 40)
+    )
+      return options;
   }
   const tail = / ([^,?]{1,40}?) or ([^,?]{1,40}?)\s*\?$/i.exec(text);
   // "Do we stream the file or buffer it?" offers "stream the file", not "we stream the file".
-  if (tail) return [clean(tail[1]).replace(/^(?:we|i|you|they|it)\s+/i, ""), clean(tail[2])].filter(Boolean);
+  if (tail)
+    return [
+      clean(tail[1]).replace(/^(?:we|i|you|they|it)\s+/i, ""),
+      clean(tail[2]),
+    ].filter(Boolean);
   return [];
 }
 
-export function parseTicketQuestions(markdown?: string | null): TicketQuestionGroup[] {
+export function parseTicketQuestions(
+  markdown?: string | null,
+): TicketQuestionGroup[] {
   const lines = String(markdown || "").split("\n");
   const groups: TicketQuestionGroup[] = [];
   let group: TicketQuestionGroup | null = null;
@@ -70,7 +93,12 @@ export function parseTicketQuestions(markdown?: string | null): TicketQuestionGr
       closeQuestion();
       const key = heading[1].toLowerCase();
       const known = CATEGORIES[key];
-      group = { category: key, label: known?.label || heading[1], audience: known?.audience || "", questions: [] };
+      group = {
+        category: key,
+        label: known?.label || heading[1],
+        audience: known?.audience || "",
+        questions: [],
+      };
       groups.push(group);
       continue;
     }
@@ -82,13 +110,24 @@ export function parseTicketQuestions(markdown?: string | null): TicketQuestionGr
       question.answer = answer[2].trim();
       continue;
     }
-    if (question?.answer !== undefined && question?.answer !== "" && QUOTED.test(line) && !ITEM.test(line)) {
+    if (
+      question?.answer !== undefined &&
+      question?.answer !== "" &&
+      QUOTED.test(line) &&
+      !ITEM.test(line)
+    ) {
       const quoted = QUOTED.exec(line);
-      if (quoted) { question.answer = `${question.answer}\n${quoted[1]}`.trim(); continue; }
+      if (quoted) {
+        question.answer = `${question.answer}\n${quoted[1]}`.trim();
+        continue;
+      }
     }
 
     const nestedItem = NESTED.exec(line);
-    if (nestedItem && question) { nested.push(nestedItem[2]); continue; }
+    if (nestedItem && question) {
+      nested.push(nestedItem[2]);
+      continue;
+    }
 
     const item = ITEM.exec(line);
     if (item) {
@@ -108,5 +147,9 @@ export function parseTicketQuestions(markdown?: string | null): TicketQuestionGr
 }
 
 export function unansweredCount(groups: TicketQuestionGroup[]) {
-  return groups.reduce((total, group) => total + group.questions.filter((question) => !question.answer).length, 0);
+  return groups.reduce(
+    (total, group) =>
+      total + group.questions.filter((question) => !question.answer).length,
+    0,
+  );
 }

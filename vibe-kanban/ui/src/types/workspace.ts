@@ -216,7 +216,13 @@ export interface SecuritySettings {
   sessionTtlHours: number;
   allowedOrigins: string[];
   restartRequired: boolean;
-  vault: { available: boolean; valid: boolean; error: string; source: "environment" | "file" | "missing"; credentialCount: number };
+  vault: {
+    available: boolean;
+    valid: boolean;
+    error: string;
+    source: "environment" | "file" | "missing";
+    credentialCount: number;
+  };
   credentials: CredentialMetadata[];
   sessions: AuthSession[];
   audit: AuditEvent[];
@@ -242,7 +248,10 @@ export interface WorkflowTelemetry {
   available: boolean;
   since: number;
   tickets: number;
-  stages: Record<"intakeToApproval" | "approvalToStart" | "startToReview" | "reviewToClose", { medianHours: number; samples: number }>;
+  stages: Record<
+    "intakeToApproval" | "approvalToStart" | "startToReview" | "reviewToClose",
+    { medianHours: number; samples: number }
+  >;
   localReview: { reviewed: number; bounced: number; bounceRate: number };
   nowBlocked: number;
   withOpenQuestions: number;

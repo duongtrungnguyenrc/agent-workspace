@@ -8,7 +8,12 @@ import {
   isAgentSessionTerminal,
   isProxyRunTerminal,
 } from "./state-machines.ts";
-import { assertSafePublicValue, containsSensitiveKey, GATEWAY_SECURITY_INVARIANTS, maskedCredential } from "./security.ts";
+import {
+  assertSafePublicValue,
+  containsSensitiveKey,
+  GATEWAY_SECURITY_INVARIANTS,
+  maskedCredential,
+} from "./security.ts";
 
 test("proxy runs cannot fallback after streaming begins", () => {
   assert.equal(canTransitionProxyRun("routing", "connecting"), true);
@@ -32,15 +37,32 @@ test("expired execution leases may return to the pending queue", () => {
 
 test("invalid transitions fail with an auditable message", () => {
   assert.throws(
-    () => assertTransition("proxy run", "streaming", "connecting", canTransitionProxyRun),
+    () =>
+      assertTransition(
+        "proxy run",
+        "streaming",
+        "connecting",
+        canTransitionProxyRun,
+      ),
     /invalid proxy run transition: streaming -> connecting/,
   );
 });
 
 test("public gateway values reject secret-shaped keys recursively", () => {
   assert.equal(containsSensitiveKey({ provider: { apiKey: "secret" } }), true);
-  assert.equal(containsSensitiveKey({ credential: { label: "OpenAI", present: true } }), true);
-  assert.throws(() => assertSafePublicValue({ headers: { authorization: "Bearer secret" } }), /sensitive key/);
-  assert.doesNotThrow(() => assertSafePublicValue(maskedCredential("OpenAI", true, "2026-09-16T00:00:00.000Z")));
+  assert.equal(
+    containsSensitiveKey({ credential: { label: "OpenAI", present: true } }),
+    true,
+  );
+  assert.throws(
+    () =>
+      assertSafePublicValue({ headers: { authorization: "Bearer secret" } }),
+    /sensitive key/,
+  );
+  assert.doesNotThrow(() =>
+    assertSafePublicValue(
+      maskedCredential("OpenAI", true, "2026-09-16T00:00:00.000Z"),
+    ),
+  );
   assert.ok(GATEWAY_SECURITY_INVARIANTS.length >= 6);
 });

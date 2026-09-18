@@ -27,7 +27,10 @@ import { runDigest, triage } from "./assist/features.ts";
 import { createEmbeddingIndex } from "./assist/embeddings.ts";
 import { logger } from "./logging.ts";
 
-export function startServer(args: Record<string, any>, deps: Record<string, any>) {
+export function startServer(
+  args: Record<string, any>,
+  deps: Record<string, any>,
+) {
   const db = deps.openDb();
   const initialNetworkConfig = readNetworkConfig(db, deps.setting);
   const host = resolveServerHost(args.host, initialNetworkConfig);
@@ -35,25 +38,40 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   deps.migrateLegacyWorkflow();
   const databasePath = deps.dbPath();
   const dist = join(resolve(deps.skillRoot, "assets"), "dist");
-  let lastEventId = Number(db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events").get().id);
+  let lastEventId = Number(
+    db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events").get().id,
+  );
   let io: SocketServer;
 
   const emitNewEvents = (source: string) => {
     try {
       for (const event of deps.activityAfter(db, lastEventId)) {
         lastEventId = event.id;
-        io.emit("tickets:changed", { ...event, source, updated_at: event.created_at });
+        io.emit("tickets:changed", {
+          ...event,
+          source,
+          updated_at: event.created_at,
+        });
       }
     } catch (error) {
-      logger.error("event poll failed", { source, error: error instanceof Error ? error.message : String(error) });
+      logger.error("event poll failed", {
+        source,
+        error: error instanceof Error ? error.message : String(error),
+      });
     }
   };
 
   const suppressed = new Map<string, number>();
   const known = deps.knownWorkspaceEntries();
-  const emitWorkspace = (kind: string, source: string) => io.emit("workspace:changed", { kind, source, at: deps.now() });
+  const emitWorkspace = (kind: string, source: string) =>
+    io.emit("workspace:changed", { kind, source, at: deps.now() });
   const notifyWorkspace = (kind: string, name?: string) => {
-    const prefix = kind === "workflow" ? "workflow" : kind === "instructions" ? "instruction" : "skill";
+    const prefix =
+      kind === "workflow"
+        ? "workflow"
+        : kind === "instructions"
+          ? "instruction"
+          : "skill";
     if (name) suppressed.set(`${prefix}:${name}`, Date.now() + 1500);
     if (kind !== "instructions") {
       known.clear();
@@ -69,20 +87,36 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     if (req.body === undefined) req.body = {};
     next();
   });
-  const security = createSecurity({ db, setting: deps.setting, setSetting: deps.setSetting });
+  const security = createSecurity({
+    db,
+    setting: deps.setting,
+    setSetting: deps.setSetting,
+  });
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
-  let dispatch: any; let operations: any;
+  let dispatch: any;
+  let operations: any;
   let triageFailedRun: ((event: any) => void) | null = null;
-  const gatewayPersistence = createGatewayPersistence(db, (event) => { io?.emit("gateway:event", event); triageFailedRun?.(event); }, (run,usage) => operations?.enforceUsage(run,usage));
+  const gatewayPersistence = createGatewayPersistence(
+    db,
+    (event) => {
+      io?.emit("gateway:event", event);
+      triageFailedRun?.(event);
+    },
+    (run, usage) => operations?.enforceUsage(run, usage),
+  );
   const runtimeManager = createRuntimeManager(gatewayPersistence, {
-    withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
+    withLaunchConfig: (input, action) =>
+      providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
     // Configured providers that nothing routed to would otherwise be invisible: the agent quietly uses its own settings.
     unroutedNotice: () => {
       const registry = providerRegistry.list();
-      if (!registry.providers.some((provider: any) => provider.enabled)) return null;
-      const reachable = registry.models.some((model: any) => model.enabled) || registry.routes.some((route: any) => route.enabled);
+      if (!registry.providers.some((provider: any) => provider.enabled))
+        return null;
+      const reachable =
+        registry.models.some((model: any) => model.enabled) ||
+        registry.routes.some((route: any) => route.enabled);
       return reachable
         ? "No model or route was selected, so this run used the agent's own configuration instead of a configured provider."
         : "No provider was applied: the configured providers have no enabled model, so this run used the agent's own configuration.";
@@ -90,11 +124,38 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId),
   });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
-  operations = createOperationsService(db, gatewayPersistence, providerRegistry);
-  const proxy = createProxyService(providerRegistry, routing, gatewayPersistence, { operations });
-  const assist = createAssistService({ db, proxy, registry: providerRegistry, routing, persistence: gatewayPersistence });
-  const embeddings = createEmbeddingIndex({ db, registry: providerRegistry, vault: security.vault });
-  dispatch = createDispatchService({ db, deps, persistence: gatewayPersistence, runtimes: runtimeManager, routing, registry: providerRegistry, operations });
+  operations = createOperationsService(
+    db,
+    gatewayPersistence,
+    providerRegistry,
+  );
+  const proxy = createProxyService(
+    providerRegistry,
+    routing,
+    gatewayPersistence,
+    { operations },
+  );
+  const assist = createAssistService({
+    db,
+    proxy,
+    registry: providerRegistry,
+    routing,
+    persistence: gatewayPersistence,
+  });
+  const embeddings = createEmbeddingIndex({
+    db,
+    registry: providerRegistry,
+    vault: security.vault,
+  });
+  dispatch = createDispatchService({
+    db,
+    deps,
+    persistence: gatewayPersistence,
+    runtimes: runtimeManager,
+    routing,
+    registry: providerRegistry,
+    operations,
+  });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager));
@@ -108,37 +169,67 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
    */
   const triaged = new Set<string>();
   triageFailedRun = (event: any) => {
-    if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId)) return;
+    if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId))
+      return;
     if (!assist.available()) return;
     const run = gatewayPersistence.repository.run(event.runId);
     if (!run || run.kind !== "agent") return;
     triaged.add(event.runId);
-    if (triaged.size > 200) triaged.delete(triaged.values().next().value as string);
+    if (triaged.size > 200)
+      triaged.delete(triaged.values().next().value as string);
     setTimeout(() => {
       void (async () => {
         try {
           const digest = runDigest(gatewayPersistence, event.runId);
           const suggestion = await assist.suggest({
-            kind: triage.kind, subjectType: "run", subjectId: event.runId,
-            system: triage.system, prompt: triage.prompt(digest), expectJson: true, shape: triage.shape,
+            kind: triage.kind,
+            subjectType: "run",
+            subjectId: event.runId,
+            system: triage.system,
+            prompt: triage.prompt(digest),
+            expectJson: true,
+            shape: triage.shape,
           });
-          gatewayPersistence.appendEvent(event.runId, "run.triage", { cause: suggestion.title, fix: suggestion.body, confidence: suggestion.payload.confidence, suggestionId: suggestion.id });
+          gatewayPersistence.appendEvent(event.runId, "run.triage", {
+            cause: suggestion.title,
+            fix: suggestion.body,
+            confidence: suggestion.payload.confidence,
+            suggestionId: suggestion.id,
+          });
         } catch (error) {
-          logger.warn("run triage failed", { runId: event.runId, error: error instanceof Error ? error.message : String(error) });
+          logger.warn("run triage failed", {
+            runId: event.runId,
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
       })();
       // A moment after the failure, so the run has finished writing its own story before it is read back.
     }, 1_500);
   };
 
-  app.use("/api", createAssistRouter(assist, {
-    db,
-    embeddings,
-    ticket: (id: number) => deps.ticketWithGuidance(db, id),
-    workspaceRoot: () => deps.workspaceRoot,
-    workflow: (name: string) => { const value = deps.loadWorkflow(name); return value ? { name: value.name, document: value.rendered || "" } : null; },
-  }));
-  app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
+  app.use(
+    "/api",
+    createAssistRouter(assist, {
+      db,
+      embeddings,
+      ticket: (id: number) => deps.ticketWithGuidance(db, id),
+      workspaceRoot: () => deps.workspaceRoot,
+      workflow: (name: string) => {
+        const value = deps.loadWorkflow(name);
+        return value
+          ? { name: value.name, document: value.rendered || "" }
+          : null;
+      },
+    }),
+  );
+  app.use(
+    "/api",
+    createApiRouter(deps, {
+      db,
+      notify: () => emitNewEvents("api"),
+      notifyWorkspace,
+    }),
+  );
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
   app.use("/v1", security.protect, createProxyRouter(proxy));
   configureHttp(app, dist);
@@ -147,8 +238,18 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   io = new SocketServer(server, {
     cors: {
       origin(origin, callback) {
-        if (!origin || !security.config.lanEnabled || security.config.allowedOrigins.includes(origin)) return callback(null, true);
-        try { new URL(origin); callback(null, true); } catch { callback(new Error("origin is not allowed"), false); }
+        if (
+          !origin ||
+          !security.config.lanEnabled ||
+          security.config.allowedOrigins.includes(origin)
+        )
+          return callback(null, true);
+        try {
+          new URL(origin);
+          callback(null, true);
+        } catch {
+          callback(new Error("origin is not allowed"), false);
+        }
       },
       credentials: true,
     },
@@ -158,34 +259,64 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     if (security.config.lanEnabled && origin) {
       try {
         const originHost = new URL(origin).host.toLowerCase();
-        const requestHost = String(socket.handshake.headers.host || "").toLowerCase();
-        if (originHost !== requestHost && !security.config.allowedOrigins.includes(origin)) return next(new Error("origin is not allowed"));
+        const requestHost = String(
+          socket.handshake.headers.host || "",
+        ).toLowerCase();
+        if (
+          originHost !== requestHost &&
+          !security.config.allowedOrigins.includes(origin)
+        )
+          return next(new Error("origin is not allowed"));
       } catch {
         return next(new Error("origin is not allowed"));
       }
     }
-    const session = security.auth.authenticateSocket(socket.handshake.headers as Record<string, string | string[] | undefined>);
+    const session = security.auth.authenticateSocket(
+      socket.handshake.headers as Record<string, string | string[] | undefined>,
+    );
     if (!session) return next(new Error("authentication required"));
     socket.data.gatewaySession = session;
     next();
   });
   io.on("connection", (socket) => {
     socket.emit("tickets:ready", { connected: true });
-    socket.on("gateway:catch-up", (request: { runId?: string; after?: number }, acknowledge?: (events: unknown[]) => void) => {
-      try {
-        const events = request?.runId ? gatewayPersistence.events(request.runId, Number(request.after) || 0, 1000) : [];
-        if (acknowledge) acknowledge(events);
-        else socket.emit("gateway:catch-up", { runId: request?.runId, events });
-      } catch (error) {
-        socket.emit("gateway:error", { message: "Gateway catch-up failed" });
-        logger.error("gateway catch-up failed", { runId: request?.runId, error: error instanceof Error ? error.message : String(error) });
-      }
-    });
+    socket.on(
+      "gateway:catch-up",
+      (
+        request: { runId?: string; after?: number },
+        acknowledge?: (events: unknown[]) => void,
+      ) => {
+        try {
+          const events = request?.runId
+            ? gatewayPersistence.events(
+                request.runId,
+                Number(request.after) || 0,
+                1000,
+              )
+            : [];
+          if (acknowledge) acknowledge(events);
+          else
+            socket.emit("gateway:catch-up", { runId: request?.runId, events });
+        } catch (error) {
+          socket.emit("gateway:error", { message: "Gateway catch-up failed" });
+          logger.error("gateway catch-up failed", {
+            runId: request?.runId,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      },
+    );
   });
   gatewayPersistence.recover();
 
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
-  const dispatchPoll = setInterval(() => { void dispatch.pump().catch((error: unknown) => logger.error("dispatch pump failed", { error: error instanceof Error ? error.message : String(error) })); }, 1000);
+  const dispatchPoll = setInterval(() => {
+    void dispatch.pump().catch((error: unknown) =>
+      logger.error("dispatch pump failed", {
+        error: error instanceof Error ? error.message : String(error),
+      }),
+    );
+  }, 1000);
   const closeWatchers = watchWorkspaceFiles({
     agentsDir: deps.agentsDir,
     workspaceRoot: deps.workspaceRoot,
@@ -205,15 +336,23 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     void runtimeManager.close();
   });
 
-  process.on("uncaughtException", (error) => logger.error("uncaught exception", { error: error.stack || error.message }));
-  process.on("unhandledRejection", (reason) => logger.error("unhandled rejection", { reason: reason instanceof Error ? reason.stack : String(reason) }));
+  process.on("uncaughtException", (error) =>
+    logger.error("uncaught exception", { error: error.stack || error.message }),
+  );
+  process.on("unhandledRejection", (reason) =>
+    logger.error("unhandled rejection", {
+      reason: reason instanceof Error ? reason.stack : String(reason),
+    }),
+  );
   server.on("error", (error) => {
     logger.error("cannot listen", { host, port, error: error.message });
     process.exit(1);
   });
   server.listen(port, host, () => {
     const address = server.address();
-    console.log(`Vibe Kanban running at http://${host}:${typeof address === "object" && address ? address.port : port}`);
+    console.log(
+      `Vibe Kanban running at http://${host}:${typeof address === "object" && address ? address.port : port}`,
+    );
     console.log(`SQLite database: ${databasePath}`);
   });
 }

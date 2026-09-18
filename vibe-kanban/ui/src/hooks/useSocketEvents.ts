@@ -15,11 +15,14 @@ export function useSocketEvents(handlers: Handlers, enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const { socket, release } = acquireSocket();
-    const bound = names.split(",").filter(Boolean).map((name) => {
-      const listener = (payload: any) => current.current[name]?.(payload);
-      socket.on(name, listener);
-      return [name, listener] as const;
-    });
+    const bound = names
+      .split(",")
+      .filter(Boolean)
+      .map((name) => {
+        const listener = (payload: any) => current.current[name]?.(payload);
+        socket.on(name, listener);
+        return [name, listener] as const;
+      });
     return () => {
       for (const [name, listener] of bound) socket.off(name, listener);
       release();

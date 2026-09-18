@@ -4,7 +4,17 @@ import express, { type ErrorRequestHandler, type Express } from "express";
 import { redactSensitiveValue } from "./gateway/security.ts";
 import { logger } from "./logging.ts";
 
-const SPA_ROUTES = ["/", "/index.html", "/activity", "/agent", "/operations", "/instructions", "/workflows", "/skills", "/settings"];
+const SPA_ROUTES = [
+  "/",
+  "/index.html",
+  "/activity",
+  "/agent",
+  "/operations",
+  "/instructions",
+  "/workflows",
+  "/skills",
+  "/settings",
+];
 
 export function configureHttp(app: Express, dist: string) {
   app.use(express.static(dist, { index: false, fallthrough: true }));
@@ -12,7 +22,12 @@ export function configureHttp(app: Express, dist: string) {
   const serveApp: express.RequestHandler = (_req, res) => {
     const indexPath = join(dist, "index.html");
     if (!existsSync(indexPath)) {
-      res.status(503).type("text/plain").send("React UI is not built. Run `pnpm install && pnpm vk:build` from the workspace root.");
+      res
+        .status(503)
+        .type("text/plain")
+        .send(
+          "React UI is not built. Run `pnpm install && pnpm vk:build` from the workspace root.",
+        );
       return;
     }
     res.sendFile(indexPath);
@@ -24,9 +39,22 @@ export function configureHttp(app: Express, dist: string) {
   app.use((_req, res) => res.status(404).type("text/plain").send("not found"));
 }
 
-export const handleHttpError: ErrorRequestHandler = (error, req, res, _next) => {
-  const message = String(redactSensitiveValue(error instanceof Error ? error.message : String(error)));
-  logger.error("request failed", { method: req.method, path: req.path, message });
+export const handleHttpError: ErrorRequestHandler = (
+  error,
+  req,
+  res,
+  _next,
+) => {
+  const message = String(
+    redactSensitiveValue(
+      error instanceof Error ? error.message : String(error),
+    ),
+  );
+  logger.error("request failed", {
+    method: req.method,
+    path: req.path,
+    message,
+  });
   if (res.headersSent) {
     res.end();
     return;

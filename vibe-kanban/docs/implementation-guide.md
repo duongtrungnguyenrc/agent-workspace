@@ -601,6 +601,7 @@ Instructions the agent must follow in this stage.
 ## Blocked on a decision only a human can make?
 
 > key: `blocked` · type: `branch`
+>
 > - **Yes: scope, UX, data contract, or risk is unresolved** → `clarify`
 > - **No** → `branch`
 ```
@@ -611,7 +612,7 @@ Rules for the format:
 - Inline `key: value` pairs in the blockquote are read from backticks: `key`, `gate`, `type`, `next`, and `skills` (comma separated). Branch conditions are blockquote list items `- **label** → \`target\``.
 - Generated lines (the "how to read this" sentence, the gate explanation) live inside blockquotes precisely so the parser ignores them and re-saving never duplicates them.
 - `layout` in frontmatter holds canvas positions as `key: x,y`. Positions are presentation only and never affect the workflow version.
-- `next: \`end\`` (or no `next`) ends the task. The `version` is a short hash over settings, start, and nodes, so a `git pull` changes it the same way a UI save does.
+- `next: \`end\``(or no`next`) ends the task. The `version`is a short hash over settings, start, and nodes, so a`git pull` changes it the same way a UI save does.
 
 A node is a `stage` (gate, one `next`, instructions), a `branch` (two or more labelled conditions, each with a target), or a `workflow` (runs another document):
 
@@ -646,15 +647,15 @@ Gates are enforced per workflow, not globally: `start` checks plan approval only
 
 The ordered steps used to live inside skill files. They now live in `.agents/workflows/`, and each skill is a few lines naming the workflow it runs:
 
-| Workflow | Skill | What it covers |
-| --- | --- | --- |
-| `task-planning` | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
-| `task-implementation` | (handed off to) | Branch, implement, verify, local review, commit, PR, close |
-| `documentation` | `documenter` | Product notes to a `group` with its `feature` children |
-| `codebase-bootstrap` | `doc-collector` | CodeGraph scan to an inferred `group -> feature[]` tree |
-| `clarification` | `clarifier` | Reasoning, audience classification, recording, channel delivery, storing answers |
-| `design-extraction` | `design-collector` | Reading existing UI sources into `DESIGN.md` |
-| `github-issue-source` | `github-source` | Reading a GitHub issue onto a work ticket and posting questions back |
+| Workflow              | Skill              | What it covers                                                                        |
+| --------------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| `task-planning`       | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-implementation` | (handed off to)    | Branch, implement, verify, local review, commit, PR, close                            |
+| `documentation`       | `documenter`       | Product notes to a `group` with its `feature` children                                |
+| `codebase-bootstrap`  | `doc-collector`    | CodeGraph scan to an inferred `group -> feature[]` tree                               |
+| `clarification`       | `clarifier`        | Reasoning, audience classification, recording, channel delivery, storing answers      |
+| `design-extraction`   | `design-collector` | Reading existing UI sources into `DESIGN.md`                                          |
+| `github-issue-source` | `github-source`    | Reading a GitHub issue onto a work ticket and posting questions back                  |
 
 The split to keep when editing any of it:
 
@@ -679,7 +680,7 @@ Agents do not watch files, and most file changes must not disturb work in flight
 
 ### Agent Session Reminder
 
-Reloading a *task* is not the same as reloading an *agent session*. A session lists the installed skills when it starts, so a skill that was added, removed, or renamed is invisible to a session already running, no matter who changed it. That case needs a human action the CLI cannot perform, so the UI asks for it:
+Reloading a _task_ is not the same as reloading an _agent session_. A session lists the installed skills when it starts, so a skill that was added, removed, or renamed is invisible to a session already running, no matter who changed it. That case needs a human action the CLI cannot perform, so the UI asks for it:
 
 - The watcher records file-side changes as revisions with `actor = 'file'` (classified `created`, `updated`, or `deleted` by comparing against the roster the server holds), next to the `actor = 'user'` rows the API writes. Task drift reads only the `user` rows, so this never changes what interrupts a running task.
 - `GET /api/workspace` returns `{ reminder, drift }`. The reminder lists the revisions newer than the acknowledged one, the skill and workflow names involved, and `needs_restart`, which is true only when a skill was created or deleted. `POST /api/workspace/ack` stores the latest revision id in `workspace_settings` so the banner stays dismissed across page loads.

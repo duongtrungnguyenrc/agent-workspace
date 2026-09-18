@@ -62,7 +62,11 @@ A provider is an endpoint the agents talk to. A proxy or router that fronts seve
 Those names are the point. The agent runtimes are CLIs and SDKs that take their endpoint and secret from the environment, exactly as the Claude and Codex editor extensions launch them, so each provider stores a `runtimeEnv`:
 
 ```json
-{ "baseUrlVar": "ANTHROPIC_BASE_URL", "authVar": "ANTHROPIC_AUTH_TOKEN", "extra": { "ROUTER_PROFILE": "team" } }
+{
+  "baseUrlVar": "ANTHROPIC_BASE_URL",
+  "authVar": "ANTHROPIC_AUTH_TOKEN",
+  "extra": { "ROUTER_PROFILE": "team" }
+}
 ```
 
 Defaults follow the protocol, and they are the variables each vendor honours for a third-party endpoint: `anthropic-compatible` uses `ANTHROPIC_BASE_URL` with `ANTHROPIC_AUTH_TOKEN`, which is the gateway variable rather than the first-party `ANTHROPIC_API_KEY`; `openai-compatible` uses `OPENAI_BASE_URL` with `OPENAI_API_KEY`. Override either when a proxy expects names of its own.

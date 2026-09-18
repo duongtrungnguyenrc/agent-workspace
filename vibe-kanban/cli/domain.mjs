@@ -4541,13 +4541,10 @@ Agents need a stable document before they inspect the codebase and prepare an ex
 - Fetching Jira, Linear, or GitHub issues.`,
       execution_plan: `# Execution Plan
 
-## source/backend
-
-- Add ticket persistence fields for raw requirement and specification.
-
-## source/frontend
-
-- Render the rewritten specification in the ticket detail page.`,
+- [ ] Store the raw requirement and the rewritten specification on the ticket.
+  - source/backend: add the persistence fields.
+- [ ] Show the specification where a person reads the ticket.
+  - source/frontend: render it on the detail page.`,
     },
     {
       title: "Approve execution plan before implementation starts",
@@ -4576,15 +4573,10 @@ Agents may prepare tickets freely, but implementation needs a user-reviewed scop
 - Updating execution_plan resets user_reviewed to false.`,
       execution_plan: `# Execution Plan
 
-## source/backend
-
-- Enforce approval gate in the start command and API action.
-- Reset approval on execution plan update.
-
-## source/frontend
-
-- Show approval state on the card and detail page.
-- Provide an approve action for the user.`,
+- [ ] Refuse to start a ticket whose plan has not been approved.
+  - source/backend: enforce the gate in the start command and the API action, and reset approval when the plan changes.
+- [ ] Make the approval state something a person can see and act on.
+  - source/frontend: show it on the card and the detail page, with an approve action.`,
     },
     {
       title: "Trace implementation commits on each ticket",
@@ -4607,13 +4599,10 @@ Record branch and commit metadata for implementation traceability.
 - Git trace appears in the detail page.`,
       execution_plan: `# Execution Plan
 
-## source/backend
-
-- Add ticket_commits persistence and add-commit command.
-
-## source/frontend
-
-- Render Git trace in the ticket detail page.`,
+- [ ] Record each implementation commit against its ticket.
+  - source/backend: add ticket_commits persistence and the add-commit command.
+- [ ] Show the trace on the ticket.
+  - source/frontend: render it on the detail page.`,
     },
   ];
   let parentId = null;

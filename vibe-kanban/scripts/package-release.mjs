@@ -74,8 +74,8 @@ const releasePackage = {
   engines: { node: ">=22.5" },
   bin: { "vibe-kanban": "cli/vibe-kanban.mjs" },
   scripts: {
-    start: "node cli/vibe-kanban.mjs serve",
-    vk: "node cli/vibe-kanban.mjs",
+    start: "node --no-warnings=ExperimentalWarning cli/vibe-kanban.mjs serve",
+    vk: "node --no-warnings=ExperimentalWarning cli/vibe-kanban.mjs",
     "workspace:update": "node scripts/update-workspace.mjs",
   },
   dependencies: sourcePackage.dependencies,
@@ -89,7 +89,9 @@ writeFileSync(
   resolve(releaseRoot, ".gitignore"),
   "node_modules/\n.vibe-kanban/\n.env\n.env.*\n",
 );
-writeFileSync(
+// The README a person meets on the public repository. It is a real Markdown file rather than a string in here,
+// because it is the setup guide and wants to be edited, reviewed, and previewed like any other document.
+cpSync(
+  resolve(projectRoot, "PUBLIC_README.md"),
   resolve(releaseRoot, "README.md"),
-  `# Vibe Kanban\n\nThis repository contains the compiled Vibe Kanban distribution. Application source is maintained separately.\n\n## Run\n\nRequires Node.js 22.5 or newer.\n\n\`\`\`bash\npnpm install --prod\npnpm start\n\`\`\`\n\nThe server listens on http://127.0.0.1:8765 by default. Run commands with \`pnpm vk -- <command>\`. Workspace data is stored in \`.vibe-kanban/\`.\n\n## Update\n\nKeep the repository's root \`.git\` directory. Preview and apply updates from this public repository with:\n\n\`\`\`bash\npnpm workspace:update --dry-run\npnpm workspace:update\n\`\`\`\n\nThe updater fetches from \`origin\` by default. Use \`--remote-url <public-repository-url>\` to switch an existing workspace to another public repository.\n`,
 );

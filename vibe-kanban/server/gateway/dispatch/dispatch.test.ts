@@ -4,13 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 // @ts-expect-error production domain is JavaScript without declarations
-import {
-  approve,
-  createTicket,
-  loadWorkflow,
-  openDb,
-  ticketWithGuidance,
-} from "../../../cli/domain.mjs";
+import { approve, createTicket, loadWorkflow, openDb, ticketWithGuidance } from "../../../cli/domain.mjs";
 import { createGatewayPersistence } from "../persistence/service.ts";
 import { createOperationsService } from "../operations/service.ts";
 import { createDispatchService } from "./service.ts";

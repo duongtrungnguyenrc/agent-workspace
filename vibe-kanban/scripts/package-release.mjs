@@ -92,6 +92,6 @@ writeFileSync(
 // The README a person meets on the public repository. It is a real Markdown file rather than a string in here,
 // because it is the setup guide and wants to be edited, reviewed, and previewed like any other document.
 cpSync(
-  resolve(projectRoot, "PUBLIC_README.md"),
+  resolve(projectRoot, "..", "PUBLIC_README.md"),
   resolve(releaseRoot, "README.md"),
 );

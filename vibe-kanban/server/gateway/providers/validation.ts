@@ -1,4 +1,5 @@
 import type {
+  ProviderAuthMode,
   ModelCapabilities,
   ProviderProtocol,
   ProviderRuntimeEnv,
@@ -28,23 +29,27 @@ export const RUNTIME_ENV_DEFAULTS: Record<
     baseUrlVar: "ANTHROPIC_BASE_URL",
     authVar: "ANTHROPIC_AUTH_TOKEN",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   },
   "openai-compatible": {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   },
   custom: {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   },
 };
 
 export const WIRE_APIS: ProviderWireApi[] = ["chat", "responses"];
+export const AUTH_MODES: ProviderAuthMode[] = ["credential", "account"];
 
 export function validateRuntimeEnv(
   value: unknown,
@@ -106,7 +111,12 @@ export function validateRuntimeEnv(
     throw new Error(
       "a provider may set at most 12 extra environment variables",
     );
-  return { baseUrlVar, authVar, wireApi, extra };
+  const auth = String(input.auth ?? defaults.auth ?? "credential").trim() as ProviderAuthMode;
+  if (!AUTH_MODES.includes(auth)) throw new Error(`runtime authentication must be one of ${AUTH_MODES.join(", ")}`);
+  if (auth === "account" && protocol !== "anthropic-compatible") {
+    throw new Error("only an anthropic-compatible provider can use the sign-in this machine already has");
+  }
+  return { baseUrlVar, authVar, wireApi, auth, extra };
 }
 
 export function validateId(value: unknown, label: string) {

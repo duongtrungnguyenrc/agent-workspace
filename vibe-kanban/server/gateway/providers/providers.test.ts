@@ -3,6 +3,7 @@ import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { createProviderRegistry } from "./service.ts";
 import { createProviderRepository } from "./repository.ts";
+import { probeAccount } from "./health.ts";
 import {
   validateCapabilities,
   validatePricing,
@@ -117,6 +118,45 @@ test("provider deletion cascades models and aliases", () => {
   assert.deepEqual(repository.listProviders(), []);
   assert.deepEqual(repository.listModels(), []);
   assert.deepEqual(repository.listRoutes(), []);
+});
+
+test("a provider can use the sign-in this machine already has instead of a key", async () => {
+  const { registry } = seedRegistry();
+  registry.saveProvider({
+    id: "claude-account", name: "Claude account", protocol: "anthropic-compatible",
+    baseUrl: "https://api.anthropic.com", timeoutMs: 5_000, enabled: true,
+    runtimeEnv: { auth: "account" },
+  });
+  registry.saveModel({ id: "account-sonnet", providerId: "claude-account", upstreamId: "claude-sonnet-4-5", displayName: "Sonnet", capabilities, enabled: true });
+  assert.equal(registry.provider("claude-account").runtimeEnv.auth, "account");
+
+  // Nothing is injected: the runtime already knows who it is, and no credential is asked for.
+  const seen = await registry.withRuntimeConfig("account-sonnet", "claude-code", (config: any) => config);
+  assert.deepEqual(seen.environment, {});
+  assert.equal(seen.provider.authVar, "", "no variable is named, because no secret is handed over");
+
+  // Only an Anthropic-compatible provider has such a sign-in to borrow.
+  assert.throws(
+    () => registry.saveProvider({ id: "openai-account", name: "Bad", protocol: "openai-compatible", baseUrl: "https://api.openai.com/v1", timeoutMs: 5_000, runtimeEnv: { auth: "account" } }),
+    /sign-in this machine already has/,
+  );
+});
+
+test("an account provider is healthy when the runtime is signed in, and says what to do when it is not", () => {
+  const signedIn = probeAccount({}, (() => ({ status: 0, stdout: JSON.stringify({ loggedIn: true, email: "someone@example.test", authMethod: "claude.ai" }) })) as any);
+  assert.equal(signedIn.status, "healthy");
+  assert.equal(signedIn.account, "someone@example.test");
+
+  const signedOut = probeAccount({}, (() => ({ status: 0, stdout: JSON.stringify({ loggedIn: false }) })) as any);
+  assert.equal(signedOut.status, "unavailable");
+  assert.match(signedOut.error, /claude auth login/);
+
+  const missing = probeAccount({}, (() => ({ status: 127, error: new Error("not found") })) as any);
+  assert.equal(missing.status, "unavailable");
+  assert.match(missing.error, /not installed/);
+
+  const noise = probeAccount({}, (() => ({ status: 0, stdout: "not json" })) as any);
+  assert.equal(noise.status, "degraded");
 });
 
 test("the model list comes from the provider, marked with what is already imported", async () => {
@@ -262,6 +302,7 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   });
 
@@ -277,6 +318,7 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
     baseUrlVar: "ANTHROPIC_BASE_URL",
     authVar: "ANTHROPIC_AUTH_TOKEN",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   });
 
@@ -299,6 +341,7 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
     baseUrlVar: "ROUTER_BASE_URL",
     authVar: "ROUTER_API_KEY",
     wireApi: "responses",
+    auth: "credential",
     extra: { ROUTER_PROFILE: "team" },
   });
   assert.throws(

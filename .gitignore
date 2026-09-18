@@ -8,6 +8,7 @@ node_modules/
 .vibe-kanban/*.sqlite
 .vibe-kanban/*.sqlite-*
 .vibe-kanban/attachments/
+.vibe-kanban/marketplace/
 
 source/*
 

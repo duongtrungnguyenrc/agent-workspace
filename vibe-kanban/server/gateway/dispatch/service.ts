@@ -155,7 +155,8 @@ export function createDispatchService(options: {
         modelId: target.modelId,
         policyId: input.policyId,
       }) || {};
-    const conversation = persistence.createConversation({
+    const continuing = role === "primary" && input.conversationId ? persistence.repository.conversation(input.conversationId) : null;
+    const conversation = continuing || persistence.createConversation({
       title: `VK-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
       ticketId: input.ticketId,
     });
@@ -396,6 +397,38 @@ export function createDispatchService(options: {
   return {
     repository,
     contextBuilder,
+    /**
+     * Local review asked for changes, so the agent picks the work back up itself. It continues the conversation the
+     * last implementation used, which means the same agent thread and the same workspace rather than a stranger
+     * starting over. Nothing happens when the ticket was never dispatched, or when its agent is still working.
+     */
+    async changesRequested(ticketId: number, note: string) {
+      const leases = repository
+        .forTicket(ticketId)
+        .filter((lease: any) => lease.role === "primary")
+        .sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
+      const last = leases[0];
+      if (!last) return null;
+      if (["pending", "leased", "running"].includes(last.state)) return null;
+      const run = persistence.run(last.runId);
+      const session = persistence.repository.sessionForRun(last.runId);
+      if (!run || !session) return null;
+      const snapshot = run.contextSnapshot?.dispatch || {};
+      return this.dispatch(ticketId, {
+        conversationId: run.conversationId,
+        workspaceId: session.workspaceId,
+        runtimeId: run.runtimeId,
+        modelId: run.modelId,
+        routeId: run.routeId,
+        policyId: snapshot.policyId,
+        idempotencyKey: randomUUID(),
+        prompt: [
+          "Local review asked for changes before this work can be committed.",
+          note.trim() ? `What was asked for:\n${note.trim()}` : "No note was left, so read the ticket for what is missing.",
+          "Make the changes on the same branch, verify them, then request local review again.",
+        ].join("\n\n"),
+      });
+    },
     async dispatch(ticketId: number, input: any) {
       const installed =
         typeof deps.listSkills === "function"

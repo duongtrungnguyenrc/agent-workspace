@@ -162,6 +162,39 @@ test("dispatch is idempotent, bounded, attributable, and preserves ticket gates"
   }
 });
 
+test("review feedback puts the agent back to work in the session that did the work", async () => {
+  const { persistence, service, taskId, close } = setup();
+  try {
+    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const primary = first.primary!;
+    await service.pump();
+    const firstRun = persistence.run(primary.runId);
+    const session = persistence.repository.sessionForRun(primary.runId)!;
+    persistence.transitionSession(session.id, "completed");
+    await service.pump();
+
+    const lease = await service.changesRequested(taskId, "The CSV writer drops the header row.");
+    assert.ok(lease, "a ticket that was implemented by an agent is picked back up");
+    const next = persistence.run(lease!.primary!.runId);
+    assert.equal(next.conversationId, firstRun.conversationId, "the same conversation, so the agent keeps its own thread");
+    assert.notEqual(next.id, firstRun.id);
+    assert.match(next.contextSnapshot.dispatch.request, /drops the header row/);
+    assert.match(next.contextSnapshot.dispatch.request, /request local review again/);
+    // The new session inherits the thread the previous run left behind.
+    assert.equal(persistence.repository.sessionForRun(next.id)!.workspaceId, session.workspaceId);
+
+    // While that work is running there is nothing to re-trigger, and a ticket no agent touched is left alone.
+    assert.equal(await service.changesRequested(taskId, "again"), null);
+  } finally { close(); }
+});
+
+test("a ticket no agent has implemented is left alone when review asks for changes", async () => {
+  const { service, taskId, close } = setup();
+  try {
+    assert.equal(await service.changesRequested(taskId, "please fix"), null);
+  } finally { close(); }
+});
+
 test("interrupted executions become resumable without creating a duplicate run", async () => {
   const { persistence, service, taskId, launches, close } = setup();
   try {

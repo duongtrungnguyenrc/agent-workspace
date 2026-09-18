@@ -27,19 +27,19 @@ export const RUNTIME_ENV_DEFAULTS: Record<
   "anthropic-compatible": {
     baseUrlVar: "ANTHROPIC_BASE_URL",
     authVar: "ANTHROPIC_AUTH_TOKEN",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   },
   "openai-compatible": {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   },
   custom: {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   },
 };

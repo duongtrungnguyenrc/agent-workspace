@@ -201,6 +201,11 @@ export function TicketAgentControls({
     (registry?.routes.filter((item) => item.enabled).length || 0) +
     (registry?.models.filter((item) => item.enabled).length || 0);
   const unrouted = Boolean(enabledProvider) && targetCount === 0;
+  // Dispatch needs somewhere to send the work. With no reachable provider these controls are noise, but they stay
+  // while an execution exists, because that is where its approvals and its cancel button live.
+  const reachable = Boolean(registry?.providers.some((item) => item.enabled && item.health.status !== "unavailable"));
+
+  if (!reachable && !executions.length && !waiting.length) return null;
 
   return (
     <Card className="gap-3 py-4">

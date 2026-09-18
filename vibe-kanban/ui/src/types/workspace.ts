@@ -44,6 +44,57 @@ export interface SkillDetail extends SkillSummary {
   targets: Record<SkillAgent, boolean>;
 }
 
+/** Where a skill came from, recorded in .marketplace.json next to its SKILL.md. */
+export interface SkillProvenance {
+  source: string;
+  marketplace: string;
+  url: string;
+  entry: string;
+  commit: string;
+  installedAt: string;
+}
+
+export interface MarketplaceSource {
+  id: string;
+  url: string;
+  name: string;
+  ref: string | null;
+  /** The folder inside the repository the skills live in, when the source names one. */
+  path: string | null;
+  addedAt: string;
+  /** Whether the repository has already been cloned into the local cache. */
+  cached: boolean;
+}
+
+export interface MarketplaceEntry {
+  entry: string;
+  name: string;
+  description: string;
+  workflow: string | null;
+  files: number;
+  installed: boolean;
+  /** True when the installed skill of that name came from this marketplace. */
+  from: boolean;
+}
+
+export interface MarketplaceListing extends MarketplaceSource {
+  commit: string;
+  entries: MarketplaceEntry[];
+}
+
+export interface MarketplaceCollection {
+  sources: MarketplaceSource[];
+  installed: { name: string; source: SkillProvenance }[];
+}
+
+export interface MarketplaceInstall {
+  installed: string;
+  from: string;
+  entry: string;
+  commit: string;
+  files: number;
+}
+
 export type StageGate = "none" | "approval" | "local_review" | "ask_user";
 export type NodeType = "stage" | "branch" | "workflow";
 

@@ -43,6 +43,12 @@ Commands:
   events <ticket-id> [--json]
   activity [--json] [--limit <n>] [--before <event-id>]
   skills [--json]
+  marketplace list [--json]
+  marketplace add --url <repository or folder link> [--name <label>] [--ref <branch>] [--path <folder>]
+  marketplace remove --id <source-id>
+  marketplace browse [--id <source-id>] [--json]
+  marketplace install --entry <path> [--id <source-id>] [--as <skill-name>] [--force]
+  marketplace update --name <skill-name>
   workflows [--json]
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
   reload <ticket-id> [--json] [--quiet]

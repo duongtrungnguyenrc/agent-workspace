@@ -1,4 +1,5 @@
 import {
+  copyFileSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -12,9 +13,17 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import {
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { startServer } from "../server/index.ts";
 import { fail } from "./errors.mjs";
@@ -1379,14 +1388,12 @@ function suggestParent(results, parentFor) {
     title: top.ticket.title,
     confidence,
     reason: reasons.join("; "),
-    candidates: results
-      .slice(0, 3)
-      .map((result) => ({
-        ticket_id: result.ticket.id,
-        type: result.ticket.type,
-        title: result.ticket.title,
-        score: result.score,
-      })),
+    candidates: results.slice(0, 3).map((result) => ({
+      ticket_id: result.ticket.id,
+      type: result.ticket.type,
+      title: result.ticket.title,
+      score: result.score,
+    })),
     next_step:
       confidence === "high"
         ? "State the suggested parent to the user and link it unless the user objects."
@@ -2840,6 +2847,387 @@ function readSkill(name, index = null) {
     hash: hash.digest("hex").slice(0, 10),
     warnings,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Skill marketplace
+//
+// A marketplace is a git repository holding skills, each a directory with a
+// SKILL.md. Installing copies one into .agents/skills and records where it came
+// from, so it can be updated later and so nobody has to guess whether a skill is
+// local work or someone else's. Nothing is fetched or run without being asked.
+
+const MARKETPLACE_SETTING = "skill_marketplaces";
+const MARKETPLACE_FILE = ".marketplace.json";
+const MAX_SKILL_FILES = 200;
+const MAX_SKILL_BYTES = 2 * 1024 * 1024;
+
+function marketplaceCacheDir(id) {
+  return join(workspaceRoot, ".vibe-kanban", "marketplace", id);
+}
+
+function readMarketplaces(db) {
+  try {
+    const parsed = JSON.parse(setting(db, MARKETPLACE_SETTING, "[]") || "[]");
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeMarketplaces(db, sources) {
+  setSetting(db, MARKETPLACE_SETTING, JSON.stringify(sources));
+  return sources;
+}
+
+function marketplaceId(url, path) {
+  return `src-${shortHash(path ? `${url}#${path}` : url)}`;
+}
+
+/** Where a forge puts the branch and the folder in a link you can copy out of its file browser. */
+const BROWSE_MARKERS = [
+  /\/-\/(?:tree|blob)\//, // GitLab, including subgroups
+  /\/(?:tree|blob)\//, // GitHub, Gitea, Codeberg
+  /\/src\//, // Bitbucket
+];
+
+/**
+ * Accepts what a person actually has in hand. A skill usually lives in a subfolder of a large repository, and the
+ * link you copy from GitHub points at that folder on a branch — it is not something git can clone. So a browse link
+ * is split back into the repository to clone, the branch, and the folder inside it.
+ */
+function parseMarketplaceUrl(raw) {
+  const value = String(raw || "").trim();
+  if (!value) fail("a marketplace needs --url <git repository or folder link>");
+  const clean = value.replace(/[?#].*$/, "").replace(/\/+$/, "");
+  if (!/^(https:\/\/|git@|ssh:\/\/|file:\/\/|\/)/.test(clean)) {
+    fail("a marketplace URL must be https, ssh, or a local path");
+  }
+  for (const marker of BROWSE_MARKERS) {
+    const found = clean.match(marker);
+    if (!found || !clean.startsWith("https://")) continue;
+    const repo = clean.slice(0, found.index);
+    const rest = clean.slice(found.index + found[0].length).split("/");
+    // A branch name may itself contain slashes, and a link cannot say where the branch ends and the folder begins.
+    // The first segment is the usual answer; --ref and the branch field are there for when it is not.
+    const ref = rest.shift() || null;
+    const path = rest.join("/");
+    // Only a real repository URL: host plus at least an owner and a name, so a plain path that happens to contain
+    // a segment named "src" is left alone.
+    const owned = repo.replace(/^https:\/\/[^/]+\/?/, "").split("/");
+    if (!ref || owned.length < 2 || owned.some((segment) => !segment)) break;
+    return { url: `${repo}.git`, ref, path: path || null };
+  }
+  return { url: clean, ref: null, path: null };
+}
+
+/** A folder inside a checkout, which must stay inside it. */
+function marketplacePath(value) {
+  const path = toPosix(String(value || "").trim()).replace(/^\/+|\/+$/g, "");
+  if (!path) return null;
+  if (path.split("/").some((segment) => segment === ".." || segment === "."))
+    fail("that folder path is not inside the repository");
+  return path;
+}
+
+/** Resolves a path inside a checkout, refusing anything that leaves it. */
+function insideCheckout(dir, path) {
+  const target = resolve(dir, path || ".");
+  const step = relative(resolve(dir), target);
+  if (step.startsWith("..") || isAbsolute(step))
+    fail("that entry path is not inside the marketplace");
+  return target;
+}
+
+function git(args, cwd) {
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    timeout: 120_000,
+    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+  });
+  if (result.error || result.status !== 0) {
+    fail(
+      `git ${args[0]} failed: ${String(
+        result.stderr || result.error?.message || "unknown error",
+      )
+        .trim()
+        .slice(0, 300)}`,
+    );
+  }
+  return String(result.stdout || "").trim();
+}
+
+/** Brings the source's working copy up to date, cloning it the first time. */
+function syncMarketplace(source) {
+  const dir = marketplaceCacheDir(source.id);
+  if (existsSync(join(dir, ".git"))) {
+    git(["fetch", "--depth", "1", "origin", source.ref || "HEAD"], dir);
+    git(["reset", "--hard", "FETCH_HEAD"], dir);
+  } else {
+    mkdirSync(dirname(dir), { recursive: true });
+    rmSync(dir, { recursive: true, force: true });
+    const args = ["clone", "--depth", "1"];
+    if (source.ref) args.push("--branch", source.ref);
+    git([...args, source.url, dir]);
+  }
+  return { dir, commit: gitValueIn(dir, ["rev-parse", "HEAD"]) };
+}
+
+function gitValueIn(cwd, args) {
+  const result = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    timeout: 20_000,
+  });
+  return result.status === 0 ? String(result.stdout || "").trim() : null;
+}
+
+/**
+ * Every directory that is a skill, wherever it sits. A source that names a folder is searched from there, so a
+ * repository of hundreds of skills can be added one folder at a time; entry paths stay relative to the repository
+ * root either way, because that is what an install records and later updates from.
+ */
+function marketplaceEntries(dir, base) {
+  const root = insideCheckout(dir, base);
+  if (!existsSync(root))
+    fail(
+      `no folder ${base} in this repository${base ? " on that branch" : ""}`,
+    );
+  // The folder may be the skill itself rather than a shelf of them, which is what a copied folder link usually is.
+  if (existsSync(join(root, "SKILL.md"))) {
+    const { data } = parseFrontmatter(
+      readFileSync(join(root, "SKILL.md"), "utf8"),
+    );
+    return [
+      {
+        entry: toPosix(relative(dir, root)),
+        name: validSkillName(data.name) || root.split(sep).pop(),
+        description: String(data.description || "").trim(),
+        workflow: data.workflow ? String(data.workflow) : null,
+        files: walkFiles(root).length,
+      },
+    ];
+  }
+  const entries = [];
+  const walk = (current, depth) => {
+    if (depth > 4 || entries.length >= 200) return;
+    let contents;
+    try {
+      contents = readdirSync(current, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const item of contents) {
+      if (
+        !item.isDirectory() ||
+        item.name.startsWith(".") ||
+        item.name === "node_modules"
+      )
+        continue;
+      const child = join(current, item.name);
+      const skillFile = join(child, "SKILL.md");
+      if (existsSync(skillFile)) {
+        const { data } = parseFrontmatter(readFileSync(skillFile, "utf8"));
+        entries.push({
+          entry: toPosix(relative(dir, child)),
+          name: validSkillName(data.name) || item.name,
+          description: String(data.description || "").trim(),
+          workflow: data.workflow ? String(data.workflow) : null,
+          files: walkFiles(child).length,
+        });
+        continue;
+      }
+      walk(child, depth + 1);
+    }
+  };
+  walk(root, 0);
+  return entries.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function validSkillName(value) {
+  const name = String(value || "").trim();
+  return SKILL_NAME_PATTERN.test(name) ? name : null;
+}
+
+/** Copies a skill out of a checkout, refusing anything that does not belong in one. */
+function copySkillTree(from, to) {
+  const files = walkFiles(from);
+  if (!files.length) fail("that entry has no files");
+  if (files.length > MAX_SKILL_FILES)
+    fail(`a skill may bring at most ${MAX_SKILL_FILES} files`);
+  let total = 0;
+  for (const file of files) {
+    if (lstatSync(file.full).isSymbolicLink())
+      fail(`refusing to install a symbolic link: ${file.path}`);
+    total += file.size;
+    if (total > MAX_SKILL_BYTES) fail("a skill may bring at most 2 MB");
+  }
+  rmSync(to, { recursive: true, force: true });
+  mkdirSync(to, { recursive: true });
+  for (const file of files) {
+    const target = join(to, file.path);
+    mkdirSync(dirname(target), { recursive: true });
+    copyFileSync(file.full, target);
+  }
+  return files.length;
+}
+
+function marketplaceProvenance(name) {
+  const file = join(skillDir(name), MARKETPLACE_FILE);
+  if (!existsSync(file)) return null;
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+function listMarketplaces(db) {
+  return {
+    sources: readMarketplaces(db).map((source) => ({
+      ...source,
+      cached: existsSync(join(marketplaceCacheDir(source.id), ".git")),
+    })),
+    installed: listSkills()
+      .skills.map((skill) => ({
+        name: skill.name,
+        source: marketplaceProvenance(skill.name),
+      }))
+      .filter((item) => item.source),
+  };
+}
+
+function addMarketplace(db, args) {
+  const parsed = parseMarketplaceUrl(args.url);
+  // An explicit --ref or --path always wins over whatever the link happened to say.
+  const path = marketplacePath(args.path ?? parsed.path);
+  const ref = String(args.ref || parsed.ref || "").trim() || null;
+  const sources = readMarketplaces(db);
+  const id = marketplaceId(parsed.url, path);
+  if (sources.some((source) => source.id === id))
+    fail(`marketplace already added: ${parsed.url}${path ? ` (${path})` : ""}`);
+  const source = {
+    id,
+    url: parsed.url,
+    name: String(
+      args.name ||
+        (path ? path.split("/").pop() : "") ||
+        parsed.url
+          .replace(/\.git$/, "")
+          .split("/")
+          .pop() ||
+        "marketplace",
+    ).trim(),
+    ref,
+    path,
+    addedAt: now(),
+  };
+  writeMarketplaces(db, [...sources, source]);
+  return { ...source, cached: false };
+}
+
+function removeMarketplace(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const sources = readMarketplaces(db);
+  if (!sources.some((source) => source.id === id))
+    fail(`marketplace not found: ${id}`);
+  writeMarketplaces(
+    db,
+    sources.filter((source) => source.id !== id),
+  );
+  rmSync(marketplaceCacheDir(id), { recursive: true, force: true });
+  return { removed: true, id };
+}
+
+/** What a source offers right now. Fetching is explicit, because it touches the network. */
+function browseMarketplace(db, args = {}) {
+  const sources = readMarketplaces(db);
+  if (!sources.length)
+    fail(
+      "no marketplace has been added yet: use `marketplace add --url <git repository>`",
+    );
+  const wanted = args.id
+    ? sources.filter((source) => source.id === String(args.id))
+    : sources;
+  if (!wanted.length) fail(`marketplace not found: ${args.id}`);
+  const installed = new Set(listSkills().skills.map((skill) => skill.name));
+  return wanted.map((source) => {
+    const { dir, commit } = syncMarketplace(source);
+    return {
+      ...source,
+      commit,
+      entries: marketplaceEntries(dir, source.path).map((entry) => ({
+        ...entry,
+        installed: installed.has(entry.name),
+        from: marketplaceProvenance(entry.name)?.source === source.id,
+      })),
+    };
+  });
+}
+
+function installMarketplaceSkill(db, args) {
+  const sources = readMarketplaces(db);
+  const source = args.id
+    ? sources.find((item) => item.id === String(args.id))
+    : sources.length === 1
+      ? sources[0]
+      : null;
+  if (!source)
+    fail(
+      args.id
+        ? `marketplace not found: ${args.id}`
+        : "name the marketplace with --id when more than one is added",
+    );
+  const entry = toPosix(String(args.entry || args._?.[1] || "").trim());
+  if (!entry) fail("install requires --entry <path in the marketplace>");
+  if (isAbsolute(entry)) fail("that entry path is not inside the marketplace");
+  const { dir, commit } = syncMarketplace(source);
+  const from = insideCheckout(dir, entry);
+  if (!existsSync(join(from, "SKILL.md")))
+    fail(`no skill at ${entry} in ${source.name}`);
+  const { data } = parseFrontmatter(
+    readFileSync(join(from, "SKILL.md"), "utf8"),
+  );
+  const name = validateSkillName(
+    args.as || validSkillName(data.name) || entry.split("/").pop(),
+  );
+  const target = skillDir(name);
+  const provenance = marketplaceProvenance(name);
+  if (
+    existsSync(target) &&
+    !args.force &&
+    !(provenance && provenance.source === source.id)
+  ) {
+    fail(
+      `a skill named ${name} already exists here; pass --force to replace it`,
+    );
+  }
+  const files = copySkillTree(from, target);
+  writeFileSync(
+    join(target, MARKETPLACE_FILE),
+    `${JSON.stringify({ source: source.id, marketplace: source.name, url: source.url, entry, commit, installedAt: now() }, null, 2)}\n`,
+  );
+  recordWorkspaceRevision(
+    db,
+    "skills",
+    name,
+    "installed",
+    `from ${source.name} (${entry})`,
+  );
+  return { installed: name, from: source.name, entry, commit, files };
+}
+
+function updateMarketplaceSkill(db, args) {
+  const name = validateSkillName(args.name || args._?.[1]);
+  const provenance = marketplaceProvenance(name);
+  if (!provenance) fail(`${name} was not installed from a marketplace`);
+  return installMarketplaceSkill(db, {
+    id: provenance.source,
+    entry: provenance.entry,
+    as: name,
+    force: true,
+  });
 }
 
 function listSkills() {
@@ -4306,6 +4694,13 @@ function serve(args) {
     listInstructions,
     saveInstruction,
     listSkills,
+    listMarketplaces,
+    addMarketplace,
+    removeMarketplace,
+    browseMarketplace,
+    installMarketplaceSkill,
+    updateMarketplaceSkill,
+    marketplaceProvenance,
     createSkill,
     getSkill,
     saveSkillFile,
@@ -4345,7 +4740,15 @@ function serve(args) {
 export {
   actionLog,
   addCommit,
+  addMarketplace,
   approve,
+  browseMarketplace,
+  installMarketplaceSkill,
+  listMarketplaces,
+  marketplaceProvenance,
+  parseMarketplaceUrl,
+  removeMarketplace,
+  updateMarketplaceSkill,
   commentTicket,
   createTicket,
   deleteTicket,

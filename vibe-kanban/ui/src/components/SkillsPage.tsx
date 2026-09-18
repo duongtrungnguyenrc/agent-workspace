@@ -6,6 +6,7 @@ import {
   FileTextIcon,
   PlusIcon,
   SearchIcon,
+  StoreIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -14,6 +15,7 @@ import { mutedTextClass } from "../lib/styles";
 import type {
   SkillAgent,
   SkillCollection,
+  SkillProvenance,
   SkillSummary,
 } from "../types/workspace";
 import { Button } from "@/components/ui/button";
@@ -36,6 +38,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { Badge } from "./Badge";
+import { SkillMarketplace } from "./SkillMarketplace";
 
 export const AGENT_LABELS: Record<SkillAgent, string> = {
   claude: "Claude Code",
@@ -112,11 +115,14 @@ export function SkillLinks({
 function SkillCard({
   skill,
   targets,
+  provenance,
   onOpen,
   onLink,
 }: {
   skill: SkillSummary;
   targets: Record<SkillAgent, boolean>;
+  /** Set when the skill was installed from a marketplace rather than written here. */
+  provenance?: SkillProvenance;
   onOpen: () => void;
   onLink: (agent: SkillAgent, linked: boolean) => Promise<void>;
 }) {
@@ -142,9 +148,27 @@ function SkillCard({
             {skill.title}
           </strong>
         </div>
-        <Badge tone={roleTone(skill.role)}>
-          {skill.role === "core" ? "Flow" : "Standalone"}
-        </Badge>
+        <div className="flex shrink-0 flex-wrap justify-end gap-1">
+          {provenance ? (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span className="inline-flex">
+                  <Badge tone="sky">
+                    <StoreIcon className="mr-1 inline size-3" />
+                    {provenance.marketplace}
+                  </Badge>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>
+                {provenance.entry} at {provenance.commit.slice(0, 8)}. Update it
+                from the marketplace panel.
+              </TooltipContent>
+            </Tooltip>
+          ) : null}
+          <Badge tone={roleTone(skill.role)}>
+            {skill.role === "core" ? "Flow" : "Standalone"}
+          </Badge>
+        </div>
       </div>
       <p className="m-0 line-clamp-3 text-sm leading-6 text-foreground/80">
         {skill.description || (
@@ -186,7 +210,11 @@ export function SkillsPage({
   const [collection, setCollection] = useState<SkillCollection | null>(null);
   const [query, setQuery] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
+  const [marketOpen, setMarketOpen] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [provenance, setProvenance] = useState<Record<string, SkillProvenance>>(
+    {},
+  );
 
   const load = useCallback(async () => {
     try {
@@ -194,6 +222,17 @@ export function SkillsPage({
       onError(null);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Failed to load skills");
+    }
+    // Where each skill came from is a decoration: a workspace with no marketplace still lists its skills.
+    try {
+      const market = await api.marketplace();
+      setProvenance(
+        Object.fromEntries(
+          market.installed.map((item) => [item.name, item.source]),
+        ),
+      );
+    } catch {
+      setProvenance({});
     }
   }, [onError]);
 
@@ -271,6 +310,13 @@ export function SkillsPage({
               onChange={(event) => setQuery(event.target.value)}
             />
           </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setMarketOpen(true)}
+          >
+            <StoreIcon /> Marketplace
+          </Button>
           <Button size="sm" onClick={() => setComposerOpen(true)}>
             <PlusIcon /> New skill
           </Button>
@@ -322,6 +368,7 @@ export function SkillsPage({
                     key={skill.name}
                     skill={skill}
                     targets={targets}
+                    provenance={provenance[skill.name]}
                     onOpen={() => onOpen(skill.name)}
                     onLink={(agent, linked) => link(skill.name, agent, linked)}
                   />
@@ -340,6 +387,7 @@ export function SkillsPage({
                     key={skill.name}
                     skill={skill}
                     targets={targets}
+                    provenance={provenance[skill.name]}
                     onOpen={() => onOpen(skill.name)}
                     onLink={(agent, linked) => link(skill.name, agent, linked)}
                   />
@@ -349,6 +397,13 @@ export function SkillsPage({
           ) : null}
         </>
       )}
+
+      <SkillMarketplace
+        open={marketOpen}
+        onOpenChange={setMarketOpen}
+        onInstalled={() => load()}
+        onError={onError}
+      />
 
       <Sheet open={composerOpen} onOpenChange={setComposerOpen}>
         <SheetContent

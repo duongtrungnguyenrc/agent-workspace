@@ -8,6 +8,12 @@ import {
   detectKind,
   listActivity,
   listSkills,
+  listMarketplaces,
+  addMarketplace,
+  removeMarketplace,
+  browseMarketplace,
+  installMarketplaceSkill,
+  updateMarketplaceSkill,
   listTickets,
   listWorkflows,
   loadWorkflow,
@@ -110,6 +116,8 @@ function runCommand(db, command, id, args) {
       return ticketEvents(db, id);
     case "skills":
       return listSkills();
+    case "marketplace":
+      return marketplaceCommand(db, id, args);
     case "workflows":
       return listWorkflows();
     case "workflow":
@@ -118,6 +126,26 @@ function runCommand(db, command, id, args) {
       return reloadWorkspace(db, id, args);
     case "seed":
       return seedTickets(db);
+    default:
+      return undefined;
+  }
+}
+
+/** Skills other people wrote: list the sources, see what they offer, install one, keep it current. */
+function marketplaceCommand(db, action, args) {
+  switch (String(action || "list")) {
+    case "list":
+      return listMarketplaces(db);
+    case "add":
+      return addMarketplace(db, args);
+    case "remove":
+      return removeMarketplace(db, args);
+    case "browse":
+      return browseMarketplace(db, args);
+    case "install":
+      return installMarketplaceSkill(db, args);
+    case "update":
+      return updateMarketplaceSkill(db, args);
     default:
       return undefined;
   }

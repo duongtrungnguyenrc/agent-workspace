@@ -403,6 +403,32 @@ export function createDispatchService(options: {
      * starting over. Nothing happens when the ticket was never dispatched, or when its agent is still working.
      */
     /**
+     * Tells the agent working on a ticket what a person just did, in the session it is already in. A decision recorded
+     * only in the database is a decision the agent finds out about by accident, or not at all: an approval, an answered
+     * question or review feedback is meant for whoever is doing the work right now.
+     *
+     * Returns what happened, so the caller can fall back to starting a run when nobody was listening.
+     */
+    notifyTicket(ticketId: number, message: string) {
+      const live = repository
+        .forTicket(ticketId)
+        .filter((lease: any) => ["leased", "running"].includes(lease.state))
+        .map((lease: any) => persistence.repository.sessionForRun(lease.runId))
+        .filter((session: any) => session && ["running", "waiting_for_input"].includes(session.status));
+      if (!live.length) return { delivered: 0 };
+      let delivered = 0;
+      for (const session of live) {
+        try {
+          runtimes.input(session.id, message);
+          persistence.appendEvent(persistence.repository.session(session.id).runId, "input.delivered", { source: "ticket", message: message.slice(0, 2_000) });
+          delivered += 1;
+        } catch {
+          // A session that is between runs cannot be told anything; the caller decides what to do about that.
+        }
+      }
+      return { delivered };
+    },
+    /**
      * Picks the work back up in the session that did it, rather than leaving a ticket waiting for someone to tell the
      * agent what happened at review. It continues the conversation the implementation ran in, which means the same
      * agent thread and the same workspace. Nothing happens when the ticket was never dispatched, or when its agent is

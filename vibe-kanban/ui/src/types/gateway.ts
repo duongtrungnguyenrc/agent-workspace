@@ -12,6 +12,8 @@ export interface CredentialReference {
 
 export interface ProviderHealth {
   status: "unknown" | "healthy" | "degraded" | "unavailable";
+  /** Who the runtime is signed in as, for a provider that borrows this machine's sign-in. */
+  account?: string;
   checkedAt?: string;
   latencyMs?: number;
   error?: string;
@@ -19,12 +21,15 @@ export interface ProviderHealth {
 
 /** The environment an agent runtime is launched with when it talks to this provider. */
 export type ProviderWireApi = "chat" | "responses";
+/** Where credentials come from: a key in the vault, or the sign-in the runtime already has on this machine. */
+export type ProviderAuthMode = "credential" | "account";
 
 export interface ProviderRuntimeEnv {
   baseUrlVar: string;
   authVar: string;
   /** How Codex should talk to this endpoint, since it selects a provider by configuration rather than by environment. */
   wireApi: ProviderWireApi;
+  auth: ProviderAuthMode;
   extra: Record<string, string>;
 }
 

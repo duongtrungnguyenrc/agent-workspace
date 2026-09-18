@@ -1,4 +1,4 @@
-import { listUpstreamModels, probeProvider } from "./health.ts";
+import { listUpstreamModels, probeAccount, probeProvider } from "./health.ts";
 import { createProviderRepository } from "./repository.ts";
 import {
   RUNTIME_ENV_DEFAULTS,
@@ -10,7 +10,7 @@ import {
 export function createProviderRegistry(
   db: any,
   vault: any,
-  options: { fetcher?: typeof fetch } = {},
+  options: { fetcher?: typeof fetch; accountProbe?: any } = {},
 ) {
   const repository = createProviderRepository(db);
   const credentialMap = () =>
@@ -26,12 +26,14 @@ export function createProviderRegistry(
       return {
         ...defaults,
         wireApi: stored?.wireApi || defaults.wireApi,
+        auth: stored?.auth || defaults.auth || "credential",
         extra: stored?.extra || {},
       };
     return {
       baseUrlVar: stored.baseUrlVar,
       authVar: stored.authVar,
       wireApi: stored.wireApi || defaults.wireApi,
+      auth: stored.auth || defaults.auth || "credential",
       extra: stored.extra || {},
     };
   };
@@ -179,24 +181,27 @@ export function createProviderRegistry(
         runtimeEnv.authVar,
         ...Object.keys(runtimeEnv.extra),
       ];
+      const account = runtimeEnv.auth === "account";
       const invoke = (secret?: string) =>
         action({
           model: model.upstreamId,
           runtimeId,
           allowEnv,
           secretEnv: [runtimeEnv.authVar],
-          environment: {
-            ...runtimeEnv.extra,
-            [runtimeEnv.baseUrlVar]: provider.baseUrl,
-            ...(secret ? { [runtimeEnv.authVar]: secret } : {}),
-          },
+          environment: account
+            ? { ...runtimeEnv.extra }
+            : {
+                ...runtimeEnv.extra,
+                [runtimeEnv.baseUrlVar]: provider.baseUrl,
+                ...(secret ? { [runtimeEnv.authVar]: secret } : {}),
+              },
           // A runtime that picks its endpoint from a config file is told which provider to use, so a file on the host cannot silently win.
           provider: {
             id: provider.id,
             name: provider.name,
             protocol: provider.protocol,
             baseUrl: provider.baseUrl,
-            authVar: secret ? runtimeEnv.authVar : "",
+            authVar: account || !secret ? "" : runtimeEnv.authVar,
             wireApi: runtimeEnv.wireApi,
           },
         });
@@ -250,6 +255,10 @@ export function createProviderRegistry(
     },
     async health(id: string) {
       const provider = requireProvider(id);
+      // A provider that borrows this machine's sign-in is checked by asking the runtime, not by calling an endpoint.
+      if (runtimeEnvOf(provider).auth === "account") {
+        return publicProvider(repository.saveHealth(id, probeAccount(provider, options.accountProbe)));
+      }
       const run = (secret: string | null) =>
         probeProvider(provider, secret, options.fetcher);
       let result;

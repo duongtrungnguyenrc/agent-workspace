@@ -31,10 +31,17 @@ export type CredentialReference = {
 /** How a runtime that selects its endpoint by configuration, such as Codex, should talk to this provider. */
 export type ProviderWireApi = "chat" | "responses";
 
+/**
+ * Where the agent's credentials come from. `credential` injects a key from the vault. `account` uses the sign-in the
+ * runtime already has on this machine, which is how a Claude subscription is used without an API key.
+ */
+export type ProviderAuthMode = "credential" | "account";
+
 export type ProviderRuntimeEnv = {
   baseUrlVar: string;
   authVar: string;
   wireApi: ProviderWireApi;
+  auth: ProviderAuthMode;
   extra: Record<string, string>;
 };
 

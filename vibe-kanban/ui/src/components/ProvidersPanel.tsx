@@ -24,6 +24,7 @@ import type {
   GatewayRegistry,
   ProviderProtocol,
   ProviderRuntimeEnv,
+  ProviderAuthMode,
   ProviderWireApi,
 } from "../types/gateway";
 import { Badge } from "./Badge";
@@ -47,18 +48,21 @@ const ENV_DEFAULTS: Record<ProviderProtocol, ProviderRuntimeEnv> = {
     baseUrlVar: "ANTHROPIC_BASE_URL",
     authVar: "ANTHROPIC_AUTH_TOKEN",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   },
   "openai-compatible": {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   },
   custom: {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
     wireApi: "responses",
+    auth: "credential",
     extra: {},
   },
 };
@@ -90,6 +94,7 @@ const emptyProvider = {
   baseUrlVar: ENV_DEFAULTS["openai-compatible"].baseUrlVar,
   authVar: ENV_DEFAULTS["openai-compatible"].authVar,
   wireApi: ENV_DEFAULTS["openai-compatible"].wireApi as ProviderWireApi,
+  auth: "credential" as ProviderAuthMode,
   extra: "",
   enabled: true,
 };
@@ -168,6 +173,7 @@ export function ProvidersPanel({
         item.runtimeEnv?.baseUrlVar || ENV_DEFAULTS[item.protocol].baseUrlVar,
       authVar: item.runtimeEnv?.authVar || ENV_DEFAULTS[item.protocol].authVar,
       wireApi: item.runtimeEnv?.wireApi || ENV_DEFAULTS[item.protocol].wireApi,
+      auth: item.runtimeEnv?.auth || "credential",
       extra: formatExtra(item.runtimeEnv?.extra || {}),
       enabled: item.enabled,
     });
@@ -211,6 +217,7 @@ export function ProvidersPanel({
           baseUrlVar: provider.baseUrlVar.trim(),
           authVar: provider.authVar.trim(),
           wireApi: provider.wireApi,
+          auth: provider.auth,
           extra: parseExtra(provider.extra),
         },
         enabled: provider.enabled,
@@ -246,7 +253,9 @@ export function ProvidersPanel({
           `${item.name} is ${probed.health.status}`,
           {
             description:
-              probed.health.error || `${probed.health.latencyMs ?? 0} ms`,
+              probed.health.error ||
+              probed.health.account ||
+              `${probed.health.latencyMs ?? 0} ms`,
           },
         );
       } else {
@@ -302,8 +311,10 @@ export function ProvidersPanel({
                     {item.baseUrl}
                   </span>
                   <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
-                    {item.runtimeEnv?.baseUrlVar} · {item.runtimeEnv?.authVar} ·{" "}
-                    {item.runtimeEnv?.wireApi || "chat"} API
+                    {item.runtimeEnv?.auth === "account"
+                    ? "Claude account on this machine"
+                    : `${item.runtimeEnv?.baseUrlVar} · ${item.runtimeEnv?.authVar}`}{" "}
+                  · {item.runtimeEnv?.wireApi || "chat"} API
                     {item.credentialRef
                       ? ` · ${item.credentialRef.label}`
                       : " · no credential"}
@@ -378,7 +389,7 @@ export function ProvidersPanel({
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <div className="grid gap-1.5">
+          <div className="grid content-start gap-1.5">
             <Label className="text-xs text-muted-foreground">Name</Label>
             <Input
               value={provider.name}
@@ -396,7 +407,7 @@ export function ProvidersPanel({
               }
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid content-start gap-1.5">
             <Label className="text-xs text-muted-foreground">Id</Label>
             <Input
               value={provider.id}
@@ -413,7 +424,7 @@ export function ProvidersPanel({
               }
             />
           </div>
-          <div className="grid gap-1.5 sm:col-span-2">
+          <div className="grid content-start gap-1.5 sm:col-span-2">
             <Label className="text-xs text-muted-foreground">Base URL</Label>
             <Input
               value={provider.baseUrl}
@@ -425,7 +436,7 @@ export function ProvidersPanel({
               }
             />
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid content-start gap-1.5">
             <Label className="text-xs text-muted-foreground">Protocol</Label>
             <Select
               value={provider.protocol}
@@ -455,7 +466,7 @@ export function ProvidersPanel({
               </SelectContent>
             </Select>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid content-start gap-1.5">
             <Label className="text-xs text-muted-foreground">API surface</Label>
             <Select value={provider.wireApi} onValueChange={(value) => setProvider({ ...provider, wireApi: value as ProviderWireApi })}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
@@ -466,7 +477,35 @@ export function ProvidersPanel({
             </Select>
             <span className="text-[11px] text-muted-foreground">What the endpoint serves. Codex is launched against this surface directly.</span>
           </div>
-          <div className="grid gap-1.5">
+          <div className="grid content-start gap-1.5">
+            <Label className="text-xs text-muted-foreground">Authentication</Label>
+            <Select
+              value={provider.auth}
+              onValueChange={(value) =>
+                setProvider((current) => ({
+                  ...current,
+                  auth: value as ProviderAuthMode,
+                  // A Claude account only exists on the Anthropic protocol, and it needs no stored key.
+                  protocol: value === "account" ? "anthropic-compatible" : current.protocol,
+                  baseUrl: value === "account" && !current.baseUrl.trim() ? "https://api.anthropic.com" : current.baseUrl,
+                  credentialId: value === "account" ? "" : current.credentialId,
+                }))
+              }
+            >
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="credential">API key from the vault</SelectItem>
+                <SelectItem value="account">Claude account on this machine</SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="text-[11px] text-muted-foreground">
+              {provider.auth === "account"
+                ? "The agent uses the sign-in Claude Code already has. Run `claude auth login` once in a terminal, then press Check."
+                : "The key is stored encrypted and injected only while a run is starting."}
+            </span>
+          </div>
+          {provider.auth === "account" ? null : (
+          <div className="grid content-start gap-1.5">
             <Label className="text-xs text-muted-foreground">Credential</Label>
             {adding ? (
               <div className="grid gap-2 rounded-lg border bg-muted/20 p-2">
@@ -558,6 +597,7 @@ export function ProvidersPanel({
               </div>
             )}
           </div>
+          )}
         </div>
 
         <details className="rounded-lg border bg-muted/10 px-3 py-2">
@@ -567,11 +607,11 @@ export function ProvidersPanel({
             <code className="font-mono">{provider.authVar}</code>, which is what this protocol expects. A proxy that needs different names can be given them through the API.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5">
+            <div className="grid content-start gap-1.5">
               <Label className="text-xs text-muted-foreground">Timeout (ms)</Label>
               <Input type="number" min={1000} max={300000} value={provider.timeoutMs} onChange={(event) => setProvider({ ...provider, timeoutMs: Number(event.target.value) })} />
             </div>
-            <div className="grid gap-1.5 sm:col-span-2">
+            <div className="grid content-start gap-1.5 sm:col-span-2">
               <Label className="text-xs text-muted-foreground">Extra variables</Label>
               <Input value={provider.extra} placeholder="ROUTER_PROFILE=team" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, extra: event.target.value })} />
               <span className="text-[11px] text-muted-foreground">One NAME=value per line. Anything that looks like a key is refused, because secrets belong in the vault.</span>

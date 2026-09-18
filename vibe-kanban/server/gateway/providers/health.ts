@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { redactSensitiveValue } from "../security.ts";
 
 function probeUrl(provider: any) {
@@ -65,6 +66,25 @@ export async function listUpstreamModels(
     if (models.length >= 500) break;
   }
   return models.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * A provider that uses the sign-in this machine already has cannot be probed with a key, because there is none. What
+ * decides whether it works is whether the agent runtime is signed in, so that is what is asked.
+ */
+export function probeAccount(provider: any, runner = spawnSync) {
+  const started = Date.now();
+  const result = runner("claude", ["auth", "status"], { encoding: "utf8", timeout: 8_000 });
+  const latencyMs = Date.now() - started;
+  const checkedAt = new Date().toISOString();
+  if (result.error || result.status !== 0) {
+    return { status: "unavailable", checkedAt, latencyMs, error: "Claude Code is not installed or could not report its sign-in" };
+  }
+  let parsed: any = null;
+  try { parsed = JSON.parse(String(result.stdout || "")); } catch { parsed = null; }
+  if (!parsed) return { status: "degraded", checkedAt, latencyMs, error: "Claude Code did not report a sign-in status" };
+  if (!parsed.loggedIn) return { status: "unavailable", checkedAt, latencyMs, error: "nobody is signed in: run `claude auth login` in a terminal" };
+  return { status: "healthy", checkedAt, latencyMs, error: "", account: String(parsed.email || parsed.authMethod || "signed in") };
 }
 
 export async function probeProvider(

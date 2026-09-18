@@ -288,7 +288,7 @@ export function SkillsPage({
           interrupt work in flight: a running task is warned on its next CLI
           command and told to run{" "}
           <code className="font-mono text-xs">
-            pnpm -s vk reload &lt;task-id&gt;
+            pnpm vk reload &lt;task-id&gt;
           </code>
           . Editing the same files in your editor or pulling them from git
           changes nothing for a task that is already running.

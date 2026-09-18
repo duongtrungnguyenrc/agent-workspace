@@ -568,7 +568,7 @@ POST /api/skills/:name/link            { claude?: bool, codex?: bool } create or
 POST /api/skills/:name/delete          { force? }                     remove the directory and its links; core skills need force
 ```
 
-Each skill carries a `role` (`core` for the skills `AGENTS.md` routes to, `plugin` otherwise), `links` per agent, `warnings` when the frontmatter is missing or its `name` differs from the directory, and a content `hash` over every file. File paths are validated against traversal and limited to text extensions. `pnpm -s vk skills [--json]` prints the same list.
+Each skill carries a `role` (`core` for the skills `AGENTS.md` routes to, `plugin` otherwise), `links` per agent, `warnings` when the frontmatter is missing or its `name` differs from the directory, and a content `hash` over every file. File paths are validated against traversal and limited to text extensions. `pnpm vk skills [--json]` prints the same list.
 
 ### Workflows
 
@@ -639,7 +639,7 @@ POST /api/workflows/:name/delete     remove the file (refused for the last workf
 
 A task is stamped with the default workflow when it is created, so `get <ticket-id>` can answer with the workflow it follows, the stage it currently sits at, and that stage's instructions. That is how the flow reaches an agent that would otherwise plan straight from the ticket: the guidance arrives in the call every flow already makes first. The stage is claimed only where ticket state makes it unambiguous, namely an unapproved plan and an unconfirmed local review; a ticket that names no workflow says so instead of guessing. Writing an execution plan on a task also lints it against the plan stage, warning on stderr when there is no top-level checklist item or no specification.
 
-`pnpm -s vk workflows` lists them; `pnpm -s vk workflow [name]` prints the document an agent follows, `--skill <name>` resolves the workflow through that skill, `--json` returns the structure, and `--set <json|@file>` writes one. A pre-existing `.agents/workflow.json` from the JSON-based version is migrated to `.agents/workflows/implementation.md` on first use.
+`pnpm vk workflows` lists them; `pnpm vk workflow [name]` prints the document an agent follows, `--skill <name>` resolves the workflow through that skill, `--json` returns the structure, and `--set <json|@file>` writes one. A pre-existing `.agents/workflow.json` from the JSON-based version is migrated to `.agents/workflows/implementation.md` on first use.
 
 Gates are enforced per workflow, not globally: `start` checks plan approval only when a reachable stage of the ticket's workflow carries `gate: approval`, and `add-commit`/`pr` check the local review only when one carries `gate: local_review`. `ask_user` is an instruction, not an enforced gate. `start --workflow <name>` picks the workflow for a task; otherwise the ticket's own workflow, then the workspace default, applies.
 
@@ -672,8 +672,8 @@ Agents do not watch files, and most file changes must not disturb work in flight
 
 - Every workflow or skill mutation that arrives through the API inserts a `workspace_revisions` row (`kind`, `name`, `change`, `actor`, `summary`). Edits from git, an editor, or the agent itself write the same files without inserting a row, so they never interrupt a running task.
 - `start` stamps the task with `workflow_name`, `workflow_version`, and the latest revision id.
-- Every ticket-scoped mutation compares that stamp with the revision table and prints a stderr warning while the task is behind: `the user changed the workspace since VK-12 started: workflow implementation (updated); skill github-source (updated). Run pnpm -s vk reload 12 ...`. Stdout stays clean for `--json`.
-- `pnpm -s vk reload <task-id>` lists what changed with each file path, prints the current workflow document, re-stamps the task, and records `ticket.workspace_reloaded`. `POST /api/tickets/:id/reload` does the same from the UI.
+- Every ticket-scoped mutation compares that stamp with the revision table and prints a stderr warning while the task is behind: `the user changed the workspace since VK-12 started: workflow implementation (updated); skill github-source (updated). Run pnpm vk reload 12 ...`. Stdout stays clean for `--json`.
+- `pnpm vk reload <task-id>` lists what changed with each file path, prints the current workflow document, re-stamps the task, and records `ticket.workspace_reloaded`. `POST /api/tickets/:id/reload` does the same from the UI.
 - Linking a skill to an agent folder is deliberately not a revision: it changes who can see the skill, not what it says.
 - The server watches `.agents/` (`fs.watch`, recursive, 300 ms debounce) and emits `workspace:changed { kind, source }` so the Skills and Workflow pages refresh and show a toast for changes made outside the UI. API writes suppress the watcher for 1.5 s so a change is announced once.
 - `GET /api/workflows` lists `drift`: in-progress, on-hold, or in-review tasks that have not seen the user's revisions.

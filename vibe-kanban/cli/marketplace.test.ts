@@ -74,6 +74,7 @@ run(["commit", "-qm", "initial"], upstream);
 
 const {
   addMarketplace,
+  parseMarketplaceUrl,
   browseMarketplace,
   installMarketplaceSkill,
   listMarketplaces,
@@ -94,6 +95,55 @@ test("a marketplace URL must be a git remote or a local path", () => {
     /https, ssh, or a local path/,
   );
   assert.throws(() => addMarketplace(db, { url: "" }), /needs --url/);
+});
+
+test("a folder link copied out of a forge is split into repository, branch, and folder", () => {
+  assert.deepEqual(
+    parseMarketplaceUrl(
+      "https://github.com/anthropics/skills/tree/main/skills/frontend-design/",
+    ),
+    {
+      url: "https://github.com/anthropics/skills.git",
+      ref: "main",
+      path: "skills/frontend-design",
+    },
+  );
+  // A file link points at the same checkout; so does a GitLab subgroup, and Bitbucket's /src/.
+  assert.deepEqual(
+    parseMarketplaceUrl(
+      "https://github.com/acme/skills/blob/v2.1/pack/reviewer/SKILL.md?plain=1#L3",
+    ),
+    {
+      url: "https://github.com/acme/skills.git",
+      ref: "v2.1",
+      path: "pack/reviewer/SKILL.md",
+    },
+  );
+  assert.deepEqual(
+    parseMarketplaceUrl("https://gitlab.com/group/team/skills/-/tree/main/a/b"),
+    {
+      url: "https://gitlab.com/group/team/skills.git",
+      ref: "main",
+      path: "a/b",
+    },
+  );
+  assert.deepEqual(
+    parseMarketplaceUrl("https://bitbucket.org/acme/skills/src/main/pack"),
+    { url: "https://bitbucket.org/acme/skills.git", ref: "main", path: "pack" },
+  );
+  // Anything that is already cloneable is left exactly as it is.
+  for (const plain of [
+    "https://github.com/acme/skills.git",
+    "https://github.com/acme/skills",
+    "git@github.com:acme/skills.git",
+    "/srv/git/skills",
+  ]) {
+    assert.deepEqual(parseMarketplaceUrl(plain), {
+      url: plain,
+      ref: null,
+      path: null,
+    });
+  }
 });
 
 test("adding a source records it once", () => {
@@ -121,6 +171,70 @@ test("browsing clones the repository and lists only directories holding a SKILL.
   assert.equal(reviewer.files, 2);
   assert.equal(reviewer.installed, false);
   assert.match(listing.commit, /^[0-9a-f]{40}$/);
+});
+
+test("a source can name the folder the skills live in", () => {
+  // A repository of hundreds of skills is usually added one shelf, or one skill, at a time.
+  const shelf = addMarketplace(db, {
+    url: upstream,
+    path: "skills",
+    name: "The shelf",
+  });
+  assert.equal(shelf.path, "skills");
+  const [listed] = browseMarketplace(db, { id: shelf.id });
+  assert.deepEqual(listed.entries.map((entry: any) => entry.entry).sort(), [
+    "skills/code-reviewer",
+    "skills/release-notes",
+  ]);
+
+  // A folder that is itself a skill is that one skill, which is what a copied folder link usually points at.
+  const one = addMarketplace(db, {
+    url: upstream,
+    path: "skills/release-notes/",
+    name: "Just the notes",
+  });
+  assert.equal(one.path, "skills/release-notes");
+  const [single] = browseMarketplace(db, { id: one.id });
+  assert.deepEqual(
+    single.entries.map((entry: any) => [entry.entry, entry.name]),
+    [["skills/release-notes", "release-notes"]],
+  );
+  // Entry paths stay relative to the repository root, so an install from a scoped source updates like any other.
+  assert.equal(
+    installMarketplaceSkill(db, { id: one.id, entry: "skills/release-notes" })
+      .installed,
+    "release-notes",
+  );
+
+  // The same repository can be added twice as long as the folders differ, and a missing folder says so.
+  assert.throws(
+    () => addMarketplace(db, { url: upstream, path: "skills" }),
+    /already added/,
+  );
+  const missing = addMarketplace(db, { url: upstream, path: "nowhere" });
+  assert.throws(
+    () => browseMarketplace(db, { id: missing.id }),
+    /no folder nowhere in this repository/,
+  );
+  assert.throws(
+    () => addMarketplace(db, { url: upstream, path: "../../etc" }),
+    /not inside the repository/,
+  );
+
+  for (const id of [shelf.id, one.id, missing.id])
+    removeMarketplace(db, { id });
+  rmSync(
+    join(
+      process.env.VIBE_KANBAN_WORKSPACE!,
+      ".agents",
+      "skills",
+      "release-notes",
+    ),
+    {
+      recursive: true,
+      force: true,
+    },
+  );
 });
 
 test("installing copies the tree and remembers where it came from", () => {

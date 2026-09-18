@@ -112,6 +112,11 @@ function SourceCard({
             {source.url}
             {source.ref ? ` @ ${source.ref}` : ""}
           </span>
+          {source.path ? (
+            <span className="block truncate font-mono text-[11px] text-muted-foreground">
+              in {source.path}/
+            </span>
+          ) : null}
           {listing ? (
             <span className="block font-mono text-[11px] text-muted-foreground">
               at {listing.commit.slice(0, 8)} · {listing.entries.length} skill
@@ -298,6 +303,7 @@ export function SkillMarketplace({
                   url: data.url.trim(),
                   name: data.name.trim() || undefined,
                   ref: data.ref.trim() || undefined,
+                  path: data.path.trim() || undefined,
                 });
                 form.reset();
                 onError(null);
@@ -321,10 +327,11 @@ export function SkillMarketplace({
                 className="font-mono text-xs"
               />
               <span className="text-xs text-muted-foreground">
-                An https or ssh git URL, or an absolute path to a local
-                repository. Cloning runs without a credential prompt, so a
-                private repository needs its credentials already configured for
-                git.
+                A git URL, an absolute path to a local repository, or the link
+                you copied from a folder on GitHub, GitLab, or Bitbucket — the
+                branch and folder in it fill the fields below. Cloning runs
+                without a credential prompt, so a private repository needs its
+                credentials already configured for git.
               </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
@@ -340,6 +347,21 @@ export function SkillMarketplace({
                 </Label>
                 <Input name="ref" placeholder="main" className="font-mono" />
               </div>
+            </div>
+            <div className="grid gap-1.5">
+              <Label className="text-xs text-muted-foreground">
+                Folder (optional)
+              </Label>
+              <Input
+                name="path"
+                placeholder="skills/frontend-design"
+                className="font-mono text-xs"
+              />
+              <span className="text-xs text-muted-foreground">
+                Where the skills sit inside the repository. Leave it empty to
+                search the whole thing; name a folder to add one shelf, or one
+                skill, out of a repository that holds hundreds.
+              </span>
             </div>
             <div className="flex justify-end">
               <Button type="submit" size="sm" disabled={adding}>

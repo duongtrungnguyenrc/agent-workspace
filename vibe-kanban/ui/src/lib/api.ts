@@ -459,8 +459,12 @@ export const api = {
 
   skills: () => request<SkillCollection>("/api/skills"),
   marketplace: () => request<MarketplaceCollection>("/api/marketplace"),
-  addMarketplace: (body: { url: string; name?: string; ref?: string }) =>
-    post<MarketplaceSource>("/api/marketplace/sources", body),
+  addMarketplace: (body: {
+    url: string;
+    name?: string;
+    ref?: string;
+    path?: string;
+  }) => post<MarketplaceSource>("/api/marketplace/sources", body),
   removeMarketplace: (id: string) =>
     request<{ removed: true; id: string }>(
       `/api/marketplace/sources/${encodeURIComponent(id)}`,

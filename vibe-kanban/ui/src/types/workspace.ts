@@ -59,6 +59,8 @@ export interface MarketplaceSource {
   url: string;
   name: string;
   ref: string | null;
+  /** The folder inside the repository the skills live in, when the source names one. */
+  path: string | null;
   addedAt: string;
   /** Whether the repository has already been cloned into the local cache. */
   cached: boolean;

@@ -44,7 +44,7 @@ Commands:
   activity [--json] [--limit <n>] [--before <event-id>]
   skills [--json]
   marketplace list [--json]
-  marketplace add --url <git repository> [--name <label>] [--ref <branch>]
+  marketplace add --url <repository or folder link> [--name <label>] [--ref <branch>] [--path <folder>]
   marketplace remove --id <source-id>
   marketplace browse [--id <source-id>] [--json]
   marketplace install --entry <path> [--id <source-id>] [--as <skill-name>] [--force]

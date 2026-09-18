@@ -13,7 +13,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import {
+  dirname,
+  extname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
@@ -2872,17 +2880,63 @@ function writeMarketplaces(db, sources) {
   return sources;
 }
 
-function marketplaceId(url) {
-  return `src-${shortHash(url)}`;
+function marketplaceId(url, path) {
+  return `src-${shortHash(path ? `${url}#${path}` : url)}`;
 }
 
-function assertGitUrl(url) {
-  const value = String(url || "").trim();
-  if (!value) fail("a marketplace needs --url <git repository>");
-  if (!/^(https:\/\/|git@|ssh:\/\/|file:\/\/|\/)/.test(value)) {
+/** Where a forge puts the branch and the folder in a link you can copy out of its file browser. */
+const BROWSE_MARKERS = [
+  /\/-\/(?:tree|blob)\//, // GitLab, including subgroups
+  /\/(?:tree|blob)\//, // GitHub, Gitea, Codeberg
+  /\/src\//, // Bitbucket
+];
+
+/**
+ * Accepts what a person actually has in hand. A skill usually lives in a subfolder of a large repository, and the
+ * link you copy from GitHub points at that folder on a branch — it is not something git can clone. So a browse link
+ * is split back into the repository to clone, the branch, and the folder inside it.
+ */
+function parseMarketplaceUrl(raw) {
+  const value = String(raw || "").trim();
+  if (!value) fail("a marketplace needs --url <git repository or folder link>");
+  const clean = value.replace(/[?#].*$/, "").replace(/\/+$/, "");
+  if (!/^(https:\/\/|git@|ssh:\/\/|file:\/\/|\/)/.test(clean)) {
     fail("a marketplace URL must be https, ssh, or a local path");
   }
-  return value;
+  for (const marker of BROWSE_MARKERS) {
+    const found = clean.match(marker);
+    if (!found || !clean.startsWith("https://")) continue;
+    const repo = clean.slice(0, found.index);
+    const rest = clean.slice(found.index + found[0].length).split("/");
+    // A branch name may itself contain slashes, and a link cannot say where the branch ends and the folder begins.
+    // The first segment is the usual answer; --ref and the branch field are there for when it is not.
+    const ref = rest.shift() || null;
+    const path = rest.join("/");
+    // Only a real repository URL: host plus at least an owner and a name, so a plain path that happens to contain
+    // a segment named "src" is left alone.
+    const owned = repo.replace(/^https:\/\/[^/]+\/?/, "").split("/");
+    if (!ref || owned.length < 2 || owned.some((segment) => !segment)) break;
+    return { url: `${repo}.git`, ref, path: path || null };
+  }
+  return { url: clean, ref: null, path: null };
+}
+
+/** A folder inside a checkout, which must stay inside it. */
+function marketplacePath(value) {
+  const path = toPosix(String(value || "").trim()).replace(/^\/+|\/+$/g, "");
+  if (!path) return null;
+  if (path.split("/").some((segment) => segment === ".." || segment === "."))
+    fail("that folder path is not inside the repository");
+  return path;
+}
+
+/** Resolves a path inside a checkout, refusing anything that leaves it. */
+function insideCheckout(dir, path) {
+  const target = resolve(dir, path || ".");
+  const step = relative(resolve(dir), target);
+  if (step.startsWith("..") || isAbsolute(step))
+    fail("that entry path is not inside the marketplace");
+  return target;
 }
 
 function git(args, cwd) {
@@ -2929,8 +2983,32 @@ function gitValueIn(cwd, args) {
   return result.status === 0 ? String(result.stdout || "").trim() : null;
 }
 
-/** Every directory in the checkout that is a skill, wherever it sits. */
-function marketplaceEntries(dir) {
+/**
+ * Every directory that is a skill, wherever it sits. A source that names a folder is searched from there, so a
+ * repository of hundreds of skills can be added one folder at a time; entry paths stay relative to the repository
+ * root either way, because that is what an install records and later updates from.
+ */
+function marketplaceEntries(dir, base) {
+  const root = insideCheckout(dir, base);
+  if (!existsSync(root))
+    fail(
+      `no folder ${base} in this repository${base ? " on that branch" : ""}`,
+    );
+  // The folder may be the skill itself rather than a shelf of them, which is what a copied folder link usually is.
+  if (existsSync(join(root, "SKILL.md"))) {
+    const { data } = parseFrontmatter(
+      readFileSync(join(root, "SKILL.md"), "utf8"),
+    );
+    return [
+      {
+        entry: toPosix(relative(dir, root)),
+        name: validSkillName(data.name) || root.split(sep).pop(),
+        description: String(data.description || "").trim(),
+        workflow: data.workflow ? String(data.workflow) : null,
+        files: walkFiles(root).length,
+      },
+    ];
+  }
   const entries = [];
   const walk = (current, depth) => {
     if (depth > 4 || entries.length >= 200) return;
@@ -2963,7 +3041,7 @@ function marketplaceEntries(dir) {
       walk(child, depth + 1);
     }
   };
-  walk(dir, 0);
+  walk(root, 0);
   return entries.sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -3021,23 +3099,28 @@ function listMarketplaces(db) {
 }
 
 function addMarketplace(db, args) {
-  const url = assertGitUrl(args.url);
+  const parsed = parseMarketplaceUrl(args.url);
+  // An explicit --ref or --path always wins over whatever the link happened to say.
+  const path = marketplacePath(args.path ?? parsed.path);
+  const ref = String(args.ref || parsed.ref || "").trim() || null;
   const sources = readMarketplaces(db);
-  const id = marketplaceId(url);
+  const id = marketplaceId(parsed.url, path);
   if (sources.some((source) => source.id === id))
-    fail(`marketplace already added: ${url}`);
+    fail(`marketplace already added: ${parsed.url}${path ? ` (${path})` : ""}`);
   const source = {
     id,
-    url,
+    url: parsed.url,
     name: String(
       args.name ||
-        url
+        (path ? path.split("/").pop() : "") ||
+        parsed.url
           .replace(/\.git$/, "")
           .split("/")
           .pop() ||
         "marketplace",
     ).trim(),
-    ref: args.ref ? String(args.ref).trim() : null,
+    ref,
+    path,
     addedAt: now(),
   };
   writeMarketplaces(db, [...sources, source]);
@@ -3074,7 +3157,7 @@ function browseMarketplace(db, args = {}) {
     return {
       ...source,
       commit,
-      entries: marketplaceEntries(dir).map((entry) => ({
+      entries: marketplaceEntries(dir, source.path).map((entry) => ({
         ...entry,
         installed: installed.has(entry.name),
         from: marketplaceProvenance(entry.name)?.source === source.id,
@@ -3096,12 +3179,11 @@ function installMarketplaceSkill(db, args) {
         ? `marketplace not found: ${args.id}`
         : "name the marketplace with --id when more than one is added",
     );
-  const entry = String(args.entry || args._?.[1] || "").trim();
+  const entry = toPosix(String(args.entry || args._?.[1] || "").trim());
   if (!entry) fail("install requires --entry <path in the marketplace>");
-  if (entry.includes("..") || entry.startsWith("/"))
-    fail("that entry path is not inside the marketplace");
+  if (isAbsolute(entry)) fail("that entry path is not inside the marketplace");
   const { dir, commit } = syncMarketplace(source);
-  const from = join(dir, entry);
+  const from = insideCheckout(dir, entry);
   if (!existsSync(join(from, "SKILL.md")))
     fail(`no skill at ${entry} in ${source.name}`);
   const { data } = parseFrontmatter(
@@ -4664,6 +4746,7 @@ export {
   installMarketplaceSkill,
   listMarketplaces,
   marketplaceProvenance,
+  parseMarketplaceUrl,
   removeMarketplace,
   updateMarketplaceSkill,
   commentTicket,

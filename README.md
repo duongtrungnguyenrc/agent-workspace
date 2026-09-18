@@ -122,9 +122,10 @@ Configure these settings in the private source repository:
   **Allow write access** enabled. The legacy secret name `PUBLIC_REPO_TOKEN` is
   still accepted when it contains an SSH private key.
 
-The destination repository should already exist and have a default branch. Its
-contents are managed by the workflow, so files not present in the generated
-release are removed on the next publish.
+The destination repository may be empty; the first publish creates its `main`
+branch. If it already has branches, it must have `main`. Its contents are managed
+by the workflow, so files not present in the generated release are removed on the
+next publish.
 
 The preflight stops before changing workspace files when upstream conflicts with
 committed customizations. Local-only files, skills, workflows, and other user

@@ -46,7 +46,7 @@ jobs:
             exit 1
           fi
 
-      - name: Validate public repository deploy key
+      - name: Configure public repository deploy key
         env:
           PUBLIC_REPO_DEPLOY_KEY: ${{ secrets.PUBLIC_REPO_DEPLOY_KEY || secrets.PUBLIC_REPO_TOKEN }}
         run: |
@@ -58,14 +58,36 @@ jobs:
             echo "PUBLIC_REPO_DEPLOY_KEY must contain the complete SSH private key."
             exit 1
           fi
+          key_path="$RUNNER_TEMP/public-release-deploy-key"
+          known_hosts_path="$RUNNER_TEMP/public-release-known-hosts"
+          umask 077
+          printf '%s\n' "$PUBLIC_REPO_DEPLOY_KEY" > "$key_path"
+          ssh-keygen -y -f "$key_path" > /dev/null
+          ssh-keyscan -H github.com > "$known_hosts_path"
+          echo "GIT_SSH_COMMAND=ssh -i $key_path -o IdentitiesOnly=yes -o UserKnownHostsFile=$known_hosts_path -o StrictHostKeyChecking=yes" >> "$GITHUB_ENV"
 
-      - name: Check out public distribution repository
-        uses: actions/checkout@v5
-        with:
-          repository: ${{ vars.PUBLIC_REPO }}
-          ssh-key: ${{ secrets.PUBLIC_REPO_DEPLOY_KEY || secrets.PUBLIC_REPO_TOKEN }}
-          persist-credentials: true
-          path: public-release
+      - name: Prepare public distribution repository
+        env:
+          PUBLIC_REPO: ${{ vars.PUBLIC_REPO }}
+        run: |
+          if test -z "$PUBLIC_REPO"; then
+            echo "Missing PUBLIC_REPO repository variable."
+            exit 1
+          fi
+          repository_url="git@github.com:${PUBLIC_REPO}.git"
+          if ! remote_heads="$(git ls-remote --heads "$repository_url")"; then
+            echo "Cannot access $PUBLIC_REPO with the configured deploy key."
+            exit 1
+          fi
+          if printf '%s\n' "$remote_heads" | grep -q 'refs/heads/main$'; then
+            git clone --branch main --single-branch "$repository_url" public-release
+          elif test -n "$remote_heads"; then
+            echo "$PUBLIC_REPO has branches but no main branch."
+            exit 1
+          else
+            git init --initial-branch=main public-release
+            git -C public-release remote add origin "$repository_url"
+          fi
 
       - name: Replace public repository contents
         run: |
@@ -82,4 +104,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add --all
           git commit -m "chore(release): publish compiled distribution"
-          git push
+          git push --set-upstream origin main

@@ -5,9 +5,15 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "check": "tsc --noEmit"
+    "build:release": "pnpm run build && node scripts/package-release.mjs",
+    "check": "tsc --noEmit",
+    "test:gateway": "node --no-warnings=ExperimentalWarning --experimental-strip-types --test server/gateway/*.test.ts server/gateway/dispatch/*.test.ts server/gateway/operations/*.test.ts server/gateway/providers/*.test.ts server/gateway/persistence/*.test.ts server/gateway/proxy/*.test.ts server/gateway/routing/*.test.ts server/gateway/runtimes/*.test.ts server/security/*.test.ts server/assist/*.test.ts ui/src/components/*.test.ts ui/src/lib/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.274",
+    "@anthropic-ai/sdk": "^0.93.0",
+    "@modelcontextprotocol/sdk": "^1.30.0",
+    "@tanstack/react-virtual": "^3.14.13",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "express": "^5.2.1",
@@ -20,7 +26,8 @@
     "remark-gfm": "^4.0.1",
     "socket.io": "^4.8.0",
     "sonner": "^2.0.8",
-    "tailwind-merge": "^3.6.0"
+    "tailwind-merge": "^3.6.0",
+    "zod": "^4.6.5"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -17,14 +17,14 @@ Before any project analysis or implementation, read `PROJECTS.md` when it exists
 
 Each skill in `.agents/skills/` is a few lines naming the workflow it runs. Use the skill to recognize the request, then read that workflow and follow it stage by stage: start at its `start` stage, follow each stage's `next`, and at a branch pick the condition that matches. A stage's gate decides where you stop.
 
-| The user asks for | Skill | Workflow |
-| --- | --- | --- |
-| Implementing a `group`, `feature`, `task`, or an external source ticket | `task-implementer` | `task-planning`, which hands the approved task to `task-implementation` |
-| Product documentation from notes, requirements, scenarios, or acceptance criteria they provide | `documenter` | `documentation` |
-| Inferring stories from the existing codebase, explicitly asked for ("scan", "bootstrap", "infer") | `doc-collector` | `codebase-bootstrap` |
-| Capturing or refreshing the project's visual design system in `DESIGN.md` | `design-collector` | `design-extraction` |
-| An answer only a BA, designer, tech lead, or ops owner can give, while another workflow is blocked | `clarifier` | `clarification` |
-| Reading a GitHub issue onto a ticket, or posting blocking questions back to it | `github-source` | `github-issue-source` |
+| The user asks for                                                                                  | Skill              | Workflow                                                                |
+| -------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------- |
+| Implementing a `group`, `feature`, `task`, or an external source ticket                            | `task-implementer` | `task-planning`, which hands the approved task to `task-implementation` |
+| Product documentation from notes, requirements, scenarios, or acceptance criteria they provide     | `documenter`       | `documentation`                                                         |
+| Inferring stories from the existing codebase, explicitly asked for ("scan", "bootstrap", "infer")  | `doc-collector`    | `codebase-bootstrap`                                                    |
+| Capturing or refreshing the project's visual design system in `DESIGN.md`                          | `design-collector` | `design-extraction`                                                     |
+| An answer only a BA, designer, tech lead, or ops owner can give, while another workflow is blocked | `clarifier`        | `clarification`                                                         |
+| Reading a GitHub issue onto a ticket, or posting blocking questions back to it                     | `github-source`    | `github-issue-source`                                                   |
 
 Direct Vibe Kanban operation (CLI, API, UI) needs no workflow: use the `vibe-kanban` skill, which is the contract itself. Changing the tool itself (schema, CLI, server, UI) starts with `vibe-kanban/docs/implementation-guide.md`; the tool is workspace infrastructure, so changes there are not gated by a task ticket unless the user asks for one.
 

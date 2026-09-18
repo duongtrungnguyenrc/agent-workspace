@@ -18,14 +18,14 @@ This file does not define the order of the work. The stages, the gates, and wher
 
 Husky/conventional-compatible prefixes, taken from the Vibe Kanban task `kind`:
 
-| kind | prefix |
-| --- | --- |
-| `feature` | `feat/` |
-| `bugfix` | `fix/` |
+| kind       | prefix      |
+| ---------- | ----------- |
+| `feature`  | `feat/`     |
+| `bugfix`   | `fix/`      |
 | `refactor` | `refactor/` |
-| `chore` | `chore/` |
-| `docs` | `docs/` |
-| `test` | `test/` |
+| `chore`    | `chore/`    |
+| `docs`     | `docs/`     |
+| `test`     | `test/`     |
 
 Set the kind on the ticket first when it is missing (`update <id> --kind <kind>`).
 

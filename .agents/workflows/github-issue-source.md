@@ -23,12 +23,14 @@ git remote -v
 ## Is GitHub reachable?
 
 > key: `ready` · type: `branch`
+>
 > - **Yes: authenticated with a GitHub remote** → `request`
 > - **No** → `report_failed`
 
 ## What is being asked?
 
 > key: `request` · type: `branch`
+>
 > - **Read an issue into a work ticket** → `read_issue`
 > - **Post blocking questions to the issue** → `confirm_post`
 > - **Check whether the questions were answered** → `read_answers`

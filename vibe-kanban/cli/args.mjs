@@ -1,6 +1,15 @@
 import { fail } from "./errors.mjs";
 
-const BOOLEAN_OPTIONS = new Set(["json", "help", "quiet", "cascade", "dry_run", "clear", "reset", "force"]);
+const BOOLEAN_OPTIONS = new Set([
+  "json",
+  "help",
+  "quiet",
+  "cascade",
+  "dry_run",
+  "clear",
+  "reset",
+  "force",
+]);
 
 const HELP = `
 vibe-kanban <command> [options]
@@ -97,7 +106,8 @@ function parseArgs(argv) {
       continue;
     }
     const value = argv[i + 1];
-    if (value === undefined || value.startsWith("--")) fail(`missing value for ${token}`);
+    if (value === undefined || value.startsWith("--"))
+      fail(`missing value for ${token}`);
     args[key] = value;
     i += 1;
   }

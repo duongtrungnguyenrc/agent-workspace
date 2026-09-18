@@ -35,6 +35,7 @@ Do not ask what you can find out yourself, do not bundle unrelated decisions, an
 ## Can you answer it yourself?
 
 > key: `answerable` · type: `branch`
+>
 > - **Yes: the evidence is available to you** → `end`
 > - **No: it needs a human decision** → `classify`
 
@@ -44,12 +45,12 @@ Do not ask what you can find out yourself, do not bundle unrelated decisions, an
 
 One situation often produces two questions for two audiences; never send the technical one to the BA.
 
-| Category | Audience | Writing rule |
-| --- | --- | --- |
-| `requirement` | BA / Product Owner | Product language only. Describe the observable situation and the outcomes to choose between. No file paths, identifiers, method calls, stack traces, SQL, endpoints, or implementation terms. |
-| `design` | Designer / UX | Same rule; name screens and states, never components or props. |
-| `technical` | Tech Lead / Developers | Cite the evidence: path, symbol, log line, endpoint, data shape, and the options with their cost. |
-| `operations` | DevOps / Admin / PM | Name systems and owners; never paste secret values. |
+| Category      | Audience               | Writing rule                                                                                                                                                                                  |
+| ------------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `requirement` | BA / Product Owner     | Product language only. Describe the observable situation and the outcomes to choose between. No file paths, identifiers, method calls, stack traces, SQL, endpoints, or implementation terms. |
+| `design`      | Designer / UX          | Same rule; name screens and states, never components or props.                                                                                                                                |
+| `technical`   | Tech Lead / Developers | Cite the evidence: path, symbol, log line, endpoint, data shape, and the options with their cost.                                                                                             |
+| `operations`  | DevOps / Admin / PM    | Name systems and owners; never paste secret values.                                                                                                                                           |
 
 Write each item as a single question ending with `?`, with the options inline when they exist.
 
@@ -78,6 +79,7 @@ Ask the developer in the current chat, one question per category, before sending
 ## Was it delivered?
 
 > key: `sent` · type: `branch`
+>
 > - **Sent through a channel skill** → `await`
 > - **Answered in chat, or no channel fits** → `store`
 

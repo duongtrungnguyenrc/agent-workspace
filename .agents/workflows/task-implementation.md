@@ -72,6 +72,7 @@ Omit `--percent` on step updates; the tool derives progress from completed steps
 ## Blocked on a decision only a human can make?
 
 > key: `blocked` · type: `branch`
+>
 > - **Yes: the answer changes behavior, data, UX, or risk** → `clarify`
 > - **No** → `verify`
 
@@ -104,6 +105,7 @@ The description lists the changed files, the verification commands and results, 
 ## What did the local review say?
 
 > key: `reviewed` · type: `branch`
+>
 > - **Confirmed** → `commit`
 > - **Changes requested** → `implement`
 

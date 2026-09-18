@@ -5,8 +5,21 @@ import { formatKind, formatType, ticketCode } from "../lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 
 interface TicketComposerProps {
@@ -20,13 +33,32 @@ interface TicketComposerProps {
 
 const NONE = "__none__";
 
-export function eligibleParents(type: TicketType, tickets: TicketListItem[], excludeId?: number) {
-  if (type === "feature") return tickets.filter((ticket) => ticket.type === "group" && ticket.id !== excludeId);
-  if (type === "task") return tickets.filter((ticket) => ["group", "feature"].includes(ticket.type) && ticket.id !== excludeId);
+export function eligibleParents(
+  type: TicketType,
+  tickets: TicketListItem[],
+  excludeId?: number,
+) {
+  if (type === "feature")
+    return tickets.filter(
+      (ticket) => ticket.type === "group" && ticket.id !== excludeId,
+    );
+  if (type === "task")
+    return tickets.filter(
+      (ticket) =>
+        ["group", "feature"].includes(ticket.type) && ticket.id !== excludeId,
+    );
   return [];
 }
 
-export function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
+export function Field({
+  label,
+  children,
+  className,
+}: {
+  label: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <div className={`grid min-w-0 gap-1.5 ${className || ""}`}>
       <Label className="text-xs text-muted-foreground">{label}</Label>
@@ -35,7 +67,14 @@ export function Field({ label, children, className }: { label: string; children:
   );
 }
 
-export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCreate }: TicketComposerProps) {
+export function TicketComposer({
+  open,
+  onOpenChange,
+  types,
+  kinds,
+  tickets,
+  onCreate,
+}: TicketComposerProps) {
   const [type, setType] = useState<TicketType>("group");
   const [parentId, setParentId] = useState(NONE);
   const [kind, setKind] = useState(NONE);
@@ -44,11 +83,15 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
+      <SheetContent
+        side="right"
+        className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
+      >
         <SheetHeader>
           <SheetTitle>New ticket</SheetTitle>
           <SheetDescription>
-            Capture a group, feature, or task with its source context. Task execution plans use top-level checklist items.
+            Capture a group, feature, or task with its source context. Task
+            execution plans use top-level checklist items.
           </SheetDescription>
         </SheetHeader>
         <form
@@ -75,7 +118,12 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
           }}
         >
           <Field label="Title">
-            <Input name="title" required autoFocus placeholder="Verb + noun, e.g. Approve Order" />
+            <Input
+              name="title"
+              required
+              autoFocus
+              placeholder="Verb + noun, e.g. Approve Order"
+            />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Type">
@@ -104,7 +152,9 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>{type === "task" ? "Auto-detect" : "None"}</SelectItem>
+                  <SelectItem value={NONE}>
+                    {type === "task" ? "Auto-detect" : "None"}
+                  </SelectItem>
                   {kinds.map((item) => (
                     <SelectItem key={item} value={item}>
                       {formatKind(item)}
@@ -114,7 +164,11 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
               </Select>
             </Field>
             <Field label="Parent">
-              <Select value={parentId} onValueChange={setParentId} disabled={type === "group"}>
+              <Select
+                value={parentId}
+                onValueChange={setParentId}
+                disabled={type === "group"}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -131,7 +185,11 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
           </div>
 
           <Field label="Raw requirement">
-            <Textarea name="raw_requirement" rows={3} placeholder="Paste the original request or note" />
+            <Textarea
+              name="raw_requirement"
+              rows={3}
+              placeholder="Paste the original request or note"
+            />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Source type">
@@ -164,7 +222,9 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
                 name="execution_plan"
                 rows={8}
                 className="font-mono text-xs"
-                placeholder={"# Execution Plan\n\n- [ ] Inspect affected scope\n- [ ] Implement change\n- [ ] Verify behavior"}
+                placeholder={
+                  "# Execution Plan\n\n- [ ] Inspect affected scope\n- [ ] Implement change\n- [ ] Verify behavior"
+                }
               />
             </Field>
           ) : null}
@@ -172,7 +232,11 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
             <Button type="submit" disabled={busy}>
               <PlusIcon /> Create ticket
             </Button>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+            >
               Cancel
             </Button>
           </SheetFooter>

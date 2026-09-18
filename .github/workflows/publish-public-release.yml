@@ -1,0 +1,71 @@
+name: Publish compiled public release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-public-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out private source
+        uses: actions/checkout@v4
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build distributable
+        run: pnpm --filter vibe-kanban run build:release
+
+      - name: Generate production lockfile
+        working-directory: vibe-kanban/release
+        run: pnpm install --lockfile-only --prod --ignore-workspace
+
+      - name: Verify release contains no source files
+        run: |
+          if find vibe-kanban/release -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.map' \) -print -quit | grep -q .; then
+            echo "Release contains TypeScript, TSX, or source-map files."
+            exit 1
+          fi
+
+      - name: Check out public distribution repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.PUBLIC_REPO }}
+          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          path: public-release
+
+      - name: Replace public repository contents
+        run: |
+          rsync -a --delete --exclude .git/ vibe-kanban/release/ public-release/
+
+      - name: Publish changed distribution
+        working-directory: public-release
+        run: |
+          if git diff --quiet && test -z "$(git status --short)"; then
+            echo "Public distribution is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+          git commit -m "chore(release): publish compiled distribution"
+          git push

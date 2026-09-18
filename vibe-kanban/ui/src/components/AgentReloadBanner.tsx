@@ -11,7 +11,15 @@ import { Badge } from "./Badge";
  * Agents read the installed skills when their session starts, so a skill that was added, removed, or renamed is
  * invisible to a session that is already running. This reminder says so until the user confirms they reloaded.
  */
-export function AgentReloadBanner({ refreshKey, onOpenSkills, onOpenWorkflows }: { refreshKey: number; onOpenSkills: () => void; onOpenWorkflows: () => void }) {
+export function AgentReloadBanner({
+  refreshKey,
+  onOpenSkills,
+  onOpenWorkflows,
+}: {
+  refreshKey: number;
+  onOpenSkills: () => void;
+  onOpenWorkflows: () => void;
+}) {
   const [reminder, setReminder] = useState<AgentReloadReminder | null>(null);
 
   useEffect(() => {
@@ -46,16 +54,32 @@ export function AgentReloadBanner({ refreshKey, onOpenSkills, onOpenWorkflows }:
     <Card
       className={cn(
         "mb-4 gap-2 border-l-[3px] px-4 py-3",
-        restart ? "border-l-orange-500 bg-orange-500/5" : "border-l-sky-500 bg-sky-500/5",
+        restart
+          ? "border-l-orange-500 bg-orange-500/5"
+          : "border-l-sky-500 bg-sky-500/5",
       )}
       role="status"
     >
       <div className="flex items-start justify-between gap-3">
         <p className="m-0 flex items-center gap-1.5 text-sm font-semibold">
-          <RefreshCwIcon className={cn("size-4", restart ? "text-orange-600 dark:text-orange-400" : "text-sky-600 dark:text-sky-400")} />
-          {restart ? "Reload your agent to pick up the new skill list" : "Workspace changed since your agent started"}
+          <RefreshCwIcon
+            className={cn(
+              "size-4",
+              restart
+                ? "text-orange-600 dark:text-orange-400"
+                : "text-sky-600 dark:text-sky-400",
+            )}
+          />
+          {restart
+            ? "Reload your agent to pick up the new skill list"
+            : "Workspace changed since your agent started"}
         </p>
-        <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={acknowledge}>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          aria-label="Dismiss"
+          onClick={acknowledge}
+        >
           <XIcon />
         </Button>
       </div>
@@ -71,16 +95,29 @@ export function AgentReloadBanner({ refreshKey, onOpenSkills, onOpenWorkflows }:
           </button>
         ))}
         {workflows.map((name) => (
-          <button key={`workflow-${name}`} type="button" onClick={onOpenWorkflows}>
+          <button
+            key={`workflow-${name}`}
+            type="button"
+            onClick={onOpenWorkflows}
+          >
             <Badge tone="violet">workflow {name}</Badge>
           </button>
         ))}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">
-          A task that is already running picks the change up with <code className="font-mono text-[11px]">pnpm -s vk reload &lt;task-id&gt;</code>.
+          A task that is already running picks the change up with{" "}
+          <code className="font-mono text-[11px]">
+            pnpm -s vk reload &lt;task-id&gt;
+          </code>
+          .
         </span>
-        <Button variant="outline" size="xs" className="ml-auto" onClick={acknowledge}>
+        <Button
+          variant="outline"
+          size="xs"
+          className="ml-auto"
+          onClick={acknowledge}
+        >
           I reloaded the agent
         </Button>
       </div>

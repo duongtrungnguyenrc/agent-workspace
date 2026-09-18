@@ -1,5 +1,18 @@
-import { ChevronDownIcon, KanbanSquareIcon, ListTreeIcon, SearchIcon, WaypointsIcon, XIcon } from "lucide-react";
-import type { GroupBy, ReviewFilter, TicketKind, TicketStatus, TicketType } from "../types/kanban";
+import {
+  ChevronDownIcon,
+  KanbanSquareIcon,
+  ListTreeIcon,
+  SearchIcon,
+  WaypointsIcon,
+  XIcon,
+} from "lucide-react";
+import type {
+  GroupBy,
+  ReviewFilter,
+  TicketKind,
+  TicketStatus,
+  TicketType,
+} from "../types/kanban";
 import { formatKind, formatStatus, formatType } from "../lib/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,7 +26,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +62,9 @@ interface FiltersProps {
 }
 
 function toggleValue<T extends string>(values: T[], value: T) {
-  return values.includes(value) ? values.filter((item) => item !== value) : [...values, value];
+  return values.includes(value)
+    ? values.filter((item) => item !== value)
+    : [...values, value];
 }
 
 function MultiFilter<T extends string>({
@@ -66,11 +87,18 @@ function MultiFilter<T extends string>({
         <Button
           variant="outline"
           size="sm"
-          className={cn("gap-1.5", active && "border-primary/40 bg-primary/5 text-primary hover:text-primary")}
+          className={cn(
+            "gap-1.5",
+            active &&
+              "border-primary/40 bg-primary/5 text-primary hover:text-primary",
+          )}
         >
           {label}
           {active ? (
-            <Badge variant="secondary" className="h-4 min-w-4 px-1 text-[10px] tabular-nums">
+            <Badge
+              variant="secondary"
+              className="h-4 min-w-4 px-1 text-[10px] tabular-nums"
+            >
               {active}
             </Badge>
           ) : null}
@@ -121,7 +149,10 @@ export function Filters(props: FiltersProps) {
     props.reviewsSelected.length > 0;
 
   return (
-    <section className="mb-4 flex flex-wrap items-center gap-2" aria-label="Board filters">
+    <section
+      className="mb-4 flex flex-wrap items-center gap-2"
+      aria-label="Board filters"
+    >
       <div className="relative w-full sm:w-72">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -142,8 +173,20 @@ export function Filters(props: FiltersProps) {
           </button>
         ) : null}
       </div>
-      <MultiFilter label="Type" options={props.types} values={props.typesSelected} onChange={props.onTypes} format={formatType} />
-      <MultiFilter label="Kind" options={props.kinds} values={props.kindsSelected} onChange={props.onKinds} format={formatKind} />
+      <MultiFilter
+        label="Type"
+        options={props.types}
+        values={props.typesSelected}
+        onChange={props.onTypes}
+        format={formatType}
+      />
+      <MultiFilter
+        label="Kind"
+        options={props.kinds}
+        values={props.kindsSelected}
+        onChange={props.onKinds}
+        format={formatKind}
+      />
       <MultiFilter
         label="Status"
         options={props.statuses}
@@ -156,11 +199,20 @@ export function Filters(props: FiltersProps) {
         options={["approved", "pending"] as ReviewFilter[]}
         values={props.reviewsSelected}
         onChange={props.onReviews}
-        format={(review) => (review === "approved" ? "Approved" : "Needs review")}
+        format={(review) =>
+          review === "approved" ? "Approved" : "Needs review"
+        }
       />
       {props.view === "kanban" ? (
-        <Select value={props.groupBy} onValueChange={(value) => props.onGroupBy(value as GroupBy)}>
-          <SelectTrigger size="sm" className="w-36" aria-label="Group columns by">
+        <Select
+          value={props.groupBy}
+          onValueChange={(value) => props.onGroupBy(value as GroupBy)}
+        >
+          <SelectTrigger
+            size="sm"
+            className="w-36"
+            aria-label="Group columns by"
+          >
             <span className="text-muted-foreground">Group:</span>
             <SelectValue />
           </SelectTrigger>
@@ -180,9 +232,14 @@ export function Filters(props: FiltersProps) {
       ) : null}
       <div className="ml-auto flex items-center gap-3">
         <span className="text-xs text-muted-foreground tabular-nums">
-          {props.shown === props.total ? `${props.total} tickets` : `${props.shown} of ${props.total} tickets`}
+          {props.shown === props.total
+            ? `${props.total} tickets`
+            : `${props.shown} of ${props.total} tickets`}
         </span>
-        <Tabs value={props.view} onValueChange={(value) => props.onView(value as BoardView)}>
+        <Tabs
+          value={props.view}
+          onValueChange={(value) => props.onView(value as BoardView)}
+        >
           <TabsList className="h-8">
             <TabsTrigger value="kanban" className="px-2.5">
               <KanbanSquareIcon /> <span className="max-sm:hidden">Board</span>

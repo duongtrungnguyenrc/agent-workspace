@@ -13,7 +13,10 @@ export function Badge({
   className?: string;
 }) {
   return (
-    <UiBadge variant="outline" className={cn("max-w-full font-semibold", tone(name).badge, className)}>
+    <UiBadge
+      variant="outline"
+      className={cn("max-w-full font-semibold", tone(name).badge, className)}
+    >
       <span className="truncate">{children}</span>
     </UiBadge>
   );

@@ -15,9 +15,7 @@
       "label": "Start Vibe Kanban UI",
       "type": "shell",
       "command": "pnpm",
-      "args": [
-        "vk:serve"
-      ],
+      "args": ["vk:serve"],
       "isBackground": true,
       "runOptions": {
         "runOn": "folderOpen"

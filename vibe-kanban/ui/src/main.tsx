@@ -8,10 +8,20 @@ import "./styles.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
+    <ThemeProvider
+      attribute="class"
+      defaultTheme="system"
+      enableSystem
+      disableTransitionOnChange
+    >
       <TooltipProvider delayDuration={200}>
         <App />
-        <Toaster position="top-right" visibleToasts={4} duration={6000} closeButton />
+        <Toaster
+          position="top-right"
+          visibleToasts={4}
+          duration={6000}
+          closeButton
+        />
       </TooltipProvider>
     </ThemeProvider>
   </StrictMode>,

@@ -173,3 +173,87 @@ export interface WorkspaceChangeEvent {
   source: "api" | "fs";
   at: string;
 }
+
+export interface SecurityStatus {
+  lanEnabled: boolean;
+  authenticationRequired: boolean;
+  authenticated: boolean;
+}
+
+export interface CredentialMetadata {
+  id: string;
+  label: string;
+  present: true;
+  version: number;
+  hint: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthSession {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  lastSeenAt: string;
+  remoteAddress: string;
+  userAgent: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  action: string;
+  status: string;
+  actor: string;
+  remote_address: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface SecuritySettings {
+  lanEnabled: boolean;
+  bindHost: string;
+  authConfigured: boolean;
+  sessionTtlHours: number;
+  allowedOrigins: string[];
+  restartRequired: boolean;
+  vault: {
+    available: boolean;
+    valid: boolean;
+    error: string;
+    source: "environment" | "file" | "missing";
+    credentialCount: number;
+  };
+  credentials: CredentialMetadata[];
+  sessions: AuthSession[];
+  audit: AuditEvent[];
+}
+
+/** A model's answer about something in the workspace, kept as a card a person accepts or dismisses. */
+export interface AssistSuggestion {
+  id: string;
+  kind: string;
+  subjectType: string;
+  subjectId: string;
+  status: "open" | "accepted" | "dismissed" | "failed";
+  title: string;
+  body: string;
+  payload: Record<string, any>;
+  modelId: string;
+  runId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WorkflowTelemetry {
+  available: boolean;
+  since: number;
+  tickets: number;
+  stages: Record<
+    "intakeToApproval" | "approvalToStart" | "startToReview" | "reviewToClose",
+    { medianHours: number; samples: number }
+  >;
+  localReview: { reviewed: number; bounced: number; bounceRate: number };
+  nowBlocked: number;
+  withOpenQuestions: number;
+  workflows: Array<{ name: string; tickets: number }>;
+}

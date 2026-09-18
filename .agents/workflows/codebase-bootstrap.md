@@ -40,6 +40,7 @@ Group the findings into coherent product capabilities, each with the code eviden
 ## Is the product map ambiguous?
 
 > key: `ambiguous` · type: `branch`
+>
 > - **Yes: several reasonable maps, unclear ownership, overlapping clusters, or a non-user-facing area** → `ask`
 > - **No** → `create`
 

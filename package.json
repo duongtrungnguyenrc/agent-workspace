@@ -8,6 +8,10 @@
     "vk:dev": "pnpm --filter vibe-kanban run dev",
     "vk:build": "pnpm --filter vibe-kanban run build",
     "vk:check": "pnpm --filter vibe-kanban run check",
-    "workspace:update": "node scripts/update-workspace.mjs"
+    "workspace:update": "node scripts/update-workspace.mjs",
+    "format": "prettier --write ."
+  },
+  "devDependencies": {
+    "prettier": "3.9.8"
   }
 }

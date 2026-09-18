@@ -1,8 +1,4 @@
 .DS_Store
-.agent-upstream.json
-.agent-workspace-upstream.json
-.ai-pack-upstream.json
-
 node_modules/
 **/node_modules/
 
@@ -11,10 +7,14 @@ node_modules/
 .codex/
 .vibe-kanban/*.sqlite
 .vibe-kanban/*.sqlite-*
+.vibe-kanban/attachments/
 
 source/*
 
 vibe-kanban/assets/dist/
+vibe-kanban/release/
 
 # AgentMemory local state
 data/
+
+PROJECTS.md

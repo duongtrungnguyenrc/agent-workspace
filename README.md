@@ -84,25 +84,13 @@ merges it into the branch currently used by this workspace. Committed
 customizations remain as branch history. Uncommitted tracked and untracked files,
 including additional local skills under `.agents/skills/`, are preserved. Ignored
 local data such as the Vibe Kanban database, CodeGraph index, dependencies, and
-project source are not touched. Afterward, dependencies, type-checking, and the
-Vibe Kanban build are refreshed automatically.
+project source are not touched. Afterward, production dependencies and the
+compiled CLI/UI artifacts are verified automatically.
 
-Each successful run records the installed upstream revision in the ignored
-`.agent-upstream.json`. If root `.git` was temporarily deleted to keep the IDE
-focused on a nested source repository, the next update automatically initializes
-Git, rebuilds the local workspace state on that recorded revision, performs the
-merge, and removes the temporary `.git` again. Local-only skills and other files
-remain part of that reconstructed customization snapshot.
-
-An empty `.git` created manually is handled the same way. If its current branch
-has no `HEAD` commit yet, the updater reconstructs that branch from local files
-before evaluating expressions such as `HEAD..origin/<branch>`.
-
-Before deleting `.git` for the first time, run `pnpm workspace:update` once so
-the revision is recorded. If both `.git` and the state file are already absent,
-the updater compares local file fingerprints with upstream history and infers the
-closest installed revision automatically. It stops without changing files when
-there are too few matches to make that inference safely.
+The root `.git` directory is required and must remain in the workspace. Git
+history and the configured public remote are the complete update state; no
+separate upstream revision files are created. If `.git` is missing or has no
+commits, clone the public distribution repository again.
 
 If upstream uses another remote or branch, override them explicitly:
 
@@ -110,21 +98,55 @@ If upstream uses another remote or branch, override them explicitly:
 pnpm workspace:update --remote upstream --branch stable
 ```
 
-Use `--remote-url <url>` when temporary Git should fetch from a different URL,
-or `--keep-git` when the newly initialized `.git` should remain after updating.
+Public workspaces fetch from their existing `origin`. To migrate an older
+workspace or change the selected public repository, run:
+
+```bash
+pnpm workspace:update --remote-url https://github.com/owner/public-repository.git
+```
+
+## Publishing The Compiled Distribution
+
+Merges to `main` run `.github/workflows/publish-public-release.yml`. The workflow
+builds Vibe Kanban, packages the CLI/server into a Node.js bundle, and
+mirrors only the contents of `vibe-kanban/release/` to a separate public repository.
+The public package also includes the default `AGENTS.md`, skills, workflows, and
+plugin template used by the workspace. `DESIGN.md`, TypeScript, and React source
+files are not included in that repository.
+
+Configure these settings in the private source repository:
+
+- Repository variable `PUBLIC_REPO`: destination in `owner/repository` form.
+- Repository secret `PUBLIC_REPO_TOKEN`: a fine-grained token with Contents
+  read/write access to the destination repository.
+
+The destination repository should already exist and have a default branch. Its
+contents are managed by the workflow, so files not present in the generated
+release are removed on the next publish.
 
 The preflight stops before changing workspace files when upstream conflicts with
-committed customizations. If restoring uncommitted changes conflicts, Git leaves
-the files ready for manual resolution and retains the backup stash.
+committed customizations. Local-only files, skills, workflows, and other user
+extensions remain intact.
 
 To deliberately accept the new upstream version for conflicting files, use
 `--force`. The updater shows which update will be applied and requires typing
-`APPLY` before it changes workspace files. Local-only files and skills remain;
-upstream wins only where the merge conflicts:
+`APPLY` before it changes workspace files. Public defaults win conflicts only for
+paths managed by the public repository before or after the update. User-only
+files, skills, workflows, and other extensions remain intact:
 
 ```bash
 pnpm workspace:update --force
 ```
+
+## Agent Gateway Operations
+
+After `pnpm vk:build`, start Vibe Kanban with `pnpm vk:serve` and open Operations for live token usage, estimated cost, provider health, routes, errors, active agent sessions, and cancellation. Scoped limits and history retention are configured under Settings > Limits & retention.
+
+Provider credentials are encrypted and never returned by read APIs. Configure providers and models in Settings, then use `/v1/models` and `/v1/chat/completions` for OpenAI-compatible clients, the agent panel for interactive Codex/Claude Code sessions, or a ticket detail page to dispatch an approved plan.
+
+Limits can be global or scoped to a provider, model, runtime, or routing policy. Budget and concurrency rejection happens before provider/runtime side effects and writes a redacted audit record. Specialists run read-only by default. Running dispatch leases heartbeat while the child process is alive; a lost worker is cancelled after the lease timeout.
+
+Operational data stays in `.vibe-kanban/vibe-kanban.sqlite`. Before an upgrade, back up this database and the separately stored master key. See `vibe-kanban/docs/gateway-operations.md` for configuration, monitoring, migration, recovery, troubleshooting, and rollback.
 
 ## How It Fits Together
 
@@ -160,8 +182,6 @@ flowchart TD
 ```
 
 Each box is a Markdown document in `.agents/workflows/`. The stages inside it, their gates, and the branches between them are what the agent actually follows, and you edit them on the Workflows page.
-
-
 
 ### New project sequence
 
@@ -202,15 +222,15 @@ Vibe Kanban holds the plan, the approval, the progress, and the Git trace throug
 
 What the agents do lives in `.agents/workflows/`, one Markdown document per flow. Each names its stages, the branches between them, the gates where work stops for you, and the instructions the agent follows in each stage. Edit them on the Workflows page of the Vibe Kanban UI, or by hand; agents read them with the CLI.
 
-| Workflow | Runs when you ask for |
-| --- | --- |
-| `task-planning` | Implementing a group, feature, task, or an external source ticket: reads it, explores the code, writes the plan you approve |
-| `task-implementation` | The half that writes code: branch, implement, verify, local review, commit, PR |
-| `documentation` | Product documentation from notes you provide |
-| `codebase-bootstrap` | Inferring stories from the code that already exists |
-| `design-extraction` | Capturing the project's visual system in `DESIGN.md` |
-| `clarification` | Getting an answer only a BA, designer, tech lead, or ops owner can give |
-| `github-issue-source` | Reading a GitHub issue onto a ticket, or posting questions back to it |
+| Workflow              | Runs when you ask for                                                                                                       |
+| --------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `task-planning`       | Implementing a group, feature, task, or an external source ticket: reads it, explores the code, writes the plan you approve |
+| `task-implementation` | The half that writes code: branch, implement, verify, local review, commit, PR                                              |
+| `documentation`       | Product documentation from notes you provide                                                                                |
+| `codebase-bootstrap`  | Inferring stories from the code that already exists                                                                         |
+| `design-extraction`   | Capturing the project's visual system in `DESIGN.md`                                                                        |
+| `clarification`       | Getting an answer only a BA, designer, tech lead, or ops owner can give                                                     |
+| `github-issue-source` | Reading a GitHub issue onto a ticket, or posting questions back to it                                                       |
 
 Longer lookup material sits next to the skill that owns it and is read only when a stage points at it: the Git and PR mechanics plus the React UI guidance under `task-implementer`, the ticket specification templates and use case writing standard under `documenter`, the `DESIGN.md` schema under `design-collector`. The Vibe Kanban ticket model, the source-ticket contract, and the CLI contract are the `vibe-kanban` skill itself.
 
@@ -289,7 +309,9 @@ pnpm -s vk questions <ticket-id> --category requirement --questions @requirement
 pnpm -s vk questions <ticket-id> --category requirement --question 1 --answer "<answer>" --actor "<who answered>" --quiet
 ```
 
-User comments let reviewers give feedback before approving a task. Open questions are classified by audience (`requirement` for BA / Product Owner, `design` for Designer / UX, `technical` for Tech Lead / Developers, `operations` for DevOps / Admin / PM), move the ticket to `hold`, and stay visible with each attributed answer inserted directly below the matching question; the CLI rejects product-facing questions that contain code evidence so each audience receives questions written for them.
+The workspace can also ask the configured model about its own work: a failed run is diagnosed on the run, an execution plan is reviewed before approval, a committed change is reviewed before local review is confirmed, a question can be drafted an answer from the repository, and a workflow is measured from ticket events and advised on. Each one is a suggestion attached to what it is about, and none of them changes anything until a person acts on it. See `vibe-kanban/docs/gateway-operations.md`.
+
+On the ticket page each question is answered where it is asked: the answer box sits under the question itself, and any choice the question already names, such as a parenthetical list or a nested list of options, is offered as a button. Answering there writes exactly what the CLI writes, so an agent reading the ticket sees the same inline answer either way, and the board badges only the questions still waiting on someone. User comments let reviewers give feedback before approving a task. Open questions are classified by audience (`requirement` for BA / Product Owner, `design` for Designer / UX, `technical` for Tech Lead / Developers, `operations` for DevOps / Admin / PM), move the ticket to `hold`, and stay visible with each attributed answer inserted directly below the matching question; the CLI rejects product-facing questions that contain code evidence so each audience receives questions written for them.
 
 ## Working Rules
 

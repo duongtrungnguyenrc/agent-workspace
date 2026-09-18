@@ -14,7 +14,11 @@ function main() {
   const db = openDb();
   const result = runCommand(db, command, id, args);
   if (result === undefined) usage(2);
-  print(result, args.json, args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false));
+  print(
+    result,
+    args.json,
+    args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false),
+  );
   if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
 }
 
@@ -25,8 +29,14 @@ try {
     console.error(error.message);
     process.exit(error.code);
   }
-  if (error && error.code === "ERR_SQLITE_ERROR" && /locked|busy/i.test(String(error.message))) {
-    console.error(`database is busy (${error.message}); another process held the lock for more than 5s. Retry the command.`);
+  if (
+    error &&
+    error.code === "ERR_SQLITE_ERROR" &&
+    /locked|busy/i.test(String(error.message))
+  ) {
+    console.error(
+      `database is busy (${error.message}); another process held the lock for more than 5s. Retry the command.`,
+    );
     process.exit(3);
   }
   throw error;

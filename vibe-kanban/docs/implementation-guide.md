@@ -34,11 +34,131 @@ Use local-first building blocks:
 - straightforward SQL instead of an ORM, unless the host project already uses one
 - every connection opens SQLite with `journal_mode = WAL`, `busy_timeout = 5000`, and `synchronous = NORMAL`, so the long-lived server connection and short-lived CLI commands can overlap without "database is locked" failures; the server never watches the database file's mtime (WAL writes do not change it) and logs, rather than dies on, a failed poll or request
 
-Do not introduce Python, external databases, authentication, cloud services, SSE, message queues, microservices, or broad project-management features.
+Do not introduce Python, external databases, cloud queues, microservices, or broad project-management features. Authentication is required only when the explicitly configured network mode exposes the gateway beyond loopback; local-only mode remains the default.
 
 Keep the CLI under `cli/*.mjs`: `index.mjs` owns process startup, `args.mjs` owns help and argument parsing, `commands.mjs` owns command dispatch, `output.mjs` owns human-readable rendering, `errors.mjs` owns CLI errors, and `domain.mjs` owns shared domain and persistence operations. Keep the Express runtime under `server/*.ts`: `api.ts` owns Express API routes, `http.ts` owns static SPA delivery and HTTP error handling, `watchers.ts` owns workspace file watching, and `index.ts` composes Express, HTTP, Socket.IO, polling, and shutdown. The server receives domain dependencies from `domain.mjs` so CLI and API behavior cannot drift.
 
 `vibe-kanban` stores source-ticket references and snapshots; it does not need to fetch or understand Jira, GitHub, Linear, or other external issue systems. Agents should use the source-specific skill or tool the user provides, then store the discovered snapshot on the Vibe Kanban work ticket.
+
+## Agent Gateway Architecture
+
+The gateway extends Vibe Kanban as a local control plane. It does not replace ticket approvals, workflows, skills, Git trace, or local review. It adds two execution paths behind shared routing, persistence, security, realtime, and usage contracts:
+
+```text
+OpenAI-compatible client ─┐
+Agent Console UI ─────────┼─> Express gateway ─> route evaluator ─> model provider adapter
+Approved task dispatch ───┘                       │
+                                                 └─> agent runtime adapter ─> Codex / Claude Code
+
+SQLite <─ repositories/state machines <─ gateway services ─> Socket.IO <─ React UI
+                         │
+                         └─> encrypted credential vault (master key stored separately)
+```
+
+### Component Boundaries
+
+- `server/gateway/contracts.ts` is the shared vocabulary for providers, models, aliases, policies, runtime sessions, workspace permissions, stream events, tool activity, usage, and public errors.
+- Provider adapters are stateless request/stream translators. They receive a resolved credential only for the duration of an outbound request and emit normalized gateway events.
+- Agent runtime adapters supervise stateful child processes such as Codex and Claude Code. They own launch, input, output, prompts, tool/command activity, cancellation, resume metadata, and process cleanup, but do not decide whether a task is approved.
+- The route evaluator is pure: it receives provider/runtime health, capabilities, policy, concurrency, and budget state and returns candidates, exclusions, the selected target, and a human-readable reason.
+- Repositories own SQLite access. Services own lifecycle rules and call repositories transactionally; Express and Socket.IO handlers do not issue gateway SQL directly.
+- The React UI consumes public DTOs and ordered events. It never receives upstream authorization headers, plaintext credentials, the vault master key, or unrelated child-process environment values.
+
+### Trust Boundaries
+
+Local-only mode binds to loopback and is the default. Network mode is an explicit operator setting and adds authentication consistently to the UI, REST APIs, OpenAI-compatible proxy, Socket.IO handshake, and agent-control actions. Enabling a non-loopback bind without configured authentication must fail closed.
+
+Coding-agent sessions may receive full workspace access because that is an explicit product requirement. Every launch must persist the canonical workspace root, permission mode, network mode, runtime, route, ticket, and initiating user before the process starts. The runtime adapter must reject unresolved or escaping workspace paths and must pass only an allowlisted environment plus the credentials needed for that run.
+
+Credentials entered in the UI cross into the trusted server only over the authenticated connection. The server encrypts them before persistence. SQLite stores ciphertext, nonce, algorithm/version, and masked metadata; the master key lives outside the database and normal workspace export. Read APIs return only label, presence, version, and timestamps. Logs, errors, ticket events, gateway events, and Socket.IO payloads pass through centralized redaction before storage or broadcast.
+
+### Credential And Network Security
+
+The local threat model assumes workspace files, exported SQLite databases, browser state, logs, and realtime payloads may be inspected independently. They must not reveal provider credentials or reusable session tokens. An attacker who can read both the running user's external master-key file and the database is outside this boundary, as is a fully compromised operating-system account.
+
+- Credentials use AES-256-GCM with a fresh 96-bit nonce and authentication tag per write. SQLite stores only ciphertext, nonce, tag, algorithm, key version, a short non-secret display hint, and timestamps.
+- The master key comes from a 32-byte base64/hex `VIBE_KANBAN_MASTER_KEY`, `VIBE_KANBAN_MASTER_KEY_FILE`, or a generated `~/.config/vibe-kanban/master.key` file with mode `0600`. It never enters SQLite or API responses. Missing or mismatched keys fail decryption explicitly; file-backed keys can be rotated after all values decrypt successfully, retaining a `.previous` recovery key that the operator removes only after validating the new database/key pair.
+- Credential values exist in process memory only while sealing them or while a provider/runtime callback executes. List and mutation responses expose masked metadata, never plaintext. Deletion is irreversible unless the operator separately backed up both database and matching master key.
+- LAN mode, bind host, allowed origins, password verifier, and session lifetime are operator settings. Loopback mode is the default. A non-loopback bind fails at startup unless LAN mode and a password verifier are both configured.
+- Password verifiers use scrypt with a random salt. Login creates a random opaque token, stores only its SHA-256 hash, and sends the plaintext token in an HttpOnly, SameSite=Strict cookie. Explicit non-browser login may return the one-time bearer value instead; later read APIs never expose it. Password replacement revokes active sessions.
+- When LAN mode is active, the same authentication middleware protects ordinary APIs, gateway/proxy paths, agent controls, and Socket.IO handshakes. Cookie-authenticated mutations additionally require a same-origin or explicitly allowed Origin. Login attempts are rate limited, and security-sensitive mutations and failures are written to the redacted audit log.
+- Network configuration changes take effect after restart so the listener and Socket.IO origin policy cannot drift from the displayed configuration. TLS termination remains an operator responsibility when LAN traffic leaves a trusted machine or network.
+
+### Lifecycle State Machines
+
+Proxy requests and agent sessions use separate state machines from `server/gateway/state-machines.ts`.
+
+```text
+proxy: queued -> routing -> connecting -> streaming -> completed
+          |         |           |            └──────> failed/cancelled
+          └─────────┴───────────> failed/cancelled
+
+agent: queued -> starting -> running <-> waiting_for_input
+                    |          |               |
+                    |          └-> stopping -> cancelled/completed/failed
+                    └────────────> interrupted/orphaned -> starting/cancelled
+
+lease: pending -> leased -> running -> completed/failed/cancelled
+                    └────────────> expired -> pending/cancelled
+```
+
+Terminal states are immutable. Automatic provider fallback is allowed only before any output or side effect makes a retry unsafe. Every state change is idempotent by run/session id and expected prior state. On restart, durable records are reconciled with live child processes: resumable sessions become `starting`, missing processes become `interrupted` or `orphaned`, and expired leases return to the queue only when their idempotency key has not completed.
+
+### Persistence Ownership
+
+Gateway migrations remain in the SQLite domain and introduce narrowly owned tables:
+
+```text
+gateway_providers, gateway_models, gateway_routes, gateway_policies
+gateway_credentials
+gateway_conversations, gateway_messages
+gateway_runs, gateway_run_events, gateway_usage
+gateway_agent_sessions, gateway_tool_activity
+gateway_execution_leases
+gateway_auth_sessions, gateway_audit_events, gateway_limits
+```
+
+Provider/model/route configuration is independent from encrypted credential material. Conversations own ordered user/assistant messages. Runs own immutable sequenced events and incremental/final usage. Agent sessions own runtime process metadata and may reference a run, conversation, ticket, and workspace. Execution leases provide bounded concurrency and restart recovery. Ticket events store only gateway ids and summaries, never full transcripts, raw terminal output, or credentials.
+
+Operations and safety behavior is documented in `docs/gateway-operations.md`. Limit enforcement runs before proxy connections and agent dispatch persistence. The Operations UI reads bounded SQLite aggregates and realtime invalidations; it does not add an external telemetry service.
+
+Conversation APIs live under `/api/gateway`. Conversations own append-only, monotonically sequenced messages; their history response joins runs with session metadata, usage, tool activity, and durable events. Run creation accepts an optional idempotency key and a redacted context snapshot capped at 64 KiB. Event payloads are redacted, capped at 64 KiB, retained to the latest 1,000 events per run by default, and returned in sequence order.
+
+Agent sessions reference a canonical workspace path and validated permission, network, and approval modes. Input requests are durable and idempotent by session/request id. Non-sensitive replies may wait for a runtime reconnect; sensitive replies fail closed unless a runtime is currently attached and persist only a redacted marker after delivery. On restart, unfinished sessions with a resume id become `interrupted`, while sessions without one become `orphaned`; the corresponding run and ordered status event are updated without replaying provider work.
+
+Socket.IO emits each durable record as `gateway:event` with `{ runId, sequence, type, payload, createdAt }`. Clients reconnect with `gateway:catch-up`, passing `{ runId, after }`; the acknowledgement (or fallback event of the same name) returns events strictly after that sequence. Ticket activity stores only the linked run id, conversation id, and run kind.
+
+### Routing And Compatibility
+
+The public proxy initially exposes OpenAI-compatible model listing and streaming generation. A requested name may be a concrete model, a friendly route alias, or an automatic policy. Manual selection is pinned and cannot be silently overridden. Automatic policies may filter by capability, health, context window, tool support, availability, concurrency, and configured cost limits before applying fixed, fallback, or weighted selection.
+
+`/v1/models` lists enabled concrete models, aliases, and policies. `/v1/chat/completions` supports SSE and buffered OpenAI-compatible responses while the server translates OpenAI- and Anthropic-compatible upstream streams into durable output, tool, usage, error, and completion events. Requests are abortable on disconnect, provider timeouts are bounded, malformed chunks fail explicitly, and automatic fallback is allowed only before the first output/tool/usage event. Idempotency keys replay completed durable output and reject duplicate in-flight work.
+
+Every decision emits the evaluated candidates, exclusions, selected provider/model/runtime, policy version, and reason. Provider-specific formats are normalized into ordered events for status, route selection, output deltas, input requests, tool activity, workspace changes, usage, errors, and completion.
+
+Routing policies are persisted independently from aliases and support fixed, capability-ranked, ordered fallback, and weighted strategies across model and runtime targets. The evaluator is pure and returns every considered candidate with its exclusion reason. It applies enabled/available/health state, capability and context requirements, active concurrency, and estimated-cost limits before selection. A manual target narrows evaluation to that target and is never silently replaced. Preview and decision-history APIs live under `/api/gateway/routing`.
+
+### Provider Registry
+
+Provider configuration is persisted separately from credential material. `gateway_providers` owns protocol, API base URL, credential reference, timeout, enabled state, and the last redacted health result. `gateway_models` owns upstream identifiers, context/output limits, streaming/tool/vision/reasoning capabilities, and optional USD per-million-token prices. `gateway_routes` maps a friendly alias to one concrete model; routing policies remain a separate concern.
+
+Registry APIs live under `/api/gateway`: registry listing, provider/model/alias CRUD, provider health probes, and model-or-alias resolution. Provider responses replace `credential_id` with masked vault metadata. Health probes resolve the secret only inside the outbound callback, refuse redirects, apply the configured timeout, and persist only status, latency, timestamp, and a redacted error. Editing a provider invalidates its previous health result. Alias resolution fails when the alias, model, or provider is disabled.
+
+### Realtime And Usage
+
+Gateway Socket.IO events use their own namespace or event prefix and never reuse `tickets:changed`. Each durable run event has a monotonically increasing sequence number so reconnecting clients request missed events before accepting live updates. High-frequency text and usage deltas may be coalesced for UI delivery, but durable ordering and final totals remain authoritative.
+
+Usage records distinguish input, cached input, output, total tokens, latency, and estimated USD cost. Incremental values may update during a run; a terminal event settles final totals. Attribution includes provider, model, route/policy, runtime, conversation, ticket, and run so Operations can aggregate without copying prompt content.
+
+### Coding-Agent Runtimes
+
+Runtime adapters live under `server/gateway/runtimes/` and translate Codex JSONL and Claude Code stream-json into the same durable event, tool, usage, session, and cancellation contracts. The manager validates the persisted canonical workspace before launch, passes only an allowlisted host environment plus explicitly resolved run credentials, records the child PID and resume id, and escalates graceful termination to a forced kill after a bounded timeout. Server shutdown cancels every supervised child.
+
+Codex launches through `codex exec --json` and resumes through `codex exec resume`. Claude Code launches through print-mode bidirectional stream-json and resumes with `--resume`. Runtime detection is read-only (`--version`), fixture-backed tests are the default, and real-runtime execution is operator-initiated so verification never spends provider tokens implicitly.
+
+### Delivery Sequence
+
+Implement gateway work in dependency order: contracts and state machines; credential/network security and provider registry; Codex/Claude runtime plus conversation persistence; proxy and routing; Agent Console; ticket dispatch; then operations, limits, regression, and recovery coverage. Each task remains independently approval-gated in Vibe Kanban.
 
 ## Ticket Types
 
@@ -481,6 +601,7 @@ Instructions the agent must follow in this stage.
 ## Blocked on a decision only a human can make?
 
 > key: `blocked` · type: `branch`
+>
 > - **Yes: scope, UX, data contract, or risk is unresolved** → `clarify`
 > - **No** → `branch`
 ```
@@ -491,7 +612,7 @@ Rules for the format:
 - Inline `key: value` pairs in the blockquote are read from backticks: `key`, `gate`, `type`, `next`, and `skills` (comma separated). Branch conditions are blockquote list items `- **label** → \`target\``.
 - Generated lines (the "how to read this" sentence, the gate explanation) live inside blockquotes precisely so the parser ignores them and re-saving never duplicates them.
 - `layout` in frontmatter holds canvas positions as `key: x,y`. Positions are presentation only and never affect the workflow version.
-- `next: \`end\`` (or no `next`) ends the task. The `version` is a short hash over settings, start, and nodes, so a `git pull` changes it the same way a UI save does.
+- `next: \`end\``(or no`next`) ends the task. The `version`is a short hash over settings, start, and nodes, so a`git pull` changes it the same way a UI save does.
 
 A node is a `stage` (gate, one `next`, instructions), a `branch` (two or more labelled conditions, each with a target), or a `workflow` (runs another document):
 
@@ -526,15 +647,15 @@ Gates are enforced per workflow, not globally: `start` checks plan approval only
 
 The ordered steps used to live inside skill files. They now live in `.agents/workflows/`, and each skill is a few lines naming the workflow it runs:
 
-| Workflow | Skill | What it covers |
-| --- | --- | --- |
-| `task-planning` | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
-| `task-implementation` | (handed off to) | Branch, implement, verify, local review, commit, PR, close |
-| `documentation` | `documenter` | Product notes to a `group` with its `feature` children |
-| `codebase-bootstrap` | `doc-collector` | CodeGraph scan to an inferred `group -> feature[]` tree |
-| `clarification` | `clarifier` | Reasoning, audience classification, recording, channel delivery, storing answers |
-| `design-extraction` | `design-collector` | Reading existing UI sources into `DESIGN.md` |
-| `github-issue-source` | `github-source` | Reading a GitHub issue onto a work ticket and posting questions back |
+| Workflow              | Skill              | What it covers                                                                        |
+| --------------------- | ------------------ | ------------------------------------------------------------------------------------- |
+| `task-planning`       | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-implementation` | (handed off to)    | Branch, implement, verify, local review, commit, PR, close                            |
+| `documentation`       | `documenter`       | Product notes to a `group` with its `feature` children                                |
+| `codebase-bootstrap`  | `doc-collector`    | CodeGraph scan to an inferred `group -> feature[]` tree                               |
+| `clarification`       | `clarifier`        | Reasoning, audience classification, recording, channel delivery, storing answers      |
+| `design-extraction`   | `design-collector` | Reading existing UI sources into `DESIGN.md`                                          |
+| `github-issue-source` | `github-source`    | Reading a GitHub issue onto a work ticket and posting questions back                  |
 
 The split to keep when editing any of it:
 
@@ -559,7 +680,7 @@ Agents do not watch files, and most file changes must not disturb work in flight
 
 ### Agent Session Reminder
 
-Reloading a *task* is not the same as reloading an *agent session*. A session lists the installed skills when it starts, so a skill that was added, removed, or renamed is invisible to a session already running, no matter who changed it. That case needs a human action the CLI cannot perform, so the UI asks for it:
+Reloading a _task_ is not the same as reloading an _agent session_. A session lists the installed skills when it starts, so a skill that was added, removed, or renamed is invisible to a session already running, no matter who changed it. That case needs a human action the CLI cannot perform, so the UI asks for it:
 
 - The watcher records file-side changes as revisions with `actor = 'file'` (classified `created`, `updated`, or `deleted` by comparing against the roster the server holds), next to the `actor = 'user'` rows the API writes. Task drift reads only the `user` rows, so this never changes what interrupts a running task.
 - `GET /api/workspace` returns `{ reminder, drift }`. The reminder lists the revisions newer than the acknowledged one, the skill and workflow names involved, and `needs_restart`, which is true only when a skill was created or deleted. `POST /api/workspace/ack` stores the latest revision id in `workspace_settings` so the banner stays dismissed across page loads.

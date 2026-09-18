@@ -4,7 +4,12 @@ import { statusTone, tone, typeTone } from "../lib/styles";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { MinusIcon, PlusIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
+import {
+  MinusIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  WaypointsIcon,
+} from "lucide-react";
 import { projectTree, type TicketTreeNode } from "../lib/tree";
 import type { TicketListItem } from "../types/kanban";
 import { Badge } from "./Badge";
@@ -200,7 +205,10 @@ function GraphCard({
             </span>
             <span className="h-1.5 overflow-hidden rounded-full bg-muted">
               <i
-                className={cn("block h-full rounded-full", tone(statusToneValue).fill)}
+                className={cn(
+                  "block h-full rounded-full",
+                  tone(statusToneValue).fill,
+                )}
                 style={{ width: `${node.progress}%` }}
               />
             </span>
@@ -290,15 +298,15 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
         <div className="flex min-w-0 items-center gap-2">
           <WaypointsIcon className="size-4 text-primary" />
           <h2 className="m-0 text-sm font-semibold">Hierarchy graph</h2>
-          <span className="text-xs text-muted-foreground">drag to pan, scroll to zoom</span>
+          <span className="text-xs text-muted-foreground">
+            drag to pan, scroll to zoom
+          </span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Badge tone="indigo">{storyCount} groups</Badge>
           <Badge tone="fuchsia">{useCaseCount} features</Badge>
           <Badge tone="teal">{taskCount} tasks</Badge>
-          <Badge tone="neutral">
-            {Math.round(view.zoom * 100)}% zoom
-          </Badge>
+          <Badge tone="neutral">{Math.round(view.zoom * 100)}% zoom</Badge>
         </div>
       </header>
 
@@ -325,7 +333,11 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
               >
                 <MinusIcon />
               </Button>
-              <Button variant="ghost" size="sm" onClick={() => setView(defaultView)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setView(defaultView)}
+              >
                 <RotateCcwIcon /> Reset
               </Button>
               <Button

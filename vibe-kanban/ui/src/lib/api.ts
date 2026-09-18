@@ -11,6 +11,10 @@ import type {
   InstructionCollection,
   InstructionDocument,
   InstructionName,
+  MarketplaceCollection,
+  MarketplaceInstall,
+  MarketplaceListing,
+  MarketplaceSource,
   SecuritySettings,
   SecurityStatus,
   SkillAgent,
@@ -454,6 +458,25 @@ export const api = {
     }),
 
   skills: () => request<SkillCollection>("/api/skills"),
+  marketplace: () => request<MarketplaceCollection>("/api/marketplace"),
+  addMarketplace: (body: { url: string; name?: string; ref?: string }) =>
+    post<MarketplaceSource>("/api/marketplace/sources", body),
+  removeMarketplace: (id: string) =>
+    request<{ removed: true; id: string }>(
+      `/api/marketplace/sources/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
+  // Browsing clones or fetches the repository, so it is a POST and can take a moment.
+  browseMarketplace: (id?: string) =>
+    post<MarketplaceListing[]>("/api/marketplace/browse", id ? { id } : {}),
+  installMarketplaceSkill: (body: {
+    id: string;
+    entry: string;
+    as?: string;
+    force?: boolean;
+  }) => post<MarketplaceInstall>("/api/marketplace/install", body),
+  updateMarketplaceSkill: (name: string) =>
+    post<MarketplaceInstall>("/api/marketplace/update", { name }),
   skill: (name: string) =>
     request<SkillDetail>(`/api/skills/${encodeURIComponent(name)}`),
   createSkill: (body: { name: string; description: string; title?: string }) =>

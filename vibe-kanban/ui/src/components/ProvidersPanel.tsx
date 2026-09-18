@@ -46,19 +46,19 @@ const ENV_DEFAULTS: Record<ProviderProtocol, ProviderRuntimeEnv> = {
   "anthropic-compatible": {
     baseUrlVar: "ANTHROPIC_BASE_URL",
     authVar: "ANTHROPIC_AUTH_TOKEN",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   },
   "openai-compatible": {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   },
   custom: {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   },
 };
@@ -456,6 +456,17 @@ export function ProvidersPanel({
             </Select>
           </div>
           <div className="grid gap-1.5">
+            <Label className="text-xs text-muted-foreground">API surface</Label>
+            <Select value={provider.wireApi} onValueChange={(value) => setProvider({ ...provider, wireApi: value as ProviderWireApi })}>
+              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="responses">Responses</SelectItem>
+                <SelectItem value="chat">Chat completions</SelectItem>
+              </SelectContent>
+            </Select>
+            <span className="text-[11px] text-muted-foreground">What the endpoint serves. Codex is launched against this surface directly.</span>
+          </div>
+          <div className="grid gap-1.5">
             <Label className="text-xs text-muted-foreground">Credential</Label>
             {adding ? (
               <div className="grid gap-2 rounded-lg border bg-muted/20 p-2">
@@ -550,102 +561,20 @@ export function ProvidersPanel({
         </div>
 
         <details className="rounded-lg border bg-muted/10 px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium">
-            How the agent runtime reaches this provider
-          </summary>
+          <summary className="cursor-pointer text-xs font-medium">How the agent runtime reaches this provider</summary>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            These default from the protocol and only matter for a proxy that
-            expects names of its own. The credential is injected under the
-            variable named here, never stored in it.
+            The runtime is launched with the endpoint in <code className="font-mono">{provider.baseUrlVar}</code> and the credential in{" "}
+            <code className="font-mono">{provider.authVar}</code>, which is what this protocol expects. A proxy that needs different names can be given them through the API.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Base URL variable
-              </Label>
-              <Input
-                value={provider.baseUrlVar}
-                required
-                className="font-mono text-xs"
-                onChange={(event) =>
-                  setProvider({
-                    ...provider,
-                    baseUrlVar: event.target.value.toUpperCase(),
-                  })
-                }
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Credential variable
-              </Label>
-              <Input
-                value={provider.authVar}
-                required
-                className="font-mono text-xs"
-                onChange={(event) =>
-                  setProvider({
-                    ...provider,
-                    authVar: event.target.value.toUpperCase(),
-                  })
-                }
-              />
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Codex wire API
-              </Label>
-              <Select
-                value={provider.wireApi}
-                onValueChange={(value) =>
-                  setProvider({
-                    ...provider,
-                    wireApi: value as ProviderWireApi,
-                  })
-                }
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="chat">chat completions</SelectItem>
-                  <SelectItem value="responses">responses</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Timeout (ms)
-              </Label>
-              <Input
-                type="number"
-                min={1000}
-                max={300000}
-                value={provider.timeoutMs}
-                onChange={(event) =>
-                  setProvider({
-                    ...provider,
-                    timeoutMs: Number(event.target.value),
-                  })
-                }
-              />
+              <Label className="text-xs text-muted-foreground">Timeout (ms)</Label>
+              <Input type="number" min={1000} max={300000} value={provider.timeoutMs} onChange={(event) => setProvider({ ...provider, timeoutMs: Number(event.target.value) })} />
             </div>
             <div className="grid gap-1.5 sm:col-span-2">
-              <Label className="text-xs text-muted-foreground">
-                Extra variables
-              </Label>
-              <Input
-                value={provider.extra}
-                placeholder="ROUTER_PROFILE=team"
-                className="font-mono text-xs"
-                onChange={(event) =>
-                  setProvider({ ...provider, extra: event.target.value })
-                }
-              />
-              <span className="text-[11px] text-muted-foreground">
-                One NAME=value per line. Anything that looks like a key is
-                refused, because secrets belong in the vault.
-              </span>
+              <Label className="text-xs text-muted-foreground">Extra variables</Label>
+              <Input value={provider.extra} placeholder="ROUTER_PROFILE=team" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, extra: event.target.value })} />
+              <span className="text-[11px] text-muted-foreground">One NAME=value per line. Anything that looks like a key is refused, because secrets belong in the vault.</span>
             </div>
           </div>
         </details>

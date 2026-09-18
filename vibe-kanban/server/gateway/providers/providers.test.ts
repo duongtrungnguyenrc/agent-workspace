@@ -261,7 +261,7 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
   assert.deepEqual(registry.provider("openai").runtimeEnv, {
     baseUrlVar: "OPENAI_BASE_URL",
     authVar: "OPENAI_API_KEY",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   });
 
@@ -276,7 +276,7 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
   assert.deepEqual(registry.provider("anthropic").runtimeEnv, {
     baseUrlVar: "ANTHROPIC_BASE_URL",
     authVar: "ANTHROPIC_AUTH_TOKEN",
-    wireApi: "chat",
+    wireApi: "responses",
     extra: {},
   });
 
@@ -390,7 +390,7 @@ test("runtime configuration hands the declared variables and their allow list to
     protocol: "custom",
     baseUrl: "https://router.test/v1",
     authVar: "ROUTER_API_KEY",
-    wireApi: "chat",
+    wireApi: "responses",
   });
   assert.deepEqual(seen.environment, {
     ROUTER_PROFILE: "team",

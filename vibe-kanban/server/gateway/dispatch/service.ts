@@ -402,7 +402,13 @@ export function createDispatchService(options: {
      * last implementation used, which means the same agent thread and the same workspace rather than a stranger
      * starting over. Nothing happens when the ticket was never dispatched, or when its agent is still working.
      */
-    async changesRequested(ticketId: number, note: string) {
+    /**
+     * Picks the work back up in the session that did it, rather than leaving a ticket waiting for someone to tell the
+     * agent what happened at review. It continues the conversation the implementation ran in, which means the same
+     * agent thread and the same workspace. Nothing happens when the ticket was never dispatched, or when its agent is
+     * still working, so a live run never has a second one piled onto it.
+     */
+    async continueAfterReview(ticketId: number, prompt: string) {
       const leases = repository
         .forTicket(ticketId)
         .filter((lease: any) => lease.role === "primary")
@@ -422,12 +428,23 @@ export function createDispatchService(options: {
         routeId: run.routeId,
         policyId: snapshot.policyId,
         idempotencyKey: randomUUID(),
-        prompt: [
-          "Local review asked for changes before this work can be committed.",
-          note.trim() ? `What was asked for:\n${note.trim()}` : "No note was left, so read the ticket for what is missing.",
-          "Make the changes on the same branch, verify them, then request local review again.",
-        ].join("\n\n"),
+        prompt,
       });
+    },
+    async changesRequested(ticketId: number, note: string) {
+      return this.continueAfterReview(ticketId, [
+        "Local review asked for changes before this work can be committed.",
+        note.trim() ? `What was asked for:\n${note.trim()}` : "No note was left, so read the ticket for what is missing.",
+        "Make the changes on the same branch, verify them, then request local review again.",
+      ].join("\n\n"));
+    },
+    /** Confirmation opens the gate the workflow was waiting on, so the agent carries the ticket to its end. */
+    async reviewConfirmed(ticketId: number, note: string) {
+      return this.continueAfterReview(ticketId, [
+        "Local review is confirmed, so the gate that was blocking this work is open.",
+        note.trim() ? `The reviewer said:\n${note.trim()}` : "",
+        "Continue the workflow from where it stopped: record the commits, open the pull request, and take the ticket to its next state. Do not redo work that is already done.",
+      ].filter(Boolean).join("\n\n"));
     },
     async dispatch(ticketId: number, input: any) {
       const installed =

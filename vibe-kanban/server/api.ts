@@ -5,8 +5,8 @@ type ApiContext = {
   db: any;
   notify: () => void;
   notifyWorkspace: (kind: string, name?: string) => void;
-  /** Lets the server pick the work back up when local review asks for changes. */
-  onChangesRequested?: (ticketId: number, note: string) => void;
+  /** Lets the server pick the work back up once a person has answered at local review. */
+  onReviewed?: (ticketId: number, status: "changes_requested" | "confirmed", note: string) => void;
 };
 
 function methodNotAllowed(_req: Request, res: Response) {
@@ -271,8 +271,9 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     else if (action === "questions") result = setOpenQuestions(db, id, body);
     else if (action === "local-review") {
       result = localReview(db, id, body);
-      // Asking for changes is the start of the next round of work, not the end of this one.
-      if (String(body.status || "") === "changes_requested") options.onChangesRequested?.(id, String(body.description || ""));
+      // Either answer at review is the start of the next step, not the end of the work.
+      const reviewed = String(body.status || "");
+      if (reviewed === "changes_requested" || reviewed === "confirmed") options.onReviewed?.(id, reviewed, String(body.description || ""));
     }
     else if (action === "review")
       result = transition(db, id, "in_review", "ticket.review_requested", body);

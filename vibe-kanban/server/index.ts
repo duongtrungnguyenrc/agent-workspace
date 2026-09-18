@@ -228,15 +228,14 @@ export function startServer(
       db,
       notify: () => emitNewEvents("api"),
       notifyWorkspace,
-      // The agent that implemented the ticket takes the review feedback and carries on in the same session.
-      onChangesRequested: (ticketId: number, note: string) => {
-        void dispatch
-          .changesRequested(ticketId, note)
+      // The agent that implemented the ticket takes the review answer and carries on in the same session.
+      onReviewed: (ticketId: number, status: "changes_requested" | "confirmed", note: string) => {
+        void (status === "confirmed" ? dispatch.reviewConfirmed(ticketId, note) : dispatch.changesRequested(ticketId, note))
           .then((lease: any) => {
-            if (lease) logger.info("re-dispatched after local review requested changes", { ticketId, leaseId: lease.id });
-            else logger.info("local review requested changes with no agent session to continue", { ticketId });
+            if (lease) logger.info("continued the agent after local review", { ticketId, status, leaseId: lease.primary?.id });
+            else logger.info("local review answered with no agent session to continue", { ticketId, status });
           })
-          .catch((error: unknown) => logger.error("could not re-dispatch after local review", { ticketId, error: error instanceof Error ? error.message : String(error) }));
+          .catch((error: unknown) => logger.error("could not continue the agent after local review", { ticketId, status, error: error instanceof Error ? error.message : String(error) }));
       },
     }),
   );

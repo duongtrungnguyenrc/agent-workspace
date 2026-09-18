@@ -188,10 +188,30 @@ test("review feedback puts the agent back to work in the session that did the wo
   } finally { close(); }
 });
 
+test("confirming review carries the ticket on in the same session", async () => {
+  const { persistence, service, taskId, close } = setup();
+  try {
+    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const primary = first.primary!;
+    await service.pump();
+    const firstRun = persistence.run(primary.runId);
+    persistence.transitionSession(persistence.repository.sessionForRun(primary.runId)!.id, "completed");
+    await service.pump();
+
+    const lease = await service.reviewConfirmed(taskId, "Looks right, ship it.");
+    const next = persistence.run(lease!.primary!.runId);
+    assert.equal(next.conversationId, firstRun.conversationId, "the agent keeps the thread it did the work in");
+    assert.match(next.contextSnapshot.dispatch.request, /gate that was blocking this work is open/);
+    assert.match(next.contextSnapshot.dispatch.request, /Looks right, ship it\./);
+    assert.match(next.contextSnapshot.dispatch.request, /Do not redo work that is already done/);
+  } finally { close(); }
+});
+
 test("a ticket no agent has implemented is left alone when review asks for changes", async () => {
   const { service, taskId, close } = setup();
   try {
     assert.equal(await service.changesRequested(taskId, "please fix"), null);
+    assert.equal(await service.reviewConfirmed(taskId, "looks good"), null);
   } finally { close(); }
 });
 

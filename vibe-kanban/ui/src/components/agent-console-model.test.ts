@@ -102,8 +102,39 @@ test("streamed events apply in place, ignore duplicates, and ask for a reload on
   assert.equal(consoleTranscript(applied).filter((item) => item.kind === "assistant").length, 2);
 });
 
+test("a run that reports it finished stops looking live, so the stop button and the cursor go away", () => {
+  const streaming = applyConsoleEvent(transcriptHistory, { runId: "run", sequence: 10, type: "output.delta", payload: { channel: "answer", delta: " Nearly done." }, createdAt: "2026-01-01T00:00:10Z" } as any)!;
+  assert.equal(activeConsoleRun(streaming)?.id, "run");
+  assert.equal(consoleTranscript(streaming).some((item: any) => item.streaming), true);
+
+  const finished = applyConsoleEvent(streaming, { runId: "run", sequence: 11, type: "run.status", payload: { status: "completed" }, createdAt: "2026-01-01T00:00:11Z" } as any)!;
+  assert.equal(finished.runs[0].status, "completed");
+  assert.equal(finished.runs[0].session?.status, "completed");
+  assert.equal(activeConsoleRun(finished), undefined, "nothing is still running, so there is nothing to stop");
+  assert.equal(consoleTranscript(finished).some((item: any) => item.streaming), false, "and nothing is still being written");
+
+  // A status that is not terminal still moves the run along, and an unrelated event leaves it alone.
+  assert.equal(applyConsoleEvent(transcriptHistory, { runId: "run", sequence: 12, type: "run.status", payload: { status: "running" }, createdAt: "t" } as any)!.runs[0].status, "running");
+  assert.equal(applyConsoleEvent(transcriptHistory, { runId: "run", sequence: 13, type: "tool.activity", payload: { id: "t9", status: "completed" }, createdAt: "t" } as any)!.runs[0].status, "running");
+  assert.equal(applyConsoleEvent(transcriptHistory, { runId: "run", sequence: 14, type: "runtime.terminal", payload: { status: "failed" }, createdAt: "t" } as any)!.runs[0].status, "failed");
+});
+
 test("usage totals come from the runs rather than from the conversation", () => {
   assert.deepEqual(consoleUsage(transcriptHistory), { inputTokens: 10, outputTokens: 4, cachedInputTokens: 0, estimatedCostUsd: 0.02 });
+});
+
+test("a diagnosis of a failed run reads as a diagnosis, not as a raw event", () => {
+  const diagnosed = {
+    ...transcriptHistory,
+    runs: [{
+      ...transcriptHistory.runs[0],
+      status: "failed",
+      events: [{ runId: "run", sequence: 1, type: "run.triage", payload: { cause: "the thread was gone", fix: "start a fresh session", confidence: "high" }, createdAt: "2026-01-01T00:00:01Z" }],
+    }],
+  };
+  const notice = consoleTranscript(diagnosed).find((item: any) => item.kind === "notice") as any;
+  assert.equal(notice.label, "Diagnosis");
+  assert.equal(notice.text, "the thread was gone · start a fresh session");
 });
 
 test("a row knows when it has nothing new to show, and when it does", () => {

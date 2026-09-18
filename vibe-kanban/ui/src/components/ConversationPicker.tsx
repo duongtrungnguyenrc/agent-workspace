@@ -12,12 +12,15 @@ type Props = {
   current: string;
   title: string;
   waiting?: Set<string>;
+  /** Which edge the list hangs from, so a picker on the right does not open off the panel. */
+  align?: "start" | "end";
+  compact?: boolean;
   onSelect: (id: string) => void;
   onCreate: () => void;
 };
 
 /** Past work is worth returning to, so the conversation list is in the header rather than behind session settings. */
-export function ConversationPicker({ conversations, current, title, waiting, onSelect, onCreate }: Props) {
+export function ConversationPicker({ conversations, current, title, waiting, align = "start", compact = false, onSelect, onCreate }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const panel = useRef<HTMLDivElement | null>(null);
@@ -50,15 +53,19 @@ export function ConversationPicker({ conversations, current, title, waiting, onS
     <div className="relative" ref={panel}>
       <button
         type="button"
-        className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left hover:bg-accent/60"
+        aria-label="Choose a conversation"
+        className={cn(
+          "flex min-w-0 max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-left hover:bg-accent/60",
+          compact && "border px-2 py-1",
+        )}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="truncate text-base font-semibold tracking-tight">{title}</span>
+        <span className={cn("truncate", compact ? "max-w-40 text-xs text-muted-foreground" : "text-base font-semibold tracking-tight")}>{title}</span>
         <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
       </button>
 
       {open ? (
-        <div className="absolute left-0 top-full z-30 mt-1 w-[min(26rem,calc(100vw-3rem))] overflow-hidden rounded-lg border bg-popover shadow-md">
+        <div className={cn("absolute top-full z-30 mt-1 w-[min(26rem,calc(100vw-3rem))] overflow-hidden rounded-lg border bg-popover shadow-md", align === "end" ? "right-0" : "left-0")}>
           <div className="flex items-center gap-2 border-b px-2 py-1.5">
             <SearchIcon className="size-3.5 shrink-0 text-muted-foreground" />
             <Input autoFocus value={query} placeholder="Search conversations" className="h-7 border-0 px-0 shadow-none focus-visible:ring-0" onChange={(event) => setQuery(event.target.value)} />

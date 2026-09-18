@@ -16,6 +16,31 @@ test("manual pins are never overridden and exclusions are explainable",()=>{
   assert.throws(()=>evaluateRouting({policy:{strategy:"fixed",targets:[{modelId:"a"}],requirements:{tools:true},maxConcurrency:1},candidates:[candidate("a",{active:1})]}),/concurrency limit reached/);
 });
 
+test("a learned policy prefers what has actually finished here, and still tries what it has not",()=>{
+  const outcome=(runs:number,failures:number,avgCostUsd=0)=>({runs,failures,successRate:runs?(runs-failures)/runs:0,avgCostUsd,avgLatencyMs:0});
+  const policy={id:"learned",strategy:"learned",targets:[{modelId:"flaky"},{modelId:"steady"},{modelId:"new"}],requirements:{}};
+
+  // The first target in the list is the one that keeps failing, so it is not the one chosen.
+  const chosen=evaluateRouting({policy,candidates:[
+    candidate("flaky",{outcome:outcome(10,7)}),
+    candidate("steady",{outcome:outcome(10,0)}),
+    candidate("new",{outcome:undefined}),
+  ]});
+  assert.equal(chosen.selected.modelId,"steady");
+  assert.match(chosen.reason,/learned policy selected model:steady from 10 recorded runs \(100% finished\)/);
+
+  // A target with almost no history still beats one that is proven bad, so a new model gets a chance.
+  const exploring=evaluateRouting({policy,candidates:[candidate("flaky",{outcome:outcome(10,9)}),candidate("new",{outcome:outcome(1,0)})]});
+  assert.equal(exploring.selected.modelId,"new");
+
+  // Between two equally reliable targets the cheaper one wins.
+  const thrifty=evaluateRouting({policy:{...policy,targets:[{modelId:"pricey"},{modelId:"cheap"}]},candidates:[
+    candidate("pricey",{outcome:outcome(20,0,0.9)}),
+    candidate("cheap",{outcome:outcome(20,0,0.05)}),
+  ]});
+  assert.equal(thrifty.selected.modelId,"cheap");
+});
+
 test("weighted and capability policies select deterministically",()=>{
   const weighted=evaluateRouting({policy:{id:"weighted",strategy:"weighted",targets:[{modelId:"a",weight:1},{modelId:"b",weight:3}],requirements:{}},candidates:[candidate("a"),candidate("b")],seed:0.75});
   assert.equal(weighted.selected.modelId,"b");

@@ -476,6 +476,31 @@ function openDb() {
       UNIQUE(run_id, sequence)
     );
 
+    CREATE TABLE IF NOT EXISTS assist_suggestions (
+      id TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      subject_type TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','accepted','dismissed','failed')),
+      title TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      payload TEXT NOT NULL DEFAULT '{}',
+      model_id TEXT NOT NULL DEFAULT '',
+      run_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS assist_suggestions_subject ON assist_suggestions(subject_type, subject_id, status);
+
+    CREATE TABLE IF NOT EXISTS ticket_embeddings (
+      ticket_id INTEGER PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
+      model_id TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      vector TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS gateway_inputs (
       id TEXT PRIMARY KEY,
       session_id TEXT NOT NULL REFERENCES gateway_agent_sessions(id) ON DELETE CASCADE,
@@ -1327,7 +1352,11 @@ const SECRET_PATTERNS = [
 ];
 
 function questionLines(text) {
-  return String(text || "").split("\n").map((line, index) => ({ line: line.trim(), index: index + 1 })).filter((item) => item.line);
+  return String(text || "")
+    .split("\n")
+    // An indented bullet under a question is one of its answer options, not another question to lint.
+    .map((line, index) => ({ line: line.trim(), indented: /^\s+\S/.test(line), index: index + 1 }))
+    .filter((item) => item.line);
 }
 
 // Returns { errors, warnings } describing whether the text fits the category's content rules.
@@ -1359,7 +1388,7 @@ function lintQuestions(category, text) {
   if (spec.code === "required" && !evidence.length) {
     warnings.push(`technical questions should cite evidence (file path, symbol, log, endpoint, or data shape) so ${spec.audience} can answer without re-investigating`);
   }
-  const bullets = lines.filter((item) => /^[-*]\s+|^\d+[.)]\s+/.test(item.line));
+  const bullets = lines.filter((item) => !item.indented && /^[-*]\s+|^\d+[.)]\s+/.test(item.line));
   for (const { line, index } of bullets) {
     if (!/\?\s*$/.test(line)) warnings.push(`line ${index}: does not end with a question mark; state the decision you need as a question`);
   }
@@ -1395,6 +1424,27 @@ function renderQuestionSections(sections, legacy = "") {
   }
   if (legacy) parts.push(`## Unclassified — reclassify with --category\n\n${legacy}`);
   return parts.join("\n\n");
+}
+
+/**
+ * Questions given as data rather than as markdown. An agent that already knows the choices should say so, because a
+ * question with named options can be answered with one click instead of a sentence, and guessing them from prose later
+ * is a heuristic nobody should depend on.
+ */
+function renderQuestionItems(items) {
+  if (!Array.isArray(items) || !items.length) return "";
+  const lines = [];
+  for (const entry of items) {
+    const text = String((typeof entry === "string" ? entry : entry?.question) || "").replace(/[\r\n]+/g, " ").trim();
+    if (!text) continue;
+    lines.push(`- ${text}`);
+    const options = Array.isArray(entry?.options) ? entry.options : [];
+    for (const option of options.slice(0, 6)) {
+      const label = String(typeof option === "string" ? option : option?.label || option?.value || "").replace(/[\r\n]+/g, " ").trim();
+      if (label) lines.push(`  - ${label}`);
+    }
+  }
+  return lines.join("\n");
 }
 
 function questionItems(section) {
@@ -1473,7 +1523,7 @@ function setOpenQuestions(db, id, args) {
     recordEvent(db, Number(id), "ticket.questions_cleared", { category: category || "all", description: eventDescription(args) }, args.actor || "agent");
     return requireTicket(db, id);
   }
-  const questions = readValue(args.questions || args.open_questions || "").trim();
+  const questions = (readValue(args.questions || args.open_questions || "") || renderQuestionItems(args.items)).trim();
   if (!questions) fail("questions requires --questions <text|@file>");
   if (!category) {
     fail(

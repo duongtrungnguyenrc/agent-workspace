@@ -42,6 +42,9 @@ import { LinkText } from "./LinkText";
 import { PlanStepper } from "./PlanStepper";
 import { ProgressBar } from "./ProgressBar";
 import { TicketAgentControls } from "./TicketAgentControls";
+import { TicketQuestions } from "./TicketQuestions";
+import { AssistCard } from "./AssistCard";
+import { TicketDuplicates } from "./TicketDuplicates";
 import { Field, eligibleParents } from "./TicketComposer";
 
 interface TicketDetailPageProps {
@@ -325,12 +328,24 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
             </TabsList>
 
             <TabsContent value="overview" className="grid gap-4">
+              <TicketDuplicates ticketId={ticket.id} onOpen={onOpen} />
               {isTask && localReview !== "pending" ? (
                 <SectionCard
                   title={<span className={cn(reviewRequested && "text-orange-600 dark:text-orange-400")}>{formatLocalReview(localReview)}</span>}
                   className={cn(reviewRequested && "border-orange-500/30 bg-orange-500/5")}
                 >
                   {ticket.local_review_note ? <Markdown value={ticket.local_review_note} /> : <p className={mutedTextClass}>No review notes recorded.</p>}
+                  {reviewRequested ? (
+                    <AssistCard
+                      className="mt-3"
+                      subjectType="ticket"
+                      subjectId={ticket.id}
+                      kind="diff-review"
+                      label="Review the change first"
+                      requestBody={{ ticketId: ticket.id }}
+                      onError={setDispatchError}
+                    />
+                  ) : null}
                   {reviewRequested ? (
                     <form
                       className="mt-4 grid gap-2"
@@ -354,7 +369,12 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
               ) : null}
               {openQuestions.trim() ? (
                 <SectionCard title={<span className="text-amber-600 dark:text-amber-400">Questions and answers</span>} className="border-amber-500/30 bg-amber-500/5">
-                  <Markdown value={openQuestions} />
+                  <TicketQuestions
+                    ticketId={ticket.id}
+                    markdown={openQuestions}
+                    onError={setDispatchError}
+                    onAnswer={(category, position, answer) => onAction(ticket.id, "questions", { category, question: position, answer, actor: "user" })}
+                  />
                 </SectionCard>
               ) : null}
               {isTask ? <><TicketAgentControls ticketId={ticket.id} onError={setDispatchError} />{dispatchError ? <p className="text-sm text-destructive">{dispatchError}</p> : null}</> : null}
@@ -402,6 +422,17 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
                   <PlanStepper steps={planSteps} />
                 </SectionCard>
                 <SectionCard title="Execution plan">
+                  {hasExecutionPlan ? (
+                    <AssistCard
+                      className="mb-3"
+                      subjectType="ticket"
+                      subjectId={ticket.id}
+                      kind="plan-review"
+                      label="Review this plan before approving"
+                      requestBody={{ ticketId: ticket.id }}
+                      onError={setDispatchError}
+                    />
+                  ) : null}
                   <Markdown value={executionPlan} />
                 </SectionCard>
               </TabsContent>

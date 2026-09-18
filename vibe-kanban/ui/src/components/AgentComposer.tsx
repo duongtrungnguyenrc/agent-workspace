@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon, ImageIcon, LoaderCircleIcon, PaperclipIcon, ShieldQuestionIcon, SparklesIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ImageIcon, LoaderCircleIcon, PaperclipIcon, SettingsIcon, ShieldQuestionIcon, SparklesIcon, XIcon } from "lucide-react";
 import { api } from "../lib/api";
 import { looksLikeDiff } from "./diff-view-model";
 import { DiffView } from "./DiffView";
@@ -53,6 +53,7 @@ export function AgentComposer({
   canStart,
   placeholder,
   suggestions = [],
+  settings,
   resolveWorkspace,
   draftKey,
   onAnswer,
@@ -65,6 +66,8 @@ export function AgentComposer({
   canStart: boolean;
   placeholder: string;
   suggestions?: ConsoleSuggestion[];
+  /** Session settings, opened from beside the send button rather than from somewhere else on the screen. */
+  settings?: React.ReactNode;
   /** Resolved only when someone actually names a file or attaches an image, so idle consoles create nothing. */
   resolveWorkspace?: () => Promise<string | null>;
   /** Keeps what was typed but not sent, per conversation. */
@@ -81,6 +84,8 @@ export function AgentComposer({
   const [uploading, setUploading] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const settingsPanel = useRef<HTMLDivElement | null>(null);
   const box = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const metadata: Record<string, any> = request?.metadata || {};
@@ -132,6 +137,20 @@ export function AgentComposer({
         : canStart
           ? resolveWorkspace ? "Enter starts a run · @ names a file" : "Enter starts a run"
           : "Pick a runtime in Session settings";
+
+  useEffect(() => {
+    if (!settingsOpen) return;
+    const onPointerDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      // Selects render their list in a portal, so a click on an option is not inside the panel.
+      if (settingsPanel.current?.contains(target) || (target as HTMLElement)?.closest?.("[data-slot='select-content'], [role='listbox']")) return;
+      setSettingsOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") setSettingsOpen(false); };
+    window.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => { window.removeEventListener("mousedown", onPointerDown); window.removeEventListener("keydown", onKeyDown); };
+  }, [settingsOpen]);
 
   const send = (value: string) => {
     if (!value) return;
@@ -362,6 +381,18 @@ export function AgentComposer({
             <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
               {hint}
             </span>
+            {settings ? (
+              <div className="relative" ref={settingsPanel}>
+                <Button size="icon" variant="ghost" className="size-7 text-muted-foreground" aria-label="Session settings" aria-expanded={settingsOpen} onClick={() => setSettingsOpen((value) => !value)}>
+                  <SettingsIcon className="size-4" />
+                </Button>
+                {settingsOpen ? (
+                  <div className="absolute right-0 bottom-full z-30 mb-2 max-h-[min(28rem,60vh)] w-[min(24rem,calc(100vw-3rem))] overflow-y-auto rounded-xl border bg-popover p-3 shadow-lg">
+                    {settings}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             <Button size="icon" className="size-7 rounded-full" aria-label="Send" disabled={busy || (!text.trim() && !attachments.length)} onClick={submit}>
               {busy ? <LoaderCircleIcon className="size-4 animate-spin" /> : <ArrowUpIcon className="size-4" />}
             </Button>

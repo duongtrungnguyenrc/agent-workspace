@@ -19,7 +19,7 @@ import type {
 import { ActivityPage } from "./components/ActivityPage";
 import { AgentReloadBanner } from "./components/AgentReloadBanner";
 import { Filters, type BoardView } from "./components/Filters";
-import { AgentDrawer } from "./components/AgentDrawer";
+import { AgentPanel, readPanelWidth } from "./components/AgentPanel";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
 import { HierarchyPage } from "./components/HierarchyPage";
 import { InstructionsPage } from "./components/InstructionsPage";
@@ -142,6 +142,7 @@ export default function App() {
   const [agentReady, setAgentReady] = useState(false);
   // Remounts the console so a request from another ticket starts on that ticket.
   const [agentKey, setAgentKey] = useState(0);
+  const [agentWidth, setAgentWidth] = useState(readPanelWidth);
   const agentReturnPath = useRef<string | null>(null);
   const [skillName, setSkillName] = useState<string | null>(() => nameFromPath("skills"));
   const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
@@ -154,6 +155,8 @@ export default function App() {
   const [activityHasMore, setActivityHasMore] = useState(false);
   const [activityLoading, setActivityLoading] = useState(false);
   const [query, setQuery] = useState("");
+  // Tickets the search found by meaning rather than by words. Empty whenever no embedding model is configured.
+  const [semantic, setSemantic] = useState<Set<number>>(new Set());
   const [typesSelected, setTypesSelected] = useState<TicketType[]>([]);
   const [kindsSelected, setKindsSelected] = useState<TicketKind[]>([]);
   const [statusesSelected, setStatusesSelected] = useState<TicketStatus[]>([]);
@@ -463,6 +466,19 @@ export default function App() {
     if (page === "activity") refreshActivity();
   }, [page, refreshActivity]);
 
+  // A phrase, rather than a word, is usually someone describing what they mean: worth asking the index about.
+  useEffect(() => {
+    const phrase = query.trim();
+    if (phrase.length < 8) { setSemantic(new Set()); return; }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void api.semanticSearch(phrase, 12)
+        .then((value) => { if (!cancelled) setSemantic(new Set(value.available ? value.matches.filter((match) => match.score >= 0.55).map((match) => match.ticketId) : [])); })
+        .catch(() => { if (!cancelled) setSemantic(new Set()); });
+    }, 400);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [query]);
+
   const filteredTickets = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
     return collection.tickets.filter((ticket) => {
@@ -487,7 +503,8 @@ export default function App() {
       ]
         .join(" ")
         .toLowerCase();
-      if (normalizedQuery && !haystack.includes(normalizedQuery)) return false;
+      // What the words miss, meaning can still find.
+      if (normalizedQuery && !haystack.includes(normalizedQuery) && !semantic.has(ticket.id)) return false;
       if (typesSelected.length && !typesSelected.includes(ticket.type)) return false;
       if (kindsSelected.length && (!ticket.kind || !kindsSelected.includes(ticket.kind))) return false;
       if (statusesSelected.length && !statusesSelected.includes(ticket.status)) return false;
@@ -497,7 +514,7 @@ export default function App() {
       }
       return true;
     });
-  }, [collection.tickets, kindsSelected, query, reviewsSelected, statusesSelected, typesSelected]);
+  }, [collection.tickets, kindsSelected, query, reviewsSelected, semantic, statusesSelected, typesSelected]);
 
   const resetFilters = useCallback(() => {
     setQuery("");
@@ -595,8 +612,8 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="sticky top-0 z-30 border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+    <div className="min-h-screen bg-background text-foreground [--app-bar-height:57px]">
+      <header className="sticky top-0 z-30 h-[var(--app-bar-height)] border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex max-w-[1800px] items-center gap-2 px-4 py-2.5 sm:px-6">
           <button className="flex min-w-0 items-center gap-2.5 rounded-md text-left" type="button" onClick={backToBoard}>
             <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-linear-to-br from-violet-500 to-fuchsia-500 text-white shadow-sm shadow-violet-500/30">
@@ -662,7 +679,8 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1800px] px-4 pt-5 pb-10 sm:px-6">
+      <div className="flex w-full items-start">
+      <main className="mx-auto min-w-0 flex-1 px-4 pt-5 pb-10 sm:px-6" style={{ maxWidth: agentOpen ? undefined : 1800 }}>
         {error ? (
           <div
             className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
@@ -784,7 +802,15 @@ export default function App() {
         )}
       </main>
 
-      <AgentDrawer sessionKey={agentKey} open={agentOpen} onOpenChange={toggleAgent} onError={setError} />
+        <AgentPanel
+          open={agentOpen}
+          sessionKey={agentKey}
+          width={agentWidth}
+          onWidth={setAgentWidth}
+          onClose={() => toggleAgent(false)}
+          onError={setError}
+        />
+      </div>
       <FloatingPlanStepper ticket={monitoredTicket} onOpen={openTicket} onClose={() => setMonitoredTicket(null)} />
       <TicketComposer
         open={composerOpen}

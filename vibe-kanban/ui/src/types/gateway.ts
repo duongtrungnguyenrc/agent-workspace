@@ -89,7 +89,7 @@ export type ProviderInput = Omit<GatewayProvider, "credentialRef" | "health" | "
 export type ModelInput = Omit<GatewayModel, "createdAt" | "updatedAt">;
 export type RouteAliasInput = Omit<GatewayRouteAlias, "createdAt" | "updatedAt">;
 
-export interface GatewayConversation { id: string; title: string; ticketId: number | null; archived: boolean; createdAt: string; updatedAt: string }
+export interface GatewayConversation { id: string; title: string; ticketId: number | null; archived: boolean; createdAt: string; updatedAt: string; agentRuns?: number }
 export interface GatewayMessage { id: string; conversationId: string; runId: string | null; sequence: number; role: "system" | "user" | "assistant" | "tool"; content: string; metadata: Record<string, unknown>; createdAt: string }
 export interface GatewayRun { id: string; conversationId: string; ticketId: number | null; kind: "proxy" | "agent"; status: string; providerId: string | null; modelId: string | null; routeId: string | null; runtimeId: string | null; retryOf: string | null; createdAt: string; updatedAt: string; completedAt: string | null }
 export interface GatewayRunEvent { runId: string; sequence: number; type: string; payload: Record<string, unknown>; createdAt: string }

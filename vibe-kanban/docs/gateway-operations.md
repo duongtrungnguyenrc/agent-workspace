@@ -13,12 +13,12 @@ Loopback mode is the default. LAN mode requires authentication and an allowed or
 
 - `GET /v1/models` lists enabled models, aliases, and policies.
 - `POST /v1/chat/completions` supports buffered and SSE OpenAI-compatible responses.
-- The agent drawer runs Codex or Claude Code with explicit workspace, network, and approval modes.
+- The agent panel runs Codex or Claude Code with explicit workspace, network, and approval modes.
 - Approved task tickets can dispatch primary, read-only specialist, and aggregation runs.
 
 ## The Agent Console
 
-The agent opens as a drawer over whatever page you are on, from the button on the right of the app bar. That button appears only once a provider is configured and enabled, because without one there is nothing for a run to talk to. Opening it from a ticket keeps the ticket on screen behind it, and `/agent` still works as a direct link.
+The agent docks beside the workspace rather than over it, the way an editor's assistant panel does. Nothing is blocked while it is open: there is no overlay and no focus trap, so the board stays scrollable and a ticket stays editable next to the conversation. Drag its left edge to resize it, and the width is remembered. On a screen too narrow to split, it sits over the page instead, still without blocking what is behind it. The button on the right of the app bar opens it, and appears only once a provider is configured and enabled, because without one there is nothing for a run to talk to. `/agent` still works as a direct link.
 
 The console reads as a conversation rather than as a log, so working with an agent here feels like working with it in an editor:
 
@@ -27,11 +27,11 @@ The console reads as a conversation rather than as a log, so working with an age
 - Streamed events are applied to the transcript in place. A full reload is kept for the moments that change what you can do, such as a new input request or a terminal error.
 - One composer handles everything. An approval shows the command or diff being approved with its decisions, a question set answers itself, and otherwise the same box sends a follow-up to a running agent or starts the next run with the current settings. Enter sends, Shift+Enter adds a line.
 - A question is answered with a click. Choices that came with a structured request are offered as they are, and otherwise the numbered list an agent writes under its own question is read back as choices. Anything the agent marked as recommended is offered first and highlighted. Approvals and question sets keep their own controls instead.
-- Session settings, the workspace, and the permission, network, and approval modes live in a side sheet, and a running agent keeps the workspace it started with.
+- Session settings, the workspace, and the permission, network, and approval modes open from the gear beside the send button, next to where they are used, and a running agent keeps the workspace it started with.
 
-A ticket shows the same composer when its agent is blocked: an execution waiting for input surfaces the request on the ticket itself, so an approval can be answered where the work is tracked instead of only in the console.
+A ticket shows the same composer when its agent is blocked: an execution waiting for input surfaces the request on the ticket itself, with the same clickable choices as the console, so an approval can be answered where the work is tracked instead of only in the console.
 
-Nothing about a blocked agent depends on looking at it. The app shell watches every session, counts what is waiting on the agent button, and raises a notice that opens the drawer on the conversation that asked. The button also answers `⌘⇧A`, or `Ctrl+Shift+A` away from a Mac.
+Nothing about a blocked agent depends on looking at it. The app shell watches every session, counts what is waiting on the agent button, and raises a notice that opens the panel on the conversation that asked. The button also answers `⌘⇧A`, or `Ctrl+Shift+A` away from a Mac.
 
 A conversation is one thread of work, not a series of strangers. A new run in a conversation continues the thread the
 previous run left behind, for the same runtime, so the agent still knows what was said. Only a new conversation starts the
@@ -44,7 +44,7 @@ Working with an agent needs more than typing:
 - **A step can be opened.** Each tool call keeps what it was given and what it printed, so a command shows its output and a file change shows its patch without leaving for the event log.
 - **Files are named, not described.** Typing `@` searches the workspace, git's own file list where there is a repository, and inserts the path the agent should read.
 - **An image can be pasted.** It is written into `.vibe-kanban/attachments` inside the workspace, where a sandboxed agent can still read it, and referenced by path in the message. That directory is ignored by git.
-- **What was typed survives.** An unsent message is kept per conversation, so closing the drawer loses nothing.
+- **What was typed survives.** An unsent message is kept per conversation, so closing the panel loses nothing.
 - **Past work is one click away.** The header lists every conversation, grouped by ticket and searchable, and marks the ones whose agent is waiting.
 - **The composer is one surface.** Suggestions, attachments, the box itself and its controls share a single field that grows with what you type, up to a limit, and carries one short hint rather than a paragraph of instructions.
 - **The plan is a checklist.** When an agent keeps a todo list, it is one living list in the conversation rather than a tool call each time something is ticked off.
@@ -86,11 +86,40 @@ The credential variable is named only when a credential is actually attached, so
 
 At launch, the registry resolves the model, decrypts the credential inside the callback, and hands the runtime both the environment and the list of variables it declared. The runtime layer keeps its allow-list: host variables never leak in, and only the declared names, known runtime variables, and anything credential-shaped pass through. A declared value is registered as sensitive, so it is redacted from stored events even when a runtime echoes it. That is what makes the console runtime behave like the editor extensions: the CLI is spawned with the provider's endpoint and token, and nothing else.
 
+## What The Workspace Asks A Model
+
+The same provider that runs agents also answers questions about the work itself. Every one of these goes through the
+gateway proxy, so it obeys the routing policy, the budgets and the usage accounting that everything else obeys, and
+every answer becomes a card attached to what it is about. Nothing here changes a ticket, a plan or a run on its own.
+
+- **A failed run explains itself.** The run's own events are read back and the diagnosis is written to the run as a
+  notice, so the conversation says "the thread was gone, start a fresh session" instead of showing a raw stderr line.
+  It happens once per run, and never for the runs the workspace started to ask a model something.
+- **A plan is reviewed before it is approved.** The review sits above the execution plan with its findings and the
+  steps it thinks are missing, and approving stays a person's decision.
+- **A change is reviewed before local review is confirmed.** The diff comes from git, between the ticket's base and
+  head commits, so it reviews what was actually committed rather than what an agent said it did.
+- **A question can be answered from the repository.** The draft appears under the question with the files it relied on
+  and how sure it is. Accepting it fills the answer box; it is never recorded until a person sends it.
+- **A workflow is measured, then advised.** Stage timings, local-review bounces and what is blocked come from the
+  events tickets already record. A model reads those numbers with the workflow document and proposes edits.
+- **Tickets are found by meaning.** With an embedding model configured, the board search also matches tickets that use
+  different words, and a ticket warns when similar work is already open. Without one, the search that always worked is
+  what runs, and both features report themselves unavailable rather than guessing.
+
+Routing has a matching strategy. A `learned` policy picks between its targets using what they have actually done here:
+how often runs finished, then what they cost. A target with fewer than three recorded runs keeps an optimistic score,
+so a newly added model still gets tried rather than being frozen out by one that happens to be first in the list.
+
+An agent asking a question on a ticket should give its choices as data rather than prose. The `questions` action takes
+`items`, each with its own `options`, which are written as nested bullets under the question and offered as buttons.
+Reading options out of prose still works, but it is the fallback.
+
 ## What The Interface Costs
 
 Three things keep a long session cheap to watch.
 
-- **One connection.** The board, the drawer, a ticket and Operations share a single socket. Each used to open its own, so a ticket with the agent open held five.
+- **One connection.** The board, the panel, a ticket and Operations share a single socket. Each used to open its own, so a ticket with the agent open held five.
 - **One render per burst.** A streamed answer arrives token by token. Events are collected and applied together roughly every 80 milliseconds, on a timer rather than an animation frame, so a background tab still receives them. Measured over 100 deltas, this took the browser from 95 render passes and 126 ms of scripting down to 2 passes and 16 ms, for identical output.
 - **Only what is on screen exists.** The transcript is virtualised and each row is measured as it mounts, so a session with hundreds of turns keeps about twenty rows in the document. Rows also compare what they would show before re-rendering, and markdown is parsed once per distinct text.
 

@@ -38,7 +38,10 @@ export function createGatewayRepository(db: any) {
       db.prepare("INSERT INTO gateway_conversations(id,title,ticket_id,created_at,updated_at) VALUES (?,?,?,?,?)").run(id, input.title || "New conversation", input.ticketId || null, at, at);
       return conversation(id);
     },
-    listConversations() { return db.prepare("SELECT id,title,ticket_id AS ticketId,archived,created_at AS createdAt,updated_at AS updatedAt FROM gateway_conversations ORDER BY updated_at DESC").all().map((row:any)=>({...row,archived:Boolean(row.archived)})); },
+    // agentRuns separates a conversation someone is having from one the workspace opened to ask a model something.
+    listConversations() { return db.prepare(`SELECT c.id,c.title,c.ticket_id AS ticketId,c.archived,c.created_at AS createdAt,c.updated_at AS updatedAt,
+        (SELECT COUNT(*) FROM gateway_runs r WHERE r.conversation_id = c.id AND r.kind = 'agent') AS agentRuns
+      FROM gateway_conversations c ORDER BY c.updated_at DESC`).all().map((row:any)=>({...row,archived:Boolean(row.archived),agentRuns:Number(row.agentRuns||0)})); },
     updateConversation(id:string,input:any){const current=conversation(id);if(!current)throw new Error("conversation not found");db.prepare("UPDATE gateway_conversations SET title=?,ticket_id=?,archived=?,updated_at=? WHERE id=?").run(input.title??current.title,input.ticketId===undefined?current.ticketId:input.ticketId,input.archived===undefined?current.archived:(input.archived?1:0),now(),id);return conversation(id);},
     appendMessage(input: any) {
       const id = input.id || randomUUID(); const at = now();

@@ -1,5 +1,5 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
-import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
+import type { AssistSuggestion, WorkflowTelemetry, CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
 import type { GatewayAgentSession, GatewayConversation, GatewayExecutionLease, GatewayHistory, GatewayInputRequest, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRouteDecision, GatewayRoutingPolicy, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput, WaitingAgentInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -83,6 +83,13 @@ export const api = {
   ticketExecutions: (ticketId: number) => request<GatewayExecutionLease[]>(`/api/tickets/${ticketId}/executions`),
   dispatchTicket: (ticketId: number, body: Record<string, unknown>) => post<{ primary: GatewayExecutionLease; executions: GatewayExecutionLease[]; idempotent: boolean }>(`/api/tickets/${ticketId}/dispatch`, body),
   controlExecution: (id: string, action: "cancel" | "retry" | "resume" | "input", body: Record<string, unknown> = {}) => post<GatewayExecutionLease>(`/api/gateway/executions/${encodeURIComponent(id)}/${action}`, body),
+  assistSuggestions: (subjectType: string, subjectId: string | number, kind?: string) =>
+    request<{ available: boolean; suggestions: AssistSuggestion[] }>(`/api/assist?subjectType=${encodeURIComponent(subjectType)}&subjectId=${encodeURIComponent(String(subjectId))}${kind ? `&kind=${encodeURIComponent(kind)}` : ""}`),
+  askAssist: (kind: string, body: Record<string, unknown>) => post<AssistSuggestion>(`/api/assist/${encodeURIComponent(kind)}`, body),
+  resolveAssist: (id: string, decision: "accept" | "dismiss") => post<AssistSuggestion>(`/api/assist/${encodeURIComponent(id)}/${decision}`, {}),
+  workflowTelemetry: (since = 90) => request<WorkflowTelemetry>(`/api/workflow-telemetry?since=${since}`),
+  semanticSearch: (query: string, limit = 10) => post<{ available: boolean; matches: Array<{ ticketId: number; score: number }> }>("/api/search/semantic", { query, limit }),
+  duplicateTickets: (ticketId: number) => post<{ available: boolean; matches: Array<{ ticketId: number; score: number; title?: string; status?: string }> }>("/api/search/duplicates", { ticketId }),
   gatewayOperations: () => request<Record<string, any>>("/api/gateway/operations/summary"),
   saveGatewayLimit: (body: Record<string, unknown>) => post<Record<string, unknown>>("/api/gateway/limits", body),
   deleteGatewayLimit: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/limits/${encodeURIComponent(id)}`, { method: "DELETE" }),

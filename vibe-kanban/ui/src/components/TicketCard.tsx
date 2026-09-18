@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { CheckIcon, GitBranchIcon } from "lucide-react";
 import { formatKind, formatStatus, formatType, hasChecklistSteps, parentLabel, progressFor, ticketCode } from "../lib/format";
 import { kindTone, statusTone, ticketCodeClass, tone, typeTone } from "../lib/styles";
@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Badge } from "./Badge";
+import { parseTicketQuestions, unansweredCount } from "../lib/ticket-questions";
 import { ProgressBar } from "./ProgressBar";
 import { SpotlightCard } from "./reactbits/SpotlightCard";
 
@@ -19,6 +20,8 @@ interface TicketCardProps {
 
 export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProps) {
   const progress = progressFor(ticket);
+  // Only questions still waiting on someone are worth a badge: answers live in the same text.
+  const waitingQuestions = useMemo(() => unansweredCount(parseTicketQuestions(ticket.open_questions)), [ticket.open_questions]);
   const [dragging, setDragging] = useState(false);
   const needsApproval = ticket.type === "task" && !ticket.user_reviewed && ticket.status === "open";
   const hasExecutionPlan = hasChecklistSteps(ticket.execution_plan);
@@ -60,7 +63,7 @@ export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProp
           </Badge>
           {ticket.kind ? <Badge tone={kindTone[ticket.kind]}>{formatKind(ticket.kind)}</Badge> : null}
           {ticket.type === "task" && ticket.local_review === "requested" ? <Badge tone="orange">Review needed</Badge> : null}
-          {String(ticket.open_questions || "").trim() ? <Badge tone="amber">Questions</Badge> : null}
+          {waitingQuestions ? <Badge tone="amber">{waitingQuestions} question{waitingQuestions === 1 ? "" : "s"}</Badge> : null}
         </div>
         <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">{progress}%</span>
       </div>

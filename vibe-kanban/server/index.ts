@@ -21,6 +21,10 @@ import { createDispatchService } from "./gateway/dispatch/service.ts";
 import { createDispatchRouter } from "./gateway/dispatch/router.ts";
 import { createOperationsService } from "./gateway/operations/service.ts";
 import { createOperationsRouter } from "./gateway/operations/router.ts";
+import { createAssistService } from "./assist/service.ts";
+import { createAssistRouter } from "./assist/router.ts";
+import { runDigest, triage } from "./assist/features.ts";
+import { createEmbeddingIndex } from "./assist/embeddings.ts";
 import { logger } from "./logging.ts";
 
 export function startServer(args: Record<string, any>, deps: Record<string, any>) {
@@ -70,7 +74,8 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
   let dispatch: any; let operations: any;
-  const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event), (run,usage) => operations?.enforceUsage(run,usage));
+  let triageFailedRun: ((event: any) => void) | null = null;
+  const gatewayPersistence = createGatewayPersistence(db, (event) => { io?.emit("gateway:event", event); triageFailedRun?.(event); }, (run,usage) => operations?.enforceUsage(run,usage));
   const runtimeManager = createRuntimeManager(gatewayPersistence, {
     withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
     // Configured providers that nothing routed to would otherwise be invisible: the agent quietly uses its own settings.
@@ -87,6 +92,8 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
   operations = createOperationsService(db, gatewayPersistence, providerRegistry);
   const proxy = createProxyService(providerRegistry, routing, gatewayPersistence, { operations });
+  const assist = createAssistService({ db, proxy, registry: providerRegistry, routing, persistence: gatewayPersistence });
+  const embeddings = createEmbeddingIndex({ db, registry: providerRegistry, vault: security.vault });
   dispatch = createDispatchService({ db, deps, persistence: gatewayPersistence, runtimes: runtimeManager, routing, registry: providerRegistry, operations });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
@@ -94,6 +101,43 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   app.use("/api", createRoutingRouter(routing));
   app.use("/api", createDispatchRouter(dispatch));
   app.use("/api", createOperationsRouter(operations));
+  /**
+   * A failed run explains itself. The diagnosis is written back as an event, so it appears in the conversation and in
+   * Operations next to the failure. Runs the workspace started to ask a model something are skipped: triaging the
+   * triage would loop, and one attempt per run keeps a broken provider from being asked about itself repeatedly.
+   */
+  const triaged = new Set<string>();
+  triageFailedRun = (event: any) => {
+    if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId)) return;
+    if (!assist.available()) return;
+    const run = gatewayPersistence.repository.run(event.runId);
+    if (!run || run.kind !== "agent") return;
+    triaged.add(event.runId);
+    if (triaged.size > 200) triaged.delete(triaged.values().next().value as string);
+    setTimeout(() => {
+      void (async () => {
+        try {
+          const digest = runDigest(gatewayPersistence, event.runId);
+          const suggestion = await assist.suggest({
+            kind: triage.kind, subjectType: "run", subjectId: event.runId,
+            system: triage.system, prompt: triage.prompt(digest), expectJson: true, shape: triage.shape,
+          });
+          gatewayPersistence.appendEvent(event.runId, "run.triage", { cause: suggestion.title, fix: suggestion.body, confidence: suggestion.payload.confidence, suggestionId: suggestion.id });
+        } catch (error) {
+          logger.warn("run triage failed", { runId: event.runId, error: error instanceof Error ? error.message : String(error) });
+        }
+      })();
+      // A moment after the failure, so the run has finished writing its own story before it is read back.
+    }, 1_500);
+  };
+
+  app.use("/api", createAssistRouter(assist, {
+    db,
+    embeddings,
+    ticket: (id: number) => deps.ticketWithGuidance(db, id),
+    workspaceRoot: () => deps.workspaceRoot,
+    workflow: (name: string) => { const value = deps.loadWorkflow(name); return value ? { name: value.name, document: value.rendered || "" } : null; },
+  }));
   app.use("/api", createApiRouter(deps, { db, notify: () => emitNewEvents("api"), notifyWorkspace }));
   // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
   app.use("/v1", security.protect, createProxyRouter(proxy));

@@ -130,7 +130,7 @@ pnpm workspace:update --force
 
 After `pnpm vk:build`, start Vibe Kanban with `pnpm vk:serve` and open Operations for live token usage, estimated cost, provider health, routes, errors, active agent sessions, and cancellation. Scoped limits and history retention are configured under Settings > Limits & retention.
 
-Provider credentials are encrypted and never returned by read APIs. Configure providers and models in Settings, then use `/v1/models` and `/v1/chat/completions` for OpenAI-compatible clients, the agent drawer for interactive Codex/Claude Code sessions, or a ticket detail page to dispatch an approved plan.
+Provider credentials are encrypted and never returned by read APIs. Configure providers and models in Settings, then use `/v1/models` and `/v1/chat/completions` for OpenAI-compatible clients, the agent panel for interactive Codex/Claude Code sessions, or a ticket detail page to dispatch an approved plan.
 
 Limits can be global or scoped to a provider, model, runtime, or routing policy. Budget and concurrency rejection happens before provider/runtime side effects and writes a redacted audit record. Specialists run read-only by default. Running dispatch leases heartbeat while the child process is alive; a lost worker is cancelled after the lease timeout.
 
@@ -299,7 +299,9 @@ pnpm -s vk questions <ticket-id> --category requirement --questions @requirement
 pnpm -s vk questions <ticket-id> --category requirement --question 1 --answer "<answer>" --actor "<who answered>" --quiet
 ```
 
-User comments let reviewers give feedback before approving a task. Open questions are classified by audience (`requirement` for BA / Product Owner, `design` for Designer / UX, `technical` for Tech Lead / Developers, `operations` for DevOps / Admin / PM), move the ticket to `hold`, and stay visible with each attributed answer inserted directly below the matching question; the CLI rejects product-facing questions that contain code evidence so each audience receives questions written for them.
+The workspace can also ask the configured model about its own work: a failed run is diagnosed on the run, an execution plan is reviewed before approval, a committed change is reviewed before local review is confirmed, a question can be drafted an answer from the repository, and a workflow is measured from ticket events and advised on. Each one is a suggestion attached to what it is about, and none of them changes anything until a person acts on it. See `vibe-kanban/docs/gateway-operations.md`.
+
+On the ticket page each question is answered where it is asked: the answer box sits under the question itself, and any choice the question already names, such as a parenthetical list or a nested list of options, is offered as a button. Answering there writes exactly what the CLI writes, so an agent reading the ticket sees the same inline answer either way, and the board badges only the questions still waiting on someone. User comments let reviewers give feedback before approving a task. Open questions are classified by audience (`requirement` for BA / Product Owner, `design` for Designer / UX, `technical` for Tech Lead / Developers, `operations` for DevOps / Admin / PM), move the ticket to `hold`, and stay visible with each attributed answer inserted directly below the matching question; the CLI rejects product-facing questions that contain code evidence so each audience receives questions written for them.
 
 ## Working Rules
 

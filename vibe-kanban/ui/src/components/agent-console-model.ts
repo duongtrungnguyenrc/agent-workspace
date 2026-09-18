@@ -9,6 +9,7 @@ const NOTICE_LABELS: Record<string, string> = {
   "runtime.backend": "Runtime",
   "runtime.resume": "Session",
   "runtime.context": "Context",
+  "run.triage": "Diagnosis",
   "run.retry": "Retry",
 };
 
@@ -181,7 +182,7 @@ export function consoleTranscript(history: GatewayHistory | null): TranscriptIte
       }
       if (SILENT_EVENTS.has(event.type)) continue;
       const label = NOTICE_LABELS[event.type] || event.type;
-      const notice = text(payload.reason || payload.backend || payload.description || payload.modelId || payload.status || payload.resumeId);
+      const notice = text(payload.cause ? `${payload.cause}${payload.fix ? ` · ${payload.fix}` : ""}` : payload.reason || payload.backend || payload.description || payload.modelId || payload.status || payload.resumeId);
       // The same session or backend announced twice is one fact, not two.
       if (seenNotices.has(`${label}:${notice}`)) continue;
       seenNotices.add(`${label}:${notice}`);
@@ -222,7 +223,16 @@ export function applyConsoleEvent(history: GatewayHistory | null, event: Gateway
   const run = history.runs[index];
   if (run.events.some((existing) => existing.sequence === event.sequence)) return history;
   const runs = [...history.runs];
-  runs[index] = { ...run, events: [...run.events, event] };
+  // A run that says it finished has finished. Without this the stored status stayed at whatever the last full reload
+  // saw, so a completed agent kept a Stop button and a blinking cursor until something else forced a refresh.
+  const reported = ["run.status", "runtime.terminal"].includes(event.type) ? String((event.payload as any)?.status || "") : "";
+  const status = reported && (INACTIVE.has(reported) || reported === "running") ? reported : run.status;
+  runs[index] = {
+    ...run,
+    status,
+    session: run.session && reported && INACTIVE.has(reported) ? { ...run.session, status: reported } : run.session,
+    events: [...run.events, event],
+  };
   return { ...history, runs };
 }
 

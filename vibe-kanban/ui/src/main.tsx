@@ -17,8 +17,8 @@ createRoot(document.getElementById("root")!).render(
       <TooltipProvider delayDuration={200}>
         <App />
         <Toaster
-          position="top-right"
-          visibleToasts={4}
+          position="bottom-left"
+          visibleToasts={3}
           duration={6000}
           closeButton
         />

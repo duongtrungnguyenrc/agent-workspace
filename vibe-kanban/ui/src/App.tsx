@@ -217,6 +217,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // A monitor that was closed stays closed for that ticket, rather than reappearing on its next progress line.
+  const dismissedProgress = useRef<number | null>(null);
   const [monitoredTicket, setMonitoredTicket] = useState<TicketDetail | null>(
     null,
   );
@@ -437,7 +439,8 @@ export default function App() {
       notify(event, openTicket);
       if (
         event.type === "ticket.progress_logged" &&
-        event.payload.step_status
+        event.payload.step_status &&
+        dismissedProgress.current !== event.ticket_id
       ) {
         api
           .ticket(event.ticket_id)
@@ -1156,8 +1159,15 @@ export default function App() {
       </div>
       <FloatingPlanStepper
         ticket={monitoredTicket}
-        onOpen={openTicket}
-        onClose={() => setMonitoredTicket(null)}
+        gutter={agentOpen ? agentWidth : 0}
+        onOpen={(id) => {
+          dismissedProgress.current = null;
+          openTicket(id);
+        }}
+        onClose={() => {
+          dismissedProgress.current = monitoredTicket?.id ?? null;
+          setMonitoredTicket(null);
+        }}
       />
       <TicketComposer
         open={composerOpen}

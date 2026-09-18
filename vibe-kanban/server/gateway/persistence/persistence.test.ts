@@ -42,6 +42,38 @@ test("messages and events remain ordered, redacted, bounded, and reconnectable",
   } finally { close(); }
 });
 
+test("a blocked agent is visible from outside its own conversation, with the ticket it belongs to", async () => {
+  const { db, service, close } = setup();
+  try {
+    const ticket = createTicket(db, { title: "Export", type: "task" });
+    const first = service.createConversation({ title: "Plan the export", ticketId: ticket.id });
+    const second = service.createConversation({ title: "Side quest" });
+    const workspace = service.selectWorkspace({ root: process.cwd(), permissionMode: "read-only", networkMode: "restricted", approvalMode: "on-request" });
+    const sessions = [first, second].map((conversation) => {
+      const run = service.startRun({ conversationId: conversation.id, kind: "agent", runtimeId: "codex" });
+      const session = service.startSession({ runId: run.id, runtimeId: "codex", workspaceId: workspace.id });
+      service.transitionSession(session.id, "starting");
+      service.transitionSession(session.id, "running");
+      return session;
+    });
+    service.requestInput(sessions[0].id, { requestId: "approve-1", kind: "approval", prompt: "Run the migration?" });
+    service.requestInput(sessions[1].id, { requestId: "ask-1", kind: "text", prompt: "Which branch?" });
+
+    const waiting = service.waitingInputs();
+    assert.deepEqual(waiting.map((item: any) => [item.conversationTitle, item.kind, item.ticketId]), [
+      ["Plan the export", "approval", ticket.id],
+      ["Side quest", "text", null],
+    ]);
+    assert.ok(waiting.every((item: any) => item.conversationId && item.runId && item.sessionId));
+
+    // Answering removes it from the queue: the badge has to go down as well as up.
+    await service.answerInput(sessions[0].id, "approve-1", "allow");
+    assert.deepEqual(service.waitingInputs().map((item: any) => item.requestId), ["ask-1"]);
+    service.cancelPendingInputs(sessions[1].id);
+    assert.deepEqual(service.waitingInputs(), []);
+  } finally { close(); }
+});
+
 test("agent input reaches the attached runtime once and sensitive replies are not persisted", async () => {
   const { db, service, close } = setup();
   try {
@@ -52,7 +84,7 @@ test("agent input reaches the attached runtime once and sensitive replies are no
     service.transitionSession(session.id, "starting");
     service.transitionSession(session.id, "running", { processId: 123 });
     const delivered: string[] = [];
-    service.attachRuntime(session.id, { input: (response) => { delivered.push(response); } });
+    service.attachRuntime(session.id, { input: (response) => { delivered.push(String(response)); } });
     service.requestInput(session.id, { requestId: "approval-1", prompt: "Enter token", sensitive: true });
     await service.answerInput(session.id, "approval-1", "sk-sensitive-user-reply");
     assert.deepEqual(delivered, ["sk-sensitive-user-reply"]);
@@ -60,6 +92,46 @@ test("agent input reaches the attached runtime once and sensitive replies are no
     const stored = db.prepare("SELECT status,response FROM gateway_inputs WHERE request_id='approval-1'").get() as { status: string; response: string };
     assert.equal(stored.status, "delivered");
     assert.equal(stored.response, "[REDACTED]");
+  } finally { close(); }
+});
+
+test("structured approval and question replies round-trip through durable input storage", async () => {
+  const { service, close } = setup();
+  try {
+    const conversation = service.createConversation({ title: "Structured input" });
+    const workspace = service.selectWorkspace({ root: process.cwd() });
+    const run = service.startRun({ conversationId: conversation.id, kind: "agent", runtimeId: "codex" });
+    const session = service.startSession({ runId: run.id, runtimeId: "codex", workspaceId: workspace.id });
+    service.transitionSession(session.id, "starting");
+    service.transitionSession(session.id, "running");
+    const delivered: unknown[] = [];
+    service.attachRuntime(session.id, { input: (response) => { delivered.push(response); } });
+    service.requestInput(session.id, { requestId: "approve-1", kind: "approval", prompt: "Run command?", metadata: { options: ["allow", "deny"] } });
+    assert.deepEqual(service.pendingInputs(session.id)[0].metadata.options, ["allow", "deny"]);
+    await service.answerInput(session.id, "approve-1", { decision: "allow" });
+    assert.deepEqual(delivered, [{ decision: "allow" }]);
+    assert.deepEqual(service.repository.inputRequest(session.id, "approve-1").response, { decision: "allow" });
+  } finally { close(); }
+});
+
+test("cancelling durable inputs restores a waiting session after the last request", () => {
+  const { service, close } = setup();
+  try {
+    const conversation = service.createConversation({ title: "Cancelled input" });
+    const workspace = service.selectWorkspace({ root: process.cwd() });
+    const run = service.startRun({ conversationId: conversation.id, kind: "agent", runtimeId: "claude-code" });
+    const session = service.startSession({ runId: run.id, runtimeId: "claude-code", workspaceId: workspace.id });
+    service.transitionSession(session.id, "starting");
+    service.transitionSession(session.id, "running");
+    service.requestInput(session.id, { requestId: "first", kind: "approval", prompt: "First?" });
+    service.requestInput(session.id, { requestId: "second", kind: "questions", prompt: "Second?" });
+
+    assert.equal(service.cancelInput(session.id, "first", "sdk_abort"), true);
+    assert.equal(service.session(session.id).status, "waiting_for_input");
+    assert.equal(service.cancelInput(session.id, "second", "sdk_abort"), true);
+    assert.equal(service.session(session.id).status, "running");
+    assert.deepEqual(service.pendingInputs(session.id), []);
+    assert.equal(service.events(run.id).filter((event: any) => event.type === "input.cancelled").length, 2);
   } finally { close(); }
 });
 
@@ -97,7 +169,7 @@ test("input requests are idempotent and persisted replies can retry runtime deli
     await assert.rejects(() => service.answerInput(session.id, "question", "yes"), /runtime busy/);
     detachFailingRuntime();
     const delivered: string[] = [];
-    service.attachRuntime(session.id, { input: (response) => { delivered.push(response); } });
+    service.attachRuntime(session.id, { input: (response) => { delivered.push(String(response)); } });
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(delivered, ["yes"]);
     assert.equal(service.repository.inputRequest(session.id, "question").status, "delivered");
@@ -141,12 +213,61 @@ test("run transitions, cancellation, retry, usage, tools, and ticket references 
   } finally { close(); }
 });
 
+test("a new run in the same conversation continues the agent thread the last one left behind", () => {
+  const { service, close } = setup();
+  try {
+    const conversation = service.createConversation({ title: "Keep the context" });
+    const other = service.createConversation({ title: "Somewhere else" });
+    const workspace = service.selectWorkspace({ root: process.cwd() });
+    const session = (conversationId: string, runtimeId = "codex", extra: Record<string, unknown> = {}) => {
+      const run = service.startRun({ conversationId, kind: "agent", runtimeId });
+      return service.startSession({ runId: run.id, runtimeId, workspaceId: workspace.id, ...extra });
+    };
+
+    const first = session(conversation.id);
+    assert.equal(first.resumeId, null);
+    service.transitionSession(first.id, "starting", { resumeId: "thread-1" });
+    service.transitionSession(first.id, "running");
+    service.transitionSession(first.id, "completed");
+
+    // The next message continues the same thread rather than starting the agent over.
+    assert.equal(session(conversation.id).resumeId, "thread-1");
+    // A different runtime cannot use another runtime's thread, and another conversation is separate work.
+    assert.equal(session(conversation.id, "claude-code").resumeId, null);
+    assert.equal(session(other.id).resumeId, null);
+    // A caller can still ask for a clean thread, or name its own.
+    assert.equal(session(conversation.id, "codex", { fresh: true }).resumeId, null);
+    assert.equal(session(conversation.id, "codex", { resumeId: "thread-9" }).resumeId, "thread-9");
+
+    // A thread the runtime no longer has is forgotten, so the next run does not try it again.
+    service.clearSessionResume(first.id);
+    const stale = service.repository.lastSessionForConversation(conversation.id, "codex");
+    assert.notEqual(stale?.resumeId, "thread-1");
+  } finally { close(); }
+});
+
+test("the digest carries what was said when a thread cannot be resumed", () => {
+  const { service, close } = setup();
+  try {
+    const conversation = service.createConversation({ title: "Digest" });
+    const run = service.startRun({ conversationId: conversation.id, kind: "agent", runtimeId: "codex" });
+    service.repository.appendMessage({ conversationId: conversation.id, runId: run.id, role: "user", content: "add a csv export" });
+    service.repository.appendMessage({ conversationId: conversation.id, runId: run.id, role: "assistant", content: "I added the route\nand a test." });
+    const digest = service.conversationDigestForRun(run.id);
+    assert.match(digest, /could not be resumed/);
+    assert.match(digest, /User: add a csv export/);
+    assert.match(digest, /You: I added the route and a test\./);
+    assert.equal(service.conversationDigestForRun("missing-run"), "");
+  } finally { close(); }
+});
+
 test("restart recovery distinguishes resumable interrupted sessions from orphaned sessions", () => {
   const { service, emitted, close } = setup();
   try {
-    const conversation = service.createConversation({ title: "Recovery" });
     const workspace = service.selectWorkspace({ root: process.cwd() });
+    // Separate conversations, because a second session in the same one would inherit the first one's thread.
     const makeSession = (resumeId?: string) => {
+      const conversation = service.createConversation({ title: `Recovery ${resumeId || "fresh"}` });
       const run = service.startRun({ conversationId: conversation.id, kind: "agent", runtimeId: "codex" });
       const session = service.startSession({ runId: run.id, runtimeId: "codex", workspaceId: workspace.id, resumeId });
       service.transitionSession(session.id, "starting");
@@ -155,6 +276,7 @@ test("restart recovery distinguishes resumable interrupted sessions from orphane
     };
     const resumable = makeSession("resume-1");
     const orphan = makeSession();
+    service.requestInput(resumable.id, { requestId: "stale", prompt: "Old approval", kind: "approval" });
     service.repository.transitionSession(resumable.id, "running", { processId: 123 });
     const updatedWorkspace = service.selectWorkspace({ id: workspace.id, root: process.cwd(), approvalMode: "never" });
     assert.equal(updatedWorkspace.approvalMode, "never");
@@ -163,6 +285,7 @@ test("restart recovery distinguishes resumable interrupted sessions from orphane
     assert.equal(service.session(resumable.id).status, "interrupted");
     assert.equal(service.session(resumable.id).processId, null);
     assert.equal(service.session(orphan.id).status, "orphaned");
+    assert.equal(service.repository.inputRequest(resumable.id, "stale").status, "cancelled");
     assert.ok(emitted.some((event) => event.payload?.reason === "server_restart"));
   } finally { close(); }
 });

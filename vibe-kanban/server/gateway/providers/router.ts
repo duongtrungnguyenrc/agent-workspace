@@ -7,6 +7,7 @@ export function createProviderRouter(registry: any) {
   router.put("/gateway/providers/:id", (req, res) => res.json(registry.saveProvider(req.body, req.params.id)));
   router.delete("/gateway/providers/:id", (req, res) => res.json(registry.deleteProvider(req.params.id)));
   router.post("/gateway/providers/:id/health", async (req, res, next) => { try { res.json(await registry.health(req.params.id)); } catch (error) { next(error); } });
+  router.get("/gateway/providers/:id/upstream-models", async (req, res, next) => { try { res.json(await registry.upstreamModels(req.params.id)); } catch (error) { next(error); } });
   router.post("/gateway/models", (req, res) => res.status(201).json(registry.saveModel(req.body)));
   router.put("/gateway/models/:id", (req, res) => res.json(registry.saveModel(req.body, req.params.id)));
   router.delete("/gateway/models/:id", (req, res) => res.json(registry.deleteModel(req.params.id)));

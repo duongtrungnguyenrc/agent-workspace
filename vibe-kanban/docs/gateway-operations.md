@@ -4,8 +4,8 @@
 
 1. Run `pnpm install` and `pnpm vk:build` from the workspace root.
 2. Start the local server with `pnpm vk:serve`.
-3. Configure credentials, providers, models, aliases, and policies in Settings.
-4. Open `/operations` to inspect usage, cost, health, routes, errors, limits, active sessions, and retention.
+3. Configure providers in Settings. Give one an endpoint and a credential, which can be stored without leaving the form, then press **Load from provider** and pick the models it should offer. The variable names a runtime is launched with default from the protocol and sit behind a disclosure, since only a proxy with names of its own needs them. Without at least one model the console has nothing to select.
+4. Open Operations for live usage, cost, health, routes, errors, and active sessions. Budgets and retention are configured under Settings > Limits & retention.
 
 Loopback mode is the default. LAN mode requires authentication and an allowed origin. TLS termination remains the operator's responsibility.
 
@@ -13,12 +13,90 @@ Loopback mode is the default. LAN mode requires authentication and an allowed or
 
 - `GET /v1/models` lists enabled models, aliases, and policies.
 - `POST /v1/chat/completions` supports buffered and SSE OpenAI-compatible responses.
-- `/agent` runs Codex or Claude Code with explicit workspace, network, and approval modes.
+- The agent drawer runs Codex or Claude Code with explicit workspace, network, and approval modes.
 - Approved task tickets can dispatch primary, read-only specialist, and aggregation runs.
+
+## The Agent Console
+
+The agent opens as a drawer over whatever page you are on, from the button on the right of the app bar. That button appears only once a provider is configured and enabled, because without one there is nothing for a run to talk to. Opening it from a ticket keeps the ticket on screen behind it, and `/agent` still works as a direct link.
+
+The console reads as a conversation rather than as a log, so working with an agent here feels like working with it in an editor:
+
+- Your turn, the agent's answer as it is written, and each tool call as one line that settles from running into its result. Terminal output and routing notices stay collapsed.
+- Runtime chatter is not conversation. What a runtime writes to stderr is kept only for a run that failed, where it is often the only explanation there is, and the same session or backend announced twice is shown once.
+- Streamed events are applied to the transcript in place. A full reload is kept for the moments that change what you can do, such as a new input request or a terminal error.
+- One composer handles everything. An approval shows the command or diff being approved with its decisions, a question set answers itself, and otherwise the same box sends a follow-up to a running agent or starts the next run with the current settings. Enter sends, Shift+Enter adds a line.
+- A question is answered with a click. Choices that came with a structured request are offered as they are, and otherwise the numbered list an agent writes under its own question is read back as choices. Anything the agent marked as recommended is offered first and highlighted. Approvals and question sets keep their own controls instead.
+- Session settings, the workspace, and the permission, network, and approval modes live in a side sheet, and a running agent keeps the workspace it started with.
+
+A ticket shows the same composer when its agent is blocked: an execution waiting for input surfaces the request on the ticket itself, so an approval can be answered where the work is tracked instead of only in the console.
+
+Nothing about a blocked agent depends on looking at it. The app shell watches every session, counts what is waiting on the agent button, and raises a notice that opens the drawer on the conversation that asked. The button also answers `⌘⇧A`, or `Ctrl+Shift+A` away from a Mac.
+
+A conversation is one thread of work, not a series of strangers. A new run in a conversation continues the thread the
+previous run left behind, for the same runtime, so the agent still knows what was said. Only a new conversation starts the
+agent empty. When the thread cannot be resumed, because the runtime pruned it or you switched from Codex to Claude, the run
+starts fresh with a summary of the conversation and says so in a notice rather than pretending to remember.
+
+Working with an agent needs more than typing:
+
+- **A change is reviewed, not read.** An approval carrying a patch renders as a diff, per file and per hunk, with line numbers and additions and removals coloured. Anything that is not a patch, such as a command, stays as it was.
+- **A step can be opened.** Each tool call keeps what it was given and what it printed, so a command shows its output and a file change shows its patch without leaving for the event log.
+- **Files are named, not described.** Typing `@` searches the workspace, git's own file list where there is a repository, and inserts the path the agent should read.
+- **An image can be pasted.** It is written into `.vibe-kanban/attachments` inside the workspace, where a sandboxed agent can still read it, and referenced by path in the message. That directory is ignored by git.
+- **What was typed survives.** An unsent message is kept per conversation, so closing the drawer loses nothing.
+- **Past work is one click away.** The header lists every conversation, grouped by ticket and searchable, and marks the ones whose agent is waiting.
+- **The composer is one surface.** Suggestions, attachments, the box itself and its controls share a single field that grows with what you type, up to a limit, and carries one short hint rather than a paragraph of instructions.
+- **The plan is a checklist.** When an agent keeps a todo list, it is one living list in the conversation rather than a tool call each time something is ticked off.
+- **Thinking is separate from the answer.** Reasoning is collapsed under its own line, so it is there when you want it and out of the way when you do not.
+
+Two settings decide how the agent works rather than what it may touch, and they travel with the run like the permission modes do:
+
+- **Reasoning effort**, low, medium or high. Codex takes it as `model_reasoning_effort`, Claude as its effort level.
+- **Web search**, off by default. It is allowed only when the run also has the network, and it maps to `tools.web_search` for Codex and to the `WebSearch` and `WebFetch` tools for Claude.
+
+## Agent Providers And The Console Runtime
+
+A provider is an endpoint the agents talk to. A proxy or router that fronts several vendors is an ordinary provider: a base URL, a credential from the vault, and the names of the environment variables its runtimes read. Nothing in the gateway is written against a particular service.
+
+Those names are the point. The agent runtimes are CLIs and SDKs that take their endpoint and secret from the environment, exactly as the Claude and Codex editor extensions launch them, so each provider stores a `runtimeEnv`:
+
+```json
+{ "baseUrlVar": "ANTHROPIC_BASE_URL", "authVar": "ANTHROPIC_AUTH_TOKEN", "extra": { "ROUTER_PROFILE": "team" } }
+```
+
+Defaults follow the protocol, and they are the variables each vendor honours for a third-party endpoint: `anthropic-compatible` uses `ANTHROPIC_BASE_URL` with `ANTHROPIC_AUTH_TOKEN`, which is the gateway variable rather than the first-party `ANTHROPIC_API_KEY`; `openai-compatible` uses `OPENAI_BASE_URL` with `OPENAI_API_KEY`. Override either when a proxy expects names of its own.
+
+Rules the registry enforces:
+
+- Variable names are uppercase, and the base URL and credential variables must differ.
+- Extra variables are non-secret settings only. Anything named like a key, token, or password is refused, because secrets belong in the encrypted vault and are injected from there at launch.
+- A provider may set at most twelve extra variables.
+
+Environment alone is not enough for Codex. It picks its endpoint from `model_provider` in its own `~/.codex/config.toml`, so a base URL handed to it in `OPENAI_BASE_URL` is ignored whenever that file names a provider of its own, and it then asks for the credential variable that file declares rather than the one the registry injects. A run that was routed to a configured provider therefore declares the provider on the Codex command line, on both the CLI and the app-server backend:
+
+```
+--config model_provider="team_router"
+--config model_providers.team_router.base_url="https://router.internal/v1"
+--config model_providers.team_router.env_key="ROUTER_API_KEY"
+--config model_providers.team_router.wire_api="chat"
+```
+
+The credential variable is named only when a credential is actually attached, so Codex never waits on a variable that is never set. `wire_api` is the provider's Codex wire API field, `chat` by default and `responses` for endpoints that serve the Responses API. Anthropic-compatible providers are left alone, since Codex cannot talk to one, and a run with no model or route selected keeps whatever the host config chooses. That last case used to be silent, and it is the usual reason a healthy provider never seems to be used: a target of "Runtime default" resolves no provider at all, so neither the endpoint nor the vault credential is applied, and the agent falls back to its own configuration. A provider with no enabled model leaves that as the only possible target. The console and the ticket dispatch now say so before a run is started, the providers list marks a provider that has no model, and a run that resolved no provider records the reason in its own transcript.
+
+At launch, the registry resolves the model, decrypts the credential inside the callback, and hands the runtime both the environment and the list of variables it declared. The runtime layer keeps its allow-list: host variables never leak in, and only the declared names, known runtime variables, and anything credential-shaped pass through. A declared value is registered as sensitive, so it is redacted from stored events even when a runtime echoes it. That is what makes the console runtime behave like the editor extensions: the CLI is spawned with the provider's endpoint and token, and nothing else.
+
+## What The Interface Costs
+
+Three things keep a long session cheap to watch.
+
+- **One connection.** The board, the drawer, a ticket and Operations share a single socket. Each used to open its own, so a ticket with the agent open held five.
+- **One render per burst.** A streamed answer arrives token by token. Events are collected and applied together roughly every 80 milliseconds, on a timer rather than an animation frame, so a background tab still receives them. Measured over 100 deltas, this took the browser from 95 render passes and 126 ms of scripting down to 2 passes and 16 ms, for identical output.
+- **Only what is on screen exists.** The transcript is virtualised and each row is measured as it mounts, so a session with hundreds of turns keeps about twenty rows in the document. Rows also compare what they would show before re-rendering, and markdown is parsed once per distinct text.
 
 ## Limits
 
-Limits are local SQLite records with `global`, `provider`, `model`, `runtime`, or `policy` scope. Budget and concurrency checks reject work before an upstream request or child process starts. Rejections create a `limit.rejected` audit record and, when a run already exists, a durable gateway event.
+Limits live under Settings > Limits & retention, next to the providers they constrain. Operations shows the ones in force and links back there to change them. Limits are local SQLite records with `global`, `provider`, `model`, `runtime`, or `policy` scope. Budget and concurrency checks reject work before an upstream request or child process starts. Rejections create a `limit.rejected` audit record and, when a run already exists, a durable gateway event.
 
 Costs are estimates based on configured per-million-token pricing. A missing price produces usage without cost. Runtime adapters persist usage only when the underlying CLI reports it.
 

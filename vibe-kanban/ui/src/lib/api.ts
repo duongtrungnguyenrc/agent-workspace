@@ -1,6 +1,6 @@
 import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
 import type { CredentialMetadata, InstructionCollection, InstructionDocument, InstructionName, SecuritySettings, SecurityStatus, SkillAgent, SkillCollection, SkillDetail, Workflow, WorkflowCollection, WorkflowDrift, WorkflowInput, WorkspaceStatus } from "../types/workspace";
-import type { GatewayAgentSession, GatewayConversation, GatewayExecutionLease, GatewayHistory, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRouteDecision, GatewayRoutingPolicy, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput } from "../types/gateway";
+import type { GatewayAgentSession, GatewayConversation, GatewayExecutionLease, GatewayHistory, GatewayInputRequest, GatewayMessage, GatewayModel, GatewayProvider, GatewayRegistry, GatewayRouteAlias, GatewayRouteDecision, GatewayRoutingPolicy, GatewayRun, GatewayRunEvent, GatewayRuntime, GatewayWorkspace, ModelInput, ProviderInput, RouteAliasInput, WaitingAgentInput } from "../types/gateway";
 
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
@@ -38,6 +38,7 @@ export const api = {
   saveProvider: (body: ProviderInput) => post<GatewayProvider>("/api/gateway/providers", body),
   updateProvider: (id: string, body: Partial<ProviderInput>) => request<GatewayProvider>(`/api/gateway/providers/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
   deleteProvider: (id: string) => request<{ deleted: true; id: string }>(`/api/gateway/providers/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  upstreamModels: (id: string) => request<Array<{ id: string; displayName: string; contextWindow: number | null; ownedBy: string; imported: boolean }>>(`/api/gateway/providers/${encodeURIComponent(id)}/upstream-models`),
   probeProvider: (id: string) => post<GatewayProvider>(`/api/gateway/providers/${encodeURIComponent(id)}/health`, {}),
   saveModel: (body: ModelInput) => post<GatewayModel>("/api/gateway/models", body),
   updateModel: (id: string, body: Partial<ModelInput>) => request<GatewayModel>(`/api/gateway/models/${encodeURIComponent(id)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -62,8 +63,11 @@ export const api = {
   retryGatewayRun: (id: string, body: { idempotencyKey?: string } = {}) => post<GatewayRun>(`/api/gateway/runs/${encodeURIComponent(id)}/retry`, body),
   startAgentSession: (body: { runId: string; runtimeId: string; workspaceId: string; resumeId?: string }) => post<GatewayAgentSession>("/api/gateway/sessions", body),
   agentSession: (id: string) => request<GatewayAgentSession>(`/api/gateway/sessions/${encodeURIComponent(id)}`),
-  pendingAgentInputs: (sessionId: string) => request<Array<{ requestId: string; prompt: string; sensitive: number; status: string }>>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/inputs`),
-  answerAgentInput: (sessionId: string, requestId: string, response: string) => post(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}`, { response }),
+  waitingAgentInputs: () => request<WaitingAgentInput[]>("/api/gateway/inputs/waiting"),
+  workspaceFiles: (workspaceId: string, query: string) => request<string[]>(`/api/gateway/workspaces/${encodeURIComponent(workspaceId)}/files?q=${encodeURIComponent(query)}&limit=30`),
+  saveWorkspaceAttachment: (workspaceId: string, body: { contentType: string; data: string; name?: string }) => post<{ path: string; bytes: number; name: string }>(`/api/gateway/workspaces/${encodeURIComponent(workspaceId)}/attachments`, body),
+  pendingAgentInputs: (sessionId: string) => request<GatewayInputRequest[]>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/inputs`),
+  answerAgentInput: (sessionId: string, requestId: string, response: string | Record<string, unknown>) => post(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/inputs/${encodeURIComponent(requestId)}`, { response }),
   gatewayRuntimes: () => request<GatewayRuntime[]>("/api/gateway/runtimes"),
   activeGatewayRuntimes: () => request<GatewayAgentSession[]>("/api/gateway/runtimes/active"),
   launchGatewayRuntime: (sessionId: string, body: { prompt: string; model?: string; resumeId?: string }) => post<GatewayAgentSession>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/launch`, body),

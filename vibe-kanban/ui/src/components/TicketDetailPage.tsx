@@ -11,6 +11,7 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
+import { agentDrawerHref, openAgentDrawer } from "../lib/agent-drawer";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
 import { formatDate, formatKind, formatLocalReview, formatStatus, formatType, progressFor, ticketCode } from "../lib/format";
 import { Markdown } from "../lib/markdown";
@@ -194,7 +195,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
               <ClipboardCheckIcon /> Confirm local review
             </Button>
           ) : null}
-          {isTask ? <Button variant="outline" asChild><a href={`/agent?ticket=${ticket.id}`}><BotIcon />Open agent</a></Button> : null}
+          {isTask ? <Button variant="outline" asChild><a href={agentDrawerHref(ticket.id)} onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticket.id))}><BotIcon />Open agent</a></Button> : null}
           <Button variant="outline" onClick={() => setEditOpen(true)}>
             <PencilIcon /> Edit
           </Button>
@@ -358,7 +359,7 @@ export function TicketDetailPage({ ticket, tickets, statuses, types, kinds, onBa
               ) : null}
               {isTask ? <><TicketAgentControls ticketId={ticket.id} onError={setDispatchError} />{dispatchError ? <p className="text-sm text-destructive">{dispatchError}</p> : null}</> : null}
               {linkedRuns.length ? (
-                <SectionCard title="Agent runs" action={<Button variant="outline" size="sm" asChild><a href={`/agent?ticket=${ticket.id}`}><BotIcon />Open console</a></Button>}>
+                <SectionCard title="Agent runs" action={<Button variant="outline" size="sm" asChild><a href={agentDrawerHref(ticket.id)} onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticket.id))}><BotIcon />Open console</a></Button>}>
                   <div className="grid gap-2">
                     {linkedRuns.map((event) => <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm" key={event.id}><span className="font-mono text-xs">{String(event.payload.run_id || "run")}</span><span className="text-xs text-muted-foreground">{String(event.payload.kind || "agent")} · {formatDate(event.created_at)}</span></div>)}
                   </div>

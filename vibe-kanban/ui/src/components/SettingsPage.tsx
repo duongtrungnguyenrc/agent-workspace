@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { ArrowLeftIcon, CheckCircle2Icon, KeyRoundIcon, LoaderCircleIcon, LockKeyholeIcon, NetworkIcon, RefreshCwIcon, RotateCcwKeyIcon, SaveIcon, ShieldAlertIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, CheckCircle2Icon, GaugeIcon, KeyRoundIcon, LoaderCircleIcon, LockKeyholeIcon, NetworkIcon, RefreshCwIcon, RotateCcwKeyIcon, SaveIcon, ServerIcon, ShieldAlertIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type { CredentialMetadata, SecuritySettings } from "../types/workspace";
 import { Badge } from "./Badge";
+import { GatewayLimitsPanel } from "./GatewayLimitsPanel";
+import { ProvidersPanel } from "./ProvidersPanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-type Props = { onBack: () => void; onError: (message: string | null) => void; onLogout: () => void };
+type Props = { tab: string; onTabChange: (tab: string) => void; onBack: () => void; onError: (message: string | null) => void; onLogout: () => void };
 
-export function SettingsPage({ onBack, onError, onLogout }: Props) {
+export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Props) {
   const [settings, setSettings] = useState<SecuritySettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [credentialBusy, setCredentialBusy] = useState<string | null>(null);
@@ -99,14 +102,32 @@ export function SettingsPage({ onBack, onError, onLogout }: Props) {
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <Button variant="ghost" size="sm" className="-ml-2 h-7 px-2" onClick={onBack}><ArrowLeftIcon /> Board</Button>
-          <h1 className="mt-2 mb-1 flex items-center gap-2 text-2xl font-semibold tracking-tight"><LockKeyholeIcon className="size-5 text-primary" /> Gateway security</h1>
-          <p className="m-0 max-w-3xl text-sm leading-6 text-muted-foreground">Encrypted provider credentials, authenticated LAN access, and active operator sessions in one control surface.</p>
+          <h1 className="mt-2 mb-1 flex items-center gap-2 text-2xl font-semibold tracking-tight"><LockKeyholeIcon className="size-5 text-primary" /> Settings</h1>
+          <p className="m-0 max-w-3xl text-sm leading-6 text-muted-foreground">The providers your agents talk to, the secrets behind them, the budgets they run under, who may reach this workspace, and what has happened recently.</p>
         </div>
         {settings.lanEnabled ? <Button variant="outline" onClick={async () => { await api.logout(); onLogout(); }}><LockKeyholeIcon /> Sign out</Button> : null}
       </header>
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(340px,.75fr)]">
-        <div className="grid gap-5">
+      <Tabs value={tab} onValueChange={onTabChange}>
+        <TabsList variant="line" className="mb-2 w-full justify-start overflow-x-auto">
+          <TabsTrigger value="providers" className="flex-none"><ServerIcon className="size-4" /> Providers</TabsTrigger>
+          <TabsTrigger value="credentials" className="flex-none">
+            <KeyRoundIcon className="size-4" /> Credentials
+            {settings.credentials.length ? <Badge tone="neutral" className="ml-1 px-1.5 py-0 text-[10px]">{settings.credentials.length}</Badge> : null}
+          </TabsTrigger>
+          <TabsTrigger value="limits" className="flex-none"><GaugeIcon className="size-4" /> Limits &amp; retention</TabsTrigger>
+          <TabsTrigger value="access" className="flex-none"><NetworkIcon className="size-4" /> Network &amp; access</TabsTrigger>
+          <TabsTrigger value="activity" className="flex-none">
+            <ShieldAlertIcon className="size-4" /> Sessions &amp; activity
+            {settings.sessions.length ? <Badge tone="neutral" className="ml-1 px-1.5 py-0 text-[10px]">{settings.sessions.length}</Badge> : null}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="providers">
+          <ProvidersPanel credentials={settings.credentials} onError={onError} onCredentialsChanged={load} />
+        </TabsContent>
+
+        <TabsContent value="credentials">
           <Card className="p-5">
             <div className="mb-5 flex items-start justify-between gap-3">
               <div><h2 className="flex items-center gap-2 font-semibold"><KeyRoundIcon className="size-4 text-primary" /> Credential vault</h2><p className="mt-1 text-sm text-muted-foreground">Secrets are encrypted server-side. Only the label and masked hint return to this page.</p></div>
@@ -128,7 +149,13 @@ export function SettingsPage({ onBack, onError, onLogout }: Props) {
             </div>
             <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-orange-500/20 bg-orange-500/5 px-4 py-3"><div><strong className="text-sm">Rotate the file-backed master key</strong><p className="mt-0.5 text-xs text-muted-foreground">Back up the current database and key together first. Environment-managed keys rotate externally.</p></div><Button variant="outline" disabled={!settings.vault.available || settings.vault.source !== "file" || Boolean(credentialBusy)} onClick={async () => { if (!window.confirm("Rotate the master key now? Keep a coordinated backup before continuing.")) return; setCredentialBusy("rotate"); try { await api.rotateCredentials(); toast.success("Master key rotated"); await load(); } catch (error) { onError(error instanceof Error ? error.message : "Rotation failed"); } finally { setCredentialBusy(null); } }}><RotateCcwKeyIcon /> Rotate</Button></div>
           </Card>
+        </TabsContent>
 
+        <TabsContent value="limits">
+          <GatewayLimitsPanel onError={onError} />
+        </TabsContent>
+
+        <TabsContent value="access">
           <Card className="p-5">
             <div className="mb-5"><h2 className="flex items-center gap-2 font-semibold"><NetworkIcon className="size-4 text-primary" /> Network & authentication</h2><p className="mt-1 text-sm text-muted-foreground">Loopback is the safe default. LAN changes require a restart and authentication protects API, proxy, agent controls, and realtime connections.</p></div>
             <form className="grid gap-4" onSubmit={saveNetwork}>
@@ -139,13 +166,13 @@ export function SettingsPage({ onBack, onError, onLogout }: Props) {
               <Button className="justify-self-start" disabled={saving}><SaveIcon /> {saving ? "Saving..." : "Save security settings"}</Button>
             </form>
           </Card>
-        </div>
+        </TabsContent>
 
-        <div className="grid content-start gap-5">
+        <TabsContent value="activity" className="grid gap-5 xl:grid-cols-2">
           <Card className="p-5"><h2 className="flex items-center gap-2 font-semibold"><ShieldAlertIcon className="size-4 text-primary" /> Active sessions</h2><div className="mt-4 grid gap-2">{settings.sessions.length ? settings.sessions.map((session) => <div key={session.id} className="rounded-xl border p-3"><div className="flex items-start justify-between gap-2"><div className="min-w-0"><strong className="block truncate font-mono text-xs">{session.id}</strong><span className="mt-1 block text-xs text-muted-foreground">{session.remoteAddress || "unknown address"} · seen {formatDate(session.lastSeenAt)}</span></div><Button size="sm" variant="outline" onClick={async () => { if (!window.confirm("Revoke this session?")) return; await api.revokeSession(session.id); await load(); }}>Revoke</Button></div></div>) : <p className="text-sm text-muted-foreground">No stored LAN sessions. Loopback access does not create sessions.</p>}</div></Card>
           <Card className="p-5"><h2 className="font-semibold">Security activity</h2><div className="mt-4 grid gap-2">{settings.audit.length ? settings.audit.slice(0, 12).map((event) => <div key={event.id} className="flex items-start justify-between gap-3 border-b py-2 last:border-0"><div><strong className="block text-xs">{event.action}</strong><span className="text-xs text-muted-foreground">{event.remote_address || "local"}</span></div><div className="text-right"><Badge tone={event.status === "failed" || event.status === "blocked" ? "rose" : "emerald"}>{event.status}</Badge><span className="mt-1 block text-[11px] text-muted-foreground">{formatDate(event.created_at)}</span></div></div>) : <p className="text-sm text-muted-foreground">No security events yet.</p>}</div></Card>
-        </div>
-      </div>
+        </TabsContent>
+      </Tabs>
     </section>
   );
 }

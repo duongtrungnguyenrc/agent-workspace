@@ -10,7 +10,7 @@ function database() {
   db.exec(`
     PRAGMA foreign_keys = ON;
     CREATE TABLE gateway_credentials (id TEXT PRIMARY KEY);
-    CREATE TABLE gateway_providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, protocol TEXT NOT NULL, base_url TEXT NOT NULL, credential_id TEXT REFERENCES gateway_credentials(id) ON DELETE SET NULL, timeout_ms INTEGER NOT NULL DEFAULT 30000, enabled INTEGER NOT NULL DEFAULT 1, health_status TEXT NOT NULL DEFAULT 'unknown', health_checked_at TEXT, health_latency_ms INTEGER, health_error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE gateway_providers (id TEXT PRIMARY KEY, name TEXT NOT NULL, protocol TEXT NOT NULL, base_url TEXT NOT NULL, credential_id TEXT REFERENCES gateway_credentials(id) ON DELETE SET NULL, timeout_ms INTEGER NOT NULL DEFAULT 30000, runtime_env TEXT NOT NULL DEFAULT '{}', enabled INTEGER NOT NULL DEFAULT 1, health_status TEXT NOT NULL DEFAULT 'unknown', health_checked_at TEXT, health_latency_ms INTEGER, health_error TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
     CREATE TABLE gateway_models (id TEXT PRIMARY KEY, provider_id TEXT NOT NULL REFERENCES gateway_providers(id) ON DELETE CASCADE, upstream_id TEXT NOT NULL, display_name TEXT NOT NULL, capabilities TEXT NOT NULL, pricing TEXT, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(provider_id, upstream_id));
     CREATE TABLE gateway_routes (id TEXT PRIMARY KEY, name TEXT NOT NULL, model_id TEXT NOT NULL REFERENCES gateway_models(id) ON DELETE CASCADE, description TEXT NOT NULL DEFAULT '', enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   `);
@@ -68,6 +68,28 @@ test("provider deletion cascades models and aliases", () => {
   assert.deepEqual(repository.listRoutes(), []);
 });
 
+test("the model list comes from the provider, marked with what is already imported", async () => {
+  let authorization = "";
+  const fakeFetch: typeof fetch = async (_url, init) => {
+    authorization = String((init?.headers as Record<string, string>).authorization || "");
+    return new Response(JSON.stringify({ data: [
+      { id: "gpt-coding-1", owned_by: "vendor", context_window: 128_000 },
+      { id: "anthropic/claude-sonnet", display_name: "Sonnet" },
+      { id: "gpt-coding-1" },
+      { id: "   " },
+    ] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  const { registry } = seedRegistry(fakeFetch);
+  const models = await registry.upstreamModels("openai");
+  assert.deepEqual(models.map((model: any) => [model.id, model.imported]), [["anthropic/claude-sonnet", false], ["gpt-coding-1", true]]);
+  assert.equal(models[1].contextWindow, 128_000);
+  assert.equal(models[0].displayName, "Sonnet");
+  assert.equal(authorization, "Bearer sk-provider-secret-123456", "the credential is injected for the listing, as it is for a probe");
+
+  const failing = seedRegistry(async () => new Response("nope", { status: 500 }));
+  await assert.rejects(() => failing.registry.upstreamModels("openai"), /HTTP 500/);
+});
+
 test("validation rejects unsafe endpoints and inconsistent model metadata", () => {
   assert.throws(() => validateProviderInput({ id: "provider", name: "Provider", protocol: "openai-compatible", baseUrl: "https://user:pass@example.test/v1", timeoutMs: 10_000 }), /cannot contain credentials/);
   assert.throws(() => validateCapabilities({ ...capabilities, maxOutputTokens: 200_000 }), /no larger/);
@@ -116,4 +138,43 @@ test("runtime configuration resolves upstream models and credentials only inside
   assert.equal(captured.environment.OPENAI_BASE_URL, "https://api.example.test/v1");
   assert.equal(captured.environment.OPENAI_API_KEY, "sk-provider-secret-123456");
   assert.equal(JSON.stringify(registry.list()).includes("sk-provider-secret"), false);
+});
+
+test("a provider declares how it reaches an agent runtime, defaulting to what each protocol expects", () => {
+  const { registry } = seedRegistry();
+  assert.deepEqual(registry.provider("openai").runtimeEnv, { baseUrlVar: "OPENAI_BASE_URL", authVar: "OPENAI_API_KEY", wireApi: "chat", extra: {} });
+
+  registry.saveProvider({ id: "anthropic", name: "Anthropic", protocol: "anthropic-compatible", baseUrl: "https://api.anthropic.test", timeoutMs: 5_000, enabled: true });
+  assert.deepEqual(registry.provider("anthropic").runtimeEnv, { baseUrlVar: "ANTHROPIC_BASE_URL", authVar: "ANTHROPIC_AUTH_TOKEN", wireApi: "chat", extra: {} });
+
+  registry.saveProvider({
+    id: "router", name: "Team router", protocol: "custom", baseUrl: "https://router.test/v1", credentialId: "provider-key", timeoutMs: 5_000, enabled: true,
+    runtimeEnv: { baseUrlVar: "ROUTER_BASE_URL", authVar: "ROUTER_API_KEY", wireApi: "responses", extra: { ROUTER_PROFILE: "team" } },
+  });
+  assert.deepEqual(registry.provider("router").runtimeEnv, { baseUrlVar: "ROUTER_BASE_URL", authVar: "ROUTER_API_KEY", wireApi: "responses", extra: { ROUTER_PROFILE: "team" } });
+  assert.throws(() => registry.saveProvider({ id: "bad-wire", name: "Bad", protocol: "custom", baseUrl: "https://bad.test", timeoutMs: 5_000, runtimeEnv: { wireApi: "grpc" } }), /wire API/);
+
+  assert.throws(() => registry.saveProvider({ id: "bad-env", name: "Bad", protocol: "custom", baseUrl: "https://bad.test", timeoutMs: 5_000, runtimeEnv: { baseUrlVar: "lowercase" } }), /uppercase environment variable name/);
+  assert.throws(() => registry.saveProvider({ id: "bad-secret", name: "Bad", protocol: "custom", baseUrl: "https://bad.test", timeoutMs: 5_000, runtimeEnv: { extra: { OTHER_API_KEY: "plain" } } }), /store it in the credential vault/);
+  assert.throws(() => registry.saveProvider({ id: "same-var", name: "Bad", protocol: "custom", baseUrl: "https://bad.test", timeoutMs: 5_000, runtimeEnv: { baseUrlVar: "SAME", authVar: "SAME" } }), /must differ/);
+});
+
+test("runtime configuration hands the declared variables and their allow list to the launcher", async () => {
+  const { registry } = seedRegistry();
+  registry.saveProvider({
+    id: "router", name: "Team router", protocol: "custom", baseUrl: "https://router.test/v1", credentialId: "provider-key", timeoutMs: 5_000, enabled: true,
+    runtimeEnv: { baseUrlVar: "ROUTER_BASE_URL", authVar: "ROUTER_API_KEY", extra: { ROUTER_PROFILE: "team" } },
+  });
+  registry.saveModel({ id: "router-sonnet", providerId: "router", upstreamId: "anthropic/claude-sonnet", displayName: "Sonnet via the router", capabilities, enabled: true });
+
+  const seen = await registry.withRuntimeConfig("router-sonnet", "claude-code", (config: any) => config);
+  assert.equal(seen.model, "anthropic/claude-sonnet");
+  // A runtime that selects its endpoint from a config file is told which provider the route resolved to.
+  assert.deepEqual(seen.provider, { id: "router", name: "Team router", protocol: "custom", baseUrl: "https://router.test/v1", authVar: "ROUTER_API_KEY", wireApi: "chat" });
+  assert.deepEqual(seen.environment, { ROUTER_PROFILE: "team", ROUTER_BASE_URL: "https://router.test/v1", ROUTER_API_KEY: "sk-provider-secret-123456" });
+  assert.deepEqual(seen.allowEnv, ["ROUTER_BASE_URL", "ROUTER_API_KEY", "ROUTER_PROFILE"]);
+  assert.deepEqual(seen.secretEnv, ["ROUTER_API_KEY"]);
+
+  const anthropic = await registry.withRuntimeConfig("gpt-coding", "claude-code", (config: any) => config);
+  assert.deepEqual(anthropic.environment, { OPENAI_BASE_URL: "https://api.example.test/v1", OPENAI_API_KEY: "sk-provider-secret-123456" });
 });

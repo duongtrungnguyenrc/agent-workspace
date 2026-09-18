@@ -356,6 +356,7 @@ function openDb() {
       base_url TEXT NOT NULL,
       credential_id TEXT REFERENCES gateway_credentials(id) ON DELETE SET NULL,
       timeout_ms INTEGER NOT NULL DEFAULT 30000,
+      runtime_env TEXT NOT NULL DEFAULT '{}',
       enabled INTEGER NOT NULL DEFAULT 1,
       health_status TEXT NOT NULL DEFAULT 'unknown',
       health_checked_at TEXT,
@@ -416,6 +417,8 @@ function openDb() {
       permission_mode TEXT NOT NULL CHECK(permission_mode IN ('read-only','workspace-write','full-workspace')),
       network_mode TEXT NOT NULL CHECK(network_mode IN ('restricted','enabled')),
       approval_mode TEXT NOT NULL CHECK(approval_mode IN ('untrusted','on-failure','on-request','never')),
+      reasoning_effort TEXT NOT NULL DEFAULT 'medium' CHECK(reasoning_effort IN ('low','medium','high')),
+      web_search INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
     );
 
@@ -478,6 +481,8 @@ function openDb() {
       session_id TEXT NOT NULL REFERENCES gateway_agent_sessions(id) ON DELETE CASCADE,
       request_id TEXT NOT NULL,
       prompt TEXT NOT NULL,
+      request_kind TEXT NOT NULL DEFAULT 'text',
+      metadata TEXT NOT NULL DEFAULT '{}',
       sensitive INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','answered','delivered','cancelled')),
       response TEXT,
@@ -561,6 +566,9 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_inputs_pending_idx ON gateway_inputs(session_id, status, created_at);
     CREATE INDEX IF NOT EXISTS gateway_tool_run_idx ON gateway_tool_activity(run_id, updated_at);
   `);
+  ensureColumn(db, "gateway_providers", "runtime_env", "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, "gateway_workspaces", "reasoning_effort", "TEXT NOT NULL DEFAULT 'medium'");
+  ensureColumn(db, "gateway_workspaces", "web_search", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "tickets", "type", "TEXT NOT NULL DEFAULT 'group'");
   ensureColumn(db, "tickets", "parent_id", "INTEGER REFERENCES tickets(id) ON DELETE SET NULL");
   ensureColumn(db, "tickets", "progress_percent", "INTEGER");
@@ -581,6 +589,8 @@ function openDb() {
   ensureColumn(db, "tickets", "workflow_version", "TEXT");
   ensureColumn(db, "tickets", "workspace_revision", "INTEGER");
   ensureColumn(db, "ticket_commits", "url", "TEXT");
+  ensureColumn(db, "gateway_inputs", "request_kind", "TEXT NOT NULL DEFAULT 'text'");
+  ensureColumn(db, "gateway_inputs", "metadata", "TEXT NOT NULL DEFAULT '{}'");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
   return db;

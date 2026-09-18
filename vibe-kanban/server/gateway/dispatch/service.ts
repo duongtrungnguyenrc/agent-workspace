@@ -120,7 +120,7 @@ export function createDispatchService(options: {
       const context = contextBuilder.build(ticketId, input.skills || defaultSkills);
       const workspace = input.workspaceId ? persistence.workspace(input.workspaceId) : persistence.selectWorkspace(input.workspace || {});
       const specialists = Array.isArray(input.specialists) ? input.specialists.slice(0, 3) : [];
-      const specialistWorkspace = specialists.length ? persistence.selectWorkspace({ root: workspace.root, permissionMode: "read-only", networkMode: workspace.networkMode, approvalMode: workspace.approvalMode }) : workspace;
+      const specialistWorkspace = specialists.length ? persistence.selectWorkspace({ root: workspace.root, permissionMode: "read-only", networkMode: workspace.networkMode, approvalMode: workspace.approvalMode, reasoningEffort: workspace.reasoningEffort, webSearch: workspace.webSearch }) : workspace;
       const normalized = { ...input, ticketId, workspaceId: workspace.id, specialistWorkspaceId: specialistWorkspace.id, idempotencyKey: input.idempotencyKey || randomUUID(), specialists };
       const previous = repository.byKey(`${normalized.idempotencyKey}:primary:0`);
       const created: any[] = [];

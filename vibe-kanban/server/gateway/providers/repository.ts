@@ -5,7 +5,7 @@ function parseJson(value: string | null) {
 function providerRow(row: any) {
   return {
     id: row.id, name: row.name, protocol: row.protocol, baseUrl: row.base_url, credentialId: row.credential_id,
-    timeoutMs: row.timeout_ms, enabled: Boolean(row.enabled),
+    timeoutMs: row.timeout_ms, runtimeEnv: parseJson(row.runtime_env) || undefined, enabled: Boolean(row.enabled),
     health: { status: row.health_status, ...(row.health_checked_at ? { checkedAt: row.health_checked_at } : {}), ...(row.health_latency_ms !== null ? { latencyMs: row.health_latency_ms } : {}), ...(row.health_error ? { error: row.health_error } : {}) },
     createdAt: row.created_at, updatedAt: row.updated_at,
   };
@@ -41,9 +41,9 @@ export function createProviderRepository(db: any) {
     provider,
     saveProvider(value: any) {
       const at = new Date().toISOString();
-      db.prepare(`INSERT INTO gateway_providers(id,name,protocol,base_url,credential_id,timeout_ms,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(id) DO UPDATE SET name=excluded.name,protocol=excluded.protocol,base_url=excluded.base_url,credential_id=excluded.credential_id,timeout_ms=excluded.timeout_ms,enabled=excluded.enabled,health_status='unknown',health_checked_at=NULL,health_latency_ms=NULL,health_error='',updated_at=excluded.updated_at`)
-        .run(value.id, value.name, value.protocol, value.baseUrl, value.credentialId || null, value.timeoutMs, value.enabled ? 1 : 0, at, at);
+      db.prepare(`INSERT INTO gateway_providers(id,name,protocol,base_url,credential_id,timeout_ms,runtime_env,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(id) DO UPDATE SET name=excluded.name,protocol=excluded.protocol,base_url=excluded.base_url,credential_id=excluded.credential_id,timeout_ms=excluded.timeout_ms,runtime_env=excluded.runtime_env,enabled=excluded.enabled,health_status='unknown',health_checked_at=NULL,health_latency_ms=NULL,health_error='',updated_at=excluded.updated_at`)
+        .run(value.id, value.name, value.protocol, value.baseUrl, value.credentialId || null, value.timeoutMs, JSON.stringify(value.runtimeEnv || {}), value.enabled ? 1 : 0, at, at);
       return provider(value.id);
     },
     deleteProvider(id: string) { return Boolean(db.prepare("DELETE FROM gateway_providers WHERE id = ?").run(id).changes); },

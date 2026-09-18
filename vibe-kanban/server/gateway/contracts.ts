@@ -21,6 +21,22 @@ export type CredentialReference = {
   updatedAt: Timestamp;
 };
 
+/**
+ * How a provider reaches an agent runtime. The runtimes are CLIs and SDKs that read their endpoint and credential
+ * from the environment, exactly as the Claude and Codex editor extensions launch them, so a provider says which
+ * variables carry its base URL and secret. A proxy or router in front of several vendors is just a provider whose
+ * endpoint, credential, and variable names differ from the vendor defaults.
+ */
+/** How a runtime that selects its endpoint by configuration, such as Codex, should talk to this provider. */
+export type ProviderWireApi = "chat" | "responses";
+
+export type ProviderRuntimeEnv = {
+  baseUrlVar: string;
+  authVar: string;
+  wireApi: ProviderWireApi;
+  extra: Record<string, string>;
+};
+
 export type ProviderDefinition = {
   id: Id;
   name: string;
@@ -28,6 +44,7 @@ export type ProviderDefinition = {
   baseUrl: string;
   credentialRef?: CredentialReference;
   timeoutMs: number;
+  runtimeEnv: ProviderRuntimeEnv;
   enabled: boolean;
 };
 

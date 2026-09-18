@@ -1,12 +1,37 @@
 import { randomUUID } from "node:crypto";
-import type { RuntimeDefinition } from "./types.ts";
+import type { RuntimeDefinition, RuntimeProvider } from "./types.ts";
 
 function json(line: string) {
   try { return JSON.parse(line); } catch { return null; }
 }
 
 function text(value: any) {
-  return String(value?.text || value?.delta || value?.aggregated_output || value?.message?.content || value?.result || "");
+  return String(value?.text || value?.delta || value?.aggregated_output || (typeof value?.message === "string" ? value.message : value?.message?.content) || value?.error?.message || value?.result || "");
+}
+
+/**
+ * Codex selects its endpoint through `model_provider` in its own config file. A run routed to a configured provider
+ * declares that provider on the command line instead, so the workspace config on the host cannot redirect the run
+ * or ask for a credential variable Vibe Kanban never injects. Anthropic endpoints are left alone: Codex cannot speak
+ * to one, so the host config remains the only sensible source.
+ */
+/** The agent settings a run carries: how hard Codex thinks, and whether it may search the web. */
+export function codexBehaviourArgs(workspace: { reasoningEffort?: string; webSearch?: boolean; networkMode?: string }) {
+  const effort = ["low", "medium", "high"].includes(String(workspace?.reasoningEffort)) ? String(workspace.reasoningEffort) : "medium";
+  const search = Boolean(workspace?.webSearch) && workspace?.networkMode !== "restricted";
+  return ["--config", `model_reasoning_effort=${JSON.stringify(effort)}`, "--config", `tools.web_search=${search}`];
+}
+
+export function codexProviderArgs(provider?: RuntimeProvider) {
+  if (!provider || !provider.baseUrl || provider.protocol === "anthropic-compatible") return [];
+  const key = provider.id.replace(/[^a-zA-Z0-9_-]/g, "_") || "provider";
+  const args = ["--config", `model_provider=${JSON.stringify(key)}`];
+  const set = (field: string, value: string) => args.push("--config", `model_providers.${key}.${field}=${JSON.stringify(value)}`);
+  set("name", provider.name || provider.id);
+  set("base_url", provider.baseUrl);
+  set("wire_api", provider.wireApi === "responses" ? "responses" : "chat");
+  if (provider.authVar) set("env_key", provider.authVar);
+  return args;
 }
 
 export const codexRuntime: RuntimeDefinition = {
@@ -25,6 +50,8 @@ export const codexRuntime: RuntimeDefinition = {
       args.push("--config", `approval_policy=${JSON.stringify(input.workspace.approvalMode)}`);
       if (input.workspace.networkMode === "restricted") args.push("--config", "sandbox_workspace_write.network_access=false");
     }
+    args.push(...codexBehaviourArgs(input.workspace));
+    args.push(...codexProviderArgs(input.provider));
     if (input.model) args.push("--model", input.model);
     args.push(input.prompt);
     return args;
@@ -33,10 +60,12 @@ export const codexRuntime: RuntimeDefinition = {
     const event = json(line);
     if (!event) return [{ type: "output.delta", payload: { channel: "stdout", delta: line } }];
     if (event.type === "thread.started") return [{ type: "runtime.resume", payload: { resumeId: event.thread_id } }];
+    if (event.type === "turn.failed") return [{ type: "run.error", payload: { code: "runtime_failed", message: text(event.error || event), retryable: false } }];
     if (event.type === "item.completed" && event.item?.type === "agent_message") return [{ type: "output.delta", payload: { channel: "answer", delta: text(event.item) } }];
+    if (event.type === "item.completed" && event.item?.type === "error") return [{ type: "run.error", payload: { code: "runtime_failed", message: text(event.item) || "Codex runtime failed", retryable: false } }];
     if (event.item?.type === "request_user_input") return [{ type: "input.requested", payload: { requestId: event.item.id || randomUUID(), prompt: text(event.item) || "Codex requires input", sensitive: false } }];
     if (event.item?.type === "file_change") return [{ type: "workspace.changed", payload: { paths: event.item.changes?.map((change: any) => change.path).filter(Boolean) || [] } }];
-    if (event.type === "item.started" || event.type === "item.completed") return [{ type: "tool.activity", payload: { id: event.item?.id || randomUUID(), name: event.item?.type || "codex", status: event.type === "item.started" ? "running" : "completed", summary: text(event.item).slice(0, 8192) } }];
+    if (event.type === "item.started" || event.type === "item.completed") return [{ type: "tool.activity", payload: { id: event.item?.id || randomUUID(), name: event.item?.type || "codex", status: event.type === "item.started" ? "running" : "completed", summary: text(event.item).slice(0, 8192), detail: String(event.item?.aggregated_output || "").slice(0, 16_384) } }];
     if (event.type === "turn.completed" && event.usage) return [{ type: "usage.updated", payload: { inputTokens: event.usage.input_tokens || 0, cachedInputTokens: event.usage.cached_input_tokens || 0, outputTokens: event.usage.output_tokens || 0, final: true } }];
     return [];
   },

@@ -1,3 +1,4 @@
+import { memo } from "react";
 import type { ComponentProps, ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -112,7 +113,8 @@ const components: Components = {
   ),
 };
 
-export function Markdown({ value, className }: { value?: string | null; className?: string }): ReactNode {
+/** Parsing markdown is the most expensive thing a streamed answer does, so identical text is never parsed twice. */
+export const Markdown = memo(function Markdown({ value, className }: { value?: string | null; className?: string }): ReactNode {
   const text = String(value || "").trim();
   if (!text) return <p className={cn("m-0 text-sm text-muted-foreground", className)}>No content yet.</p>;
   return (
@@ -122,4 +124,4 @@ export function Markdown({ value, className }: { value?: string | null; classNam
       </ReactMarkdown>
     </div>
   );
-}
+});

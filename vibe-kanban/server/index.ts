@@ -71,7 +71,19 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   const providerRegistry = createProviderRegistry(db, security.vault);
   let dispatch: any; let operations: any;
   const gatewayPersistence = createGatewayPersistence(db, (event) => io?.emit("gateway:event", event), (run,usage) => operations?.enforceUsage(run,usage));
-  const runtimeManager = createRuntimeManager(gatewayPersistence, { withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action), onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId) });
+  const runtimeManager = createRuntimeManager(gatewayPersistence, {
+    withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
+    // Configured providers that nothing routed to would otherwise be invisible: the agent quietly uses its own settings.
+    unroutedNotice: () => {
+      const registry = providerRegistry.list();
+      if (!registry.providers.some((provider: any) => provider.enabled)) return null;
+      const reachable = registry.models.some((model: any) => model.enabled) || registry.routes.some((route: any) => route.enabled);
+      return reachable
+        ? "No model or route was selected, so this run used the agent's own configuration instead of a configured provider."
+        : "No provider was applied: the configured providers have no enabled model, so this run used the agent's own configuration.";
+    },
+    onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId),
+  });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
   operations = createOperationsService(db, gatewayPersistence, providerRegistry);
   const proxy = createProxyService(providerRegistry, routing, gatewayPersistence, { operations });

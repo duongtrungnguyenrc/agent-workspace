@@ -128,9 +128,9 @@ pnpm workspace:update --force
 
 ## Agent Gateway Operations
 
-After `pnpm vk:build`, start Vibe Kanban with `pnpm vk:serve` and open `/operations` for live token usage, estimated cost, provider health, routes, errors, active agent sessions, scoped limits, cancellation, and retention.
+After `pnpm vk:build`, start Vibe Kanban with `pnpm vk:serve` and open Operations for live token usage, estimated cost, provider health, routes, errors, active agent sessions, and cancellation. Scoped limits and history retention are configured under Settings > Limits & retention.
 
-Provider credentials are encrypted and never returned by read APIs. Configure providers and models in Settings, then use `/v1/models` and `/v1/chat/completions` for OpenAI-compatible clients, `/agent` for interactive Codex/Claude Code sessions, or a ticket detail page to dispatch an approved plan.
+Provider credentials are encrypted and never returned by read APIs. Configure providers and models in Settings, then use `/v1/models` and `/v1/chat/completions` for OpenAI-compatible clients, the agent drawer for interactive Codex/Claude Code sessions, or a ticket detail page to dispatch an approved plan.
 
 Limits can be global or scoped to a provider, model, runtime, or routing policy. Budget and concurrency rejection happens before provider/runtime side effects and writes a redacted audit record. Specialists run read-only by default. Running dispatch leases heartbeat while the child process is alive; a lost worker is cancelled after the lease timeout.
 

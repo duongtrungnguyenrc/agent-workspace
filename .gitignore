@@ -11,6 +11,7 @@ node_modules/
 .codex/
 .vibe-kanban/*.sqlite
 .vibe-kanban/*.sqlite-*
+.vibe-kanban/attachments/
 
 source/*
 
@@ -18,3 +19,5 @@ vibe-kanban/assets/dist/
 
 # AgentMemory local state
 data/
+
+PROJECTS.md

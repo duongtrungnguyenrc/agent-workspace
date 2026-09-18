@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { io } from "socket.io-client";
+import { acquireSocket } from "../lib/socket";
 import type { TicketChangeEvent } from "../types/kanban";
 import type { WorkspaceChangeEvent } from "../types/workspace";
 
@@ -10,10 +10,7 @@ export function useSocketTickets(
 ) {
   useEffect(() => {
     if (!enabled) return;
-    const socket = io("/", {
-      transports: ["websocket", "polling"],
-      reconnection: true,
-    });
+    const { socket, release } = acquireSocket();
 
     socket.on("tickets:changed", onChanged);
     if (onWorkspaceChanged) socket.on("workspace:changed", onWorkspaceChanged);
@@ -25,7 +22,7 @@ export function useSocketTickets(
       socket.off("tickets:changed", onChanged);
       if (onWorkspaceChanged) socket.off("workspace:changed", onWorkspaceChanged);
       socket.off("connect_error", handleConnectError);
-      socket.close();
+      release();
     };
   }, [enabled, onChanged, onWorkspaceChanged]);
 }

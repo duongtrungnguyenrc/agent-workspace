@@ -1,14 +1,21 @@
-import { probeProvider } from "./health.ts";
+import { listUpstreamModels, probeProvider } from "./health.ts";
 import { createProviderRepository } from "./repository.ts";
-import { validateModelInput, validateProviderInput, validateRouteInput } from "./validation.ts";
+import { RUNTIME_ENV_DEFAULTS, validateModelInput, validateProviderInput, validateRouteInput } from "./validation.ts";
 
 export function createProviderRegistry(db: any, vault: any, options: { fetcher?: typeof fetch } = {}) {
   const repository = createProviderRepository(db);
   const credentialMap = () => new Map(vault.list().map((item: any) => [item.id, item]));
+  // Rows written before the runtime mapping existed fall back to the protocol default rather than to nothing.
+  const runtimeEnvOf = (provider: any) => {
+    const stored = provider.runtimeEnv;
+    const defaults = RUNTIME_ENV_DEFAULTS[provider.protocol as keyof typeof RUNTIME_ENV_DEFAULTS] || RUNTIME_ENV_DEFAULTS.custom;
+    if (!stored || !stored.baseUrlVar || !stored.authVar) return { ...defaults, wireApi: stored?.wireApi || defaults.wireApi, extra: stored?.extra || {} };
+    return { baseUrlVar: stored.baseUrlVar, authVar: stored.authVar, wireApi: stored.wireApi || defaults.wireApi, extra: stored.extra || {} };
+  };
   const publicProvider = (provider: any) => {
     const credential = provider.credentialId ? credentialMap().get(provider.credentialId) : null;
     const { credentialId, ...safe } = provider;
-    return { ...safe, credentialRef: credential || (credentialId ? { id: credentialId, label: "Unavailable credential", present: false, version: 0, hint: "", createdAt: "", updatedAt: "" } : undefined) };
+    return { ...safe, runtimeEnv: runtimeEnvOf(provider), credentialRef: credential || (credentialId ? { id: credentialId, label: "Unavailable credential", present: false, version: 0, hint: "", createdAt: "", updatedAt: "" } : undefined) };
   };
   const requireProvider = (id: string) => {
     const value = repository.provider(id);
@@ -57,16 +64,30 @@ export function createProviderRegistry(db: any, vault: any, options: { fetcher?:
       if (!model.enabled || !provider.enabled) throw new Error("selected model or provider is disabled");
       return { requested: name, route: route || undefined, model, provider: publicProvider(provider) };
     },
-    async withRuntimeConfig(name: string, runtimeId: string, action: (config: { model: string; environment: Record<string, string> }) => Promise<any> | any) {
+    async withRuntimeConfig(
+      name: string,
+      runtimeId: string,
+      action: (config: { model: string; runtimeId: string; environment: Record<string, string>; allowEnv: string[]; secretEnv: string[]; provider: { id: string; name: string; protocol: string; baseUrl: string; authVar: string; wireApi: string } }) => Promise<any> | any,
+    ) {
       const direct = repository.model(name);
       const route = direct ? null : repository.route(name);
       const model = direct || (route ? requireModel(route.modelId) : null);
       if (!model) throw new Error("model or route alias not found");
       const provider = requireProvider(model.providerId);
       if (!model.enabled || !provider.enabled || (route && !route.enabled)) throw new Error("selected model or provider is disabled");
-      const baseKey = runtimeId === "claude-code" ? "ANTHROPIC_BASE_URL" : "OPENAI_BASE_URL";
-      const secretKey = runtimeId === "claude-code" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY";
-      const invoke = (secret?: string) => action({ model: model.upstreamId, environment: { [baseKey]: provider.baseUrl, ...(secret ? { [secretKey]: secret } : {}) } });
+      // The runtime is launched with what this provider declares, the way an editor extension launches the CLI.
+      const runtimeEnv = runtimeEnvOf(provider);
+      const allowEnv = [runtimeEnv.baseUrlVar, runtimeEnv.authVar, ...Object.keys(runtimeEnv.extra)];
+      const invoke = (secret?: string) =>
+        action({
+          model: model.upstreamId,
+          runtimeId,
+          allowEnv,
+          secretEnv: [runtimeEnv.authVar],
+          environment: { ...runtimeEnv.extra, [runtimeEnv.baseUrlVar]: provider.baseUrl, ...(secret ? { [runtimeEnv.authVar]: secret } : {}) },
+          // A runtime that picks its endpoint from a config file is told which provider to use, so a file on the host cannot silently win.
+          provider: { id: provider.id, name: provider.name, protocol: provider.protocol, baseUrl: provider.baseUrl, authVar: secret ? runtimeEnv.authVar : "", wireApi: runtimeEnv.wireApi },
+        });
       return provider.credentialId ? vault.withCredential(provider.credentialId, invoke) : invoke();
     },
     async withProxyConfig(name: string, action: (config: any) => Promise<any> | any) {
@@ -74,6 +95,14 @@ export function createProviderRegistry(db: any, vault: any, options: { fetcher?:
       if (!model) throw new Error("model or route alias not found"); const provider=requireProvider(model.providerId); if(!model.enabled||!provider.enabled||(route&&!route.enabled))throw new Error("selected model or provider is disabled");
       const invoke=(secret?:string)=>action({protocol:provider.protocol,baseUrl:provider.baseUrl,secret,upstreamId:model.upstreamId,timeoutMs:provider.timeoutMs,model,provider:publicProvider(provider)});
       return provider.credentialId?vault.withCredential(provider.credentialId,invoke):invoke();
+    },
+    /** The models the provider itself reports, so a model is chosen from a list rather than typed from memory. */
+    async upstreamModels(id: string) {
+      const provider = requireProvider(id);
+      const run = (secret: string | null) => listUpstreamModels(provider, secret, options.fetcher);
+      const known = new Set(repository.listModels().filter((model: any) => model.providerId === id).map((model: any) => model.upstreamId));
+      const models = provider.credentialId ? await vault.withCredential(provider.credentialId, run) : await run(null);
+      return models.map((model: any) => ({ ...model, imported: known.has(model.id) }));
     },
     async health(id: string) {
       const provider = requireProvider(id);

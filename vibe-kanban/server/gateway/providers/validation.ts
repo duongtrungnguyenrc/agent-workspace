@@ -1,7 +1,54 @@
-import type { ModelCapabilities, ProviderProtocol } from "../contracts.ts";
+import type { ModelCapabilities, ProviderProtocol, ProviderRuntimeEnv, ProviderWireApi } from "../contracts.ts";
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const PROTOCOLS = new Set<ProviderProtocol>(["openai-compatible", "anthropic-compatible", "custom"]);
+const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
+// A secret belongs in the credential vault, never in a plain environment value the registry hands out.
+const SECRET_NAME = /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS|TOKEN|PASSWORD)$/;
+
+/**
+ * What the agent runtimes read by default. Claude Code talks to a third-party gateway through
+ * ANTHROPIC_AUTH_TOKEN rather than ANTHROPIC_API_KEY, which is the first-party variable.
+ */
+export const RUNTIME_ENV_DEFAULTS: Record<ProviderProtocol, ProviderRuntimeEnv> = {
+  "anthropic-compatible": { baseUrlVar: "ANTHROPIC_BASE_URL", authVar: "ANTHROPIC_AUTH_TOKEN", wireApi: "chat", extra: {} },
+  "openai-compatible": { baseUrlVar: "OPENAI_BASE_URL", authVar: "OPENAI_API_KEY", wireApi: "chat", extra: {} },
+  custom: { baseUrlVar: "OPENAI_BASE_URL", authVar: "OPENAI_API_KEY", wireApi: "chat", extra: {} },
+};
+
+export const WIRE_APIS: ProviderWireApi[] = ["chat", "responses"];
+
+export function validateRuntimeEnv(value: unknown, protocol: ProviderProtocol): ProviderRuntimeEnv {
+  const defaults = RUNTIME_ENV_DEFAULTS[protocol] || RUNTIME_ENV_DEFAULTS.custom;
+  if (value === undefined || value === null) return { ...defaults, extra: {} };
+  if (typeof value !== "object" || Array.isArray(value)) throw new Error("runtime environment must be an object");
+  const input = value as Record<string, unknown>;
+  const name = (raw: unknown, fallback: string, label: string) => {
+    const candidate = String(raw ?? fallback).trim() || fallback;
+    if (!ENV_NAME.test(candidate)) throw new Error(`${label} must be an uppercase environment variable name`);
+    return candidate;
+  };
+  const baseUrlVar = name(input.baseUrlVar, defaults.baseUrlVar, "runtime base URL variable");
+  const authVar = name(input.authVar, defaults.authVar, "runtime credential variable");
+  if (baseUrlVar === authVar) throw new Error("runtime base URL and credential variables must differ");
+  const wireApi = String(input.wireApi ?? defaults.wireApi).trim() as ProviderWireApi;
+  if (!WIRE_APIS.includes(wireApi)) throw new Error(`runtime wire API must be one of ${WIRE_APIS.join(", ")}`);
+  const extra: Record<string, string> = {};
+  const rawExtra = input.extra;
+  if (rawExtra !== undefined && rawExtra !== null) {
+    if (typeof rawExtra !== "object" || Array.isArray(rawExtra)) throw new Error("runtime environment extras must be an object");
+    for (const [key, raw] of Object.entries(rawExtra as Record<string, unknown>)) {
+      const variable = name(key, key, `runtime variable ${key}`);
+      if (variable === baseUrlVar || variable === authVar) throw new Error(`${variable} is already set by this provider`);
+      if (SECRET_NAME.test(variable)) throw new Error(`${variable} looks like a secret; store it in the credential vault instead`);
+      const text = String(raw ?? "");
+      if (text.length > 500) throw new Error(`${variable} value must not exceed 500 characters`);
+      extra[variable] = text;
+    }
+  }
+  if (Object.keys(extra).length > 12) throw new Error("a provider may set at most 12 extra environment variables");
+  return { baseUrlVar, authVar, wireApi, extra };
+}
 
 export function validateId(value: unknown, label: string) {
   const id = String(value || "").trim();
@@ -35,6 +82,10 @@ export function validateProviderInput(input: Record<string, unknown>, partial = 
     const timeout = Number(input.timeoutMs ?? 30_000);
     if (!Number.isInteger(timeout) || timeout < 1_000 || timeout > 300_000) throw new Error("provider timeout must be between 1000 and 300000 milliseconds");
     result.timeoutMs = timeout;
+  }
+  if (!partial || input.runtimeEnv !== undefined) {
+    const protocol = (result.protocol || input.protocol) as ProviderProtocol;
+    result.runtimeEnv = validateRuntimeEnv(input.runtimeEnv, protocol);
   }
   if (!partial || input.enabled !== undefined) result.enabled = input.enabled !== false;
   return result;

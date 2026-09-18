@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIcon, AlertCircleIcon, BlocksIcon, BotIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, SettingsIcon, WorkflowIcon } from "lucide-react";
+import { AlertCircleIcon, BlocksIcon, BotIcon, GaugeIcon, HistoryIcon, KanbanSquareIcon, PlusIcon, RotateCwIcon, ScrollTextIcon, SettingsIcon, WorkflowIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
+import { AGENT_DRAWER_EVENT } from "./lib/agent-drawer";
 import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
+import type { WaitingAgentInput } from "./types/gateway";
 import type {
   ActivityEvent,
   GroupBy,
@@ -17,6 +19,7 @@ import type {
 import { ActivityPage } from "./components/ActivityPage";
 import { AgentReloadBanner } from "./components/AgentReloadBanner";
 import { Filters, type BoardView } from "./components/Filters";
+import { AgentDrawer } from "./components/AgentDrawer";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
 import { HierarchyPage } from "./components/HierarchyPage";
 import { InstructionsPage } from "./components/InstructionsPage";
@@ -31,9 +34,9 @@ import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
 import { SettingsPage } from "./components/SettingsPage";
-import { AgentConsolePage } from "./components/AgentConsolePage";
 import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
+import { useWaitingAgents } from "./hooks/useWaitingAgents";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
 import { Button } from "@/components/ui/button";
@@ -56,7 +59,7 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | "agent" | "operations";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | "operations";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -65,9 +68,12 @@ function pageFromPath(): Page {
   if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
-  if (path === "/agent") return "agent";
   if (path === "/operations") return "operations";
   return "board";
+}
+
+function settingsTabFromPath() {
+  return new URLSearchParams(window.location.search).get("tab") || "providers";
 }
 
 function nameFromPath(section: string) {
@@ -129,6 +135,14 @@ export default function App() {
   const [collection, setCollection] = useState<TicketCollection>(defaultCollection);
   const [selectedId, setSelectedId] = useState<number | null>(selectedIdFromPath);
   const [page, setPage] = useState<Page>(pageFromPath);
+  const [settingsTab, setSettingsTab] = useState<string>(settingsTabFromPath);
+  // The agent rides along beside every page, so a ticket stays readable while it works.
+  const [agentOpen, setAgentOpen] = useState(() => window.location.pathname === "/agent");
+  // The toggle appears only once a provider is configured and reachable.
+  const [agentReady, setAgentReady] = useState(false);
+  // Remounts the console so a request from another ticket starts on that ticket.
+  const [agentKey, setAgentKey] = useState(0);
+  const agentReturnPath = useRef<string | null>(null);
   const [skillName, setSkillName] = useState<string | null>(() => nameFromPath("skills"));
   const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
   // Bumped when skills or the workflow change (from the UI, an agent, an editor, or git) so those pages refetch.
@@ -214,19 +228,39 @@ export default function App() {
     window.history.pushState({}, "", name ? `/workflows/${name}` : "/workflows");
   }, []);
 
-  const openSettings = useCallback(() => {
+  const openSettings = useCallback((tab?: string) => {
     setPage("settings");
+    setSettingsTab(tab || "providers");
     setSelectedId(null);
     setDetail(null);
-    window.history.pushState({}, "", "/settings");
+    window.history.pushState({}, "", tab ? `/settings?tab=${tab}` : "/settings");
   }, []);
 
-  const openAgent = useCallback(() => {
-    setPage("agent");
-    setSelectedId(null);
-    setDetail(null);
-    window.history.pushState({}, "", "/agent");
+  const openAgentAt = useCallback((href: string) => {
+    if (window.location.pathname !== "/agent") agentReturnPath.current = `${window.location.pathname}${window.location.search}`;
+    window.history.pushState({}, "", href);
+    setAgentKey((value) => value + 1);
+    setAgentOpen(true);
   }, []);
+
+  const openAgentConversation = useCallback((conversationId: string, ticketId?: number | null) => {
+    const params = new URLSearchParams();
+    if (ticketId) params.set("ticket", String(ticketId));
+    params.set("conversation", conversationId);
+    openAgentAt(`/agent?${params.toString()}`);
+  }, [openAgentAt]);
+
+  const toggleAgent = useCallback((open: boolean) => {
+    if (open) {
+      openAgentAt("/agent");
+      return;
+    }
+    setAgentOpen(false);
+    if (window.location.pathname === "/agent") {
+      window.history.pushState({}, "", agentReturnPath.current || "/");
+      agentReturnPath.current = null;
+    }
+  }, [openAgentAt]);
 
   const openOperations = useCallback(() => {
     setPage("operations");
@@ -351,6 +385,29 @@ export default function App() {
   const authenticated = Boolean(securityStatus?.authenticated);
   useSocketTickets(handleSocketChange, handleWorkspaceChange, authenticated);
 
+  const announceWaitingAgent = useCallback((request: WaitingAgentInput) => {
+    const where = request.ticketId ? `VK-${request.ticketId}` : request.conversationTitle || "an agent";
+    toast.warning(request.kind === "approval" ? `${where} needs your approval` : `${where} is waiting for you`, {
+      id: `agent-waiting-${request.sessionId}-${request.requestId}`,
+      description: request.sensitive ? "The agent asked for something sensitive." : request.prompt.slice(0, 160),
+      duration: 20_000,
+      action: { label: "Open agent", onClick: () => openAgentConversation(request.conversationId, request.ticketId) },
+    });
+  }, [openAgentConversation]);
+
+  const { waiting: waitingAgents } = useWaitingAgents(authenticated, announceWaitingAgent);
+
+  // The agent is one keystroke away, the way an editor opens its assistant panel.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== "a") return;
+      event.preventDefault();
+      toggleAgent(!agentOpen);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [agentOpen, toggleAgent]);
+
   useEffect(() => {
     api.securityStatus()
       .then(setSecurityStatus)
@@ -368,9 +425,29 @@ export default function App() {
   }, [authenticated, refreshAll]);
 
   useEffect(() => {
+    if (!authenticated) return;
+    let cancelled = false;
+    api.gatewayRegistry()
+      .then((registry) => {
+        if (cancelled) return;
+        setAgentReady(registry.providers.some((provider) => provider.enabled && provider.health.status !== "unavailable"));
+      })
+      .catch(() => { if (!cancelled) setAgentReady(false); });
+    return () => { cancelled = true; };
+  }, [authenticated, page]);
+
+  useEffect(() => {
+    const onOpenAgent = (event: Event) => openAgentAt((event as CustomEvent<{ href: string }>).detail?.href || "/agent");
+    window.addEventListener(AGENT_DRAWER_EVENT, onOpenAgent);
+    return () => window.removeEventListener(AGENT_DRAWER_EVENT, onOpenAgent);
+  }, [openAgentAt]);
+
+  useEffect(() => {
     const onPopState = () => {
       setSelectedId(selectedIdFromPath());
       setPage(pageFromPath());
+      setSettingsTab(settingsTabFromPath());
+      setAgentOpen(window.location.pathname === "/agent");
       setSkillName(nameFromPath("skills"));
       setWorkflowName(nameFromPath("workflows"));
     };
@@ -537,12 +614,6 @@ export default function App() {
             <Button variant="ghost" size="sm" aria-label="Activity" className={navClass(page === "activity")} onClick={openActivity}>
               <HistoryIcon /> <span className="max-lg:hidden">Activity</span>
             </Button>
-            <Button variant="ghost" size="sm" aria-label="Agent Console" className={navClass(page === "agent")} onClick={openAgent}>
-              <BotIcon /> <span className="max-lg:hidden">Agent</span>
-            </Button>
-            <Button variant="ghost" size="sm" aria-label="Gateway Operations" className={navClass(page === "operations")} onClick={openOperations}>
-              <ActivityIcon /> <span className="max-lg:hidden">Operations</span>
-            </Button>
             <Button variant="ghost" size="sm" aria-label="Instructions" className={navClass(page === "instructions")} onClick={openInstructions}>
               <ScrollTextIcon /> <span className="max-lg:hidden">Instructions</span>
             </Button>
@@ -552,11 +623,29 @@ export default function App() {
             <Button variant="ghost" size="sm" aria-label="Workflows" className={navClass(page === "workflow")} onClick={openWorkflow}>
               <WorkflowIcon /> <span className="max-lg:hidden">Workflows</span>
             </Button>
-            <Button variant="ghost" size="sm" aria-label="Settings" className={navClass(page === "settings")} onClick={openSettings}>
+            <Button variant="ghost" size="sm" aria-label="Operations" className={navClass(page === "operations")} onClick={openOperations}>
+              <GaugeIcon /> <span className="max-xl:hidden">Operations</span>
+            </Button>
+            <Button variant="ghost" size="sm" aria-label="Settings" className={navClass(page === "settings")} onClick={() => openSettings()}>
               <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
             </Button>
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
+            {agentReady ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button variant={agentOpen ? "secondary" : "ghost"} size="icon" aria-label={waitingAgents.length ? `Agent (${waitingAgents.length} waiting)` : "Agent"} aria-pressed={agentOpen} className="relative" onClick={() => toggleAgent(!agentOpen)}>
+                    <BotIcon />
+                    {waitingAgents.length ? (
+                      <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-amber-500 text-[10px] font-semibold text-white tabular-nums">
+                        {waitingAgents.length > 9 ? "9+" : waitingAgents.length}
+                      </span>
+                    ) : null}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{waitingAgents.length ? `${waitingAgents.length} agent${waitingAgents.length === 1 ? "" : "s"} waiting for you` : "Agent"} · {navigator.platform.includes("Mac") ? "⌘⇧A" : "Ctrl+Shift+A"}</TooltipContent>
+              </Tooltip>
+            ) : null}
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="ghost" size="icon" aria-label="Refresh" onClick={refreshAll} disabled={refreshing}>
@@ -573,7 +662,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-[1800px] px-4 py-5 sm:px-6">
+      <main className="mx-auto w-full max-w-[1800px] px-4 pt-5 pb-10 sm:px-6">
         {error ? (
           <div
             className="mb-4 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
@@ -598,10 +687,8 @@ export default function App() {
             onBack={backToBoard}
             onOpen={openTicket}
           />
-        ) : page === "agent" ? (
-          <AgentConsolePage onBack={backToBoard} onError={setError} />
         ) : page === "operations" ? (
-          <OperationsPage onBack={backToBoard} onError={setError} />
+          <OperationsPage onBack={backToBoard} onError={setError} onOpenLimits={() => openSettings("limits")} />
         ) : page === "instructions" ? (
           <InstructionsPage refreshKey={workspaceVersion} onBack={backToBoard} onError={setError} />
         ) : page === "skills" ? (
@@ -618,6 +705,8 @@ export default function App() {
           )
         ) : page === "settings" ? (
           <SettingsPage
+            tab={settingsTab}
+            onTabChange={setSettingsTab}
             onBack={backToBoard}
             onError={setError}
             onLogout={() => setSecurityStatus((value) => value ? { ...value, authenticated: false, authenticationRequired: true } : value)}
@@ -695,6 +784,7 @@ export default function App() {
         )}
       </main>
 
+      <AgentDrawer sessionKey={agentKey} open={agentOpen} onOpenChange={toggleAgent} onError={setError} />
       <FloatingPlanStepper ticket={monitoredTicket} onOpen={openTicket} onClose={() => setMonitoredTicket(null)} />
       <TicketComposer
         open={composerOpen}

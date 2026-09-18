@@ -18,13 +18,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out private source
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
@@ -46,11 +46,25 @@ jobs:
             exit 1
           fi
 
+      - name: Validate public repository deploy key
+        env:
+          PUBLIC_REPO_DEPLOY_KEY: ${{ secrets.PUBLIC_REPO_DEPLOY_KEY || secrets.PUBLIC_REPO_TOKEN }}
+        run: |
+          if test -z "$PUBLIC_REPO_DEPLOY_KEY"; then
+            echo "Missing PUBLIC_REPO_DEPLOY_KEY secret."
+            exit 1
+          fi
+          if ! printf '%s\n' "$PUBLIC_REPO_DEPLOY_KEY" | grep -Eq '^-----BEGIN (OPENSSH |RSA |EC )?PRIVATE KEY-----$'; then
+            echo "PUBLIC_REPO_DEPLOY_KEY must contain the complete SSH private key."
+            exit 1
+          fi
+
       - name: Check out public distribution repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: ${{ vars.PUBLIC_REPO }}
-          token: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          ssh-key: ${{ secrets.PUBLIC_REPO_DEPLOY_KEY || secrets.PUBLIC_REPO_TOKEN }}
+          persist-credentials: true
           path: public-release
 
       - name: Replace public repository contents

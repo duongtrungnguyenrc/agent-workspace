@@ -117,8 +117,10 @@ files are not included in that repository.
 Configure these settings in the private source repository:
 
 - Repository variable `PUBLIC_REPO`: destination in `owner/repository` form.
-- Repository secret `PUBLIC_REPO_TOKEN`: a fine-grained token with Contents
-  read/write access to the destination repository.
+- Repository secret `PUBLIC_REPO_DEPLOY_KEY`: the complete private half of an
+  SSH deploy key. Add its public half to the destination repository with
+  **Allow write access** enabled. The legacy secret name `PUBLIC_REPO_TOKEN` is
+  still accepted when it contains an SSH private key.
 
 The destination repository should already exist and have a default branch. Its
 contents are managed by the workflow, so files not present in the generated

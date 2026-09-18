@@ -108,7 +108,7 @@ export function AgentReloadBanner({
         <span className="text-xs text-muted-foreground">
           A task that is already running picks the change up with{" "}
           <code className="font-mono text-[11px]">
-            pnpm -s vk reload &lt;task-id&gt;
+            pnpm vk reload &lt;task-id&gt;
           </code>
           .
         </span>

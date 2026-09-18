@@ -316,7 +316,7 @@ export function WorkflowPage({
             Each workflow is a Markdown document under{" "}
             <code className="font-mono text-xs">{collection.root}</code> that
             agents read with{" "}
-            <code className="font-mono text-xs">pnpm -s vk workflow</code>. A
+            <code className="font-mono text-xs">pnpm vk workflow</code>. A
             skill runs the workflow it names in its frontmatter.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -471,7 +471,7 @@ export function WorkflowPage({
             Only changes you make here interrupt a running task. Each agent is
             warned on its next command for the task and told to run{" "}
             <code className="font-mono text-xs">
-              pnpm -s vk reload &lt;id&gt;
+              pnpm vk reload &lt;id&gt;
             </code>
             .
           </p>
@@ -639,7 +639,7 @@ export function WorkflowPage({
               <code className="font-mono text-xs">{workflow.path}</code>, which
               is exactly what{" "}
               <code className="font-mono text-xs">
-                pnpm -s vk workflow {workflow.name}
+                pnpm vk workflow {workflow.name}
               </code>{" "}
               prints{dirty ? ". Save to include your edits." : "."}
             </p>

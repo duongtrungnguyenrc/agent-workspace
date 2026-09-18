@@ -238,9 +238,9 @@ What the agents do lives in `.agents/workflows/`, one Markdown document per flow
 Longer lookup material sits next to the skill that owns it and is read only when a stage points at it: the Git and PR mechanics plus the React UI guidance under `task-implementer`, the ticket specification templates and use case writing standard under `documenter`, the `DESIGN.md` schema under `design-collector`. The Vibe Kanban ticket model, the source-ticket contract, and the CLI contract are the `vibe-kanban` skill itself.
 
 ```bash
-pnpm -s vk workflows           # every workflow in .agents/workflows/
-pnpm -s vk workflow <name>     # the document an agent follows
-pnpm -s vk reload <task-id>    # after the CLI says you changed the workspace in the UI
+pnpm vk workflows           # every workflow in .agents/workflows/
+pnpm vk workflow <name>     # the document an agent follows
+pnpm vk reload <task-id>    # after the CLI says you changed the workspace in the UI
 ```
 
 ### How the flows hand off
@@ -264,7 +264,7 @@ description: Turn Vibe Kanban or external source tickets into approval-ready tas
 workflow: implementation
 ---
 
-Run `pnpm -s vk workflow implementation` and follow it stage by stage.
+Run `pnpm vk workflow implementation` and follow it stage by stage.
 ```
 
 The same shape covers plugins, the connectors to systems this workspace does not talk to itself, such as Jira, Teams, Slack, or Linear. There is no registry, hook catalog, or manifest schema. At decision points (external source tickets, blocking questions, notifications, code exploration, design context, review, delivery) the workflows look at the installed skills, pick what fits the project and `PROJECTS.md`, and confirm with you before triggering anything that reaches a human channel or external system. `github-source` is the reference example and `.agents/templates/plugin-skill/` is the starting point for a new one.
@@ -280,14 +280,14 @@ When you change a skill or a workflow, Vibe Kanban reminds you at the top of the
 
 The **Instructions** page (`/instructions`) shows the workspace-root `AGENTS.md` and `PROJECTS.md` side by side as editable Markdown source and a live preview. It can create `PROJECTS.md` when the file is missing, and refuses to overwrite a document that changed on disk after the page loaded.
 
-Agents read the workflow with `pnpm -s vk workflow` and follow it over the defaults written in skills. Running tasks are not left behind: `start` records which workflow and version a task follows, and when **you change a workflow or skill in this UI** the agent is warned on its next command for that task and told to run `pnpm -s vk reload <task-id>`, which prints what changed and the current workflow. Editing the same files in your editor or pulling them from git deliberately does not interrupt a task that is already running. The Workflows page lists the tasks that still need a reload.
+Agents read the workflow with `pnpm vk workflow` and follow it over the defaults written in skills. Running tasks are not left behind: `start` records which workflow and version a task follows, and when **you change a workflow or skill in this UI** the agent is warned on its next command for that task and told to run `pnpm vk reload <task-id>`, which prints what changed and the current workflow. Editing the same files in your editor or pulling them from git deliberately does not interrupt a task that is already running. The Workflows page lists the tasks that still need a reload.
 
 ## Vibe Kanban CLI
 
 Run it through the root `package.json` script (`vk` wraps `node vibe-kanban/cli/index.mjs`; `-s` keeps pnpm from echoing the command so `--quiet` and `--json` output stay clean):
 
 ```bash
-pnpm -s vk <command>
+pnpm vk <command>
 pnpm vk:serve   # local server
 pnpm vk:dev     # Vite dev server for the UI
 pnpm vk:build   # build UI to assets/dist
@@ -297,9 +297,9 @@ pnpm vk:check   # tsc --noEmit
 Useful discovery commands:
 
 ```bash
-pnpm -s vk smart-search "<query>" --parent-for task --json
-pnpm -s vk detect-kind "<task request>" --json
-pnpm -s vk activity --limit 50 --json
+pnpm vk smart-search "<query>" --parent-for task --json
+pnpm vk detect-kind "<task request>" --json
+pnpm vk activity --limit 50 --json
 ```
 
 Use `smart-search` when an agent needs related Vibe Kanban context, such as finding a likely parent before linking or implementing a task. Its output includes the detected task kind (`feature`, `bugfix`, `refactor`, `chore`, `docs`, `test`) and a parent suggestion with confidence; the agent confirms both with you before creating a free-form task. Tickets can be removed with `delete <ticket-id> [--cascade]`; the activity log keeps a `ticket.deleted` audit entry.
@@ -307,9 +307,9 @@ Use `smart-search` when an agent needs related Vibe Kanban context, such as find
 Pending approval and blocked-question commands:
 
 ```bash
-pnpm -s vk comment <task-ticket-id> --comment "<user feedback>" --actor user --quiet
-pnpm -s vk questions <ticket-id> --category requirement --questions @requirement.md --description "Blocked pending BA decision" --quiet
-pnpm -s vk questions <ticket-id> --category requirement --question 1 --answer "<answer>" --actor "<who answered>" --quiet
+pnpm vk comment <task-ticket-id> --comment "<user feedback>" --actor user --quiet
+pnpm vk questions <ticket-id> --category requirement --questions @requirement.md --description "Blocked pending BA decision" --quiet
+pnpm vk questions <ticket-id> --category requirement --question 1 --answer "<answer>" --actor "<who answered>" --quiet
 ```
 
 The workspace can also ask the configured model about its own work: a failed run is diagnosed on the run, an execution plan is reviewed before approval, a committed change is reviewed before local review is confirmed, a question can be drafted an answer from the repository, and a workflow is measured from ticket events and advised on. Each one is a suggestion attached to what it is about, and none of them changes anything until a person acts on it. See `vibe-kanban/docs/gateway-operations.md`.

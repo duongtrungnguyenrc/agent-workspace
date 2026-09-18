@@ -152,8 +152,33 @@ const KIND_SIGNALS = {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const skillRoot = resolve(__dirname, "..");
+
+/**
+ * The workspace an invocation belongs to, found by walking up from where it was run. An agent works in whatever
+ * directory the task put it in, and before this the CLI read `.vibe-kanban` relative to that directory alone: from a
+ * subfolder it silently opened an empty database and reported that every ticket was missing.
+ */
+function findUpwards(from, marker) {
+  let current = resolve(from);
+  for (;;) {
+    if (existsSync(join(current, marker))) return current;
+    const parent = dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+}
+
+function resolveWorkspaceRoot(from = process.cwd()) {
+  return (
+    findUpwards(from, join(".vibe-kanban", "vibe-kanban.sqlite")) ||
+    findUpwards(from, ".vibe-kanban") ||
+    findUpwards(from, ".git") ||
+    resolve(from)
+  );
+}
+
 const defaultDbPath = resolve(
-  process.cwd(),
+  resolveWorkspaceRoot(),
   ".vibe-kanban",
   "vibe-kanban.sqlite",
 );
@@ -161,9 +186,9 @@ const defaultDbPath = resolve(
 // Workspace-level configuration the agent follows. Skills are directories under .agents/skills whose SKILL.md
 // frontmatter (`name`, `description`) is the whole contract; task workflows are Markdown documents under
 // .agents/workflows/**/*.md that an agent can read directly, and a skill points at one through its `workflow` frontmatter.
-const workspaceRoot = resolve(
-  process.env.VIBE_KANBAN_WORKSPACE || process.cwd(),
-);
+const workspaceRoot = process.env.VIBE_KANBAN_WORKSPACE
+  ? resolve(process.env.VIBE_KANBAN_WORKSPACE)
+  : resolveWorkspaceRoot();
 const agentsDir = join(workspaceRoot, ".agents");
 const skillsDir = join(agentsDir, "skills");
 const skillTemplateDir = join(agentsDir, "templates", "plugin-skill");
@@ -211,8 +236,8 @@ const GENERATED_INTRO = (start) =>
   `Start at \`${start}\` and follow each stage's \`next\`. A branch chooses the next stage from its conditions; \`${END_KEY}\` finishes the task.`;
 const handoffText = (node) =>
   node.next && node.next !== END_KEY
-    ? `Run the \`${node.workflow}\` workflow (\`pnpm -s vk workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
-    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm -s vk workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
+    ? `Run the \`${node.workflow}\` workflow (\`pnpm vk workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
+    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm vk workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
 const GATE_TEXT = {
   approval:
     "Gate: stop until the user approves the execution plan; `start` refuses an unapproved task.",
@@ -1136,7 +1161,7 @@ function ticketGuidance(ticket) {
       name: null,
       version: null,
       path: null,
-      read: "pnpm -s vk workflows",
+      read: "pnpm vk workflows",
       reason:
         "this ticket does not name a workflow; pick the one that matches what the user asked for",
       stage: null,
@@ -1174,7 +1199,7 @@ function ticketGuidance(ticket) {
     name: workflow.name,
     version: workflow.version,
     path: workflow.path,
-    read: `pnpm -s vk workflow ${stage ? owner.name : workflow.name}`,
+    read: `pnpm vk workflow ${stage ? owner.name : workflow.name}`,
     reason,
     stage: stage
       ? {
@@ -4044,7 +4069,7 @@ function warnWorkspaceDrift(db, id) {
   if (!drift) return;
   console.error(
     `[vibe-kanban] the user changed the workspace since VK-${Number(id)} started: ${drift.revisions.map(revisionLabel).join("; ")}. ` +
-      `Run \`pnpm -s vk reload ${Number(id)}\`, read what it prints, and follow the current workflow before continuing.`,
+      `Run \`pnpm vk reload ${Number(id)}\`, read what it prints, and follow the current workflow before continuing.`,
   );
 }
 

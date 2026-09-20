@@ -51,6 +51,7 @@ import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
 import { JoinPage } from "./components/JoinPage";
 import { PresenceBar } from "./components/PresenceBar";
+import { MentionBell } from "./components/MentionBell";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
@@ -964,6 +965,10 @@ export default function App() {
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
             <PresenceBar members={present} selfId={identity?.member?.id} />
+            <MentionBell
+              enabled={Boolean(identity?.member)}
+              onOpenTicket={openTicket}
+            />
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>

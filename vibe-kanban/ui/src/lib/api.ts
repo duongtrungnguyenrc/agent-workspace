@@ -19,6 +19,7 @@ import type {
   WorkspaceIdentity,
   WorkspaceInvite,
   WorkspaceMember,
+  WorkspaceMention,
   SecurityStatus,
   SkillAgent,
   SkillCollection,
@@ -82,6 +83,21 @@ export const api = {
   securityStatus: () => request<SecurityStatus>("/api/security/status"),
 
   identity: () => request<WorkspaceIdentity>("/api/members/me"),
+  mentions: () => request<WorkspaceMention[]>("/api/mentions"),
+  readMentions: () => post<{ read: number }>("/api/mentions/read", {}),
+  resolveMention: (id: string) =>
+    post<WorkspaceMention>(
+      `/api/mentions/${encodeURIComponent(id)}/resolve`,
+      {},
+    ),
+  handoffTicket: (ticketId: number, to: string, note?: string) =>
+    post<{ handedTo: string; memberId: string }>(
+      `/api/tickets/${ticketId}/handoff`,
+      {
+        to,
+        note,
+      },
+    ),
   members: (includeRevoked = false) =>
     request<WorkspaceMember[]>(
       `/api/members${includeRevoked ? "?all=true" : ""}`,

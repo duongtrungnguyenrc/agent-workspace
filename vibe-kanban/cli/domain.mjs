@@ -391,9 +391,19 @@ function now() {
   return new Date().toISOString();
 }
 
+/**
+ * `@file` is a convenience for someone typing a command, and it belongs to the CLI process only. Over HTTP a body
+ * is written by whoever is holding a browser: expanding `@` there let any signed-in person read a file off the
+ * server's disk into a ticket, and made a comment that simply starts with a name fail with ENOENT.
+ */
+let expandFileValues = true;
+function useLiteralValues() {
+  expandFileValues = false;
+}
+
 function readValue(value) {
   if (!value) return "";
-  if (value.startsWith("@")) {
+  if (expandFileValues && value.startsWith("@")) {
     return readFileSync(resolve(process.cwd(), value.slice(1)), "utf8");
   }
   return value;
@@ -553,6 +563,21 @@ function openDb() {
       max_uses INTEGER,
       uses INTEGER NOT NULL DEFAULT 0,
       revoked_at TEXT
+    );
+
+    -- Something waiting on one named person. The open-questions feature already says which kind of person should
+    -- answer; this says which person, which is what makes it actionable rather than a category.
+    CREATE TABLE IF NOT EXISTS workspace_mentions (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES workspace_members(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('mention','handoff')),
+      subject_type TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      read_at TEXT,
+      resolved_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS gateway_audit_events (
@@ -806,6 +831,7 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS workspace_members_active_idx ON workspace_members(revoked_at, last_seen_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_invites_token_hash_idx ON workspace_invites(token_hash);
+    CREATE INDEX IF NOT EXISTS workspace_mentions_inbox_idx ON workspace_mentions(member_id, resolved_at, created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
     CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
@@ -3546,6 +3572,147 @@ function redeemInvite(db, args = {}) {
   return memberById(db, id);
 }
 
+/**
+ * Names written as @minh in a comment or an answer. Matched against the people who are actually here, longest name
+ * first so "@minh nguyen" is one person rather than Minh plus a stray word.
+ */
+function findMentions(db, text) {
+  const body = String(text || "");
+  if (!body.includes("@")) return [];
+  const people = listMembers(db).sort(
+    (a, b) => b.displayName.length - a.displayName.length,
+  );
+  const found = new Map();
+  for (const member of people) {
+    const escaped = member.displayName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // A name may contain spaces, so the boundary is what follows it, not a word break.
+    const pattern = new RegExp(`@${escaped}(?![\\p{L}\\p{N}_-])`, "iu");
+    if (pattern.test(body)) found.set(member.id, member);
+  }
+  return [...found.values()];
+}
+
+function mentionRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    memberId: row.member_id,
+    kind: row.kind,
+    subjectType: row.subject_type,
+    subjectId: row.subject_id,
+    text: row.text,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    readAt: row.read_at || null,
+    resolvedAt: row.resolved_at || null,
+  };
+}
+
+function recordMention(db, input) {
+  const id = randomUUID();
+  db.prepare(
+    "INSERT INTO workspace_mentions(id, member_id, kind, subject_type, subject_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    String(input.memberId),
+    input.kind === "handoff" ? "handoff" : "mention",
+    String(input.subjectType || "ticket"),
+    String(input.subjectId),
+    String(input.text || "").slice(0, 2000),
+    String(input.createdBy || ""),
+    now(),
+  );
+  return mentionRow(
+    db.prepare("SELECT * FROM workspace_mentions WHERE id = ?").get(id),
+  );
+}
+
+/** Everything still waiting on one person, newest first. */
+function listMentions(db, args = {}) {
+  const memberId = String(args.memberId || args.member_id || "").trim();
+  if (!memberId) fail("listing mentions needs a member");
+  const rows = args.all
+    ? db
+        .prepare(
+          "SELECT * FROM workspace_mentions WHERE member_id = ? ORDER BY created_at DESC LIMIT 100",
+        )
+        .all(memberId)
+    : db
+        .prepare(
+          "SELECT * FROM workspace_mentions WHERE member_id = ? AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 100",
+        )
+        .all(memberId);
+  return rows.map(mentionRow);
+}
+
+function resolveMention(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const row = db
+    .prepare("SELECT * FROM workspace_mentions WHERE id = ?")
+    .get(id);
+  if (!row) fail(`mention not found: ${id}`);
+  if (args.memberId && row.member_id !== args.memberId)
+    fail("that is not yours to clear");
+  db.prepare(
+    "UPDATE workspace_mentions SET resolved_at = ?, read_at = COALESCE(read_at, ?) WHERE id = ?",
+  ).run(now(), now(), id);
+  return mentionRow(
+    db.prepare("SELECT * FROM workspace_mentions WHERE id = ?").get(id),
+  );
+}
+
+function readMentions(db, args) {
+  const memberId = String(args.memberId || "").trim();
+  if (!memberId) fail("marking mentions read needs a member");
+  const result = db
+    .prepare(
+      "UPDATE workspace_mentions SET read_at = ? WHERE member_id = ? AND read_at IS NULL",
+    )
+    .run(now(), memberId);
+  return { read: Number(result.changes) };
+}
+
+/**
+ * Gives a ticket to a named person. The ticket's own state is untouched — a handoff says who is being waited on,
+ * which is the part the open-questions feature never had.
+ */
+function handoffTicket(db, args) {
+  const ticketId = Number(args.ticket_id ?? args.ticketId ?? args._?.[1]);
+  requireTicket(db, ticketId);
+  const wanted = String(args.to || args.member || "")
+    .trim()
+    .replace(/^@/, "");
+  const people = listMembers(db);
+  const member =
+    people.find((item) => item.id === wanted) ||
+    people.find(
+      (item) => item.displayName.toLowerCase() === wanted.toLowerCase(),
+    );
+  if (!member) fail(`nobody here is called ${wanted || "that"}`);
+  const note = String(args.note || args.description || "").trim();
+  const mention = recordMention(db, {
+    memberId: member.id,
+    kind: "handoff",
+    subjectType: "ticket",
+    subjectId: String(ticketId),
+    text: note,
+    createdBy: String(args.actor || "user"),
+  });
+  recordEvent(
+    db,
+    ticketId,
+    "ticket.handed_off",
+    { to: member.displayName, member_id: member.id, note },
+    String(args.actor || "user"),
+  );
+  return {
+    handedTo: member.displayName,
+    memberId: member.id,
+    ticketId,
+    mention,
+  };
+}
+
 function listSkills() {
   const skills = [];
   const index = workflowSkillIndex();
@@ -5006,6 +5173,13 @@ function serve(args) {
     installMarketplaceSkill,
     updateMarketplaceSkill,
     marketplaceProvenance,
+    useLiteralValues,
+    findMentions,
+    recordMention,
+    listMentions,
+    resolveMention,
+    readMentions,
+    handoffTicket,
     createInvite,
     listInvites,
     revokeInvite,
@@ -5062,6 +5236,13 @@ export {
   listMarketplaces,
   marketplaceProvenance,
   parseMarketplaceUrl,
+  useLiteralValues,
+  findMentions,
+  recordMention,
+  listMentions,
+  resolveMention,
+  readMentions,
+  handoffTicket,
   createInvite,
   listInvites,
   revokeInvite,

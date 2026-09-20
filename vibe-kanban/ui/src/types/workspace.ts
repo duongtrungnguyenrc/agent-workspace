@@ -259,6 +259,20 @@ export interface PresentMember {
   connections: number;
 }
 
+/** Something waiting on one person: they were named, or a ticket was handed to them. */
+export interface WorkspaceMention {
+  id: string;
+  memberId: string;
+  kind: "mention" | "handoff";
+  subjectType: string;
+  subjectId: string;
+  text: string;
+  createdBy: string;
+  createdAt: string;
+  readAt: string | null;
+  resolvedAt: string | null;
+}
+
 export interface WorkspaceInvite {
   id: string;
   label: string;

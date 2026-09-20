@@ -56,6 +56,7 @@ Commands:
   members [list] [--all] [--json]
   members rename --id <member-id> --name <display name>
   members revoke --id <member-id>
+  handoff <ticket-id> --to <name|member-id> [--note <text|@file>] [--actor <name>]
   workflows [--json]
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
   reload <ticket-id> [--json] [--quiet]

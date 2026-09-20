@@ -31,6 +31,9 @@ export function startServer(
   args: Record<string, any>,
   deps: Record<string, any>,
 ) {
+  // A request body is not a command line: `@something` in it is text, never a file to read off this machine.
+  deps.useLiteralValues?.();
+
   const db = deps.openDb();
   const initialNetworkConfig = readNetworkConfig(db, deps.setting);
   const host = resolveServerHost(args.host, initialNetworkConfig);
@@ -238,6 +241,13 @@ export function startServer(
       db,
       notify: () => emitNewEvents("api"),
       notifyWorkspace,
+      /** A mention reaches only the person it is about: everyone else has no business seeing it appear. */
+      onMention: (memberId: string, mention: unknown) => {
+        for (const [socketId, entry] of presence.entries()) {
+          if (entry.member?.id === memberId)
+            io?.to(socketId).emit("mention:new", mention);
+        }
+      },
       /**
        * What a person decides on a ticket reaches the agent that is doing the work. A live session is told directly,
        * in the conversation it is already in. When nothing is listening, a review answer starts the next run instead,

@@ -10,6 +10,8 @@ type ApiContext = {
     ticketId: number,
     interaction: { kind: string; status?: string; note: string },
   ) => void;
+  /** Tells one person's open tabs that something is now waiting on them. */
+  onMention?: (memberId: string, mention: unknown) => void;
 };
 
 /**
@@ -41,6 +43,12 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     listInstructions,
     saveInstruction,
     listSkills,
+    findMentions,
+    recordMention,
+    listMentions,
+    resolveMention,
+    readMentions,
+    handoffTicket,
     listMarketplaces,
     addMarketplace,
     removeMarketplace,
@@ -85,6 +93,53 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   const { db, notify, notifyWorkspace } = context;
   const options = context;
   const router = Router();
+
+  /**
+   * An @name in something a person wrote becomes something waiting on that person. Only when the workspace has
+   * members: a solo workspace writing "@ me" to itself is noise, not a notification.
+   */
+  function notifyMentions(
+    res: Response,
+    ticketId: number,
+    text: string,
+    actor: string,
+  ) {
+    if (!findMentions) return;
+    const self = res.locals.gatewaySession?.member?.id;
+    for (const member of findMentions(db, text)) {
+      if (member.id === self) continue;
+      const mention = recordMention(db, {
+        memberId: member.id,
+        kind: "mention",
+        subjectType: "ticket",
+        subjectId: String(ticketId),
+        text: text.trim().slice(0, 500),
+        createdBy: actor,
+      });
+      context.onMention?.(member.id, mention);
+    }
+  }
+
+  router.get("/mentions", (_req, res) => {
+    const member = (res.locals.gatewaySession as any)?.member;
+    if (!member) return res.json([]);
+    res.json(listMentions(db, { memberId: member.id }));
+  });
+  router.post("/mentions/read", (_req, res) => {
+    const member = (res.locals.gatewaySession as any)?.member;
+    if (!member) return res.json({ read: 0 });
+    res.json(readMentions(db, { memberId: member.id }));
+  });
+  router.post("/mentions/:mentionId/resolve", (req, res) => {
+    const member = (res.locals.gatewaySession as any)?.member;
+    res.json(
+      resolveMention(db, {
+        id: String(req.params.mentionId),
+        memberId: member?.id,
+      }),
+    );
+  });
+
   router.param("name", (req, res, next, value) => {
     if (!/^[a-z0-9-]+$/.test(value))
       return res.status(404).json({ error: "not found" });
@@ -315,16 +370,22 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     else if (action === "hold")
       result = transition(db, id, "hold", "ticket.status_changed", body);
     else if (action === "comment") {
-      result = commentTicket(db, id, {
-        ...body,
-        actor: actorFor(res, body.actor),
-      });
+      const actor = actorFor(res, body.actor);
+      result = commentTicket(db, id, { ...body, actor });
+      notifyMentions(res, id, String(body.comment || ""), actor);
       options.onInteraction?.(id, {
         kind: "comment",
         note: String(body.comment || ""),
       });
     } else if (action === "questions") {
-      result = setOpenQuestions(db, id, body);
+      const actor = actorFor(res, body.actor);
+      result = setOpenQuestions(db, id, { ...body, actor });
+      notifyMentions(
+        res,
+        id,
+        `${String(body.questions || "")}\n${String(body.answer || "")}`,
+        actor,
+      );
       // Only an answer is news for the agent: it asked the question in the first place.
       if (body.answer !== undefined)
         options.onInteraction?.(id, {
@@ -350,7 +411,14 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
       result = transition(db, id, "closed", "ticket.closed", body);
     else if (action === "cancel")
       result = transition(db, id, "cancelled", "ticket.status_changed", body);
-    else if (action === "update") result = updateTicket(db, id, body);
+    else if (action === "handoff") {
+      result = handoffTicket(db, {
+        ...body,
+        ticket_id: id,
+        actor: actorFor(res, body.actor),
+      });
+      context.onMention?.(result.memberId, result.mention);
+    } else if (action === "update") result = updateTicket(db, id, body);
     else if (action === "progress") result = updateProgress(db, id, body);
     else if (action === "progress-log") result = progressLog(db, id, body);
     else if (action === "move") result = moveTicket(db, id, body.status, body);

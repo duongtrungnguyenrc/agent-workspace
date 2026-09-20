@@ -42,6 +42,7 @@ import {
   listMembers,
   renameMember,
   revokeMember,
+  handoffTicket,
 } from "./domain.mjs";
 import { fail } from "./errors.mjs";
 
@@ -128,6 +129,8 @@ function runCommand(db, command, id, args) {
       return inviteCommand(db, id, args);
     case "members":
       return memberCommand(db, id, args);
+    case "handoff":
+      return handoffTicket(db, { ...args, ticket_id: id });
     case "workflows":
       return listWorkflows();
     case "workflow":

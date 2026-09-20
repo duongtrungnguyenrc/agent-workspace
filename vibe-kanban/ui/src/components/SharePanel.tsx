@@ -150,8 +150,8 @@ export function SharePanel({
       {!settings.authConfigured ? (
         <p className="m-0 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-400">
           <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" />
-          Set a workspace password under Network &amp; access first. An address
-          on the public internet without one would let anybody in.
+          Set a password below first. An address on the public internet without
+          one would let anybody in.
         </p>
       ) : null}
 

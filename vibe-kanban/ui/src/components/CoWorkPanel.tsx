@@ -5,6 +5,7 @@ import {
   CheckCircle2Icon,
   EyeIcon,
   SendIcon,
+  UnplugIcon,
   UsersIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
@@ -150,6 +151,15 @@ export function CoWorkPanel({
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
+              {link.live ? (
+                <span
+                  aria-hidden
+                  title={link.online ? "answering" : "not answering just now"}
+                  className={`inline-block size-2 rounded-full ${
+                    link.online ? "bg-emerald-500" : "bg-muted-foreground/40"
+                  }`}
+                />
+              ) : null}
               <Badge tone={TONE[link.status] || "neutral"}>{link.status}</Badge>
               {link.live ? null : (
                 <Badge tone="neutral">not taken up yet</Badge>
@@ -203,6 +213,14 @@ export function CoWorkPanel({
                 </Button>
               </form>
 
+              {link.online ? null : (
+                <p className="m-0 text-[11px] text-muted-foreground">
+                  {link.peerName} is not answering just now — a shut laptop, or
+                  another network. What you say is kept and goes across when
+                  they are back. If they are gone for good, Stop clears the link
+                  and they can be asked again from scratch.
+                </p>
+              )}
               <div className="flex flex-wrap items-center gap-1.5">
                 {link.direction === "sent" ? (
                   <Button
@@ -221,6 +239,22 @@ export function CoWorkPanel({
                     <ArrowRightIcon /> Give them a part
                   </Button>
                 ) : null}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy === link.id}
+                  onClick={() => {
+                    if (
+                      !window.confirm(
+                        `Stop co-working this with ${link.peerName}? Your ticket stays; what you said to each other goes.`,
+                      )
+                    )
+                      return;
+                    act(link.id, () => api.dropCowork(link.id));
+                  }}
+                >
+                  <UnplugIcon /> Stop
+                </Button>
                 {(
                   [
                     ["working", "On it"],

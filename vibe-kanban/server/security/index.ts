@@ -60,6 +60,7 @@ type SecurityDependencies = {
     status?: string;
   }) => Promise<any>;
   coworkReport?: (input: { id: string; status: string }) => Promise<any>;
+  dropCowork?: (db: any, args: { id: string }) => any;
   /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
   installer?: any;
   /** Pairing with another workspace, and how this one refers to itself when it calls. */
@@ -722,6 +723,18 @@ export function createSecurity(deps: SecurityDependencies) {
         next(error);
       }
     },
+  );
+
+  /**
+   * Letting go of a co-worker. One-sided: this side stops, and the other keeps its own record until it stops too.
+   *
+   * The ticket is untouched — it belongs to this workspace — and the point of the action is that a link which has
+   * gone quiet for good can be cleared away, so the same workspace can be asked again from scratch.
+   */
+  protectedRouter.post(
+    "/cowork/:id/drop",
+    requireRole("owner"),
+    (req, res) => res.json(deps.dropCowork!(db, { id: String(req.params.id) })),
   );
 
   protectedRouter.post(

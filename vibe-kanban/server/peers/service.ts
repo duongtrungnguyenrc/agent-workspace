@@ -300,6 +300,36 @@ export function createPeerService(options: {
       return updated;
     },
 
+    /**
+     * One round of "are you still on this?" to every live co-work link.
+     *
+     * Same shape as the pairing ping and for the same reason: each side decides for itself whether the other is
+     * there, and silence is the only evidence there is. A link that has gone quiet stays in place — nothing is
+     * lost and nothing is revoked — it simply stops claiming to be live, which is what lets the ticket be
+     * offered again instead of sitting there looking asked-for.
+     */
+    async sweepCowork() {
+      const links = deps.liveCowork(db);
+      await Promise.all(
+        links.map(async (link: any) => {
+          const url = addressOf(link);
+          if (!url) return;
+          deps.recordCoworkPing(db, link.id);
+          try {
+            await call(url, "/api/cowork/ping", ourSecret(link.id), {});
+            deps.recordCoworkPong(db, link.id);
+          } catch (error) {
+            logger.info("co-worker did not answer", {
+              id: link.id,
+              peer: link.peerName,
+              error: error instanceof Error ? error.message : String(error),
+            });
+          }
+        }),
+      );
+      for (const link of deps.liveCowork(db)) options.onCowork?.(link);
+    },
+
     /** One round of "are you there?" to everyone we are paired with. */
     async ping() {
       const peers = deps.listPeers(db);
@@ -332,12 +362,14 @@ export function createPeerService(options: {
 
     start() {
       if (timer) return;
-      // Called on its own schedule, because neither side is in charge of the other.
-      timer = setInterval(
-        () => void this.ping().catch(() => undefined),
-        options.intervalMs ?? PING_INTERVAL_MS,
-      );
-      void this.ping().catch(() => undefined);
+      // Called on its own schedule, because neither side is in charge of the other. Pairings and co-work links
+      // are asked in the same round: both are "are you there?", and both are only ever answered by silence.
+      const round = () => {
+        void this.ping().catch(() => undefined);
+        void this.sweepCowork().catch(() => undefined);
+      };
+      timer = setInterval(round, options.intervalMs ?? PING_INTERVAL_MS);
+      round();
     },
 
     stop() {

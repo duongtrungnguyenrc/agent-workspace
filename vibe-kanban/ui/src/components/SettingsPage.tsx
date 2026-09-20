@@ -6,6 +6,7 @@ import {
   KeyRoundIcon,
   LoaderCircleIcon,
   LockKeyholeIcon,
+  GlobeIcon,
   NetworkIcon,
   UsersIcon,
   RefreshCwIcon,
@@ -25,6 +26,7 @@ import { PeoplePanel } from "./PeoplePanel";
 import { NetworkPanel } from "./NetworkPanel";
 import { PeersPanel } from "./PeersPanel";
 import { SharePanel } from "./SharePanel";
+import { LanAddressCard } from "./LanAddressCard";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -96,9 +98,9 @@ export function SettingsPage({
     event.preventDefault();
     setSaving(true);
     try {
+      // Only what this form edits. Sending `lanEnabled` unchanged would still move the listener, dropping every
+      // connection in the workspace to save a password — which is what used to happen here.
       await api.saveSecuritySettings({
-        lanEnabled: network.lanEnabled,
-        bindHost: network.bindHost,
         sessionTtlHours: network.sessionTtlHours,
         allowedOrigins: network.allowedOrigins
           .split(",")
@@ -106,11 +108,9 @@ export function SettingsPage({
           .filter(Boolean),
         ...(network.password ? { password: network.password } : {}),
       });
-      toast.success("Security settings saved", {
-        description:
-          "Restart Vibe Kanban to apply listener and session-policy changes.",
-      });
-      if (network.password && settings?.lanEnabled) {
+      toast.success("Saved");
+      // A new password invalidates the session this tab is holding, including when it is the first one set.
+      if (network.password) {
         onLogout();
         return;
       }
@@ -239,7 +239,10 @@ export function SettingsPage({
             <GaugeIcon className="size-4" /> Limits &amp; retention
           </TabsTrigger>
           <TabsTrigger value="access" className="flex-none">
-            <NetworkIcon className="size-4" /> Network &amp; access
+            <NetworkIcon className="size-4" /> Co-work
+          </TabsTrigger>
+          <TabsTrigger value="remote" className="flex-none">
+            <GlobeIcon className="size-4" /> Remote access
           </TabsTrigger>
           <TabsTrigger value="people" className="flex-none">
             <UsersIcon className="size-4" /> People
@@ -461,60 +464,76 @@ export function SettingsPage({
           <PeoplePanel onError={onError} />
         </TabsContent>
 
+        {/*
+          Co-work: other people's workspaces, on their own machines. Nothing here lets anybody into this one,
+          which is why it is not in the same place as the things that do.
+        */}
         <TabsContent
           value="access"
           className="grid grid-cols-[minmax(0,1fr)] gap-5"
         >
           <NetworkPanel onError={onError} onPair={setPairWith} />
           <PeersPanel onError={onError} pairWith={pairWith} />
+        </TabsContent>
+
+        {/*
+          Remote access: reaching THIS workspace from somewhere else — your phone on the sofa, your laptop at the
+          office, somebody you invited. One workspace, one agent, more windows onto it. A different thing from
+          co-work in every respect except that both involve a network, which is why they were confusing together.
+        */}
+        <TabsContent
+          value="remote"
+          className="grid grid-cols-[minmax(0,1fr)] gap-5"
+        >
+          <LanAddressCard onError={onError} />
           <SharePanel onError={onError} />
-          <Card className="p-5">
-            <div className="mb-5">
+          <Card className="gap-5 p-5">
+            <div>
               <h2 className="flex items-center gap-2 font-semibold">
-                <NetworkIcon className="size-4 text-primary" /> Network &
-                authentication
+                <ShieldAlertIcon className="size-4 text-primary" /> Signing in
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Loopback is the safe default. LAN changes require a restart and
-                authentication protects API, proxy, agent controls, and realtime
-                connections.
+                A password is what anybody reaching this workspace from another
+                device signs in with. Being at this machine needs no password
+                and never has; this is only for everywhere else.
               </p>
             </div>
             <form className="grid gap-4" onSubmit={saveNetwork}>
-              <div className="flex items-center justify-between gap-4 rounded-xl border p-4">
-                <div>
-                  <Label htmlFor="lan-mode" className="font-semibold">
-                    Enable LAN mode
-                  </Label>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Requires a password of at least 12 characters before
-                    non-loopback binding is allowed.
-                  </p>
-                </div>
-                <Switch
-                  id="lan-mode"
-                  checked={network.lanEnabled}
-                  onCheckedChange={(checked) =>
-                    setNetwork((value) => ({ ...value, lanEnabled: checked }))
+              <div className="grid gap-1.5">
+                <Label htmlFor="new-password">
+                  {settings.authConfigured
+                    ? "Replace the password"
+                    : "Set a password"}
+                </Label>
+                <Input
+                  id="new-password"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    settings.authConfigured
+                      ? "Leave blank to keep the current one"
+                      : "Whatever you like"
+                  }
+                  value={network.password}
+                  onChange={(event) =>
+                    setNetwork((value) => ({
+                      ...value,
+                      password: event.target.value,
+                    }))
                   }
                 />
+                {settings.authConfigured ? (
+                  <span className="text-xs text-orange-700 dark:text-orange-300">
+                    Replacing it signs everyone out, including your own other
+                    devices.
+                  </span>
+                ) : null}
               </div>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="grid gap-1.5">
-                  <Label htmlFor="bind-host">Bind host</Label>
-                  <Input
-                    id="bind-host"
-                    value={network.bindHost}
-                    onChange={(event) =>
-                      setNetwork((value) => ({
-                        ...value,
-                        bindHost: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div className="grid gap-1.5">
-                  <Label htmlFor="session-ttl">Session lifetime (hours)</Label>
+                  <Label htmlFor="session-ttl">
+                    Stay signed in for (hours)
+                  </Label>
                   <Input
                     id="session-ttl"
                     type="number"
@@ -529,58 +548,29 @@ export function SettingsPage({
                     }
                   />
                 </div>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="allowed-origins">
-                  Additional allowed origins
-                </Label>
-                <Input
-                  id="allowed-origins"
-                  placeholder="https://kanban.example.test"
-                  value={network.allowedOrigins}
-                  onChange={(event) =>
-                    setNetwork((value) => ({
-                      ...value,
-                      allowedOrigins: event.target.value,
-                    }))
-                  }
-                />
-                <span className="text-xs text-muted-foreground">
-                  Comma-separated exact origins. Same-host browser requests are
-                  always accepted.
-                </span>
-              </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="new-password">
-                  {settings.authConfigured
-                    ? "Replace workspace password"
-                    : "Workspace password"}
-                </Label>
-                <Input
-                  id="new-password"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder={
-                    settings.authConfigured
-                      ? "Leave blank to keep the current password"
-                      : "At least 12 characters"
-                  }
-                  value={network.password}
-                  onChange={(event) =>
-                    setNetwork((value) => ({
-                      ...value,
-                      password: event.target.value,
-                    }))
-                  }
-                />
-                {settings.authConfigured ? (
-                  <span className="text-xs text-orange-700 dark:text-orange-300">
-                    Replacing the password revokes every active session.
+                <div className="grid gap-1.5">
+                  <Label htmlFor="allowed-origins">
+                    Additional allowed origins
+                  </Label>
+                  <Input
+                    id="allowed-origins"
+                    placeholder="https://kanban.example.test"
+                    value={network.allowedOrigins}
+                    onChange={(event) =>
+                      setNetwork((value) => ({
+                        ...value,
+                        allowedOrigins: event.target.value,
+                      }))
+                    }
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    Only needed when something else serves this workspace under
+                    its own name. Same-host requests are always accepted.
                   </span>
-                ) : null}
+                </div>
               </div>
               <Button className="justify-self-start" disabled={saving}>
-                <SaveIcon /> {saving ? "Saving..." : "Save security settings"}
+                <SaveIcon /> {saving ? "Saving..." : "Save"}
               </Button>
             </form>
           </Card>

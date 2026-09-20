@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  CheckIcon,
-  CopyIcon,
   ExternalLinkIcon,
   PlugZapIcon,
   RadarIcon,
@@ -17,36 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Badge } from "./Badge";
-import { QrCode } from "./QrCode";
-
-function CopyRow({ url }: { url: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="flex items-center gap-2">
-      <Input
-        readOnly
-        value={url}
-        className="font-mono text-xs"
-        onFocus={(event) => event.currentTarget.select()}
-      />
-      <Button
-        size="sm"
-        variant={copied ? "outline" : "default"}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(url);
-            setCopied(true);
-            window.setTimeout(() => setCopied(false), 2000);
-          } catch {
-            /* A browser that refuses the clipboard still shows the link. */
-          }
-        }}
-      >
-        {copied ? <CheckIcon /> : <CopyIcon />} {copied ? "Copied" : "Copy"}
-      </Button>
-    </div>
-  );
-}
 
 function PeerRow({
   peer,
@@ -147,115 +115,142 @@ export function NetworkPanel({
     }
   };
 
+  /**
+   * One switch, because there was never more than one decision here.
+   *
+   * Answering on the network and saying so on it were two switches, the second disabled until the first was on,
+   * and a workspace in between — reachable but silent — was a state nobody wanted and everybody passed through.
+   * Turning this on does both; turning it off does both.
+   */
+  const turnOn = async (password?: string) => {
+    setBusy(true);
+    try {
+      await api.saveSecuritySettings({
+        lanEnabled: true,
+        ...(settings.authConfigured || !password ? {} : { password }),
+      });
+      await api.saveDiscovery({ enabled: true }).catch(() => undefined);
+      onError(null);
+      // Moving the listener closes this connection; the tab comes back on the new address.
+      window.setTimeout(() => window.location.reload(), 600);
+    } catch (err) {
+      onError(
+        err instanceof Error
+          ? err.message
+          : "Could not open this workspace to the network",
+      );
+      setBusy(false);
+    }
+  };
+
+  const on = settings.lanEnabled && settings.enabled;
+
   return (
     <Card className="gap-5 p-5">
-      <div>
-        <h2 className="flex items-center gap-2 font-semibold">
-          <WifiIcon className="size-4 text-primary" /> On this network
-        </h2>
-        <p className={`mt-1 ${mutedTextClass}`}>
-          Anyone on the same wifi can reach this workspace directly — no tunnel,
-          no router, nothing to install. They still need an invite to get in.
-        </p>
-      </div>
-
-      {settings.lanEnabled && settings.lanUrl ? (
-        <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
-          <div className="mx-auto rounded-xl border bg-white p-2 sm:mx-0">
-            <QrCode
-              value={settings.lanUrl}
-              size={148}
-              title="This workspace on the local network"
-            />
-          </div>
-          <div className="grid content-start gap-2">
-            <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-              <Badge tone="emerald">Reachable</Badge>
-              {settings.addresses.map((entry) => entry.name).join(", ")}
-            </span>
-            <CopyRow url={settings.lanUrl} />
-            <p className={mutedTextClass}>
-              Point a phone on the same wifi at this. An invite link built here
-              uses this address when the workspace has no public one.
-            </p>
-            {settings.code ? (
-              <p className={`m-0 ${mutedTextClass}`}>
-                This workspace is{" "}
-                <strong className="font-mono text-foreground">
-                  {settings.code}
-                </strong>{" "}
-                on the network — the same name tomorrow, on another wifi, on
-                another port. An invitation carries the code rather than the
-                address above, so it keeps working after this machine moves.
-              </p>
-            ) : null}
-            <div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    await api.saveSecuritySettings({ lanEnabled: false });
-                    window.setTimeout(() => window.location.reload(), 600);
-                  } catch (err) {
-                    onError(
-                      err instanceof Error
-                        ? err.message
-                        : "Could not close it to the network",
-                    );
-                    setBusy(false);
-                  }
-                }}
-              >
-                Keep it to this machine
-              </Button>
-            </div>
-          </div>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="flex items-center gap-2 font-semibold">
+            <WifiIcon className="size-4 text-primary" /> Work with others on
+            this network
+          </h2>
+          <p className={`mt-1 ${mutedTextClass}`}>
+            Other people running their own Vibe Kanban on the same wifi can find
+            this one and be asked onto a ticket. Nobody gets into this
+            workspace by it — they work their part on their own machine, with
+            their own agent.
+          </p>
         </div>
-      ) : settings.lanEnabled ? (
-        <p className="m-0 rounded-lg border px-3 py-2 text-xs text-muted-foreground">
-          This machine has no local network address right now.
-        </p>
-      ) : (
-        <form
-          className="grid gap-3 rounded-xl border p-4"
-          onSubmit={async (event) => {
-            event.preventDefault();
-            const data = Object.fromEntries(
-              new FormData(event.currentTarget).entries(),
-            ) as Record<string, string>;
+        <Switch
+          checked={on}
+          disabled={busy}
+          onCheckedChange={async (checked) => {
+            if (checked) {
+              if (!settings.lanEnabled) return; // handled by the form below
+              await save({ enabled: true });
+              return;
+            }
             setBusy(true);
             try {
-              const result = await api.saveSecuritySettings({
-                lanEnabled: true,
-                ...(settings.authConfigured ? {} : { password: data.password }),
-              });
-              onError(
-                result.restartRequired
-                  ? "Saved, but this build cannot move the listener — restart the server to finish."
-                  : null,
-              );
-              // The move closes this connection, and everyone signs in from here including this tab.
+              await api.saveDiscovery({ enabled: false }).catch(() => undefined);
+              await api.saveSecuritySettings({ lanEnabled: false });
               window.setTimeout(() => window.location.reload(), 600);
             } catch (err) {
               onError(
-                err instanceof Error
-                  ? err.message
-                  : "Could not open this workspace to the network",
+                err instanceof Error ? err.message : "Could not turn it off",
               );
               setBusy(false);
             }
           }}
+        />
+      </div>
+
+      {settings.lanEnabled ? (
+        <div className="grid gap-2 rounded-xl border p-4">
+          <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+            <Badge tone={on ? "emerald" : "neutral"}>
+              {on ? "Findable" : "Reachable, but quiet"}
+            </Badge>
+            {settings.code ? (
+              <span className="font-mono text-xs">{settings.code}</span>
+            ) : null}
+            <span className="text-xs font-normal text-muted-foreground">
+              {settings.lanUrl || "no network address right now"}
+            </span>
+          </span>
+          <p className={`m-0 ${mutedTextClass}`}>
+            {settings.code ? (
+              <>
+                Other workspaces know this one as{" "}
+                <strong className="font-mono text-foreground">
+                  {settings.code}
+                </strong>{" "}
+                — the same name tomorrow, on another wifi, on another port. An
+                invitation carries the code, so it does not go stale the way an
+                address does.
+              </>
+            ) : (
+              "This machine has no local network address right now."
+            )}
+          </p>
+          <div className="grid gap-1.5">
+            <Label className="text-xs text-muted-foreground">
+              What it is called
+            </Label>
+            <div className="flex items-center gap-2">
+              <Input
+                value={name}
+                maxLength={60}
+                onChange={(event) => setName(event.target.value)}
+                placeholder="Nguyên's workspace"
+              />
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy || name === settings.name || !name.trim()}
+                onClick={() => save({ name })}
+              >
+                Save
+              </Button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <form
+          className="grid gap-3 rounded-xl border p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const data = Object.fromEntries(
+              new FormData(event.currentTarget).entries(),
+            ) as Record<string, string>;
+            void turnOn(data.password);
+          }}
         >
           <p className="m-0 text-xs text-muted-foreground">
-            This workspace is listening on this machine only, which is why its
-            address is 127.0.0.1 — a number that means "here" on whatever device
-            reads it, so it is no use to anyone else. Opening it to the network
-            makes it answer on{" "}
+            This workspace answers on 127.0.0.1 — a number that means "here" on
+            whatever device reads it, so it is no use to anybody else. Turning
+            this on makes it answer on{" "}
             {settings.addresses[0]?.address || "this machine's network address"}{" "}
-            as well.
+            as well, and say its name there every few seconds.
           </p>
           {settings.authConfigured ? null : (
             <div className="grid gap-1.5">
@@ -266,66 +261,23 @@ export function NetworkPanel({
                 name="password"
                 type="password"
                 required
-                minLength={12}
                 autoComplete="new-password"
-                placeholder="At least 12 characters"
+                placeholder="Whatever you like"
               />
               <span className="text-xs text-muted-foreground">
-                Anyone reaching it over the network signs in with this. You will
-                be asked for it here too, because once the workspace is on the
-                network, being on this machine no longer proves who you are.
+                Once this workspace is on the network, being at this machine no
+                longer proves who you are, so there has to be something to sign
+                in with. Any length — it is your wifi.
               </span>
             </div>
           )}
           <div className="flex justify-end">
             <Button type="submit" size="sm" disabled={busy}>
-              <WifiIcon /> {busy ? "Opening…" : "Open to this network"}
+              <WifiIcon /> {busy ? "Turning it on…" : "Turn it on"}
             </Button>
           </div>
         </form>
       )}
-
-      <div className="grid gap-3 rounded-xl border p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <Label htmlFor="discovery-enabled" className="font-semibold">
-              Let others find it
-            </Label>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Says the workspace name and address on the local network every few
-              seconds, so nobody has to be told the IP. Never who is in it, and
-              never anything secret.
-            </p>
-          </div>
-          <Switch
-            id="discovery-enabled"
-            checked={settings.enabled}
-            disabled={busy || !settings.lanEnabled}
-            onCheckedChange={(checked) => save({ enabled: checked })}
-          />
-        </div>
-        <div className="grid gap-1.5">
-          <Label className="text-xs text-muted-foreground">
-            What it is called
-          </Label>
-          <div className="flex items-center gap-2">
-            <Input
-              value={name}
-              maxLength={60}
-              onChange={(event) => setName(event.target.value)}
-              placeholder="Nguyên's workspace"
-            />
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || name === settings.name || !name.trim()}
-              onClick={() => save({ name })}
-            >
-              Save
-            </Button>
-          </div>
-        </div>
-      </div>
 
       <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">

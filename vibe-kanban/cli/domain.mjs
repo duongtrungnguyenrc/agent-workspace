@@ -631,6 +631,9 @@ function openDb() {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL,
       last_sync_at TEXT,
+      -- When we last called them, and when they last answered. Silence is what decides they are gone.
+      last_ping_at TEXT,
+      last_pong_at TEXT,
       UNIQUE(direction, ticket_id, peer_code),
       UNIQUE(direction, peer_code, remote_ticket_id)
     );
@@ -932,6 +935,8 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_tool_run_idx ON gateway_tool_activity(run_id, updated_at);
   `);
   migrateCoworkSessions(db);
+  ensureColumn(db, "ticket_cowork", "last_ping_at", "TEXT");
+  ensureColumn(db, "ticket_cowork", "last_pong_at", "TEXT");
   ensureColumn(
     db,
     "gateway_providers",
@@ -3904,10 +3909,67 @@ function coworkRow(row) {
     title: row.title || "",
     /** True once both sides hold each other's secret, which is what makes the link usable. */
     live: Boolean(row.our_token && row.their_token_hash),
+    /**
+     * Whether they have answered lately. A link that has gone quiet is not broken — the other laptop is shut, or
+     * on another network — but it is why an invitation can be sent again without anything being stuck.
+     */
+    online: Boolean(
+      row.our_token &&
+        row.their_token_hash &&
+        Date.parse(row.last_pong_at || row.last_sync_at || row.updated_at) >
+          Date.now() - COWORK_OFFLINE_MS,
+    ),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastSyncAt: row.last_sync_at || null,
+    lastPingAt: row.last_ping_at || null,
+    lastPongAt: row.last_pong_at || null,
   };
+}
+
+/** Three missed rounds: long enough to ride out a sleep, short enough that a closed laptop shows as gone. */
+const COWORK_OFFLINE_MS = 90_000;
+
+/** We called them. Whether they were there is a separate fact, recorded when they answer. */
+function recordCoworkPing(db, id) {
+  db.prepare("UPDATE ticket_cowork SET last_ping_at = ? WHERE id = ?").run(
+    now(),
+    String(id),
+  );
+  return coworkById(db, id);
+}
+
+/** They answered, or they called us — either way they are there, and so is the link from their side. */
+function recordCoworkPong(db, id) {
+  const at = now();
+  db.prepare(
+    "UPDATE ticket_cowork SET last_pong_at = ?, last_sync_at = ? WHERE id = ?",
+  ).run(at, at, String(id));
+  return coworkById(db, id);
+}
+
+/**
+ * Hanging up on a co-worker.
+ *
+ * One-sided and deliberate, like unpairing: this side lets go, the secrets stop working from here, and what was
+ * said is gone with them. The ticket stays — it is this workspace's ticket and always was — and the other side
+ * keeps its own record until it lets go too, because neither needs the other's permission.
+ *
+ * It exists because a link that has gone quiet is ambiguous: they may be coming back, or their workspace may be
+ * gone for good. Waiting is one answer and starting over is the other, and only the person can say which.
+ */
+function dropCowork(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  db.prepare("DELETE FROM cowork_messages WHERE cowork_id = ?").run(id);
+  db.prepare("DELETE FROM ticket_cowork WHERE id = ?").run(id);
+  return { dropped: true, ticketId: entry.ticketId, peerName: entry.peerName };
+}
+
+/** Every link worth calling: both secrets held, and not hung up on. */
+function liveCowork(db) {
+  return listCowork(db, {}).filter((entry) => entry.live);
 }
 
 function listCowork(db, args = {}) {
@@ -3962,6 +4024,22 @@ function openCowork(db, args = {}) {
   const id = randomUUID();
   const theirSecret = newPeerSecret();
   const code = String(args.peerCode || "").toUpperCase();
+
+  // Asking again is allowed and often necessary — an invitation can be missed, or the other machine can have
+  // been away when it arrived. What it must not do is cut a link that is already working: minting a new secret
+  // would invalidate the one they are using, so a live link is refreshed rather than replaced.
+  const existing = db
+    .prepare(
+      "SELECT * FROM ticket_cowork WHERE direction = 'sent' AND ticket_id = ? AND peer_code = ?",
+    )
+    .get(ticketId, code);
+  if (existing?.our_token && existing?.their_token_hash) {
+    if (args.part !== undefined)
+      db.prepare(
+        "UPDATE ticket_cowork SET part = ?, updated_at = ? WHERE id = ?",
+      ).run(String(args.part || "").slice(0, 500), at, existing.id);
+    return { ...coworkById(db, existing.id), secret: null, already: true };
+  }
   // An invitation made to hand over by other means has nobody in mind yet, and so has no address to keep.
   const url = args.peerUrl ? peerUrl(args.peerUrl) : "";
   db.prepare(
@@ -6170,6 +6248,10 @@ function serve(args) {
     setCoworkPart,
     addCoworkMessage,
     listCoworkMessages,
+    recordCoworkPing,
+    recordCoworkPong,
+    liveCowork,
+    dropCowork,
     recordCoworkReceived,
     setCoworkStatus,
     listPeers,
@@ -6265,6 +6347,10 @@ export {
   setCoworkPart,
   addCoworkMessage,
   listCoworkMessages,
+  recordCoworkPing,
+  recordCoworkPong,
+  liveCowork,
+  dropCowork,
   recordCoworkReceived,
   setCoworkStatus,
   listPeers,

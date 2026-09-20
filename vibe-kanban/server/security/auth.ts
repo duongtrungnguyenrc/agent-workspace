@@ -15,9 +15,16 @@ function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");
 }
 
+/**
+ * The password is whatever the person choosing it wants it to be.
+ *
+ * There was a twelve-character minimum, which read as security and worked as an obstacle: it stood between
+ * somebody and the thing they were actually trying to do — reach their own workspace from their own phone, on
+ * their own wifi — for a threat model that does not hold there. The only person it inconvenienced was the one
+ * setting it. Length is their judgement to make, not this function's.
+ */
 export function hashPassword(password: string) {
-  if (password.length < 12)
-    throw new Error("password must contain at least 12 characters");
+  if (!password.length) throw new Error("a password cannot be empty");
   if (password.length > 1024)
     throw new Error("password must contain at most 1024 characters");
   const salt = randomBytes(16);

@@ -222,6 +222,7 @@ export function startServer(
     workspaceCode: () => deps.workspaceCode(instanceId),
     listCowork: deps.listCowork,
     setCoworkStatus: deps.setCoworkStatus,
+    dropCowork: deps.dropCowork,
     acceptCowork: (id: string) => peers.accept(id),
     coworkSay: (input: any) => peers.say(input),
     coworkAssign: (input: any) => peers.assign(input),

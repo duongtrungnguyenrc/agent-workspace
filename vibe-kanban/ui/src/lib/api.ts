@@ -123,6 +123,12 @@ export const api = {
       part,
       status,
     }),
+  /** Letting go of a co-worker, so the same workspace can be asked again from scratch. */
+  dropCowork: (id: string) =>
+    post<{ dropped: true; peerName: string }>(
+      `/api/cowork/${encodeURIComponent(id)}/drop`,
+      {},
+    ),
   setCoworkStatus: (id: string, status: CoworkStatus) =>
     post<TicketCowork>(`/api/cowork/${encodeURIComponent(id)}/status`, {
       status,

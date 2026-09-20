@@ -224,6 +224,30 @@ export function createPeerRouter(options: {
     }
   });
 
+  /**
+   * "Are you still on this?" — the co-work equivalent of a pairing's ping, and answered the same way.
+   *
+   * Two workspaces can drift apart for ordinary reasons: a laptop shuts, a network changes, an invitation is
+   * never opened. Without this, a link that died looked identical to one that was working, and the only visible
+   * consequence was that the ticket could not be offered again. Now silence is visible, and re-inviting is a
+   * button rather than a puzzle.
+   */
+  router.post("/cowork/ping", (req: Request, res: Response) => {
+    const entry = coworking(req, res);
+    if (!entry) return;
+    deps.recordCoworkPong(db, entry.id);
+    const me = options.identity();
+    options.onCowork?.(deps.coworkById(db, entry.id));
+    res.json({
+      pong: true,
+      name: me.name,
+      code: options.code?.() || "",
+      status: entry.status,
+      part: entry.part,
+      at: new Date().toISOString(),
+    });
+  });
+
   /** Where they have got to: working it, wanting it reviewed, done with it. */
   router.post("/cowork/status", (req: Request, res: Response, next) => {
     try {

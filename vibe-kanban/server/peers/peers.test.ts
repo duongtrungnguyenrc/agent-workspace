@@ -460,6 +460,77 @@ test("a co-work secret opens that ticket's link and absolutely nothing else", as
   }
 });
 
+test("a link says whether the other side is still there, and can be offered again when it is not", async () => {
+  const host = await workspace("Patient");
+  const guest = await workspace("Absent");
+  try {
+    const ticket = domain.createTicket(host.db, { title: "Keep in touch", type: "task" });
+    const ask = () =>
+      host.peers.ask({
+        peerUrl: guest.url,
+        peerName: "Absent",
+        peerCode: domain.workspaceCode("Absent"),
+        ticketId: ticket.id,
+        title: ticket.title,
+        part: "",
+      });
+
+    // An invitation that is never taken up leaves the link not live — and asking again is simply allowed,
+    // because the usual reason to ask again is that the first one was missed.
+    await ask();
+    assert.equal(domain.listCowork(host.db)[0].live, false);
+    await ask();
+    assert.equal(domain.listCowork(host.db).length, 1, "one link, not two");
+
+    const invitation = domain.listCowork(guest.db)[0];
+    await guest.peers.accept(invitation.id);
+    assert.equal(domain.listCowork(host.db)[0].live, true);
+
+    // Asking again now must not cut the working link: the secret they are using has to keep working.
+    const secret = guest.db
+      .prepare("SELECT our_token FROM ticket_cowork WHERE id = ?")
+      .get(invitation.id).our_token;
+    await ask();
+    const stillWorks = await fetch(`${host.url}/api/cowork/ping`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${secret}` },
+      body: "{}",
+    });
+    assert.equal(stillWorks.status, 200, "asking again must not lock them out");
+
+    // A round of "are you still on this?" is what keeps it looking alive.
+    await host.peers.sweepCowork();
+    assert.equal(domain.listCowork(host.db)[0].online, true);
+    assert.ok(domain.listCowork(host.db)[0].lastPongAt, "they answered");
+
+    // Their machine goes away. Nothing is revoked — it simply stops claiming to be live.
+    guest.server.closeAllConnections();
+    await new Promise<void>((resolve) => guest.server.close(() => resolve()));
+    await host.peers.sweepCowork();
+    host.db
+      .prepare("UPDATE ticket_cowork SET last_pong_at = ?, last_sync_at = ?, updated_at = ?")
+      .run(
+        new Date(Date.now() - 120_000).toISOString(),
+        new Date(Date.now() - 120_000).toISOString(),
+        new Date(Date.now() - 120_000).toISOString(),
+      );
+    const quiet = domain.listCowork(host.db)[0];
+    assert.equal(quiet.online, false, "silence is what decides");
+    assert.equal(quiet.live, true, "but the link is still there");
+
+    // Waiting is one answer. Starting over is the other, and it clears the way for a fresh invitation.
+    domain.dropCowork(host.db, { id: quiet.id });
+    assert.deepEqual(domain.listCowork(host.db), []);
+    assert.equal(
+      domain.listTickets(host.db, {}).length,
+      1,
+      "the ticket is this workspace's own and is not touched by letting go",
+    );
+  } finally {
+    shut(host);
+  }
+});
+
 test("a workspace code is the same every time, and says nothing about where the workspace is", () => {
   const code = domain.workspaceCode("instance-one");
   assert.match(code, /^[A-Z2-9]{8}$/);

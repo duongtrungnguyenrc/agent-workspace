@@ -9,6 +9,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
+import { formatDate } from "../lib/format";
 import { mutedTextClass } from "../lib/styles";
 import type {
   DiscoveredPeer,
@@ -87,8 +88,11 @@ export function CoWorkDialog({
   }, [open, load]);
 
   const pairedUrls = new Set(paired.map((peer) => peer.url));
-  const asked = new Set(
-    participants.map((item) => item.peerCode || item.peerUrl),
+  /** What has already been said to each workspace, so a row can show where things stand rather than a badge. */
+  const standing = new Map(
+    participants.flatMap((item) =>
+      [item.peerCode, item.peerUrl].filter(Boolean).map((key) => [key, item]),
+    ),
   );
 
   const send = async (peer: DiscoveredPeer) => {
@@ -143,7 +147,7 @@ export function CoWorkDialog({
             </h3>
             {nearby.length ? (
               nearby.map((peer) => {
-                const already = asked.has(peer.code) || asked.has(peer.url);
+                const link = standing.get(peer.code) || standing.get(peer.url);
                 return (
                   <div
                     className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3 py-2"
@@ -158,18 +162,63 @@ export function CoWorkDialog({
                         {pairedUrls.has(peer.url) ? " · paired" : ""}
                       </span>
                     </div>
-                    {already ? (
-                      <Badge tone="emerald">asked</Badge>
+                    {/*
+                      A link that is working is not something to send again, and a link that is not working is
+                      exactly the thing somebody came here to fix. Showing only "asked" did neither: an
+                      invitation that never arrived left the row looking finished, with no way forward.
+                    */}
+                    {link?.live ? (
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Badge tone={link.online ? "emerald" : "neutral"}>
+                          {link.online ? "working together" : "quiet"}
+                        </Badge>
+                        {link.online ? null : (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={busy === peer.url}
+                            onClick={async () => {
+                              setBusy(peer.url);
+                              try {
+                                await api.dropCowork(link.id);
+                                onError(null);
+                                await load();
+                              } catch (err) {
+                                onError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not let go",
+                                );
+                              } finally {
+                                setBusy(null);
+                              }
+                            }}
+                          >
+                            Start over
+                          </Button>
+                        )}
+                      </div>
                     ) : (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={busy === peer.url}
-                        onClick={() => send(peer)}
-                      >
-                        <SendIcon />{" "}
-                        {busy === peer.url ? "Sending…" : "Invite"}
-                      </Button>
+                      <div className="flex shrink-0 items-center gap-2">
+                        {link ? (
+                          <span className="text-[11px] text-muted-foreground">
+                            asked {formatDate(link.updatedAt)}
+                          </span>
+                        ) : null}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={busy === peer.url}
+                          onClick={() => send(peer)}
+                        >
+                          <SendIcon />{" "}
+                          {busy === peer.url
+                            ? "Sending…"
+                            : link
+                              ? "Ask again"
+                              : "Invite"}
+                        </Button>
+                      </div>
                     )}
                   </div>
                 );
@@ -271,9 +320,19 @@ export function CoWorkDialog({
                     {item.part || "no part decided yet"}
                   </span>
                 </div>
-                <Badge tone={TONE[item.status] || "neutral"}>
-                  {item.status}
-                </Badge>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {item.live ? (
+                    <span
+                      aria-hidden
+                      className={`inline-block size-2 rounded-full ${
+                        item.online ? "bg-emerald-500" : "bg-muted-foreground/40"
+                      }`}
+                    />
+                  ) : null}
+                  <Badge tone={TONE[item.status] || "neutral"}>
+                    {item.live ? item.status : "not taken up yet"}
+                  </Badge>
+                </div>
               </div>
             ))}
             <Button

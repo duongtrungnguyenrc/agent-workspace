@@ -415,6 +415,10 @@ export interface TicketCowork {
   title: string;
   /** True once both sides hold each other's secret, which is what makes the link usable. */
   live: boolean;
+  /** Whether they have answered lately. A quiet link is not broken — it can simply be offered again. */
+  online: boolean;
+  lastPingAt: string | null;
+  lastPongAt: string | null;
   createdAt: string;
   updatedAt: string;
   lastSyncAt: string | null;

@@ -286,9 +286,15 @@ A workspace can have more than one person in it. The agent and the repository st
 
 Everything a person does afterwards carries their name, and it comes from their session — the request cannot claim to be someone else. Revoking them ends every session they hold, while keeping their name on what they already did.
 
+### Let them reach it on the same network
+
+If everyone is on the same wifi, nothing needs to be installed and no tunnel is involved — they are already on the same wire. Turn on LAN mode under **Settings → Network & access** (it needs a workspace password), and the **On this network** panel shows the address this machine answers on, with a QR for it. A phone on the same wifi scans it and is there.
+
+Other Vibe Kanban workspaces on the network appear under **Nearby workspaces** within a few seconds, so nobody has to read an IP address out loud. Each one says its name and its address every few seconds and nothing else — never who is in it, never anything secret — and joining one still needs an invite from whoever runs it. Turn the switch off and this workspace stops announcing itself while still listening for the others.
+
 ### Let them reach it from anywhere
 
-**Settings → Network & access → Share this workspace** gives the workspace a public address. The provider runs on your machine and dials out, so **nothing is port-forwarded and no firewall rule is opened** — every connection is one your machine made itself. The server keeps listening on loopback either way.
+When people are _not_ on the same network, **Settings → Network & access → Share this workspace** gives the workspace a public address. The provider runs on your machine and dials out, so **nothing is port-forwarded and no firewall rule is opened** — every connection is one your machine made itself. The server keeps listening on loopback either way.
 
 Install whichever you prefer; the workspace is not tied to any of them:
 
@@ -298,7 +304,7 @@ brew install ngrok           # then: ngrok config add-authtoken <token>
 # or Tailscale Funnel, or paste in an https address you already have
 ```
 
-A fresh invite shows a **QR code** carrying the public address and the invite together. Point a phone at it and it lands on "what should we call you?" — nothing else to type. The interface works at phone width, so a review or an answer from a phone is a normal thing to do.
+A fresh invite shows a **QR code** carrying the invite and the best address the workspace has — the public one if it is sharing, otherwise the local one. Point a phone at it and it lands on "what should we call you?" — nothing else to type. The interface works at phone width, so a review or an answer from a phone is a normal thing to do.
 
 > **Sharing requires a workspace password, and changes what loopback means.** A tunnel forwards from `127.0.0.1`, so once there is a public address every request arrives from loopback — a stranger's included. Vibe Kanban therefore stops treating loopback as "the person sitting here" and asks everyone, including you, to sign in. Turn sharing off and the single-machine behaviour returns.
 

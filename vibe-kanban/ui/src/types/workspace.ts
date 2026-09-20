@@ -313,6 +313,29 @@ export interface TunnelSettings extends TunnelState {
   authConfigured: boolean;
 }
 
+/** Another Vibe Kanban seen on this network. Joining it still needs an invite from whoever runs it. */
+export interface DiscoveredPeer {
+  id: string;
+  name: string;
+  url: string;
+  requiresInvite: boolean;
+  address: string;
+  firstSeen: string;
+  lastSeen: string;
+}
+
+export interface DiscoverySettings {
+  listening: boolean;
+  advertising: string | null;
+  peers: DiscoveredPeer[];
+  name: string;
+  lanEnabled: boolean;
+  /** Where this workspace answers on the local network, which needs no tunnel at all. */
+  lanUrl: string | null;
+  addresses: { name: string; address: string }[];
+  enabled: boolean;
+}
+
 export interface SecurityStatus {
   lanEnabled: boolean;
   /** True while this workspace has a public address, which requires everyone to sign in. */

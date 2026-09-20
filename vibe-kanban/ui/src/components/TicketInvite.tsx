@@ -49,8 +49,15 @@ export function TicketInvite({
   const [publicUrl, setPublicUrl] = useState<string | null>(null);
 
   const load = useCallback(async () => {
-    const shared = await api.tunnel().catch(() => null);
-    setPublicUrl(shared?.status === "live" ? shared.url : null);
+    const [shared, network] = await Promise.all([
+      api.tunnel().catch(() => null),
+      api.discovery().catch(() => null),
+    ]);
+    // A public address beats a local one, and a local one beats the loopback this tab happens to be on.
+    setPublicUrl(
+      (shared?.status === "live" ? shared.url : null) ||
+        (network?.lanEnabled ? network.lanUrl : null),
+    );
   }, []);
 
   useEffect(() => {

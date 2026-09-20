@@ -1,11 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import express from "express";
 import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
 import { createTunnelService } from "./tunnel/service.ts";
+import { createDiscoveryService, lanUrl } from "./discovery/service.ts";
 import { watchWorkspaceFiles } from "./watchers.ts";
 import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
 import { createSecurity } from "./security/index.ts";
@@ -104,9 +106,32 @@ export function startServer(
     onChange: (state) => io?.emit("tunnel:changed", state),
   });
 
+  /**
+   * Finding the other workspaces on this network. Listening starts straight away because it gives nothing away;
+   * saying where this one is waits until LAN mode makes that address answer.
+   */
+  let instanceId = deps.setting(db, "workspace_instance_id", "");
+  if (!instanceId) {
+    instanceId = randomUUID();
+    deps.setSetting(db, "workspace_instance_id", instanceId);
+  }
+  const workspaceName = () =>
+    String(
+      deps.setting(db, "workspace_name", "") ||
+        basename(resolve(deps.workspaceRoot || process.cwd())) ||
+        "Vibe Kanban",
+    );
+  const discovery = createDiscoveryService({
+    instanceId,
+    onChange: (peers) => io?.emit("discovery:changed", { peers }),
+  });
+
   const security = createSecurity({
     db,
     tunnel,
+    discovery,
+    workspaceName,
+    listeningPort: () => port,
     setting: deps.setting,
     setSetting: deps.setSetting,
     memberById: deps.memberById,
@@ -517,12 +542,14 @@ export function startServer(
     closeWatchers();
     void runtimeManager.close();
     tunnel.stop();
+    discovery.stop();
   });
 
   // A tunnel outliving the server would leave a public address pointing at a port nothing is listening on.
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.once(signal, () => {
       tunnel.stop();
+      discovery.stop();
       process.exit(0);
     });
   }
@@ -540,7 +567,12 @@ export function startServer(
     process.exit(1);
   });
   tunnel.listeningOn(port);
+  discovery.start();
   server.listen(port, host, () => {
+    // Only worth announcing an address the network can answer on, which is what LAN mode means.
+    const reachable = security.config.lanEnabled ? lanUrl(port) : null;
+    if (reachable && deps.setting(db, "discovery_enabled", "true") !== "false")
+      discovery.advertise({ name: workspaceName(), url: reachable });
     const address = server.address();
     console.log(
       `Vibe Kanban running at http://${host}:${typeof address === "object" && address ? address.port : port}`,

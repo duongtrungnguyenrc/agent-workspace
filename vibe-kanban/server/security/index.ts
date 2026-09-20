@@ -12,6 +12,7 @@ import {
 } from "./auth.ts";
 import { listAudit, recordAudit } from "./audit.ts";
 import { readNetworkConfig } from "./config.ts";
+import { lanAddresses, lanUrl } from "../discovery/service.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { createCredentialVault } from "./vault.ts";
 
@@ -34,6 +35,11 @@ type SecurityDependencies = {
   tunnel?: {
     status: () => { url: string | null; status: string };
   };
+  /** The other workspaces on this network, and this one's own presence on it. */
+  discovery?: any;
+  workspaceName?: () => string;
+  /** The port this server bound, so a LAN address can be built without being told it twice. */
+  listeningPort?: () => number;
 };
 
 function remote(req: Request) {
@@ -408,6 +414,51 @@ export function createSecurity(deps: SecurityDependencies) {
       remoteAddress: remote(req),
     });
     res.json(state);
+  });
+
+  /**
+   * Who else is on this network. Working together over a LAN needs no tunnel — everyone is already on the same
+   * wire — so this is about knowing the address rather than getting one.
+   */
+  protectedRouter.get("/discovery", requireRole("owner"), (_req, res) => {
+    const status = deps.discovery?.status() || {
+      listening: false,
+      advertising: null,
+      peers: [],
+    };
+    res.json({
+      ...status,
+      name: deps.workspaceName?.() || "Vibe Kanban",
+      lanEnabled: config.lanEnabled,
+      lanUrl: lanUrl(deps.listeningPort?.() || 0),
+      addresses: lanAddresses(),
+      enabled: setting(db, "discovery_enabled", "true") !== "false",
+    });
+  });
+  protectedRouter.post("/discovery", requireRole("owner"), (req, res) => {
+    if (req.body?.name !== undefined) {
+      const name = String(req.body.name)
+        .replace(/[\u0000-\u001f<>]/g, "")
+        .trim()
+        .slice(0, 60);
+      if (!name) throw new Error("a workspace name is required");
+      setSetting(db, "workspace_name", name);
+    }
+    if (req.body?.enabled !== undefined)
+      setSetting(db, "discovery_enabled", req.body.enabled ? "true" : "false");
+    const on =
+      config.lanEnabled && setting(db, "discovery_enabled", "true") !== "false";
+    const url = lanUrl(deps.listeningPort?.() || 0);
+    deps.discovery?.advertise(
+      on && url ? { name: deps.workspaceName?.() || "Vibe Kanban", url } : null,
+    );
+    res.json({
+      ...(deps.discovery?.status() || {}),
+      name: deps.workspaceName?.() || "Vibe Kanban",
+      lanEnabled: config.lanEnabled,
+      lanUrl: url,
+      enabled: on,
+    });
   });
 
   protectedRouter.post("/credentials", requireRole("owner"), (req, res) => {

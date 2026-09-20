@@ -15,6 +15,7 @@ import type {
   MarketplaceInstall,
   MarketplaceListing,
   MarketplaceSource,
+  DiscoverySettings,
   SecuritySettings,
   TunnelSettings,
   TunnelState,
@@ -85,6 +86,9 @@ export const api = {
   securityStatus: () => request<SecurityStatus>("/api/security/status"),
 
   tunnel: () => request<TunnelSettings>("/api/tunnel"),
+  discovery: () => request<DiscoverySettings>("/api/discovery"),
+  saveDiscovery: (body: { name?: string; enabled?: boolean }) =>
+    post<DiscoverySettings>("/api/discovery", body),
   startTunnel: (provider: string, url?: string) =>
     post<TunnelState>("/api/tunnel/start", { provider, url }),
   stopTunnel: () => post<TunnelState>("/api/tunnel/stop", {}),

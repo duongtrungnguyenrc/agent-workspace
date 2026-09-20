@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  CheckIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  RadarIcon,
+  WifiIcon,
+} from "lucide-react";
+import { api } from "../lib/api";
+import { mutedTextClass } from "../lib/styles";
+import { acquireSocket } from "../lib/socket";
+import type { DiscoveredPeer, DiscoverySettings } from "../types/workspace";
+import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { Badge } from "./Badge";
+import { QrCode } from "./QrCode";
+
+function CopyRow({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="flex items-center gap-2">
+      <Input
+        readOnly
+        value={url}
+        className="font-mono text-xs"
+        onFocus={(event) => event.currentTarget.select()}
+      />
+      <Button
+        size="sm"
+        variant={copied ? "outline" : "default"}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(url);
+            setCopied(true);
+            window.setTimeout(() => setCopied(false), 2000);
+          } catch {
+            /* A browser that refuses the clipboard still shows the link. */
+          }
+        }}
+      >
+        {copied ? <CheckIcon /> : <CopyIcon />} {copied ? "Copied" : "Copy"}
+      </Button>
+    </div>
+  );
+}
+
+function PeerRow({ peer }: { peer: DiscoveredPeer }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3 py-2">
+      <div className="min-w-0">
+        <strong className="block truncate text-sm font-semibold">
+          {peer.name}
+        </strong>
+        <span className="block truncate font-mono text-[11px] text-muted-foreground">
+          {peer.url}
+        </span>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {peer.requiresInvite ? <Badge tone="neutral">Invite only</Badge> : null}
+        <Button size="sm" variant="outline" asChild>
+          <a href={peer.url} target="_blank" rel="noreferrer">
+            <ExternalLinkIcon /> Open
+          </a>
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Working together over the local network, which needs no tunnel: everyone is already on the same wire. What is
+ * missing is knowing the address, so this shows it with a QR, and lists the other workspaces that are saying where
+ * they are.
+ */
+export function NetworkPanel({
+  onError,
+}: {
+  onError: (message: string | null) => void;
+}) {
+  const [settings, setSettings] = useState<DiscoverySettings | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await api.discovery();
+      setSettings(next);
+      setName(next.name);
+      onError(null);
+    } catch (err) {
+      onError(
+        err instanceof Error ? err.message : "Failed to read the network",
+      );
+    }
+  }, [onError]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  // A workspace appearing or going quiet is news the server already knows about.
+  useEffect(() => {
+    const handle = acquireSocket();
+    const onChanged = (payload: { peers: DiscoveredPeer[] }) =>
+      setSettings((current) =>
+        current ? { ...current, peers: payload?.peers || [] } : current,
+      );
+    handle.socket.on("discovery:changed", onChanged);
+    return () => {
+      handle.socket.off("discovery:changed", onChanged);
+      handle.release();
+    };
+  }, []);
+
+  if (!settings) return null;
+
+  const save = async (body: { name?: string; enabled?: boolean }) => {
+    setBusy(true);
+    try {
+      setSettings(await api.saveDiscovery(body));
+      onError(null);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+      load();
+    }
+  };
+
+  return (
+    <Card className="gap-5 p-5">
+      <div>
+        <h2 className="flex items-center gap-2 font-semibold">
+          <WifiIcon className="size-4 text-primary" /> On this network
+        </h2>
+        <p className={`mt-1 ${mutedTextClass}`}>
+          Anyone on the same wifi can reach this workspace directly — no tunnel,
+          no router, nothing to install. They still need an invite to get in.
+        </p>
+      </div>
+
+      {settings.lanEnabled && settings.lanUrl ? (
+        <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start">
+          <div className="mx-auto rounded-xl border bg-white p-2 sm:mx-0">
+            <QrCode
+              value={settings.lanUrl}
+              size={148}
+              title="This workspace on the local network"
+            />
+          </div>
+          <div className="grid content-start gap-2">
+            <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
+              <Badge tone="emerald">Reachable</Badge>
+              {settings.addresses.map((entry) => entry.name).join(", ")}
+            </span>
+            <CopyRow url={settings.lanUrl} />
+            <p className={mutedTextClass}>
+              Point a phone on the same wifi at this. An invite link built here
+              uses this address when the workspace has no public one.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <p className="m-0 rounded-lg border px-3 py-2 text-xs text-muted-foreground">
+          {settings.lanEnabled
+            ? "This machine has no local network address right now."
+            : "Turn on LAN mode below and set a password, and this workspace becomes reachable from the rest of the network."}
+        </p>
+      )}
+
+      <div className="grid gap-3 rounded-xl border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <Label htmlFor="discovery-enabled" className="font-semibold">
+              Let others find it
+            </Label>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Says the workspace name and address on the local network every few
+              seconds, so nobody has to be told the IP. Never who is in it, and
+              never anything secret.
+            </p>
+          </div>
+          <Switch
+            id="discovery-enabled"
+            checked={settings.enabled}
+            disabled={busy || !settings.lanEnabled}
+            onCheckedChange={(checked) => save({ enabled: checked })}
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label className="text-xs text-muted-foreground">
+            What it is called
+          </Label>
+          <div className="flex items-center gap-2">
+            <Input
+              value={name}
+              maxLength={60}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Nguyên's workspace"
+            />
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || name === settings.name || !name.trim()}
+              onClick={() => save({ name })}
+            >
+              Save
+            </Button>
+          </div>
+        </div>
+      </div>
+
+      <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
+        <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+          <RadarIcon className="size-3.5" /> Nearby workspaces ·{" "}
+          {settings.peers.length}
+        </h3>
+        {settings.peers.length ? (
+          settings.peers.map((peer) => <PeerRow key={peer.id} peer={peer} />)
+        ) : (
+          <p className="m-0 rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+            Nothing else is announcing itself on this network. A workspace
+            appears here within a few seconds of someone turning this on.
+          </p>
+        )}
+      </section>
+    </Card>
+  );
+}

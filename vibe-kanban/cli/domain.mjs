@@ -652,8 +652,38 @@ function openDb() {
       title TEXT NOT NULL,
       status TEXT NOT NULL CHECK(status IN ('todo','doing','blocked','review','done')),
       progress INTEGER NOT NULL DEFAULT 0,
+      -- Part ids this one cannot start before, whosever they are. Ids are uuids minted once and merged by id,
+      -- so they mean the same thing on every machine and need no translation.
+      depends_on TEXT NOT NULL DEFAULT '[]',
+      -- Which revision of the plan this part belongs to. Editing a part moves the plan on, and approvals of an
+      -- older revision stop counting — otherwise "everybody approved" quietly stops being about anything.
+      plan_revision INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
+    );
+
+    -- An agent parked until something it needs happens.
+    --
+    -- The same row whether it is waiting for somebody's part, for an answer to a question, or for a plan to be
+    -- approved. A table rather than memory because a wait outlives a restart, and a wait nobody ever answers is
+    -- the failure this whole mechanism exists to avoid: on start, waits whose session is gone are woken as
+    -- abandoned rather than forgotten.
+    CREATE TABLE IF NOT EXISTS cowork_waits (
+      id TEXT PRIMARY KEY,
+      ticket_id INTEGER NOT NULL,
+      cowork_id TEXT,
+      kind TEXT NOT NULL CHECK(kind IN ('part','reply','approval')),
+      -- What is being waited for: part ids, a message id, or a plan revision.
+      waiting_on TEXT NOT NULL DEFAULT '[]',
+      -- The parked gateway session, or null when a terminal is blocking instead.
+      session_id TEXT,
+      request_id TEXT,
+      -- Every wait has one. Reaching it wakes the waiter with bad news; it never just hangs.
+      deadline_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','ready','failed','abandoned')),
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
     );
 
     -- What the two sides say to each other about the ticket: people talking, agents' turns, the parts being
@@ -937,6 +967,7 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS ticket_cowork_ticket_idx ON ticket_cowork(ticket_id, status);
     CREATE INDEX IF NOT EXISTS cowork_messages_idx ON cowork_messages(cowork_id, created_at);
     CREATE INDEX IF NOT EXISTS cowork_parts_idx ON cowork_parts(cowork_id, updated_at);
+    CREATE INDEX IF NOT EXISTS cowork_waits_idx ON cowork_waits(ticket_id, status, deadline_at);
     CREATE INDEX IF NOT EXISTS workspace_peers_live_idx ON workspace_peers(revoked_at, last_pong_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_mentions_inbox_idx ON workspace_mentions(member_id, resolved_at, created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
@@ -957,6 +988,11 @@ function openDb() {
   ensureColumn(db, "ticket_cowork", "last_ping_at", "TEXT");
   // The last thing they told us about themselves: their ticket's state, and whether their agent is running.
   ensureColumn(db, "ticket_cowork", "their_state", "TEXT NOT NULL DEFAULT '{}'");
+  // Who does what in the orchestration: the side that opened the co-work leads it.
+  ensureColumn(db, "ticket_cowork", "plan_revision", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "ticket_cowork", "approved_revision", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "cowork_parts", "depends_on", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, "cowork_parts", "plan_revision", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(db, "ticket_cowork", "last_pong_at", "TEXT");
   ensureColumn(
     db,
@@ -3947,6 +3983,11 @@ function coworkRow(row) {
     lastPongAt: row.last_pong_at || null,
     /** Their ticket's state as they last reported it: how far along, and whether their agent is running. */
     theirState: readJsonColumn(row.their_state),
+    /** The side that opened the co-work leads it: it divides, publishes and calls the review. */
+    role: row.direction === "sent" ? "leader" : "participant",
+    /** Which plan is on the table, and which one this side has agreed to. Zero means none. */
+    planRevision: Number(row.plan_revision) || 0,
+    approvedRevision: Number(row.approved_revision) || 0,
   };
 }
 
@@ -3994,6 +4035,7 @@ const PART_STATUSES = ["todo", "doing", "blocked", "review", "done"];
 
 function coworkPartRow(row) {
   if (!row) return null;
+  const dependsOn = readJsonColumn(row.depends_on);
   return {
     id: row.id,
     coworkId: row.cowork_id,
@@ -4002,9 +4044,54 @@ function coworkPartRow(row) {
     title: row.title,
     status: row.status,
     progress: Number(row.progress) || 0,
+    /** Parts this one cannot start before, whosever they are. */
+    dependsOn: Array.isArray(dependsOn) ? dependsOn : [],
+    planRevision: Number(row.plan_revision) || 0,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
+}
+
+/**
+ * Refusing a plan that cannot be worked.
+ *
+ * A cycle is two agents each waiting for the other with no error anywhere — the worst kind of failure, because
+ * nothing is wrong until nothing happens. It is cheaper to refuse the division and ask again than to discover it
+ * at three in the morning with both runs parked.
+ */
+function assertNoCycles(parts) {
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const state = new Map();
+  const walk = (id, trail) => {
+    if (state.get(id) === "done") return;
+    if (state.get(id) === "open")
+      fail(
+        `these parts wait on each other and nothing could start: ${[...trail, id]
+          .map((key) => byId.get(key)?.title || key)
+          .join(" → ")}`,
+      );
+    state.set(id, "open");
+    for (const next of byId.get(id)?.dependsOn || [])
+      if (byId.has(next)) walk(next, [...trail, id]);
+    state.set(id, "done");
+  };
+  for (const part of parts) walk(part.id, []);
+  return parts;
+}
+
+/** Everything a part is waiting on that has not finished, whichever workspace owns it. */
+function unmetDependencies(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  const part = listCoworkParts(db, { coworkId }).find(
+    (item) => item.id === String(args.id || ""),
+  );
+  if (!part) fail(`part not found: ${args.id}`);
+  const byId = new Map(
+    listCoworkParts(db, { coworkId }).map((item) => [item.id, item]),
+  );
+  return part.dependsOn
+    .map((id) => byId.get(id))
+    .filter((item) => item && item.status !== "done");
 }
 
 function listCoworkParts(db, args = {}) {
@@ -4030,12 +4117,30 @@ function saveCoworkPart(db, args = {}) {
   const progress = Math.max(0, Math.min(100, Number(args.progress) || 0));
   const id = String(args.id || "").trim() || randomUUID();
   const at = String(args.updatedAt || now());
+  const dependsOn = [
+    ...new Set(
+      (Array.isArray(args.dependsOn) ? args.dependsOn : [])
+        .map((value) => String(value || "").trim())
+        .filter((value) => value && value !== id),
+    ),
+  ];
+  const revision =
+    args.planRevision === undefined
+      ? coworkById(db, coworkId)?.planRevision || 0
+      : Number(args.planRevision) || 0;
+  // Judged before the write, on the graph this change would make. Checking afterwards left the bad edge in the
+  // database when it threw: the command failed, the plan was quietly wrong, and only the next reader found out.
+  assertNoCycles([
+    ...listCoworkParts(db, { coworkId }).filter((part) => part.id !== id),
+    { id, title, dependsOn },
+  ]);
   db.prepare(
-    `INSERT INTO cowork_parts(id, cowork_id, owner_code, title, status, progress, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO cowork_parts(id, cowork_id, owner_code, title, status, progress, depends_on, plan_revision, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(id) DO UPDATE SET
        owner_code = excluded.owner_code, title = excluded.title, status = excluded.status,
-       progress = excluded.progress, updated_at = excluded.updated_at
+       progress = excluded.progress, depends_on = excluded.depends_on,
+       plan_revision = excluded.plan_revision, updated_at = excluded.updated_at
      WHERE excluded.updated_at >= cowork_parts.updated_at`,
   ).run(
     id,
@@ -4044,6 +4149,8 @@ function saveCoworkPart(db, args = {}) {
     title,
     status,
     progress,
+    JSON.stringify(dependsOn),
+    revision,
     String(args.createdAt || at),
     at,
   );
@@ -4052,11 +4159,66 @@ function saveCoworkPart(db, args = {}) {
   );
 }
 
+/**
+ * Dropping a part.
+ *
+ * Refused while something still waits on it, because the alternative is an orphan: a part that can never start
+ * and an agent parked on a thing that no longer exists. Clearing the edges is a decision, so it is asked for.
+ */
 function deleteCoworkPart(db, args = {}) {
   const id = String(args.id || "").trim();
-  const result = db.prepare("DELETE FROM cowork_parts WHERE id = ?").run(id);
-  if (!result.changes) fail(`part not found: ${id}`);
-  return { deleted: true, id };
+  const row = db.prepare("SELECT * FROM cowork_parts WHERE id = ?").get(id);
+  if (!row) fail(`part not found: ${id}`);
+  const dependents = listCoworkParts(db, { coworkId: row.cowork_id }).filter(
+    (part) => part.dependsOn.includes(id),
+  );
+  if (dependents.length && !args.force)
+    fail(
+      `${dependents.map((part) => part.title).join(", ")} still wait${dependents.length === 1 ? "s" : ""} on this; clear that first, or pass force`,
+    );
+  for (const part of dependents)
+    saveCoworkPart(db, {
+      ...part,
+      coworkId: row.cowork_id,
+      dependsOn: part.dependsOn.filter((value) => value !== id),
+      updatedAt: now(),
+    });
+  db.prepare("DELETE FROM cowork_parts WHERE id = ?").run(id);
+  return { deleted: true, id, freed: dependents.map((part) => part.id) };
+}
+
+/**
+ * Moving the plan on.
+ *
+ * Every edit after a plan was published makes it a different plan, so the approvals of the old one stop
+ * counting. Said out loud rather than inferred: the whole value of "everybody approved" is that it is true.
+ */
+function bumpCoworkRevision(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  const next = entry.planRevision + 1;
+  db.prepare(
+    "UPDATE ticket_cowork SET plan_revision = ?, approved_revision = 0, updated_at = ? WHERE id = ?",
+  ).run(next, now(), id);
+  return coworkById(db, id);
+}
+
+/** This side agreeing to the plan as it currently stands. An approval names the revision it is about. */
+function approveCoworkPlan(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  const revision = Number(args.revision ?? entry.planRevision);
+  if (!revision) fail("there is no published plan to approve yet");
+  if (revision !== entry.planRevision)
+    fail(
+      `that approval is for revision ${revision}; the plan is now at ${entry.planRevision}`,
+    );
+  db.prepare(
+    "UPDATE ticket_cowork SET approved_revision = ?, updated_at = ? WHERE id = ?",
+  ).run(revision, now(), id);
+  return coworkById(db, id);
 }
 
 /**
@@ -4091,6 +4253,193 @@ function setCoworkPeerState(db, args = {}) {
     id,
   );
   return coworkById(db, id);
+}
+
+/** Long enough to outlast a slow run, short enough that nobody comes back from lunch to a parked agent. */
+const WAIT_DEADLINE_MS = 20 * 60 * 1000;
+
+function coworkWaitRow(row) {
+  if (!row) return null;
+  const waitingOn = readJsonColumn(row.waiting_on);
+  return {
+    id: row.id,
+    ticketId: Number(row.ticket_id),
+    coworkId: row.cowork_id || null,
+    kind: row.kind,
+    waitingOn: Array.isArray(waitingOn) ? waitingOn : [],
+    sessionId: row.session_id || null,
+    requestId: row.request_id || null,
+    deadlineAt: row.deadline_at,
+    status: row.status,
+    reason: row.reason || "",
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at || null,
+  };
+}
+
+/**
+ * Parking an agent until something it needs happens.
+ *
+ * The one primitive behind every kind of waiting here: a part somebody else has to finish, a question asked
+ * across the link, a plan everybody has to approve. Written down rather than held in memory because a wait has
+ * to outlive a restart — and because a wait nobody ever answers is the failure this exists to prevent.
+ */
+function openCoworkWait(db, args = {}) {
+  const ticketId = Number(args.ticketId);
+  requireTicket(db, ticketId);
+  const kind = String(args.kind || "part");
+  if (!["part", "reply", "approval"].includes(kind))
+    fail("a wait is for a part, a reply or an approval");
+  const at = now();
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO cowork_waits(id, ticket_id, cowork_id, kind, waiting_on, session_id, request_id, deadline_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    ticketId,
+    args.coworkId ? String(args.coworkId) : null,
+    kind,
+    JSON.stringify(
+      (Array.isArray(args.waitingOn) ? args.waitingOn : [args.waitingOn])
+        .map((value) => String(value || "").trim())
+        .filter(Boolean),
+    ),
+    args.sessionId ? String(args.sessionId) : null,
+    args.requestId ? String(args.requestId) : null,
+    new Date(
+      Date.parse(at) + (Number(args.timeoutMs) || WAIT_DEADLINE_MS),
+    ).toISOString(),
+    at,
+  );
+  return coworkWaitRow(
+    db.prepare("SELECT * FROM cowork_waits WHERE id = ?").get(id),
+  );
+}
+
+function listCoworkWaits(db, args = {}) {
+  const ticketId = Number(args.ticketId ?? args.ticket_id);
+  const clauses = [];
+  const values = [];
+  if (Number.isInteger(ticketId)) {
+    clauses.push("ticket_id = ?");
+    values.push(ticketId);
+  }
+  if (args.status) {
+    clauses.push("status = ?");
+    values.push(String(args.status));
+  }
+  return db
+    .prepare(
+      `SELECT * FROM cowork_waits${clauses.length ? ` WHERE ${clauses.join(" AND ")}` : ""} ORDER BY created_at`,
+    )
+    .all(...values)
+    .map(coworkWaitRow);
+}
+
+/**
+ * Waking a waiter.
+ *
+ * Always with an answer, including when the answer is bad: a part was deleted, an owner stopped answering, a
+ * deadline passed. An agent that resumes and reports is recoverable; an agent still parked at midnight is not.
+ */
+function closeCoworkWait(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const status = String(args.status || "ready");
+  if (!["ready", "failed", "abandoned"].includes(status))
+    fail("a wait ends ready, failed or abandoned");
+  const result = db
+    .prepare(
+      "UPDATE cowork_waits SET status = ?, reason = ?, resolved_at = ? WHERE id = ? AND status = 'waiting'",
+    )
+    .run(status, String(args.reason || "").slice(0, 500), now(), id);
+  if (!result.changes) return null;
+  return coworkWaitRow(
+    db.prepare("SELECT * FROM cowork_waits WHERE id = ?").get(id),
+  );
+}
+
+/**
+ * Every wait on a ticket that can now be woken, and why.
+ *
+ * Pure: it decides, and the caller does the waking — which is what lets the same rule serve a parked gateway
+ * session and a terminal blocking on the same rows.
+ */
+function settleCoworkWaits(db, args = {}) {
+  const ticketId = Number(args.ticketId);
+  const waits = listCoworkWaits(db, { ticketId, status: "waiting" });
+  if (!waits.length) return [];
+  const parts = new Map();
+  for (const link of listCowork(db, { ticketId }))
+    for (const part of listCoworkParts(db, { coworkId: link.id }))
+      parts.set(part.id, { ...part, link });
+  const at = Date.now();
+  const settled = [];
+  for (const wait of waits) {
+    if (Date.parse(wait.deadlineAt) <= at) {
+      settled.push({
+        wait,
+        status: "failed",
+        reason: `nothing moved in ${Math.round((Date.parse(wait.deadlineAt) - Date.parse(wait.createdAt)) / 60000)} minutes`,
+      });
+      continue;
+    }
+    if (wait.kind === "part") {
+      const known = wait.waitingOn.map((id) => parts.get(id));
+      const gone = wait.waitingOn.filter((id) => !parts.get(id));
+      if (gone.length) {
+        settled.push({
+          wait,
+          status: "failed",
+          reason: "the part you were waiting on was removed from the plan",
+        });
+        continue;
+      }
+      // A quiet owner is bad news rather than more waiting: they may not be coming back this hour.
+      const quiet = known.find(
+        (part) => part.ownerCode !== args.selfCode && !part.link.online,
+      );
+      if (quiet) {
+        settled.push({
+          wait,
+          status: "failed",
+          reason: `${quiet.link.peerName} has stopped answering, so ${quiet.title} may not move`,
+        });
+        continue;
+      }
+      if (known.every((part) => part.status === "done"))
+        settled.push({
+          wait,
+          status: "ready",
+          reason: known.map((part) => part.title).join(", "),
+        });
+      continue;
+    }
+    if (wait.kind === "approval") {
+      const links = listCowork(db, { ticketId }).filter((link) => link.live);
+      const revision = Number(wait.waitingOn[0]) || 0;
+      if (links.length && links.every((link) => link.approvedRevision >= revision))
+        settled.push({
+          wait,
+          status: "ready",
+          reason: `${links.map((link) => link.peerName).join(", ")} approved revision ${revision}`,
+        });
+      continue;
+    }
+    if (wait.kind === "reply") {
+      const since = wait.createdAt;
+      const reply = wait.waitingOn
+        .map((coworkId) =>
+          listCoworkMessages(db, { coworkId, since }).find(
+            (message) => message.origin === "theirs",
+          ),
+        )
+        .find(Boolean);
+      if (reply)
+        settled.push({ wait, status: "ready", reason: reply.body.slice(0, 400) });
+    }
+  }
+  return settled;
 }
 
 /** Every link worth calling: both secrets held, and not hung up on. */
@@ -6383,6 +6732,13 @@ function serve(args) {
     deleteCoworkPart,
     mergeCoworkParts,
     setCoworkPeerState,
+    unmetDependencies,
+    bumpCoworkRevision,
+    approveCoworkPlan,
+    openCoworkWait,
+    listCoworkWaits,
+    closeCoworkWait,
+    settleCoworkWaits,
     dropCowork,
     recordCoworkReceived,
     setCoworkStatus,
@@ -6487,6 +6843,13 @@ export {
   deleteCoworkPart,
   mergeCoworkParts,
   setCoworkPeerState,
+  unmetDependencies,
+  bumpCoworkRevision,
+  approveCoworkPlan,
+  openCoworkWait,
+  listCoworkWaits,
+  closeCoworkWait,
+  settleCoworkWaits,
   dropCowork,
   recordCoworkReceived,
   setCoworkStatus,

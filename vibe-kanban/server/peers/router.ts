@@ -20,6 +20,8 @@ export function createPeerRouter(options: {
   onCoworkMessage?: (entry: any, message: unknown) => void;
   /** This workspace's identity code, which is how the other side will find it again. */
   code?: () => string;
+  /** What this side can say about its own half: how far its ticket is along, and whether its agent is running. */
+  state?: (entry: any) => unknown;
   /** An open endpoint needs a limit, since anybody on the network can reach it. */
   knockLimit?: (req: Request, res: Response, next: () => void) => void;
 }) {
@@ -238,14 +240,47 @@ export function createPeerRouter(options: {
     deps.recordCoworkPong(db, entry.id);
     const me = options.identity();
     options.onCowork?.(deps.coworkById(db, entry.id));
+    if (req.body?.state)
+      deps.setCoworkPeerState(db, { id: entry.id, state: req.body.state });
     res.json({
       pong: true,
       name: me.name,
       code: options.code?.() || "",
       status: entry.status,
       part: entry.part,
+      // Carried on the heartbeat so the other side's progress stays fresh without anybody asking for it.
+      state: options.state?.(entry) || {},
       at: new Date().toISOString(),
     });
+  });
+
+  /**
+   * The shared plan, exchanged in one call.
+   *
+   * They send their copy of the list and what they can say about their own side — how far their ticket is along,
+   * whether their agent is running — and get ours back. One call rather than two because the two halves are
+   * always wanted together: a list of parts with no progress against them answers half the question.
+   */
+  router.post("/cowork/plan", (req: Request, res: Response, next) => {
+    try {
+      const entry = coworking(req, res);
+      if (!entry) return;
+      deps.mergeCoworkParts(db, {
+        coworkId: entry.id,
+        parts: Array.isArray(req.body?.parts) ? req.body.parts : [],
+      });
+      if (req.body?.state)
+        deps.setCoworkPeerState(db, { id: entry.id, state: req.body.state });
+      deps.recordCoworkPong(db, entry.id);
+      const updated = deps.coworkById(db, entry.id);
+      options.onCowork?.(updated);
+      res.json({
+        parts: deps.listCoworkParts(db, { coworkId: entry.id }),
+        state: options.state?.(entry) || {},
+      });
+    } catch (error) {
+      next(error);
+    }
   });
 
   /** Where they have got to: working it, wanting it reviewed, done with it. */

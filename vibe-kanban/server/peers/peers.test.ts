@@ -53,7 +53,13 @@ async function workspace(name: string): Promise<Workspace> {
 
   app.use(
     "/api",
-    createPeerRouter({ db: own, deps: domain, identity, code }),
+    createPeerRouter({
+      db: own,
+      deps: domain,
+      identity,
+      code,
+      state: () => ({ workspace: name, code: code(), progress: 0 }),
+    }),
   );
   app.use((error: any, _req: any, res: any, _next: any) =>
     res.status(400).json({ error: error.message }),
@@ -64,6 +70,8 @@ async function workspace(name: string): Promise<Workspace> {
     deps: domain,
     identity,
     code,
+    // What this side says about its own half; in production it comes off the ticket.
+    state: () => ({ workspace: name, code: code(), progress: 0 }),
     // Nothing is announcing itself in a test, so a link falls back to the address it was given.
     resolve: () => null,
   });
@@ -528,6 +536,90 @@ test("a link says whether the other side is still there, and can be offered agai
     );
   } finally {
     shut(host);
+  }
+});
+
+test("the work divided, and how far each side is along, reach the other machine", async () => {
+  const host = await workspace("Dividing");
+  const guest = await workspace("Doing");
+  try {
+    const ticket = domain.createTicket(host.db, { title: "Split this", type: "task" });
+    await host.peers.ask({
+      peerUrl: guest.url,
+      peerName: "Doing",
+      peerCode: domain.workspaceCode("Doing"),
+      ticketId: ticket.id,
+      title: ticket.title,
+      part: "",
+    });
+    const theirs = domain.listCowork(guest.db)[0];
+    await guest.peers.accept(theirs.id);
+    const ours = domain.listCowork(host.db)[0];
+
+    // Each side writes down what it is taking on, by its own code.
+    domain.saveCoworkPart(host.db, {
+      coworkId: ours.id,
+      ownerCode: domain.workspaceCode("Dividing"),
+      title: "the retry path",
+      status: "doing",
+      progress: 40,
+    });
+    domain.saveCoworkPart(guest.db, {
+      coworkId: theirs.id,
+      ownerCode: domain.workspaceCode("Doing"),
+      title: "the empty states",
+      status: "todo",
+    });
+
+    // One exchange and both hold the whole list — neither side being in charge of it.
+    await host.peers.syncPlan(ours.id);
+    for (const [db, id] of [
+      [host.db, ours.id],
+      [guest.db, theirs.id],
+    ] as const) {
+      const parts = domain.listCoworkParts(db, { coworkId: id });
+      assert.equal(parts.length, 2, "both parts, on both machines");
+      assert.deepEqual(
+        parts.map((part: any) => part.title).sort(),
+        ["the empty states", "the retry path"],
+      );
+      // An item says whose it is by workspace code, which means the same thing on either machine.
+      assert.equal(
+        parts.find((part: any) => part.title === "the retry path").ownerCode,
+        domain.workspaceCode("Dividing"),
+      );
+    }
+
+    // And each side learns what the other says about itself, without being able to look.
+    assert.equal(
+      domain.coworkById(guest.db, theirs.id).theirState.workspace,
+      "Dividing",
+    );
+    assert.equal(
+      domain.coworkById(host.db, ours.id).theirState.workspace,
+      "Doing",
+    );
+
+    // Editing the same part on both sides converges on the newer clock rather than on whoever spoke last.
+    const older = new Date(Date.now() - 60_000).toISOString();
+    const partId = domain.listCoworkParts(host.db, { coworkId: ours.id })[0].id;
+    domain.saveCoworkPart(guest.db, {
+      id: partId,
+      coworkId: theirs.id,
+      ownerCode: domain.workspaceCode("Dividing"),
+      title: "stale edit",
+      updatedAt: older,
+    });
+    await host.peers.syncPlan(ours.id);
+    assert.notEqual(
+      domain.listCoworkParts(host.db, { coworkId: ours.id }).find(
+        (part: any) => part.id === partId,
+      ).title,
+      "stale edit",
+      "an older edit does not overwrite a newer one",
+    );
+  } finally {
+    shut(host, guest);
   }
 });
 

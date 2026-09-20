@@ -61,6 +61,9 @@ type SecurityDependencies = {
   }) => Promise<any>;
   coworkReport?: (input: { id: string; status: string }) => Promise<any>;
   dropCowork?: (db: any, args: { id: string }) => any;
+  saveCoworkPart?: (db: any, args: Record<string, unknown>) => any;
+  deleteCoworkPart?: (db: any, args: { id: string }) => any;
+  coworkSyncPlan?: (id: string) => Promise<any>;
   /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
   installer?: any;
   /** Pairing with another workspace, and how this one refers to itself when it calls. */
@@ -731,6 +734,52 @@ export function createSecurity(deps: SecurityDependencies) {
    * The ticket is untouched — it belongs to this workspace — and the point of the action is that a link which has
    * gone quiet for good can be cleared away, so the same workspace can be asked again from scratch.
    */
+  /**
+   * The shared plan: the work divided, item by item, each one belonging to one workspace.
+   *
+   * Editable by either side — whoever adds a part says whose it is — and pushed across as soon as it changes
+   * rather than waiting for the next heartbeat, because the reason somebody is editing it is usually that
+   * somebody else is waiting to know.
+   */
+  protectedRouter.post(
+    "/cowork/:id/parts",
+    requireRole("editor"),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        const part = deps.saveCoworkPart!(db, {
+          id: req.body?.partId,
+          coworkId: id,
+          ownerCode: req.body?.ownerCode,
+          title: req.body?.title,
+          status: req.body?.status,
+          progress: req.body?.progress,
+        });
+        await deps.coworkSyncPlan?.(id).catch(() => undefined);
+        res.status(201).json(part);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  protectedRouter.post(
+    "/cowork/:id/parts/:partId/remove",
+    requireRole("editor"),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        const removed = deps.deleteCoworkPart!(db, {
+          id: String(req.params.partId),
+        });
+        await deps.coworkSyncPlan?.(id).catch(() => undefined);
+        res.json(removed);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
   protectedRouter.post(
     "/cowork/:id/drop",
     requireRole("owner"),

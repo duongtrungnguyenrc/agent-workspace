@@ -638,6 +638,24 @@ function openDb() {
       UNIQUE(direction, peer_code, remote_ticket_id)
     );
 
+    -- The work, divided. One flat list per link, each item belonging to one workspace by its code.
+    --
+    -- Deliberately not a shared task tree: two workspaces agreeing on ordering and parentage across a link that
+    -- is offline half the time is a distributed data structure, and this needs to answer one question — who is
+    -- doing what, and how far along. Items merge by the clock, per item, so both sides can edit at once and
+    -- still converge; a flat list makes that a few lines rather than a protocol.
+    CREATE TABLE IF NOT EXISTS cowork_parts (
+      id TEXT PRIMARY KEY,
+      cowork_id TEXT NOT NULL REFERENCES ticket_cowork(id) ON DELETE CASCADE,
+      -- The workspace code of whoever it belongs to, which means the same thing on both machines.
+      owner_code TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('todo','doing','blocked','review','done')),
+      progress INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     -- What the two sides say to each other about the ticket: people talking, agents' turns, the parts being
     -- handed out, the reviews coming back. This is the shared context, and it is the only thing that is shared.
     CREATE TABLE IF NOT EXISTS cowork_messages (
@@ -918,6 +936,7 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS workspace_invites_token_hash_idx ON workspace_invites(token_hash);
     CREATE INDEX IF NOT EXISTS ticket_cowork_ticket_idx ON ticket_cowork(ticket_id, status);
     CREATE INDEX IF NOT EXISTS cowork_messages_idx ON cowork_messages(cowork_id, created_at);
+    CREATE INDEX IF NOT EXISTS cowork_parts_idx ON cowork_parts(cowork_id, updated_at);
     CREATE INDEX IF NOT EXISTS workspace_peers_live_idx ON workspace_peers(revoked_at, last_pong_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_mentions_inbox_idx ON workspace_mentions(member_id, resolved_at, created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
@@ -936,6 +955,8 @@ function openDb() {
   `);
   migrateCoworkSessions(db);
   ensureColumn(db, "ticket_cowork", "last_ping_at", "TEXT");
+  // The last thing they told us about themselves: their ticket's state, and whether their agent is running.
+  ensureColumn(db, "ticket_cowork", "their_state", "TEXT NOT NULL DEFAULT '{}'");
   ensureColumn(db, "ticket_cowork", "last_pong_at", "TEXT");
   ensureColumn(
     db,
@@ -3924,6 +3945,8 @@ function coworkRow(row) {
     lastSyncAt: row.last_sync_at || null,
     lastPingAt: row.last_ping_at || null,
     lastPongAt: row.last_pong_at || null,
+    /** Their ticket's state as they last reported it: how far along, and whether their agent is running. */
+    theirState: readJsonColumn(row.their_state),
   };
 }
 
@@ -3965,6 +3988,109 @@ function dropCowork(db, args = {}) {
   db.prepare("DELETE FROM cowork_messages WHERE cowork_id = ?").run(id);
   db.prepare("DELETE FROM ticket_cowork WHERE id = ?").run(id);
   return { dropped: true, ticketId: entry.ticketId, peerName: entry.peerName };
+}
+
+const PART_STATUSES = ["todo", "doing", "blocked", "review", "done"];
+
+function coworkPartRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    coworkId: row.cowork_id,
+    /** The workspace code of whoever it belongs to, which means the same thing on both machines. */
+    ownerCode: row.owner_code || "",
+    title: row.title,
+    status: row.status,
+    progress: Number(row.progress) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function listCoworkParts(db, args = {}) {
+  const coworkId = String(args.coworkId || args.cowork_id || "").trim();
+  if (!coworkId) return [];
+  return db
+    .prepare(
+      "SELECT * FROM cowork_parts WHERE cowork_id = ? ORDER BY created_at",
+    )
+    .all(coworkId)
+    .map(coworkPartRow);
+}
+
+/** Writing a piece of the work down, whoever it belongs to. Editing one is the same call with the same id. */
+function saveCoworkPart(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  if (!coworkById(db, coworkId)) fail(`co-work entry not found: ${coworkId}`);
+  const title = String(args.title || "").trim().slice(0, 200);
+  if (!title) fail("a part needs a title");
+  const status = PART_STATUSES.includes(String(args.status))
+    ? String(args.status)
+    : "todo";
+  const progress = Math.max(0, Math.min(100, Number(args.progress) || 0));
+  const id = String(args.id || "").trim() || randomUUID();
+  const at = String(args.updatedAt || now());
+  db.prepare(
+    `INSERT INTO cowork_parts(id, cowork_id, owner_code, title, status, progress, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       owner_code = excluded.owner_code, title = excluded.title, status = excluded.status,
+       progress = excluded.progress, updated_at = excluded.updated_at
+     WHERE excluded.updated_at >= cowork_parts.updated_at`,
+  ).run(
+    id,
+    coworkId,
+    String(args.ownerCode || "").toUpperCase(),
+    title,
+    status,
+    progress,
+    String(args.createdAt || at),
+    at,
+  );
+  return coworkPartRow(
+    db.prepare("SELECT * FROM cowork_parts WHERE id = ?").get(id),
+  );
+}
+
+function deleteCoworkPart(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const result = db.prepare("DELETE FROM cowork_parts WHERE id = ?").run(id);
+  if (!result.changes) fail(`part not found: ${id}`);
+  return { deleted: true, id };
+}
+
+/**
+ * Taking in the other side's copy of the list.
+ *
+ * Item by item, and the newer clock wins — so both people can be editing different parts at the same time, or
+ * the same one, and the two lists end up the same without either side being in charge. A part that is gone from
+ * their copy is left alone: only whoever is looking at a part gets to delete it, and they say so directly.
+ */
+function mergeCoworkParts(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  if (!coworkById(db, coworkId)) fail(`co-work entry not found: ${coworkId}`);
+  for (const item of Array.isArray(args.parts) ? args.parts : [])
+    saveCoworkPart(db, {
+      id: item?.id,
+      coworkId,
+      ownerCode: item?.ownerCode,
+      title: item?.title,
+      status: item?.status,
+      progress: item?.progress,
+      createdAt: item?.createdAt,
+      updatedAt: item?.updatedAt,
+    });
+  return listCoworkParts(db, { coworkId });
+}
+
+/** What they last told us about themselves. Their word for it, kept as they sent it. */
+function setCoworkPeerState(db, args = {}) {
+  const id = String(args.id || "").trim();
+  db.prepare("UPDATE ticket_cowork SET their_state = ? WHERE id = ?").run(
+    JSON.stringify(args.state || {}),
+    id,
+  );
+  return coworkById(db, id);
 }
 
 /** Every link worth calling: both secrets held, and not hung up on. */
@@ -4333,6 +4459,7 @@ function coworkForTicket(db, ticketId) {
     // The secret never leaves the database, whatever anything upstream asks for.
     joinCode: entry.direction === "sent" ? entry.joinCode : "",
     messages: listCoworkMessages(db, { coworkId: entry.id }),
+    parts: listCoworkParts(db, { coworkId: entry.id }),
   }));
 }
 
@@ -6251,6 +6378,11 @@ function serve(args) {
     recordCoworkPing,
     recordCoworkPong,
     liveCowork,
+    listCoworkParts,
+    saveCoworkPart,
+    deleteCoworkPart,
+    mergeCoworkParts,
+    setCoworkPeerState,
     dropCowork,
     recordCoworkReceived,
     setCoworkStatus,
@@ -6350,6 +6482,11 @@ export {
   recordCoworkPing,
   recordCoworkPong,
   liveCowork,
+  listCoworkParts,
+  saveCoworkPart,
+  deleteCoworkPart,
+  mergeCoworkParts,
+  setCoworkPeerState,
   dropCowork,
   recordCoworkReceived,
   setCoworkStatus,

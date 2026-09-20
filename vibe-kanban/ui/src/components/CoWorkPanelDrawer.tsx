@@ -20,6 +20,7 @@ import type {
 } from "../types/workspace";
 import type { TranscriptItem } from "./agent-console-model";
 import { AgentConsole } from "./AgentConsole";
+import { CoWorkPlan } from "./CoWorkPlan";
 import { SidePanel, readPanelWidth as read } from "./SidePanel";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
@@ -102,6 +103,11 @@ export function CoWorkPanelDrawer({
   isOwner?: boolean;
 }) {
   const [links, setLinks] = useState<TicketCowork[]>([]);
+  const [selfCode, setSelfCode] = useState("");
+  const [selfState, setSelfState] = useState<{
+    status?: string;
+    progress?: number;
+  }>({});
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [showing, setShowing] = useState<"talk" | "agent">("talk");
@@ -124,11 +130,30 @@ export function CoWorkPanelDrawer({
   const load = useCallback(async () => {
     if (!ticketId) return;
     try {
-      setLinks(await api.ticketCowork(ticketId));
+      const [joined, ticket] = await Promise.all([
+        api.ticketCowork(ticketId),
+        // The same two facts the other side is publishing about itself, so both bars mean one thing.
+        api.ticket(ticketId).catch(() => null),
+      ]);
+      setLinks(joined);
+      if (ticket)
+        setSelfState({
+          status: ticket.status,
+          progress: Number(ticket.progress_percent) || 0,
+        });
     } catch {
       /* The panel only opens on a ticket that has some. */
     }
   }, [ticketId]);
+
+  // This workspace's own code, which is what "mine" means in a list both sides hold.
+  useEffect(() => {
+    if (!open || selfCode) return;
+    api
+      .discovery()
+      .then((network) => setSelfCode(network.code || ""))
+      .catch(() => undefined);
+  }, [open, selfCode]);
 
   useEffect(() => {
     if (open) load();
@@ -270,7 +295,14 @@ export function CoWorkPanelDrawer({
         />
       </label>
       <div className="flex min-h-0 flex-1 flex-col p-2">
+        {/*
+          The ticket is handed over rather than left to the address bar. Co-work is always about one ticket, and
+          it is the whole context the agent needs — nobody should have to name it again in the first message.
+          Keyed on it so reopening the panel on another ticket starts on that one.
+        */}
         <AgentConsole
+          key={ticketId}
+          ticket={ticketId}
           onError={onError}
           selfId={selfId}
           isOwner={isOwner}
@@ -340,7 +372,15 @@ export function CoWorkPanelDrawer({
               {link.part || "no part decided yet"}
             </span>
             {link.live ? (
-              <div className="mt-1 flex flex-wrap items-center gap-1">
+              <div className="mt-1.5 grid gap-1.5">
+                <CoWorkPlan
+                  link={link}
+                  selfCode={selfCode}
+                  selfState={selfState}
+                  onError={onError}
+                  onChanged={load}
+                />
+              <div className="flex flex-wrap items-center gap-1">
                 {link.direction === "sent" ? (
                   <Button
                     size="sm"
@@ -393,6 +433,7 @@ export function CoWorkPanelDrawer({
                 >
                   <UnplugIcon /> Stop
                 </Button>
+              </div>
               </div>
             ) : (
               <p className={`m-0 mt-0.5 ${mutedTextClass}`}>

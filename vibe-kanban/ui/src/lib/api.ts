@@ -7,6 +7,7 @@ import type {
 import type {
   CoworkStatus,
   CoworkMessage,
+  CoworkPart,
   AssistSuggestion,
   WorkflowTelemetry,
   CredentialMetadata,
@@ -123,6 +124,23 @@ export const api = {
       part,
       status,
     }),
+  /** The work divided. Whoever writes a part says whose it is; it reaches the other side at once. */
+  saveCoworkPart: (
+    id: string,
+    part: {
+      partId?: string;
+      ownerCode: string;
+      title: string;
+      status?: CoworkPart["status"];
+      progress?: number;
+    },
+  ) =>
+    post<CoworkPart>(`/api/cowork/${encodeURIComponent(id)}/parts`, part),
+  removeCoworkPart: (id: string, partId: string) =>
+    post<{ deleted: true }>(
+      `/api/cowork/${encodeURIComponent(id)}/parts/${encodeURIComponent(partId)}/remove`,
+      {},
+    ),
   /** Letting go of a co-worker, so the same workspace can be asked again from scratch. */
   dropCowork: (id: string) =>
     post<{ dropped: true; peerName: string }>(

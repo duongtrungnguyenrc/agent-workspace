@@ -193,10 +193,46 @@ export function startServer(
       deps.setSetting(db, "workspace_self_url", url);
   };
 
+  /**
+   * What this side can honestly say about its own half of a co-worked ticket.
+   *
+   * Taken from the ticket itself rather than asked of anybody: its status, how far along it is, and whether an
+   * agent is running on it right now. That is what the other side needs to follow this half without being able
+   * to see into the workspace — and it costs nobody a status update, which is the point of taking it from what
+   * is already true rather than from what somebody remembered to type.
+   */
+  const coworkState = (entry: any) => {
+    const ticketId = Number(entry?.ticketId) || 0;
+    if (!ticketId) return {};
+    try {
+      const ticket = deps.ticketWithGuidance(db, ticketId);
+      const running = db
+        .prepare(
+          `SELECT COUNT(*) AS count FROM gateway_runs
+           WHERE ticket_id = ? AND kind = 'agent'
+             AND status IN ('queued','starting','running','waiting_for_input')`,
+        )
+        .get(ticketId) as any;
+      return {
+        workspace: workspaceName(),
+        code: deps.workspaceCode(instanceId),
+        ticket: ticket.title,
+        status: ticket.status,
+        review: ticket.local_review || null,
+        progress: Number(ticket.progress_percent) || 0,
+        agentRunning: Number(running?.count) > 0,
+        at: new Date().toISOString(),
+      };
+    } catch {
+      return {};
+    }
+  };
+
   const peers = createPeerService({
     db,
     deps,
     identity: selfIdentity,
+    state: coworkState,
     code: () => deps.workspaceCode(instanceId),
     // Asked at the moment of calling, so a co-work link survives the other machine moving.
     resolve: (code: string) => discovery.resolve(code),
@@ -224,6 +260,9 @@ export function startServer(
     listCowork: deps.listCowork,
     setCoworkStatus: deps.setCoworkStatus,
     dropCowork: deps.dropCowork,
+    saveCoworkPart: deps.saveCoworkPart,
+    deleteCoworkPart: deps.deleteCoworkPart,
+    coworkSyncPlan: (id: string) => peers.syncPlan(id),
     acceptCowork: (id: string) => peers.accept(id),
     coworkSay: (input: any) => peers.say(input),
     coworkAssign: (input: any) => peers.assign(input),
@@ -274,6 +313,7 @@ export function startServer(
       identity: selfIdentity,
       onChange: () => io?.emit("peers:changed", { peers: deps.listPeers(db) }),
       onCowork: (entry) => io?.emit("cowork:invited", entry),
+      state: coworkState,
       onCoworkMessage: (entry: any, message: unknown) =>
         io?.emit("cowork:message", { coworkId: entry.id, ticketId: entry.ticketId, message }),
       code: () => deps.workspaceCode(instanceId),

@@ -424,6 +424,34 @@ export interface TicketCowork {
   lastSyncAt: string | null;
   /** The shared conversation, when it was asked for alongside the link. */
   messages?: CoworkMessage[];
+  /** The work divided, when it was asked for alongside the link. */
+  parts?: CoworkPart[];
+  /** Their ticket's state as they last reported it — how far along, and whether their agent is running. */
+  theirState: CoworkPeerState;
+}
+
+/** One piece of the work, belonging to one of the two workspaces by its code. */
+export interface CoworkPart {
+  id: string;
+  coworkId: string;
+  ownerCode: string;
+  title: string;
+  status: "todo" | "doing" | "blocked" | "review" | "done";
+  progress: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What a workspace says about its own half, taken from its ticket rather than typed by anybody. */
+export interface CoworkPeerState {
+  workspace?: string;
+  code?: string;
+  ticket?: string;
+  status?: string;
+  review?: string | null;
+  progress?: number;
+  agentRunning?: boolean;
+  at?: string;
 }
 
 export type CoworkStatus =

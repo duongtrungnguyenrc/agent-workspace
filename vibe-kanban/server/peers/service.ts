@@ -28,6 +28,8 @@ export function createPeerService(options: {
   resolve?: (code: string) => string | null;
   onCowork?: (entry: any) => void;
   onCoworkMessage?: (entry: any, message: unknown) => void;
+  /** What this side can say about its own half of a co-worked ticket. */
+  state?: (entry: any) => unknown;
   fetchImpl?: typeof fetch;
   intervalMs?: number;
 }) {
@@ -283,6 +285,31 @@ export function createPeerService(options: {
       return updated;
     },
 
+    /**
+     * Exchanging the shared plan and each side's progress.
+     *
+     * Both halves in one call, and symmetric: we send our copy of the list and what we can say about our own
+     * side, and merge back whatever they send. Neither side is in charge of the list — items merge by the clock,
+     * per item — so two people editing different parts at once end up with the same list without a negotiation.
+     */
+    async syncPlan(id: string) {
+      const entry = deps.coworkById(db, id);
+      if (!entry?.live) return null;
+      const url = addressOf(entry);
+      if (!url) return null;
+      const answer = await call(url, "/api/cowork/plan", ourSecret(entry.id), {
+        parts: deps.listCoworkParts(db, { coworkId: entry.id }),
+        state: options.state?.(entry) || {},
+      });
+      if (Array.isArray(answer?.parts))
+        deps.mergeCoworkParts(db, { coworkId: entry.id, parts: answer.parts });
+      if (answer?.state)
+        deps.setCoworkPeerState(db, { id: entry.id, state: answer.state });
+      const updated = deps.coworkById(db, entry.id);
+      options.onCowork?.(updated);
+      return updated;
+    },
+
     /** Where this side has got to, told to the other side as well as recorded here. */
     async report(input: { id: string; status: string }) {
       const entry = deps.coworkById(db, input.id);
@@ -316,8 +343,17 @@ export function createPeerService(options: {
           if (!url) return;
           deps.recordCoworkPing(db, link.id);
           try {
-            await call(url, "/api/cowork/ping", ourSecret(link.id), {});
+            // The heartbeat carries the plan with it: staying in touch and staying in sync are the same round.
+            const answer = await call(
+              url,
+              "/api/cowork/ping",
+              ourSecret(link.id),
+              { state: options.state?.(link) || {} },
+            );
             deps.recordCoworkPong(db, link.id);
+            if (answer?.state)
+              deps.setCoworkPeerState(db, { id: link.id, state: answer.state });
+            await this.syncPlan(link.id).catch(() => undefined);
           } catch (error) {
             logger.info("co-worker did not answer", {
               id: link.id,

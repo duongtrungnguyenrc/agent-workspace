@@ -27,6 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "./Badge";
+import { QrCode } from "./QrCode";
 
 const ROLE_TONE: Record<MemberRole, string> = {
   owner: "violet",
@@ -63,14 +64,23 @@ export function MemberChip({
   );
 }
 
-/** The link is shown once, so copying it is the only thing this card is for. */
+/**
+ * The link is shown once, so copying it — or pointing a phone at it — is the only thing this card is for. The QR
+ * carries the invite, not just the address, so scanning it lands on "what should we call you?" and nothing else.
+ */
 function FreshInvite({
   invite,
+  publicUrl,
 }: {
   invite: WorkspaceInvite & { token: string };
+  /** The workspace's public address, when it has one: a QR of 127.0.0.1 is no use to a phone. */
+  publicUrl?: string | null;
 }) {
   const [copied, setCopied] = useState(false);
-  const url = `${window.location.origin}/join?t=${encodeURIComponent(invite.token)}`;
+  const base = publicUrl || window.location.origin;
+  const url = `${base}/join?t=${encodeURIComponent(invite.token)}`;
+  const reachable =
+    Boolean(publicUrl) || !/^https?:\/\/(127\.|localhost|\[::1\])/.test(base);
   return (
     <Card className="gap-2 border-primary/40 bg-primary/5 px-4 py-3">
       <strong className="flex items-center gap-2 text-sm font-semibold">
@@ -81,6 +91,28 @@ function FreshInvite({
         Copy it now. It is stored only as a hash, so this is the one time it can
         be read. Anyone who opens it joins as a {invite.role}.
       </p>
+      <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
+        <div className="shrink-0 rounded-xl border bg-white p-2">
+          <QrCode
+            value={url}
+            size={132}
+            title={`Invite for ${invite.label || invite.role}`}
+          />
+        </div>
+        <div className="grid min-w-0 flex-1 gap-2">
+          <span className="text-xs font-semibold">
+            {reachable
+              ? "Point a phone at this to join."
+              : "This address only works on this machine."}
+          </span>
+          {reachable ? null : (
+            <span className="text-xs text-muted-foreground">
+              Turn on Share this workspace under Network &amp; access, and the
+              QR will carry an address a phone can reach.
+            </span>
+          )}
+        </div>
+      </div>
       <div className="flex items-center gap-2">
         <Input
           readOnly
@@ -123,6 +155,9 @@ export function PeoplePanel({
     (WorkspaceInvite & { token: string }) | null
   >(null);
   const [role, setRole] = useState<"editor" | "viewer">("viewer");
+  // Asked for here rather than passed in: an invite QR is only useful if it carries an address a phone can reach,
+  // and this panel must not depend on the sharing panel having been opened first.
+  const [publicUrl, setPublicUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -131,6 +166,8 @@ export function PeoplePanel({
       setMembers(people);
       setInvites(links);
       onError(null);
+      const shared = await api.tunnel().catch(() => null);
+      setPublicUrl(shared?.status === "live" ? shared.url : null);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Failed to load people");
     }
@@ -240,15 +277,15 @@ export function PeoplePanel({
         </div>
       </form>
 
-      {fresh ? <FreshInvite invite={fresh} /> : null}
+      {fresh ? <FreshInvite invite={fresh} publicUrl={publicUrl} /> : null}
 
-      <section className="grid gap-2">
+      <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <h3 className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
           In this workspace · {active.length}
         </h3>
         {active.map((member) => (
           <div
-            className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
+            className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3 py-2"
             key={member.id}
           >
             <div className="min-w-0">
@@ -296,13 +333,13 @@ export function PeoplePanel({
       </section>
 
       {openInvites.length ? (
-        <section className="grid gap-2">
+        <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
           <h3 className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             Links that still work · {openInvites.length}
           </h3>
           {openInvites.map((invite) => (
             <div
-              className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3 py-2"
               key={invite.id}
             >
               <div className="min-w-0">

@@ -838,7 +838,7 @@ export default function App() {
 
   const navClass = (active: boolean) =>
     cn(
-      "h-8 gap-1.5 px-2.5 text-muted-foreground",
+      "h-8 shrink-0 gap-1.5 px-2.5 text-muted-foreground",
       active && "bg-accent text-foreground",
     );
 
@@ -877,7 +877,7 @@ export default function App() {
       <header className="sticky top-0 z-30 h-[var(--app-bar-height)] border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex max-w-[1800px] items-center gap-2 px-4 py-2.5 sm:px-6">
           <button
-            className="flex min-w-0 items-center gap-2.5 rounded-md text-left"
+            className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-md text-left"
             type="button"
             onClick={backToBoard}
           >
@@ -894,7 +894,7 @@ export default function App() {
             </span>
           </button>
           <nav
-            className="ml-2 flex items-center gap-1 sm:ml-3"
+            className="ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] sm:ml-3 [&::-webkit-scrollbar]:hidden"
             aria-label="Pages"
           >
             <Button
@@ -963,7 +963,7 @@ export default function App() {
               </Button>
             ) : null}
           </nav>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <PresenceBar members={present} selfId={identity?.member?.id} />
             <MentionBell
               enabled={Boolean(identity?.member)}

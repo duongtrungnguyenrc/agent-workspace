@@ -30,6 +30,10 @@ type SecurityDependencies = {
   listInvites: (db: any) => any[];
   revokeInvite: (db: any, args: any) => any;
   redeemInvite: (db: any, args: any) => any;
+  /** The public address of this workspace, when one is live. Changes what loopback means — see createAuthService. */
+  tunnel?: {
+    status: () => { url: string | null; status: string };
+  };
 };
 
 function remote(req: Request) {
@@ -40,6 +44,8 @@ export function createSecurity(deps: SecurityDependencies) {
   const { db, setting, setSetting } = deps;
   const config = readNetworkConfig(db, setting);
   const vault = createCredentialVault(db);
+  const sharedUrl = () =>
+    deps.tunnel?.status().status === "live" ? deps.tunnel.status().url : null;
   const auth = createAuthService(
     db,
     config,
@@ -48,6 +54,16 @@ export function createSecurity(deps: SecurityDependencies) {
       memberById: deps.memberById,
       ownerMember: deps.ownerMember,
       touchMember: deps.touchMember,
+    },
+    () => Boolean(sharedUrl()),
+    () => {
+      const url = sharedUrl();
+      if (!url) return [];
+      try {
+        return [new URL(url).origin];
+      } catch {
+        return [];
+      }
     },
   );
   /**
@@ -82,14 +98,16 @@ export function createSecurity(deps: SecurityDependencies) {
 
   publicRouter.get("/security/status", (req, res) => {
     const session = auth.authenticateRequest(req);
+    const shared = Boolean(sharedUrl());
     res.json({
       lanEnabled: config.lanEnabled,
-      authenticationRequired: config.lanEnabled && !session,
+      shared,
+      authenticationRequired: (config.lanEnabled || shared) && !session,
       authenticated: Boolean(session),
     });
   });
   publicRouter.post("/security/login", loginLimit, (req, res) => {
-    if (!config.lanEnabled)
+    if (!config.lanEnabled && !sharedUrl())
       return res.json({ authenticated: true, local: true });
     if (!auth.originAllowed(req, config))
       return res.status(403).json({ error: "request origin is not allowed" });
@@ -322,6 +340,68 @@ export function createSecurity(deps: SecurityDependencies) {
       res.json(result);
     },
   );
+
+  /**
+   * A public address for this workspace. Sharing is owner-only, and it needs a password first: the moment there is
+   * an address, loopback stops meaning "the person sitting here", and everyone — including the owner — signs in.
+   */
+  const tunnelOr = (res: Response) => {
+    if (deps.tunnel) return deps.tunnel as any;
+    res.status(503).json({ error: "sharing is not available in this build" });
+    return null;
+  };
+  protectedRouter.get("/tunnel", requireRole("owner"), (_req, res) => {
+    const tunnel = tunnelOr(res);
+    if (!tunnel) return;
+    res.json({
+      ...tunnel.status(),
+      providers: tunnel.providers(),
+      authConfigured: Boolean(setting(db, "gateway_password_hash", "")),
+    });
+  });
+  protectedRouter.post(
+    "/tunnel/start",
+    requireRole("owner"),
+    async (req, res, next) => {
+      try {
+        if (!setting(db, "gateway_password_hash", ""))
+          throw new Error(
+            "set a workspace password before sharing this workspace",
+          );
+        const provider = String(req.body?.provider || "cloudflared");
+        const state =
+          provider === "manual"
+            ? (deps.tunnel as any).setManual(String(req.body?.url || ""))
+            : await (deps.tunnel as any).start(
+                provider,
+                Number(req.body?.port) || 0,
+              );
+        recordAudit(db, {
+          action: "tunnel.start",
+          status: state.status === "live" ? "succeeded" : "failed",
+          actor: res.locals.gatewaySession?.member?.id,
+          remoteAddress: remote(req),
+          // The address itself is public by design, so there is nothing to redact about it.
+          detail: { provider, url: state.url, error: state.error },
+        });
+        res.json(state);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+  protectedRouter.post("/tunnel/stop", requireRole("owner"), (req, res) => {
+    const tunnel = tunnelOr(res);
+    if (!tunnel) return;
+    const state = tunnel.stop();
+    recordAudit(db, {
+      action: "tunnel.stop",
+      status: "succeeded",
+      actor: res.locals.gatewaySession?.member?.id,
+      remoteAddress: remote(req),
+    });
+    res.json(state);
+  });
 
   protectedRouter.post("/credentials", requireRole("owner"), (req, res) => {
     const credential = vault.upsert(req.body || {});

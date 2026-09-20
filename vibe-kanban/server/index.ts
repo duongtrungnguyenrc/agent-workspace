@@ -1,9 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import express from "express";
 import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
+import { createTunnelService } from "./tunnel/service.ts";
 import { watchWorkspaceFiles } from "./watchers.ts";
 import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
 import { createSecurity } from "./security/index.ts";
@@ -90,8 +92,21 @@ export function startServer(
     if (req.body === undefined) req.body = {};
     next();
   });
+  /**
+   * A public address for this workspace, if the owner asks for one. The provider runs here and dials out, so no
+   * router is touched and no inbound rule exists — and the server keeps listening on loopback either way.
+   */
+  const tunnel = createTunnelService({
+    which: (file: string) =>
+      spawnSync(process.platform === "win32" ? "where" : "which", [file], {
+        stdio: "ignore",
+      }).status === 0,
+    onChange: (state) => io?.emit("tunnel:changed", state),
+  });
+
   const security = createSecurity({
     db,
+    tunnel,
     setting: deps.setting,
     setSetting: deps.setSetting,
     memberById: deps.memberById,
@@ -501,7 +516,16 @@ export function startServer(
     clearInterval(dispatchPoll);
     closeWatchers();
     void runtimeManager.close();
+    tunnel.stop();
   });
+
+  // A tunnel outliving the server would leave a public address pointing at a port nothing is listening on.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) {
+    process.once(signal, () => {
+      tunnel.stop();
+      process.exit(0);
+    });
+  }
 
   process.on("uncaughtException", (error) =>
     logger.error("uncaught exception", { error: error.stack || error.message }),
@@ -515,6 +539,7 @@ export function startServer(
     logger.error("cannot listen", { host, port, error: error.message });
     process.exit(1);
   });
+  tunnel.listeningOn(port);
   server.listen(port, host, () => {
     const address = server.address();
     console.log(

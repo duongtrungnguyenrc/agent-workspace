@@ -22,6 +22,7 @@ import type { CredentialMetadata, SecuritySettings } from "../types/workspace";
 import { Badge } from "./Badge";
 import { GatewayLimitsPanel } from "./GatewayLimitsPanel";
 import { PeoplePanel } from "./PeoplePanel";
+import { SharePanel } from "./SharePanel";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -181,7 +182,7 @@ export function SettingsPage({
     );
 
   return (
-    <section className="grid gap-5">
+    <section className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <Button
@@ -214,7 +215,7 @@ export function SettingsPage({
         ) : null}
       </header>
 
-      <Tabs value={tab} onValueChange={onTabChange}>
+      <Tabs value={tab} onValueChange={onTabChange} className="min-w-0">
         <TabsList
           variant="line"
           className="mb-2 w-full justify-start overflow-x-auto"
@@ -456,7 +457,11 @@ export function SettingsPage({
           <PeoplePanel onError={onError} />
         </TabsContent>
 
-        <TabsContent value="access">
+        <TabsContent
+          value="access"
+          className="grid grid-cols-[minmax(0,1fr)] gap-5"
+        >
+          <SharePanel onError={onError} />
           <Card className="p-5">
             <div className="mb-5">
               <h2 className="flex items-center gap-2 font-semibold">

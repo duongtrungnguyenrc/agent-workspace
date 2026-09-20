@@ -30,6 +30,7 @@ It runs entirely on your machine. Nothing is sent anywhere except to the model p
 - [Where your work lives](#where-your-work-lives)
 - [Connect a model provider](#connect-a-model-provider)
 - [Connect a coding agent](#connect-a-coding-agent)
+- [Work with other people](#work-with-other-people)
 - [The working loop](#the-working-loop)
 - [Workflows](#workflows)
 - [Skills](#skills)
@@ -268,6 +269,44 @@ The agent panel and ticket dispatch drive a real coding agent on your machine.
 Conversations survive a reload: reopening a session resumes the thread the agent was already in rather than starting a blank one.
 
 ---
+
+## Work with other people
+
+A workspace can have more than one person in it. The agent and the repository stay on your machine; everyone else joins it.
+
+### Invite someone
+
+**Settings → People** mints an invite link, or `pnpm vk invite create --role editor --label Minh --expires 7d`. They open it, type a name, and they are in — no account to administer and no second password.
+
+| Role     | Can                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `owner`  | Everything. You, and anyone holding the workspace password.                                |
+| `editor` | Comment, approve, answer questions, steer agents. Not settings, providers, or credentials. |
+| `viewer` | Read everything and watch an agent work. Change nothing.                                   |
+
+Everything a person does afterwards carries their name, and it comes from their session — the request cannot claim to be someone else. Revoking them ends every session they hold, while keeping their name on what they already did.
+
+### Let them reach it from anywhere
+
+**Settings → Network & access → Share this workspace** gives the workspace a public address. The provider runs on your machine and dials out, so **nothing is port-forwarded and no firewall rule is opened** — every connection is one your machine made itself. The server keeps listening on loopback either way.
+
+Install whichever you prefer; the workspace is not tied to any of them:
+
+```bash
+brew install cloudflared     # no account needed
+brew install ngrok           # then: ngrok config add-authtoken <token>
+# or Tailscale Funnel, or paste in an https address you already have
+```
+
+A fresh invite shows a **QR code** carrying the public address and the invite together. Point a phone at it and it lands on "what should we call you?" — nothing else to type. The interface works at phone width, so a review or an answer from a phone is a normal thing to do.
+
+> **Sharing requires a workspace password, and changes what loopback means.** A tunnel forwards from `127.0.0.1`, so once there is a public address every request arrives from loopback — a stranger's included. Vibe Kanban therefore stops treating loopback as "the person sitting here" and asks everyone, including you, to sign in. Turn sharing off and the single-machine behaviour returns.
+
+### Work on the same thing at once
+
+- **Presence** — who is connected, and what they are looking at. An avatar stack in the app bar, and a line on a ticket saying who else is reading it.
+- **One person steers an agent at a time.** Several people can watch a session; the one who speaks first holds it. Holding is by heartbeat, so a closed laptop hands it back after two minutes rather than locking it. An owner can take a session outright.
+- **Handoff and @mentions** — `@name` in a comment or an answer, or `pnpm vk handoff <ticket-id> --to <name>`, puts the thing in that person's inbox. The bell in the app bar carries the count.
 
 ## The working loop
 

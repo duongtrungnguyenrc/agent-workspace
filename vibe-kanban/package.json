@@ -8,7 +8,7 @@
     "build": "vite build",
     "build:release": "pnpm run build && node scripts/package-release.mjs",
     "check": "tsc --noEmit",
-    "test:gateway": "node --no-warnings=ExperimentalWarning --experimental-strip-types --test cli/*.test.ts server/gateway/*.test.ts server/gateway/dispatch/*.test.ts server/gateway/operations/*.test.ts server/gateway/providers/*.test.ts server/gateway/persistence/*.test.ts server/gateway/proxy/*.test.ts server/gateway/routing/*.test.ts server/gateway/runtimes/*.test.ts server/security/*.test.ts server/assist/*.test.ts ui/src/components/*.test.ts ui/src/lib/*.test.ts"
+    "test:gateway": "node --no-warnings=ExperimentalWarning --experimental-strip-types --test cli/*.test.ts server/gateway/*.test.ts server/gateway/dispatch/*.test.ts server/gateway/operations/*.test.ts server/gateway/providers/*.test.ts server/gateway/persistence/*.test.ts server/gateway/proxy/*.test.ts server/gateway/routing/*.test.ts server/gateway/runtimes/*.test.ts server/security/*.test.ts server/tunnel/*.test.ts server/assist/*.test.ts ui/src/components/*.test.ts ui/src/lib/*.test.ts"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.274",
@@ -36,6 +36,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^5.0.0",
+    "qrcode-generator": "^2.0.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "socket.io-client": "^4.8.0",

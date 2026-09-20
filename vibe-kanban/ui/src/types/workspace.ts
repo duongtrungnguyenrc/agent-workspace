@@ -287,8 +287,34 @@ export interface WorkspaceInvite {
   token?: string;
 }
 
+export type TunnelProviderId = "cloudflared" | "ngrok" | "tailscale" | "manual";
+
+/** A public address for this workspace, published by a provider running on this machine. */
+export interface TunnelState {
+  provider: TunnelProviderId | null;
+  status: "off" | "starting" | "live" | "failed";
+  url: string | null;
+  error: string | null;
+  startedAt: string | null;
+  available: TunnelProviderId[];
+}
+
+export interface TunnelSettings extends TunnelState {
+  providers: {
+    id: TunnelProviderId;
+    label: string;
+    installed: boolean;
+    install: string;
+    account: boolean;
+  }[];
+  /** Sharing needs a workspace password first, because loopback stops granting ownership once it is on. */
+  authConfigured: boolean;
+}
+
 export interface SecurityStatus {
   lanEnabled: boolean;
+  /** True while this workspace has a public address, which requires everyone to sign in. */
+  shared?: boolean;
   authenticationRequired: boolean;
   authenticated: boolean;
 }

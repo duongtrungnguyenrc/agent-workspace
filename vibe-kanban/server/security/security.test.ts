@@ -457,3 +457,105 @@ test("an invite link becomes a session whose role is enforced on the server", as
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+/**
+ * The one that matters about sharing: a tunnel provider runs on this machine and forwards to loopback, so once a
+ * workspace has a public address every request arrives from 127.0.0.1 — a stranger's included.
+ */
+test("a public address stops loopback from meaning the person sitting here", async () => {
+  const db = database();
+  const values = new Map<string, string>([
+    ["gateway_password_hash", hashPassword("correct horse battery staple")],
+  ]);
+  const setting = (_db: any, key: string, fallback: string | null = null) =>
+    values.get(key) ?? fallback;
+  const setSetting = (_db: any, key: string, value: string) => {
+    values.set(key, value);
+  };
+  let shared: { url: string | null; status: string } = {
+    url: null,
+    status: "off",
+  };
+  const security = createSecurity({
+    db,
+    setting,
+    setSetting,
+    memberById: domain.memberById,
+    ownerMember: domain.ownerMember,
+    touchMember: domain.touchMember,
+    listMembers: domain.listMembers,
+    renameMember: domain.renameMember,
+    revokeMember: domain.revokeMember,
+    createInvite: domain.createInvite,
+    listInvites: domain.listInvites,
+    revokeInvite: domain.revokeInvite,
+    redeemInvite: domain.redeemInvite,
+    tunnel: { status: () => shared } as any,
+  });
+  const app = express();
+  app.use(express.json());
+  app.use("/api", security.publicRouter, security.protectedRouter);
+  app.get("/api/private", (_req, res) => res.json({ ok: true }));
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+
+  try {
+    // LAN mode is off and nothing is shared: the person at the machine is the owner, with no login.
+    assert.equal((await fetch(`${base}/api/private`)).status, 200);
+    assert.equal(
+      (await (await fetch(`${base}/api/security/status`)).json())
+        .authenticationRequired,
+      false,
+    );
+
+    // The moment there is a public address, the same loopback request is a stranger's until it signs in.
+    shared = {
+      url: "https://brave-lion-jumps.trycloudflare.com",
+      status: "live",
+    };
+    assert.equal(
+      (await fetch(`${base}/api/private`)).status,
+      401,
+      "a tunnel forwards from loopback, so loopback cannot grant ownership",
+    );
+    const status = await (await fetch(`${base}/api/security/status`)).json();
+    assert.equal(status.shared, true);
+    assert.equal(status.authenticationRequired, true);
+
+    // Signing in still works, and is now required of everyone including the owner.
+    const login = await fetch(`${base}/api/security/login`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ password: "correct horse battery staple" }),
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get("set-cookie") || "";
+    assert.equal(
+      (await fetch(`${base}/api/private`, { headers: { cookie } })).status,
+      200,
+    );
+
+    // Requests carrying the public address as their origin are accepted; other origins still are not.
+    const withOrigin = (origin: string) =>
+      fetch(`${base}/api/security/logout`, {
+        method: "POST",
+        headers: { cookie, origin, "content-type": "application/json" },
+        body: "{}",
+      });
+    assert.equal((await withOrigin("https://evil.example")).status, 403);
+    assert.equal(
+      (await withOrigin("https://brave-lion-jumps.trycloudflare.com")).status,
+      200,
+      "the workspace must accept its own public address as an origin",
+    );
+
+    // Taking the address down puts the single-machine workspace back as it was.
+    shared = { url: null, status: "off" };
+    assert.equal((await fetch(`${base}/api/private`)).status, 200);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

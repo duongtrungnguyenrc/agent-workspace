@@ -61,7 +61,11 @@ function isLoopbackRequest(req: Request) {
   return isLoopbackHost(address.replace(/^::ffff:/, ""));
 }
 
-function originAllowed(req: Request, config: NetworkSecurityConfig) {
+function originAllowed(
+  req: Request,
+  config: NetworkSecurityConfig,
+  extra: string[] = [],
+) {
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
@@ -69,7 +73,10 @@ function originAllowed(req: Request, config: NetworkSecurityConfig) {
     const requestHost = String(req.headers.host || "").toLowerCase();
     return (
       parsed.host.toLowerCase() === requestHost ||
-      config.allowedOrigins.includes(origin)
+      config.allowedOrigins.includes(origin) ||
+      // The workspace's own public address. A provider may or may not forward the original Host, so allowing it
+      // by name is what keeps a shared workspace usable without loosening the check for anything else.
+      extra.some((allowed) => allowed === parsed.origin)
     );
   } catch {
     return false;
@@ -94,6 +101,14 @@ export function createAuthService(
   config: NetworkSecurityConfig,
   passwordHash: () => string,
   directory?: MemberDirectory,
+  /**
+   * Whether this workspace currently has a public address. A tunnel provider runs on this machine and forwards to
+   * loopback, so once one is live every request arrives from 127.0.0.1 — including a stranger's. Loopback stops
+   * meaning "the person sitting here" the moment the workspace is shared.
+   */
+  isShared: () => boolean = () => false,
+  /** The workspace's own public address, which is always an origin it must accept from. */
+  sharedOrigins: () => string[] = () => [],
 ) {
   const cleanup = () =>
     db
@@ -203,7 +218,7 @@ export function createAuthService(
       return session;
     },
     authenticateRequest(req: Request) {
-      if (!config.lanEnabled && isLoopbackRequest(req))
+      if (!config.lanEnabled && !isShared() && isLoopbackRequest(req))
         return {
           id: "local",
           local: true,
@@ -219,7 +234,7 @@ export function createAuthService(
         : null;
     },
     authenticateSocket(headers: Record<string, string | string[] | undefined>) {
-      if (!config.lanEnabled)
+      if (!config.lanEnabled && !isShared())
         return {
           id: "local",
           local: true,
@@ -243,7 +258,7 @@ export function createAuthService(
       if (
         !["GET", "HEAD", "OPTIONS"].includes(req.method) &&
         session.tokenKind === "cookie" &&
-        !originAllowed(req, config)
+        !originAllowed(req, config, sharedOrigins())
       ) {
         recordAudit(db, {
           action: "auth.origin",
@@ -281,7 +296,8 @@ export function createAuthService(
         )
         .all();
     },
-    originAllowed,
+    originAllowed: (req: Request, config: NetworkSecurityConfig) =>
+      originAllowed(req, config, sharedOrigins()),
   };
 }
 

@@ -16,6 +16,8 @@ import type {
   MarketplaceListing,
   MarketplaceSource,
   SecuritySettings,
+  TunnelSettings,
+  TunnelState,
   WorkspaceIdentity,
   WorkspaceInvite,
   WorkspaceMember,
@@ -81,6 +83,11 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   securityStatus: () => request<SecurityStatus>("/api/security/status"),
+
+  tunnel: () => request<TunnelSettings>("/api/tunnel"),
+  startTunnel: (provider: string, url?: string) =>
+    post<TunnelState>("/api/tunnel/start", { provider, url }),
+  stopTunnel: () => post<TunnelState>("/api/tunnel/stop", {}),
 
   identity: () => request<WorkspaceIdentity>("/api/members/me"),
   mentions: () => request<WorkspaceMention[]>("/api/mentions"),

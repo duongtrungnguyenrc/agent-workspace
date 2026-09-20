@@ -457,8 +457,18 @@ export function createSecurity(deps: SecurityDependencies) {
       return res
         .status(409)
         .json({ error: `${installInFlight} is already being installed` });
-    // Only an id from the table: nothing here is a command or a URL a request can choose.
+    // Only an id from the table: nothing here is a command or a URL a request can choose. Checked here rather than
+    // inside the install, because answering "started" to something that was never going to start is a lie.
     const provider = String(req.body?.provider || "");
+    const known = deps.installer
+      .catalogue()
+      .find((item: any) => item.id === provider);
+    if (!known)
+      return res.status(400).json({ error: `unknown provider: ${provider}` });
+    if (!known.installable)
+      return res.status(400).json({
+        error: `${known.label} has to be installed on the system itself: ${known.manual}`,
+      });
     const actor = res.locals.gatewaySession?.member?.id;
     const address = remote(req);
     installInFlight = provider;

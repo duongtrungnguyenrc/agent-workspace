@@ -675,3 +675,104 @@ test("opening the workspace to the network moves the listener there and then", a
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+/** Starting a download is an answer of its own, so what cannot start has to say so rather than report "started". */
+test("only a provider from the table can be asked for, and the answer says so at once", async () => {
+  const db = database();
+  const values = new Map<string, string>();
+  const installs: string[] = [];
+  const security = createSecurity({
+    db,
+    setting: (_db: any, key: string, fallback: string | null = null) =>
+      values.get(key) ?? fallback,
+    setSetting: (_db: any, key: string, value: string) => {
+      values.set(key, value);
+    },
+    memberById: domain.memberById,
+    ownerMember: domain.ownerMember,
+    touchMember: domain.touchMember,
+    listMembers: domain.listMembers,
+    renameMember: domain.renameMember,
+    revokeMember: domain.revokeMember,
+    createInvite: domain.createInvite,
+    listInvites: domain.listInvites,
+    revokeInvite: domain.revokeInvite,
+    redeemInvite: domain.redeemInvite,
+    installer: {
+      catalogue: () => [
+        {
+          id: "cloudflared",
+          label: "Cloudflare Quick Tunnel",
+          installable: true,
+          manual: "https://example",
+        },
+        {
+          id: "tailscale",
+          label: "Tailscale Funnel",
+          installable: false,
+          manual: "https://tailscale.com/download",
+        },
+      ],
+      install: async (provider: string) => {
+        installs.push(provider);
+        // Slow on purpose: the answer must not be waiting on it.
+        await new Promise((resolve) => setTimeout(resolve, 5_000));
+        return { provider, stage: "installed", message: "done" };
+      },
+      remove: () => ({ removed: false }),
+      report: () => undefined,
+    },
+  });
+  const app = express();
+  app.use(express.json());
+  app.use("/api", security.publicRouter, security.protectedRouter);
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const install = (provider: unknown) =>
+    fetch(`http://127.0.0.1:${address.port}/api/tunnel/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ provider }),
+    });
+
+  try {
+    // Nothing that is not in the table, however it is spelled.
+    for (const attempt of [
+      "../../../bin/sh",
+      "curl",
+      "",
+      "cloudflared; rm -rf /",
+    ]) {
+      const response = await install(attempt);
+      assert.equal(response.status, 400, `${attempt} must be refused`);
+      assert.match((await response.json()).error, /unknown provider/);
+    }
+    // And nothing that cannot be installed this way is claimed to have started.
+    const daemon = await install("tailscale");
+    assert.equal(daemon.status, 400);
+    assert.match((await daemon.json()).error, /installed on the system itself/);
+    assert.deepEqual(installs, [], "nothing was ever launched");
+
+    // A real one answers straight away, long before the download could have finished.
+    const started = Date.now();
+    const ok = await install("cloudflared");
+    assert.equal(ok.status, 202);
+    assert.deepEqual(await ok.json(), {
+      started: true,
+      provider: "cloudflared",
+    });
+    assert.ok(
+      Date.now() - started < 2_000,
+      "a download of minutes must not hold the request open",
+    );
+    assert.deepEqual(installs, ["cloudflared"]);
+
+    // And a second one is refused while the first is still going.
+    const again = await install("cloudflared");
+    assert.equal(again.status, 409);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

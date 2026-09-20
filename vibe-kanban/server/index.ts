@@ -10,6 +10,8 @@ import { createRebinder } from "./rebind.ts";
 import { createTunnelService } from "./tunnel/service.ts";
 import { createProviderInstaller } from "./tunnel/install.ts";
 import { createDiscoveryService, lanUrl } from "./discovery/service.ts";
+import { createPeerService } from "./peers/service.ts";
+import { createPeerRouter } from "./peers/router.ts";
 import { watchWorkspaceFiles } from "./watchers.ts";
 import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
 import { createSecurity } from "./security/index.ts";
@@ -155,10 +157,32 @@ export function startServer(
   // Built once the server exists, further down; the settings route only ever reaches it later.
   let rebinder: ReturnType<typeof createRebinder> | null = null;
 
+  /**
+   * The other workspaces this one is paired with. Each stays whole — its own database, its own providers, its own
+   * agents — and the link is only ever "are you there?" in both directions.
+   */
+  const selfIdentity = () => ({
+    name: workspaceName(),
+    url: tunnel.status().status === "live" ? tunnel.status().url : lanUrl(port),
+  });
+  const peers = createPeerService({
+    db,
+    deps,
+    identity: selfIdentity,
+    onChange: (list) => io?.emit("peers:changed", { peers: list }),
+  });
+
   const security = createSecurity({
     db,
     tunnel,
     installer,
+    pairWithPeer: (input: { url: string; token: string }) => peers.pair(input),
+    peerIdentity: selfIdentity,
+    listPeers: deps.listPeers,
+    listPeerInvites: deps.listPeerInvites,
+    createPeerInvite: deps.createPeerInvite,
+    revokePeerInvite: deps.revokePeerInvite,
+    revokePeer: deps.revokePeer,
     discovery,
     workspaceName,
     listeningPort: () => port,
@@ -188,6 +212,16 @@ export function startServer(
     revokeInvite: deps.revokeInvite,
     redeemInvite: deps.redeemInvite,
   });
+  // A peer is not a person: it presents a pairing secret, not a session, so this sits outside the member boundary.
+  app.use(
+    "/api",
+    createPeerRouter({
+      db,
+      deps,
+      identity: selfIdentity,
+      onChange: () => io?.emit("peers:changed", { peers: deps.listPeers(db) }),
+    }),
+  );
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
   const providerRegistry = createProviderRegistry(db, security.vault);
@@ -624,6 +658,7 @@ export function startServer(
     void runtimeManager.close();
     tunnel.stop();
     discovery.stop();
+    peers.stop();
   });
 
   // A tunnel outliving the server would leave a public address pointing at a port nothing is listening on.
@@ -631,6 +666,7 @@ export function startServer(
     process.once(signal, () => {
       tunnel.stop();
       discovery.stop();
+      peers.stop();
       process.exit(0);
     });
   }
@@ -649,6 +685,7 @@ export function startServer(
   });
   tunnel.listeningOn(port);
   discovery.start();
+  peers.start();
   server.listen(port, host, () => {
     announceOnNetwork();
     const address = server.address();

@@ -16,6 +16,9 @@ import type {
   MarketplaceListing,
   MarketplaceSource,
   DiscoverySettings,
+  PeerInvite,
+  PeerSettings,
+  WorkspacePeer,
   SecuritySettings,
   TunnelSettings,
   TunnelState,
@@ -87,6 +90,22 @@ export const api = {
 
   tunnel: () => request<TunnelSettings>("/api/tunnel"),
   discovery: () => request<DiscoverySettings>("/api/discovery"),
+
+  peers: () => request<PeerSettings>("/api/peers"),
+  createPeerInvite: (label?: string) =>
+    post<PeerInvite & { token: string }>("/api/peers/invite", { label }),
+  revokePeerInvite: (id: string) =>
+    post<{ revoked: boolean }>(
+      `/api/peers/invite/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  pairWithPeer: (url: string, token: string) =>
+    post<WorkspacePeer>("/api/peers/pair", { url, token }),
+  revokePeer: (id: string) =>
+    post<{ revoked: boolean; name?: string }>(
+      `/api/peers/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
   saveDiscovery: (body: { name?: string; enabled?: boolean }) =>
     post<DiscoverySettings>("/api/discovery", body),
   startTunnel: (provider: string, url?: string) =>

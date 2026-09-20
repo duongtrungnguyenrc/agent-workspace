@@ -23,6 +23,7 @@ import { Badge } from "./Badge";
 import { GatewayLimitsPanel } from "./GatewayLimitsPanel";
 import { PeoplePanel } from "./PeoplePanel";
 import { NetworkPanel } from "./NetworkPanel";
+import { PeersPanel } from "./PeersPanel";
 import { SharePanel } from "./SharePanel";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { Button } from "@/components/ui/button";
@@ -463,6 +464,7 @@ export function SettingsPage({
           className="grid grid-cols-[minmax(0,1fr)] gap-5"
         >
           <NetworkPanel onError={onError} />
+          <PeersPanel onError={onError} />
           <SharePanel onError={onError} />
           <Card className="p-5">
             <div className="mb-5">

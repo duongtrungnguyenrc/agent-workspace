@@ -568,6 +568,37 @@ function openDb() {
 
     -- Something waiting on one named person. The open-questions feature already says which kind of person should
     -- answer; this says which person, which is what makes it actionable rather than a category.
+    -- Another Vibe Kanban, on somebody else's machine, that this one has paired with.
+    --
+    -- Not a client and not a server: each side keeps its own database, its own providers and its own agents, and
+    -- holds one secret for calling the other and the hash of the one it expects back. Either side can hang up.
+    CREATE TABLE IF NOT EXISTS workspace_peers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      -- What we send them. What we expect from them is only ever stored hashed.
+      our_token TEXT NOT NULL,
+      their_token_hash TEXT NOT NULL,
+      direction TEXT NOT NULL CHECK(direction IN ('invited','accepted')),
+      created_at TEXT NOT NULL,
+      last_ping_at TEXT,
+      last_pong_at TEXT,
+      revoked_at TEXT,
+      UNIQUE(url)
+    );
+
+    -- A code one workspace mints for another to redeem. Single use by default: a pairing is between two machines.
+    CREATE TABLE IF NOT EXISTS workspace_peer_invites (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      used_at TEXT,
+      used_by TEXT,
+      revoked_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS workspace_mentions (
       id TEXT PRIMARY KEY,
       member_id TEXT NOT NULL REFERENCES workspace_members(id) ON DELETE CASCADE,
@@ -832,6 +863,7 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS workspace_members_active_idx ON workspace_members(revoked_at, last_seen_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_invites_token_hash_idx ON workspace_invites(token_hash);
+    CREATE INDEX IF NOT EXISTS workspace_peers_live_idx ON workspace_peers(revoked_at, last_pong_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_mentions_inbox_idx ON workspace_mentions(member_id, resolved_at, created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
@@ -3379,6 +3411,265 @@ function memberTicketScope(db, member) {
   return ticketScope(db, rootId);
 }
 
+/**
+ * Pairing with another Vibe Kanban on somebody else's machine.
+ *
+ * Both sides stay whole: each keeps its own database, its own providers, its own agents, and can do everything it
+ * could before. A pairing is a channel between two independent workspaces, not one of them becoming a client of
+ * the other — so the secrets are symmetric, each side holds one for calling out and the hash of the one it expects
+ * back, and either side can hang up without asking.
+ */
+const PEER_OFFLINE_MS = 90_000;
+
+function peerRow(row) {
+  if (!row) return null;
+  const lastPong = row.last_pong_at || null;
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    direction: row.direction,
+    createdAt: row.created_at,
+    lastPingAt: row.last_ping_at || null,
+    lastPongAt: lastPong,
+    revokedAt: row.revoked_at || null,
+    // Silence is the only evidence either way, so it is what decides.
+    online: Boolean(
+      !row.revoked_at &&
+      lastPong &&
+      Date.parse(now()) - Date.parse(lastPong) < PEER_OFFLINE_MS,
+    ),
+  };
+}
+
+function newPeerSecret() {
+  return randomBytes(32).toString("base64url");
+}
+
+function peerUrl(value) {
+  const raw = String(value || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw) fail("a peer needs an address");
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    fail("that is not a valid workspace address");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+    fail("a workspace address must be http or https");
+  return parsed.origin;
+}
+
+function listPeers(db, args = {}) {
+  const rows = args.all
+    ? db.prepare("SELECT * FROM workspace_peers ORDER BY created_at DESC").all()
+    : db
+        .prepare(
+          "SELECT * FROM workspace_peers WHERE revoked_at IS NULL ORDER BY created_at DESC",
+        )
+        .all();
+  return rows.map(peerRow);
+}
+
+function peerById(db, id) {
+  return peerRow(
+    db.prepare("SELECT * FROM workspace_peers WHERE id = ?").get(String(id)),
+  );
+}
+
+/** The code one workspace mints for another to redeem. Single use: a pairing is between two machines. */
+function createPeerInvite(db, args = {}) {
+  const token = randomBytes(24).toString("base64url");
+  const id = randomUUID();
+  const createdAt = now();
+  const ttl = parseDuration(args.expires || "1h");
+  db.prepare(
+    "INSERT INTO workspace_peer_invites(id, token_hash, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    hashToken(token),
+    String(args.label || "")
+      .trim()
+      .slice(0, 120),
+    createdAt,
+    ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
+  );
+  return { id, label: args.label || "", createdAt, token };
+}
+
+function listPeerInvites(db) {
+  return db
+    .prepare(
+      "SELECT * FROM workspace_peer_invites ORDER BY created_at DESC LIMIT 50",
+    )
+    .all()
+    .map((row) => ({
+      id: row.id,
+      label: row.label,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at || null,
+      usedAt: row.used_at || null,
+      usedBy: row.used_by || null,
+      revokedAt: row.revoked_at || null,
+      active:
+        !row.used_at &&
+        !row.revoked_at &&
+        !(row.expires_at && row.expires_at <= now()),
+    }));
+}
+
+function revokePeerInvite(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const result = db
+    .prepare(
+      "UPDATE workspace_peer_invites SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+    )
+    .run(now(), id);
+  if (!result.changes) fail(`peer invite not found: ${id}`);
+  return { revoked: true, id };
+}
+
+/**
+ * The other half of the handshake, run on the workspace that minted the code. Takes the caller's address and the
+ * secret it wants us to use, and hands back the one it should use for us.
+ */
+function acceptPeer(db, args = {}) {
+  const token = String(args.token || "").trim();
+  const row = token
+    ? db
+        .prepare("SELECT * FROM workspace_peer_invites WHERE token_hash = ?")
+        .get(hashToken(token))
+    : null;
+  const usable =
+    row &&
+    !row.used_at &&
+    !row.revoked_at &&
+    !(row.expires_at && row.expires_at <= now());
+  // One answer for every way a code can be no good, because which one it was is not theirs to learn.
+  if (!usable) fail("that pairing code is not valid");
+
+  const url = peerUrl(args.url);
+  const theirToken = String(args.callbackToken || "").trim();
+  if (theirToken.length < 20) fail("a peer must supply a callback secret");
+  const name = String(args.name || "Vibe Kanban")
+    .replace(/[\u0000-\u001f<>]/g, "")
+    .trim()
+    .slice(0, 60);
+
+  const ourToken = randomBytes(32).toString("base64url");
+  const id = randomUUID();
+  const at = now();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Pairing again with the same workspace replaces the link rather than making a second one.
+    db.prepare("DELETE FROM workspace_peers WHERE url = ?").run(url);
+    db.prepare(
+      "INSERT INTO workspace_peers(id, name, url, our_token, their_token_hash, direction, created_at, last_pong_at) VALUES (?, ?, ?, ?, ?, 'invited', ?, ?)",
+    ).run(
+      id,
+      name || "Vibe Kanban",
+      url,
+      theirToken,
+      hashToken(ourToken),
+      at,
+      at,
+    );
+    db.prepare(
+      "UPDATE workspace_peer_invites SET used_at = ?, used_by = ? WHERE id = ?",
+    ).run(at, url, row.id);
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* keep the original failure */
+    }
+    throw error;
+  }
+  // ourToken is what they must send us; it is returned once and stored only as a hash.
+  return { peer: peerById(db, id), token: ourToken };
+}
+
+/** Recorded on the side that made the pairing request, once the other side has answered. */
+function savePeer(db, args = {}) {
+  const url = peerUrl(args.url);
+  const name = String(args.name || "Vibe Kanban")
+    .replace(/[\u0000-\u001f<>]/g, "")
+    .trim()
+    .slice(0, 60);
+  const ourToken = String(args.ourToken || "").trim();
+  const theirToken = String(args.theirToken || "").trim();
+  if (!ourToken || !theirToken)
+    fail("a pairing needs a secret in each direction");
+  const id = randomUUID();
+  const at = now();
+  db.prepare("DELETE FROM workspace_peers WHERE url = ?").run(url);
+  db.prepare(
+    "INSERT INTO workspace_peers(id, name, url, our_token, their_token_hash, direction, created_at, last_pong_at) VALUES (?, ?, ?, ?, ?, 'accepted', ?, ?)",
+  ).run(
+    id,
+    name || "Vibe Kanban",
+    url,
+    ourToken,
+    hashToken(theirToken),
+    at,
+    at,
+  );
+  return peerById(db, id);
+}
+
+/** Who is calling, by the secret they present. Nothing else identifies a peer. */
+function peerByToken(db, token) {
+  const value = String(token || "").trim();
+  if (!value) return null;
+  return peerRow(
+    db
+      .prepare(
+        "SELECT * FROM workspace_peers WHERE their_token_hash = ? AND revoked_at IS NULL",
+      )
+      .get(hashToken(value)),
+  );
+}
+
+/** They called: they are alive, and so is the link from their side. */
+function recordPeerPong(db, id) {
+  db.prepare("UPDATE workspace_peers SET last_pong_at = ? WHERE id = ?").run(
+    now(),
+    String(id),
+  );
+  return peerById(db, id);
+}
+
+/** We called: whether they answered is the only thing that decides whether they are there. */
+function recordPeerPing(db, id, answered) {
+  const at = now();
+  if (answered)
+    db.prepare(
+      "UPDATE workspace_peers SET last_ping_at = ?, last_pong_at = ? WHERE id = ?",
+    ).run(at, at, String(id));
+  else
+    db.prepare("UPDATE workspace_peers SET last_ping_at = ? WHERE id = ?").run(
+      at,
+      String(id),
+    );
+  return peerById(db, id);
+}
+
+/** Hanging up. One-sided on purpose: neither workspace needs the other's permission to stop. */
+function revokePeer(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const peer = peerById(db, id);
+  if (!peer) fail(`peer not found: ${id}`);
+  if (peer.revokedAt) return { revoked: false, id };
+  db.prepare("UPDATE workspace_peers SET revoked_at = ? WHERE id = ?").run(
+    now(),
+    id,
+  );
+  return { revoked: true, id, name: peer.name };
+}
+
 function memberRow(row) {
   if (!row) return null;
   return {
@@ -5275,6 +5566,19 @@ function serve(args) {
     installMarketplaceSkill,
     updateMarketplaceSkill,
     marketplaceProvenance,
+    newPeerSecret,
+    listPeers,
+    peerById,
+    createPeerInvite,
+    listPeerInvites,
+    revokePeerInvite,
+    acceptPeer,
+    savePeer,
+    peerByToken,
+    recordPeerPong,
+    recordPeerPing,
+    revokePeer,
+    peerUrl,
     ticketScope,
     memberTicketScope,
     useLiteralValues,
@@ -5340,6 +5644,19 @@ export {
   listMarketplaces,
   marketplaceProvenance,
   parseMarketplaceUrl,
+  newPeerSecret,
+  listPeers,
+  peerById,
+  createPeerInvite,
+  listPeerInvites,
+  revokePeerInvite,
+  acceptPeer,
+  savePeer,
+  peerByToken,
+  recordPeerPong,
+  recordPeerPing,
+  revokePeer,
+  peerUrl,
   ticketScope,
   memberTicketScope,
   useLiteralValues,

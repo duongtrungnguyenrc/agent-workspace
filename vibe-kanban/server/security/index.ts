@@ -44,6 +44,14 @@ type SecurityDependencies = {
   discovery?: any;
   /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
   installer?: any;
+  /** Pairing with another workspace, and how this one refers to itself when it calls. */
+  pairWithPeer?: (input: { url: string; token: string }) => Promise<any>;
+  peerIdentity?: () => { name: string; url: string | null };
+  listPeers?: (db: any, args?: any) => any[];
+  listPeerInvites?: (db: any) => any[];
+  createPeerInvite?: (db: any, args: any) => any;
+  revokePeerInvite?: (db: any, args: any) => any;
+  revokePeer?: (db: any, args: any) => any;
   workspaceName?: () => string;
   /** The port this server bound, so a LAN address can be built without being told it twice. */
   listeningPort?: () => number;
@@ -600,6 +608,73 @@ export function createSecurity(deps: SecurityDependencies) {
       enabled: on,
     });
   });
+
+  /** Pairing with another workspace is the owner's decision, like every other way in or out. */
+  protectedRouter.get("/peers", requireRole("owner"), (_req, res) =>
+    res.json({
+      peers: deps.listPeers?.(db) || [],
+      invites: deps.listPeerInvites?.(db) || [],
+      self: deps.peerIdentity?.() || null,
+    }),
+  );
+  protectedRouter.post("/peers/invite", requireRole("owner"), (req, res) => {
+    const invite = deps.createPeerInvite!(db, req.body || {});
+    recordAudit(db, {
+      action: "peer.invite",
+      status: "succeeded",
+      actor: res.locals.gatewaySession?.member?.id,
+      remoteAddress: remote(req),
+      detail: { inviteId: invite.id, label: invite.label },
+    });
+    res.status(201).json(invite);
+  });
+  protectedRouter.post(
+    "/peers/invite/:id/revoke",
+    requireRole("owner"),
+    (req, res) =>
+      res.json(deps.revokePeerInvite!(db, { id: String(req.params.id) })),
+  );
+  protectedRouter.post(
+    "/peers/pair",
+    requireRole("owner"),
+    async (req, res, next) => {
+      try {
+        if (!deps.pairWithPeer)
+          return res
+            .status(503)
+            .json({ error: "pairing is not available in this build" });
+        const peer = await deps.pairWithPeer({
+          url: req.body?.url,
+          token: req.body?.token,
+        });
+        recordAudit(db, {
+          action: "peer.pair",
+          status: "succeeded",
+          actor: res.locals.gatewaySession?.member?.id,
+          remoteAddress: remote(req),
+          detail: { url: peer.url, name: peer.name },
+        });
+        res.status(201).json(peer);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+  protectedRouter.post(
+    "/peers/:id/revoke",
+    requireRole("owner"),
+    (req, res) => {
+      const result = deps.revokePeer!(db, { id: String(req.params.id) });
+      recordAudit(db, {
+        action: "peer.revoke",
+        status: "succeeded",
+        actor: res.locals.gatewaySession?.member?.id,
+        remoteAddress: remote(req),
+        detail: result,
+      });
+      res.json(result);
+    },
+  );
 
   protectedRouter.post("/credentials", requireRole("owner"), (req, res) => {
     const credential = vault.upsert(req.body || {});

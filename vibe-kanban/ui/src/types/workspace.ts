@@ -353,6 +353,38 @@ export interface DiscoverySettings {
   authConfigured: boolean;
 }
 
+/** Another Vibe Kanban, on somebody else's machine, paired with this one. Both stay whole. */
+export interface WorkspacePeer {
+  id: string;
+  name: string;
+  url: string;
+  direction: "invited" | "accepted";
+  createdAt: string;
+  lastPingAt: string | null;
+  lastPongAt: string | null;
+  revokedAt: string | null;
+  online: boolean;
+}
+
+export interface PeerInvite {
+  id: string;
+  label: string;
+  createdAt: string;
+  expiresAt: string | null;
+  usedAt: string | null;
+  usedBy: string | null;
+  revokedAt: string | null;
+  active: boolean;
+  /** Present only on the response that created it. */
+  token?: string;
+}
+
+export interface PeerSettings {
+  peers: WorkspacePeer[];
+  invites: PeerInvite[];
+  self: { name: string; url: string | null } | null;
+}
+
 export interface SecurityStatus {
   lanEnabled: boolean;
   /** True while this workspace has a public address, which requires everyone to sign in. */

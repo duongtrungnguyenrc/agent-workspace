@@ -271,12 +271,27 @@ export function createPeerRouter(options: {
       });
       if (req.body?.state)
         deps.setCoworkPeerState(db, { id: entry.id, state: req.body.state });
+      // Which plan is on the table is the leader's to say. A participant follows it; a leader ignores what
+      // comes back, or two sides would renumber each other and no approval would ever hold.
+      // A participant tells the leader what it has approved on the way past; the leader is the one keeping score.
+      if (entry.role === "leader" && req.body?.approved !== undefined)
+        deps.recordCoworkApproval(db, {
+          id: entry.id,
+          revision: Number(req.body.approved) || 0,
+        });
+      if (entry.role === "participant" && Number(req.body?.revision))
+        deps.adoptCoworkRevision(db, {
+          id: entry.id,
+          revision: Number(req.body.revision),
+        });
       deps.recordCoworkPong(db, entry.id);
       const updated = deps.coworkById(db, entry.id);
       options.onCowork?.(updated);
       res.json({
         parts: deps.listCoworkParts(db, { coworkId: entry.id }),
         state: options.state?.(entry) || {},
+        revision: updated.planRevision,
+        approved: updated.approvedRevision,
       });
     } catch (error) {
       next(error);

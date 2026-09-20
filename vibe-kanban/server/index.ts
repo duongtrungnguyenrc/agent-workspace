@@ -7,6 +7,7 @@ import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
 import { createCoworkMirror } from "./cowork-mirror.ts";
+import { createCoworkWaits } from "./cowork-waits.ts";
 import { createRebinder } from "./rebind.ts";
 import { createTunnelService } from "./tunnel/service.ts";
 import { createProviderInstaller } from "./tunnel/install.ts";
@@ -242,7 +243,13 @@ export function startServer(
     // Asked at the moment of calling, so a co-work link survives the other machine moving.
     resolve: (code: string) => discovery.resolve(code),
     onChange: (list) => io?.emit("peers:changed", { peers: list }),
-    onCowork: (entry) => io?.emit("cowork:changed", entry),
+    onCowork: (entry) => {
+      io?.emit("cowork:changed", entry);
+      // A part turning done on their machine is the ping this whole mechanism is for: whoever is parked on it
+      // wakes now, not at the next heartbeat.
+      if (entry?.ticketId)
+        void coworkWaits.settle(Number(entry.ticketId)).catch(() => undefined);
+    },
     onCoworkMessage: (entry, message) =>
       io?.emit("cowork:message", { coworkId: entry.id, ticketId: entry.ticketId, message }),
   });
@@ -267,7 +274,21 @@ export function startServer(
     dropCowork: deps.dropCowork,
     saveCoworkPart: deps.saveCoworkPart,
     deleteCoworkPart: deps.deleteCoworkPart,
-    coworkSyncPlan: (id: string) => peers.syncPlan(id),
+    coworkSyncPlan: async (id: string) => {
+      const entry = deps.coworkById(db, id);
+      const result = await peers.syncPlan(id);
+      if (entry?.ticketId)
+        await coworkWaits.settle(Number(entry.ticketId)).catch(() => undefined);
+      return result;
+    },
+    coworkPark: (input: any) => coworkWaits.park(input),
+    coworkWaitsOn: (ticketId: number) =>
+      deps.listCoworkWaits(db, { ticketId, status: "waiting" }),
+    coworkById: deps.coworkById,
+    listCoworkParts: deps.listCoworkParts,
+    unmetDependencies: deps.unmetDependencies,
+    bumpCoworkRevision: deps.bumpCoworkRevision,
+    approveCoworkPlan: deps.approveCoworkPlan,
     acceptCowork: (id: string) => peers.accept(id),
     coworkSay: (input: any) => peers.say(input),
     coworkAssign: (input: any) => peers.assign(input),
@@ -317,7 +338,13 @@ export function startServer(
       deps,
       identity: selfIdentity,
       onChange: () => io?.emit("peers:changed", { peers: deps.listPeers(db) }),
-      onCowork: (entry) => io?.emit("cowork:invited", entry),
+      onCowork: (entry) => {
+        io?.emit("cowork:invited", entry);
+        // The other workspace's plan arrives through this router, not through the service — so the wake has to
+        // be here too, or a part turning done on their machine only reaches us at the next heartbeat.
+        if (entry?.ticketId)
+          void coworkWaits.settle(Number(entry.ticketId)).catch(() => undefined);
+      },
       state: coworkState,
       onCoworkMessage: (entry: any, message: unknown) =>
         io?.emit("cowork:message", { coworkId: entry.id, ticketId: entry.ticketId, message }),
@@ -382,6 +409,25 @@ export function startServer(
       };
     },
   );
+  /**
+   * Waking agents parked on each other's parts.
+   *
+   * Built before the peer service because that is what calls it: the moment another workspace's plan arrives,
+   * anybody waiting on a part that just turned `done` is woken — which is what makes this a ping rather than a
+   * poll. Its own sweep only exists for deadlines, which nothing else would notice.
+   */
+  const coworkWaits = createCoworkWaits({
+    db,
+    deps,
+    persistence: gatewayPersistence,
+    code: () => deps.workspaceCode(instanceId),
+    onChange: (ticketId: number) =>
+      io?.emit("cowork:waits", {
+        ticketId,
+        waits: deps.listCoworkWaits(db, { ticketId, status: "waiting" }),
+      }),
+  });
+
   const runtimeManager = createRuntimeManager(gatewayPersistence, {
     withLaunchConfig: (input, action) =>
       providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
@@ -958,6 +1004,14 @@ export function startServer(
   tunnel.listeningOn(port);
   discovery.start();
   peers.start();
+  // A wait whose agent did not survive says so rather than sitting there claiming somebody is still working.
+  coworkWaits.recover();
+  // Deadlines are the one ending nothing else would notice, so something comes looking.
+  const waitSweep = setInterval(
+    () => void coworkWaits.sweep().catch(() => undefined),
+    30_000,
+  );
+  server.on("close", () => clearInterval(waitSweep));
   server.listen(port, host, () => {
     announceOnNetwork();
     rememberSelf();

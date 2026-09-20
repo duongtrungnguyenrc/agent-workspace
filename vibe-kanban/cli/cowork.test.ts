@@ -214,3 +214,31 @@ test("an approval wait ends when everybody has agreed to that revision", () => {
   assert.equal(settled.status, "ready");
   assert.match(settled.reason, /vk-bob approved revision 1/);
 });
+
+test("a merge keeps every field a part has, including what it waits on", () => {
+  const db = domain.openDb();
+  const { coworkId } = shared(db, "Merging");
+  const first = domain.saveCoworkPart(db, {
+    coworkId,
+    ownerCode: "DDSXLYYH",
+    title: "the parser",
+  });
+  const second = domain.saveCoworkPart(db, {
+    coworkId,
+    ownerCode: "JF4XYWDB",
+    title: "the caller",
+    dependsOn: [first.id],
+  });
+
+  // Their copy coming back, at the same clock — which is what an exchange looks like a second later.
+  domain.mergeCoworkParts(db, {
+    coworkId,
+    parts: domain.listCoworkParts(db, { coworkId }),
+  });
+  assert.deepEqual(
+    domain.listCoworkParts(db, { coworkId }).find((p: any) => p.id === second.id)
+      .dependsOn,
+    [first.id],
+    "a merge that drops a field strips it from the original too",
+  );
+});

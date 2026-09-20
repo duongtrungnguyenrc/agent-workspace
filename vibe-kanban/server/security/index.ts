@@ -64,6 +64,21 @@ type SecurityDependencies = {
   saveCoworkPart?: (db: any, args: Record<string, unknown>) => any;
   deleteCoworkPart?: (db: any, args: { id: string }) => any;
   coworkSyncPlan?: (id: string) => Promise<any>;
+  /** Parks a run until the parts it named land, or until it is told they are not coming. */
+  coworkPark?: (input: {
+    ticketId: number;
+    coworkId?: string | null;
+    kind?: "part" | "reply" | "approval";
+    waitingOn: string[];
+    sessionId?: string | null;
+    timeoutMs?: number;
+  }) => { ready: boolean; wait: any };
+  coworkWaitsOn?: (ticketId: number) => any[];
+  coworkById?: (db: any, id: string) => any;
+  listCoworkParts?: (db: any, args: { coworkId: string }) => any[];
+  unmetDependencies?: (db: any, args: { coworkId: string; id: string }) => any[];
+  bumpCoworkRevision?: (db: any, args: { id: string }) => any;
+  approveCoworkPlan?: (db: any, args: { id: string; revision?: number }) => any;
   /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
   installer?: any;
   /** Pairing with another workspace, and how this one refers to itself when it calls. */
@@ -734,6 +749,20 @@ export function createSecurity(deps: SecurityDependencies) {
    * The ticket is untouched — it belongs to this workspace — and the point of the action is that a link which has
    * gone quiet for good can be cleared away, so the same workspace can be asked again from scratch.
    */
+/**
+ * Reporting progress is not amending the plan.
+ *
+ * Marking a part `doing` or moving it to 60% is the work happening, not a change to what was agreed — bumping
+ * the revision for it would mean every approval died the moment anybody started.
+ */
+function isStatusOnly(body: any) {
+  return (
+    body?.title === undefined &&
+    body?.ownerCode === undefined &&
+    body?.dependsOn === undefined
+  );
+}
+
   /**
    * The shared plan: the work divided, item by item, each one belonging to one workspace.
    *
@@ -747,14 +776,30 @@ export function createSecurity(deps: SecurityDependencies) {
     async (req, res, next) => {
       try {
         const id = String(req.params.id);
+        const before = deps.coworkById!(db, id);
+        // Merged onto the part as it stands, so saying only "this is done" is a sentence rather than a form:
+        // the CLI already worked that way and the route did not, which made a status update demand a title.
+        const current = req.body?.partId
+          ? deps
+              .listCoworkParts!(db, { coworkId: id })
+              .find((part: any) => part.id === req.body.partId)
+          : null;
         const part = deps.saveCoworkPart!(db, {
+          ...(current || {}),
           id: req.body?.partId,
           coworkId: id,
-          ownerCode: req.body?.ownerCode,
-          title: req.body?.title,
-          status: req.body?.status,
-          progress: req.body?.progress,
+          ownerCode: req.body?.ownerCode ?? current?.ownerCode,
+          title: req.body?.title ?? current?.title,
+          status: req.body?.status ?? current?.status,
+          progress: req.body?.progress ?? current?.progress,
+          // Dropped here once, so a plan full of dependencies arrived with none of them.
+          dependsOn: req.body?.dependsOn ?? current?.dependsOn,
+          updatedAt: new Date().toISOString(),
         });
+        // Changing a published plan makes it a different plan. Approvals of the old one stop counting, and the
+        // leader has to publish again — otherwise "everybody approved" quietly stops being about anything.
+        if (before?.planRevision && !isStatusOnly(req.body))
+          deps.bumpCoworkRevision!(db, { id });
         await deps.coworkSyncPlan?.(id).catch(() => undefined);
         res.status(201).json(part);
       } catch (error) {
@@ -774,6 +819,80 @@ export function createSecurity(deps: SecurityDependencies) {
         });
         await deps.coworkSyncPlan?.(id).catch(() => undefined);
         res.json(removed);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  /**
+   * Parking until the parts this one waits on have landed.
+   *
+   * With a session it parks the run — the agent stops costing anything and is woken when the work lands. Without
+   * one it just writes the wait down and answers, which is what a terminal blocking on the same rows needs.
+   */
+  protectedRouter.post(
+    "/cowork/:id/wait",
+    requireRole("editor"),
+    (req, res, next) => {
+      try {
+        const entry = deps.coworkById!(db, String(req.params.id));
+        if (!entry) throw new Error("that co-work link is no longer here");
+        const waitingOn = Array.isArray(req.body?.waitingOn)
+          ? req.body.waitingOn.map((value: unknown) => String(value))
+          : deps
+              .unmetDependencies!(db, {
+                coworkId: entry.id,
+                id: String(req.body?.partId || ""),
+              })
+              .map((part: any) => part.id);
+        res.status(201).json(
+          deps.coworkPark!({
+            ticketId: Number(entry.ticketId),
+            coworkId: entry.id,
+            kind: req.body?.kind,
+            waitingOn,
+            sessionId: req.body?.sessionId || null,
+            timeoutMs: req.body?.timeoutMs,
+          }),
+        );
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  /** Who is parked on what, so a stuck plan is visible rather than guessed at. */
+  protectedRouter.get("/tickets/:id/cowork/waits", requireRole("editor"), (req, res) =>
+    res.json(deps.coworkWaitsOn?.(Number(req.params.id)) || []),
+  );
+
+  /** Freezing the plan so it can be agreed to, and agreeing to it. */
+  protectedRouter.post(
+    "/cowork/:id/publish",
+    requireRole("owner"),
+    async (req, res, next) => {
+      try {
+        const entry = deps.bumpCoworkRevision!(db, { id: String(req.params.id) });
+        await deps.coworkSyncPlan?.(entry.id).catch(() => undefined);
+        res.json(entry);
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  protectedRouter.post(
+    "/cowork/:id/approve",
+    requireRole("owner"),
+    async (req, res, next) => {
+      try {
+        const entry = deps.approveCoworkPlan!(db, {
+          id: String(req.params.id),
+          revision: req.body?.revision,
+        });
+        await deps.coworkSyncPlan?.(entry.id).catch(() => undefined);
+        res.json(entry);
       } catch (error) {
         next(error);
       }

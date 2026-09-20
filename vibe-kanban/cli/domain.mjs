@@ -4204,6 +4204,35 @@ function bumpCoworkRevision(db, args = {}) {
   return coworkById(db, id);
 }
 
+/**
+ * Following the leader's numbering.
+ *
+ * Which plan is on the table is one fact, and the side that publishes owns it. A participant adopts it; a new
+ * number means a different plan, so this side's approval of the old one stops counting.
+ */
+function adoptCoworkRevision(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  const revision = Number(args.revision) || 0;
+  if (revision === entry.planRevision) return entry;
+  db.prepare(
+    `UPDATE ticket_cowork SET plan_revision = ?,
+       approved_revision = CASE WHEN approved_revision = ? THEN approved_revision ELSE 0 END,
+       updated_at = ? WHERE id = ?`,
+  ).run(revision, revision, now(), id);
+  return coworkById(db, id);
+}
+
+/** What the other side has told us they have approved, which is the leader's half of the same fact. */
+function recordCoworkApproval(db, args = {}) {
+  const id = String(args.id || "").trim();
+  db.prepare(
+    "UPDATE ticket_cowork SET approved_revision = ?, updated_at = ? WHERE id = ?",
+  ).run(Number(args.revision) || 0, now(), id);
+  return coworkById(db, id);
+}
+
 /** This side agreeing to the plan as it currently stands. An approval names the revision it is about. */
 function approveCoworkPlan(db, args = {}) {
   const id = String(args.id || "").trim();
@@ -4231,6 +4260,9 @@ function approveCoworkPlan(db, args = {}) {
 function mergeCoworkParts(db, args = {}) {
   const coworkId = String(args.coworkId || "").trim();
   if (!coworkById(db, coworkId)) fail(`co-work entry not found: ${coworkId}`);
+  // Every field a part has, because a merge that drops one strips it from the original too: their copy comes
+  // back without it, with the same clock, and overwrites what it was copied from. Dependencies were lost that
+  // way and the only symptom was a plan that had forgotten what waited on what.
   for (const item of Array.isArray(args.parts) ? args.parts : [])
     saveCoworkPart(db, {
       id: item?.id,
@@ -4239,6 +4271,8 @@ function mergeCoworkParts(db, args = {}) {
       title: item?.title,
       status: item?.status,
       progress: item?.progress,
+      dependsOn: item?.dependsOn,
+      planRevision: item?.planRevision,
       createdAt: item?.createdAt,
       updatedAt: item?.updatedAt,
     });
@@ -6735,6 +6769,8 @@ function serve(args) {
     unmetDependencies,
     bumpCoworkRevision,
     approveCoworkPlan,
+    adoptCoworkRevision,
+    recordCoworkApproval,
     openCoworkWait,
     listCoworkWaits,
     closeCoworkWait,
@@ -6846,6 +6882,8 @@ export {
   unmetDependencies,
   bumpCoworkRevision,
   approveCoworkPlan,
+  adoptCoworkRevision,
+  recordCoworkApproval,
   openCoworkWait,
   listCoworkWaits,
   closeCoworkWait,

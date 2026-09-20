@@ -300,11 +300,24 @@ export function createPeerService(options: {
       const answer = await call(url, "/api/cowork/plan", ourSecret(entry.id), {
         parts: deps.listCoworkParts(db, { coworkId: entry.id }),
         state: options.state?.(entry) || {},
+        revision: entry.planRevision,
+        approved: entry.approvedRevision,
       });
       if (Array.isArray(answer?.parts))
         deps.mergeCoworkParts(db, { coworkId: entry.id, parts: answer.parts });
       if (answer?.state)
         deps.setCoworkPeerState(db, { id: entry.id, state: answer.state });
+      // A leader learns whether they have approved; a participant learns which plan is on the table.
+      if (entry.role === "participant" && Number(answer?.revision))
+        deps.adoptCoworkRevision(db, {
+          id: entry.id,
+          revision: Number(answer.revision),
+        });
+      if (entry.role === "leader" && Number(answer?.approved) >= 0)
+        deps.recordCoworkApproval(db, {
+          id: entry.id,
+          revision: Number(answer?.approved) || 0,
+        });
       const updated = deps.coworkById(db, entry.id);
       options.onCowork?.(updated);
       return updated;

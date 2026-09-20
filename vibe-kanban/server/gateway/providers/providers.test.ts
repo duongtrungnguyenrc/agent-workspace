@@ -23,18 +23,35 @@ function database() {
 }
 
 function vault(secret = "sk-provider-secret-123456") {
+  const held: Record<string, string> = {
+    "provider-key": secret,
+    // An extra variable's value is a credential like any other, whatever the variable is called.
+    "router-profile": "team",
+  };
+  const labels: Record<string, string> = {
+    "provider-key": "Provider key",
+    "router-profile": "Router profile",
+  };
   return {
-    list: () => [
-      {
-        id: "provider-key",
-        label: "Provider key",
+    list: () =>
+      Object.keys(held).map((id) => ({
+        id,
+        label: labels[id] || id,
         present: true,
         version: 1,
         hint: "sk-...3456",
         createdAt: "2026-01-01",
         updatedAt: "2026-01-01",
-      },
-    ],
+      })),
+    resolve: (id: string) => {
+      if (!(id in held)) throw new Error("credential not found");
+      return held[id];
+    },
+    upsert: (input: { id?: string; label?: string; secret?: string }) => {
+      const id = input.id || `sealed-${Object.keys(held).length}`;
+      held[id] = String(input.secret || "");
+      return { id, label: input.label || id };
+    },
     withCredential: async (_id: string, action: (value: string) => unknown) =>
       action(secret),
   };
@@ -57,9 +74,8 @@ const pricing = {
 
 function seedRegistry(fetcher?: typeof fetch) {
   const db = database();
-  db.prepare("INSERT INTO gateway_credentials(id) VALUES (?)").run(
-    "provider-key",
-  );
+  for (const id of ["provider-key", "router-profile"])
+    db.prepare("INSERT INTO gateway_credentials(id) VALUES (?)").run(id);
   const registry = createProviderRegistry(db, vault(), { fetcher });
   registry.saveProvider({
     id: "openai",
@@ -334,7 +350,8 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
       baseUrlVar: "ROUTER_BASE_URL",
       authVar: "ROUTER_API_KEY",
       wireApi: "responses",
-      extra: { ROUTER_PROFILE: "team" },
+      // A variable names a credential; its value lives in the vault and never in this row.
+      extra: { ROUTER_PROFILE: "router-profile" },
     },
   });
   assert.deepEqual(registry.provider("router").runtimeEnv, {
@@ -342,7 +359,7 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
     authVar: "ROUTER_API_KEY",
     wireApi: "responses",
     auth: "credential",
-    extra: { ROUTER_PROFILE: "team" },
+    extra: { ROUTER_PROFILE: "router-profile" },
   });
   assert.throws(
     () =>
@@ -369,6 +386,8 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
       }),
     /uppercase environment variable name/,
   );
+  // A value cannot be written here at all, whatever the variable is called. Guessing from the name which ones
+  // were secret was the old rule, and it was a guess: ORG_ID is not a secret until somebody's deployment says so.
   assert.throws(
     () =>
       registry.saveProvider({
@@ -377,9 +396,21 @@ test("a provider declares how it reaches an agent runtime, defaulting to what ea
         protocol: "custom",
         baseUrl: "https://bad.test",
         timeoutMs: 5_000,
-        runtimeEnv: { extra: { OTHER_API_KEY: "plain" } },
+        runtimeEnv: { extra: { OTHER_API_KEY: "a-plain-value" } },
       }),
-    /store it in the credential vault/,
+    /must name a credential in the vault/,
+  );
+  assert.throws(
+    () =>
+      registry.saveProvider({
+        id: "harmless-looking",
+        name: "Bad",
+        protocol: "custom",
+        baseUrl: "https://bad.test",
+        timeoutMs: 5_000,
+        runtimeEnv: { extra: { ROUTER_PROFILE: "team" } },
+      }),
+    /must name a credential in the vault/,
   );
   assert.throws(
     () =>
@@ -408,7 +439,8 @@ test("runtime configuration hands the declared variables and their allow list to
     runtimeEnv: {
       baseUrlVar: "ROUTER_BASE_URL",
       authVar: "ROUTER_API_KEY",
-      extra: { ROUTER_PROFILE: "team" },
+      // The variable names a credential; the value it holds is "team", and it comes out of the vault.
+      extra: { ROUTER_PROFILE: "router-profile" },
     },
   });
   registry.saveModel({
@@ -445,7 +477,9 @@ test("runtime configuration hands the declared variables and their allow list to
     "ROUTER_API_KEY",
     "ROUTER_PROFILE",
   ]);
-  assert.deepEqual(seen.secretEnv, ["ROUTER_API_KEY"]);
+  // Everything that came out of the vault is redacted, not only the one variable that happens to be the key:
+  // whatever a deployment sealed, it sealed to keep, and the logs do not get to second-guess that.
+  assert.deepEqual(seen.secretEnv, ["ROUTER_API_KEY", "ROUTER_PROFILE"]);
 
   const anthropic = await registry.withRuntimeConfig(
     "gpt-coding",
@@ -456,4 +490,57 @@ test("runtime configuration hands the declared variables and their allow list to
     OPENAI_BASE_URL: "https://api.example.test/v1",
     OPENAI_API_KEY: "sk-provider-secret-123456",
   });
+});
+
+test("plaintext variables written before the vault was the only place are sealed into it", () => {
+  const db = database();
+  db.prepare("INSERT INTO gateway_credentials(id) VALUES (?)").run(
+    "provider-key",
+  );
+  // A row as an older build wrote it: a value sitting in the clear in the provider's JSON column.
+  const at = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO gateway_providers(id,name,protocol,base_url,credential_id,timeout_ms,runtime_env,enabled,created_at,updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?)`,
+  ).run(
+    "legacy",
+    "Legacy router",
+    "custom",
+    "https://router.test/v1",
+    "provider-key",
+    5_000,
+    JSON.stringify({
+      baseUrlVar: "ROUTER_BASE_URL",
+      authVar: "ROUTER_API_KEY",
+      wireApi: "responses",
+      auth: "credential",
+      extra: { ROUTER_PROFILE: "sk-should-never-have-been-here" },
+    }),
+    1,
+    at,
+    at,
+  );
+
+  const store = vault();
+  const registry = createProviderRegistry(db, store, {});
+  const sealedId = registry.provider("legacy").runtimeEnv.extra.ROUTER_PROFILE;
+
+  // What is left in the row is a reference; the value is in the vault, and nowhere else.
+  assert.notEqual(sealedId, "sk-should-never-have-been-here");
+  assert.equal(store.resolve(sealedId), "sk-should-never-have-been-here");
+  const stored = db
+    .prepare("SELECT runtime_env FROM gateway_providers WHERE id = ?")
+    .get("legacy") as any;
+  assert.equal(
+    stored.runtime_env.includes("sk-should-never-have-been-here"),
+    false,
+    "the plaintext must be gone from the database",
+  );
+
+  // Running it again finds nothing left to do, rather than sealing the reference a second time.
+  createProviderRegistry(db, store, {});
+  assert.equal(
+    registry.provider("legacy").runtimeEnv.extra.ROUTER_PROFILE,
+    sealedId,
+  );
 });

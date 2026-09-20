@@ -30,3 +30,15 @@ export function acquireSocket() {
     },
   };
 }
+
+/**
+ * Trying again after signing in.
+ *
+ * The connection is opened as the app starts, which on a workspace that asks for a password is before anyone has
+ * given one — so the server refuses it, and socket.io stops retrying a refusal. The cookie it was missing exists
+ * the moment the password is accepted, and every panel is still holding this same socket, so reconnecting it here
+ * brings all of them back to life rather than leaving the app live-looking and stale until a manual reload.
+ */
+export function reconnectSocket() {
+  if (socket && !socket.connected) socket.connect();
+}

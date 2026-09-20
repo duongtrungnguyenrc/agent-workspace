@@ -16,9 +16,52 @@ function printTicketLines(items) {
   }
 }
 
+/** A paired workspace, which is not a ticket and must not be printed as one. */
+function printPeerLines(peers) {
+  if (!peers.length) return console.log("no paired workspaces");
+  for (const peer of peers)
+    console.log(
+      `${peer.online ? "●" : "○"} ${peer.name} ${peer.url} [${peer.direction}]${
+        peer.lastPongAt ? ` last answered ${peer.lastPongAt}` : ""
+      }${peer.revokedAt ? " (unpaired)" : ""}`,
+    );
+}
+
 function print(value, jsonOutput, quiet = false) {
   if (quiet) return;
   if (jsonOutput) return console.log(JSON.stringify(value, null, 2));
+
+  // A pairing code is shown once and never stored, so printing it is the whole point of the command.
+  if (
+    value &&
+    typeof value === "object" &&
+    typeof value.token === "string" &&
+    !("role" in value)
+  ) {
+    console.log("Pairing code, valid once. Give it to the other workspace:");
+    console.log("");
+    console.log(
+      `  ${value.code || `<this workspace's address>#${value.token}`}`,
+    );
+    console.log("");
+    console.log(
+      value.code
+        ? "They run: vk peers pair --code '<the line above>'"
+        : "This workspace has not recorded an address yet — start it once, then mint a code.",
+    );
+    if (value.expiresAt) console.log(`Expires ${value.expiresAt}.`);
+    return;
+  }
+  if (value && Array.isArray(value.peers) && Array.isArray(value.codes)) {
+    printPeerLines(value.peers);
+    const open = value.codes.filter((code) => code.active);
+    if (open.length) console.log(`${open.length} pairing code(s) not yet used`);
+    return;
+  }
+  if (value && typeof value === "object" && value.direction && value.url) {
+    return printPeerLines([value]);
+  }
+
   if (Array.isArray(value)) return printTicketLines(value);
   if (value && Array.isArray(value.results)) {
     const detection = value.kind_detection;

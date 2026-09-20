@@ -225,8 +225,259 @@ export interface WorkspaceChangeEvent {
   at: string;
 }
 
+export type MemberRole = "owner" | "editor" | "viewer";
+
+/** A person in this workspace. The owner is whoever runs it; everyone else joined through an invite link. */
+export interface WorkspaceMember {
+  id: string;
+  displayName: string;
+  role: MemberRole;
+  inviteId: string | null;
+  /** Null when they can see the whole workspace; a ticket id when they were invited to one piece of it. */
+  scopeTicketId: number | null;
+  color: string;
+  createdAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
+}
+
+export interface WorkspaceIdentity {
+  member: WorkspaceMember | null;
+  role: MemberRole;
+  lanEnabled: boolean;
+  /** How this browser reached the workspace. A remote session is its own thing, unrelated to who else is here. */
+  connection?: {
+    via: "local" | "lan" | "public";
+    remote: boolean;
+    host: string | null;
+  };
+}
+
+/** Someone connected right now. Ephemeral: the server keeps this in memory and a restart clears it. */
+export interface PresentMember {
+  id: string;
+  displayName: string;
+  role: MemberRole;
+  color: string;
+  view: string;
+  ticketId: number | null;
+  sessionId: string | null;
+  at: number;
+  /** How many tabs this person has open. */
+  connections: number;
+}
+
+/** Something waiting on one person: they were named, or a ticket was handed to them. */
+export interface WorkspaceMention {
+  id: string;
+  memberId: string;
+  kind: "mention" | "handoff";
+  subjectType: string;
+  subjectId: string;
+  text: string;
+  createdBy: string;
+  createdAt: string;
+  readAt: string | null;
+  resolvedAt: string | null;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  label: string;
+  role: Exclude<MemberRole, "owner">;
+  createdAt: string;
+  expiresAt: string | null;
+  maxUses: number | null;
+  uses: number;
+  /** Set when the invite was made from a ticket: joining lands there and the ticket is waiting in their inbox. */
+  ticketId: number | null;
+  /** "ticket" hands over that ticket and the work under it; "workspace" hands over everything. */
+  scope: "workspace" | "ticket";
+  revokedAt: string | null;
+  active: boolean;
+  /** Present only in the response that created it: the token is never stored, so this is the only chance to copy it. */
+  token?: string;
+}
+
+export type TunnelProviderId = "cloudflared" | "ngrok" | "tailscale" | "manual";
+
+/** A public address for this workspace, published by a provider running on this machine. */
+export interface TunnelState {
+  provider: TunnelProviderId | null;
+  status: "off" | "starting" | "live" | "failed";
+  url: string | null;
+  error: string | null;
+  startedAt: string | null;
+  available: TunnelProviderId[];
+}
+
+export interface TunnelSettings extends TunnelState {
+  providers: {
+    id: TunnelProviderId;
+    label: string;
+    installed: boolean;
+    install: string;
+    account: boolean;
+    /** Whether this workspace can fetch it, and whether the copy in use is the one it fetched. */
+    installable?: boolean;
+    managed?: boolean;
+    manual?: string;
+    source?: string | null;
+  }[];
+  /** Sharing needs a workspace password first, because loopback stops granting ownership once it is on. */
+  authConfigured: boolean;
+}
+
+/** Another Vibe Kanban seen on this network. Joining it still needs an invite from whoever runs it. */
+export interface DiscoveredPeer {
+  id: string;
+  name: string;
+  /** What to give somebody instead of an address, so an invitation survives this machine moving. */
+  code: string;
+  url: string;
+  requiresInvite: boolean;
+  address: string;
+  firstSeen: string;
+  lastSeen: string;
+}
+
+export interface DiscoverySettings {
+  listening: boolean;
+  advertising: string | null;
+  peers: DiscoveredPeer[];
+  name: string;
+  /** This workspace's own identity code, which is what an invitation names rather than an address. */
+  code: string;
+  lanEnabled: boolean;
+  /** Where this workspace answers on the local network, which needs no tunnel at all. */
+  lanUrl: string | null;
+  addresses: { name: string; address: string }[];
+  enabled: boolean;
+  /** Reaching this workspace from the network needs a password, which the first time means setting one. */
+  authConfigured: boolean;
+}
+
+/** Another Vibe Kanban, on somebody else's machine, paired with this one. Both stay whole. */
+export interface WorkspacePeer {
+  id: string;
+  name: string;
+  url: string;
+  direction: "invited" | "accepted";
+  createdAt: string;
+  lastPingAt: string | null;
+  lastPongAt: string | null;
+  revokedAt: string | null;
+  online: boolean;
+}
+
+export interface PeerInvite {
+  id: string;
+  label: string;
+  createdAt: string;
+  expiresAt: string | null;
+  usedAt: string | null;
+  usedBy: string | null;
+  revokedAt: string | null;
+  active: boolean;
+  /** Present only on the response that created it. */
+  token?: string;
+}
+
+export interface PeerSettings {
+  peers: WorkspacePeer[];
+  invites: PeerInvite[];
+  self: { name: string; url: string | null } | null;
+}
+
+/** Another workspace asked to take part of a ticket, or asking us to. */
+/**
+ * A link between this workspace and another about one ticket.
+ *
+ * Neither side can read anything of the other's workspace through it. What crosses is what the two sides
+ * deliberately say about this one piece of work — which is what makes co-work different from letting somebody in.
+ */
+export interface TicketCowork {
+  id: string;
+  /** The ticket on THIS machine. Null on an invitation that has not been taken up yet. */
+  ticketId: number | null;
+  peerUrl: string;
+  peerName: string;
+  /** What they are called on the network, independent of where they are answering. */
+  peerCode: string;
+  direction: "sent" | "received";
+  status: CoworkStatus;
+  /** What this side was asked to take on, once the work was divided. */
+  part: string;
+  /** The same ticket as they know it — a different number on their machine. */
+  remoteTicketId: number | null;
+  /** `CODE#secret`, shown only on the side that minted it. */
+  joinCode: string;
+  title: string;
+  /** True once both sides hold each other's secret, which is what makes the link usable. */
+  live: boolean;
+  /** Whether they have answered lately. A quiet link is not broken — it can simply be offered again. */
+  online: boolean;
+  lastPingAt: string | null;
+  lastPongAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  lastSyncAt: string | null;
+  /** The shared conversation, when it was asked for alongside the link. */
+  messages?: CoworkMessage[];
+  /** The work divided, when it was asked for alongside the link. */
+  parts?: CoworkPart[];
+  /** Their ticket's state as they last reported it — how far along, and whether their agent is running. */
+  theirState: CoworkPeerState;
+}
+
+/** One piece of the work, belonging to one of the two workspaces by its code. */
+export interface CoworkPart {
+  id: string;
+  coworkId: string;
+  ownerCode: string;
+  title: string;
+  status: "todo" | "doing" | "blocked" | "review" | "done";
+  progress: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** What a workspace says about its own half, taken from its ticket rather than typed by anybody. */
+export interface CoworkPeerState {
+  workspace?: string;
+  code?: string;
+  ticket?: string;
+  status?: string;
+  review?: string | null;
+  progress?: number;
+  agentRunning?: boolean;
+  at?: string;
+}
+
+export type CoworkStatus =
+  | "invited"
+  | "accepted"
+  | "declined"
+  | "working"
+  | "reviewing"
+  | "done";
+
+/** One turn in the shared conversation: somebody talking, an agent's turn, a part handed over, a review back. */
+export interface CoworkMessage {
+  id: string;
+  coworkId: string;
+  origin: "ours" | "theirs";
+  kind: "note" | "agent" | "part" | "review" | "status";
+  author: string;
+  body: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+}
+
 export interface SecurityStatus {
   lanEnabled: boolean;
+  /** True while this workspace has a public address, which requires everyone to sign in. */
+  shared?: boolean;
   authenticationRequired: boolean;
   authenticated: boolean;
 }

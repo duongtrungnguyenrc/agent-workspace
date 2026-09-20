@@ -21,6 +21,7 @@ import type {
   GatewayWorkspace,
 } from "../types/gateway";
 import { AgentComposer } from "./AgentComposer";
+import { SessionControlBanner, useSessionControl } from "./SessionControl";
 import { AgentTranscript } from "./AgentTranscript";
 import { ConversationPicker } from "./ConversationPicker";
 import { useWaitingAgents } from "../hooks/useWaitingAgents";
@@ -68,19 +69,39 @@ const RELOAD_ON = new Set([
   "runtime.resume",
 ]);
 
+/** A ticket named by the caller wins over one in the address, because the caller is the more specific answer. */
+function chosenTicket(ticket: number | undefined, params: URLSearchParams) {
+  return Number(ticket) || Number(params.get("ticket")) || 0;
+}
+
 export function AgentConsole({
   onError,
   action,
+  selfId,
+  isOwner = true,
+  ticket,
 }: {
   onError: (message: string) => void;
   action?: React.ReactNode;
+  /** The signed-in person, so the console knows whether the session in front of them is theirs to steer. */
+  selfId?: string | null;
+  isOwner?: boolean;
+  /**
+   * The ticket this console is about, when the caller already knows.
+   *
+   * The URL is the other way of saying it, and the only one there was — so a console opened as a panel over a
+   * ticket, where the address says `/tickets/4` and not `?ticket=4`, started with no ticket at all. On co-work
+   * that is the whole context: the ticket is the thing the two workspaces are collaborating on, and having to
+   * name it by hand in the first message is exactly the step this is for.
+   */
+  ticket?: number;
 }) {
   const params = new URLSearchParams(window.location.search);
+  const initialTicket = chosenTicket(ticket, params);
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
-  const [ticketId, setTicketId] = useState(Number(params.get("ticket")) || 0);
-  const [includeTicketContext, setIncludeTicketContext] = useState(
-    Boolean(Number(params.get("ticket"))),
-  );
+  const [ticketId, setTicketId] = useState(initialTicket);
+  const [includeTicketContext, setIncludeTicketContext] =
+    useState(Boolean(initialTicket));
   const [conversations, setConversations] = useState<GatewayConversation[]>([]);
   const [conversationId, setConversationId] = useState(
     params.get("conversation") || "",
@@ -321,7 +342,7 @@ export function AgentConsole({
               title: ticket.title,
               specification: ticket.specification,
               executionPlan: ticket.execution_plan,
-              source: "agent-console",
+                  source: "agent-console",
             }
           : { source: "agent-console" },
       });
@@ -439,6 +460,9 @@ export function AgentConsole({
       setBusy(false);
     }
   };
+
+  // Turn-taking on the live session, so two people cannot talk into the same agent turn.
+  const control = useSessionControl(active?.session?.id || null, selfId);
 
   // Which other conversations are blocked, so the picker says where the work is stuck.
   const { waiting: waitingAgents } = useWaitingAgents(true);
@@ -860,6 +884,7 @@ export function AgentConsole({
             </div>
           }
         />
+        <SessionControlBanner control={control} isOwner={isOwner} />
         <AgentComposer
           settings={sessionSettings}
           suggestions={suggestions}
@@ -869,7 +894,7 @@ export function AgentConsole({
           queued={pending.length}
           running={Boolean(active)}
           busy={busy}
-          canStart={Boolean(runtime?.available)}
+          canStart={Boolean(runtime?.available) && control.canSteer}
           placeholder={
             pending[0]
               ? pending[0].kind === "text"

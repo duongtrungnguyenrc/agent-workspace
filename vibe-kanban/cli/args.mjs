@@ -9,6 +9,7 @@ const BOOLEAN_OPTIONS = new Set([
   "clear",
   "reset",
   "force",
+  "all",
 ]);
 
 const HELP = `
@@ -49,6 +50,31 @@ Commands:
   marketplace browse [--id <source-id>] [--json]
   marketplace install --entry <path> [--id <source-id>] [--as <skill-name>] [--force]
   marketplace update --name <skill-name>
+  invite create --role <editor|viewer> [--label <text>] [--expires <7d|12h|30m>] [--max-uses <n>] [--ticket <id>]
+  invite list [--json]
+  invite revoke --id <invite-id>
+  members [list] [--all] [--json]
+  members rename --id <member-id> --name <display name>
+  members revoke --id <member-id>
+  peers list [--all] [--json]
+  peers invite [--label <text>] [--expires <1h|7d>]
+  peers pair --code <url>#<token>
+  peers pair --url <workspace-url> --token <token>
+  peers unpair --id <peer-id>
+  peers revoke-code --id <code-id>
+
+  cowork list --ticket <id>
+  cowork plan --ticket <id>
+  cowork part add --ticket <id> --title <text> --owner <CODE> [--depends <id,id>]
+  cowork part set --ticket <id> --part <id> [--status todo|doing|blocked|review|done] [--progress 0-100] [--depends <id,id>]
+  cowork part rm --ticket <id> --part <id> [--force]
+  cowork publish --ticket <id>
+  cowork approve --ticket <id> [--revision <n>]
+  cowork wait --ticket <id> --part <id> [--minutes <n>]
+  cowork wait --ticket <id> --kind approval
+  cowork waits --ticket <id> [--all]
+  cowork say --ticket <id> <message> [--kind note|part|review|status]
+  handoff <ticket-id> --to <name|member-id> [--note <text|@file>] [--actor <name>]
   workflows [--json]
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
   reload <ticket-id> [--json] [--quiet]

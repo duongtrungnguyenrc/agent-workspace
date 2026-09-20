@@ -9,11 +9,15 @@ const SPA_ROUTES = [
   "/index.html",
   "/activity",
   "/agent",
+  // Working one ticket with another workspace, which is its own window rather than part of the agent drawer.
+  "/cowork",
   "/operations",
   "/instructions",
   "/workflows",
   "/skills",
   "/settings",
+  // Where an invite link lands, which is the one route reached without a session.
+  "/join",
 ];
 
 export function configureHttp(app: Express, dist: string) {

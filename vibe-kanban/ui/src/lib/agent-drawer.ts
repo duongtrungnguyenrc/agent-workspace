@@ -31,3 +31,25 @@ export function openAgentDrawer(
     new CustomEvent(AGENT_DRAWER_EVENT, { detail: { href } }),
   );
 }
+
+/** The co-work panel is owned by the app shell too, and is reached the same way for the same reason. */
+export const COWORK_DRAWER_EVENT = "vibe-kanban:open-cowork";
+
+export function openCoworkDrawer(
+  event: React.MouseEvent<HTMLAnchorElement>,
+  ticketId: number,
+) {
+  if (
+    event.defaultPrevented ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    event.button !== 0
+  )
+    return;
+  event.preventDefault();
+  window.dispatchEvent(
+    new CustomEvent(COWORK_DRAWER_EVENT, { detail: { ticketId } }),
+  );
+}

@@ -10,6 +10,7 @@ import {
   MessageSquareTextIcon,
   PencilIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 import { agentDrawerHref, openAgentDrawer } from "../lib/agent-drawer";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
@@ -38,6 +39,12 @@ import type {
   TicketStatus,
   TicketType,
 } from "../types/kanban";
+import type { PresentMember } from "../types/workspace";
+import { TicketPresence } from "./PresenceBar";
+import { CoWorkDialog } from "./CoWorkDialog";
+import { TicketInvite } from "./TicketInvite";
+import { CoWorkPanel } from "./CoWorkPanel";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -80,6 +87,7 @@ import { LinkText } from "./LinkText";
 import { PlanStepper } from "./PlanStepper";
 import { ProgressBar } from "./ProgressBar";
 import { TicketAgentControls } from "./TicketAgentControls";
+import { ElectionNote } from "./ElectionNote";
 import { TicketQuestions } from "./TicketQuestions";
 import { AssistCard } from "./AssistCard";
 import { TicketDuplicates } from "./TicketDuplicates";
@@ -104,6 +112,11 @@ interface TicketDetailPageProps {
     data: Record<string, FormDataEntryValue | string>,
   ) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
+  /** Everyone connected right now, so the header can say who else is on this ticket. */
+  present?: PresentMember[];
+  selfId?: string | null;
+  /** Minting access is owner-only, so the invite button is theirs alone. */
+  isOwner?: boolean;
 }
 
 const NONE = "__none__";
@@ -164,8 +177,12 @@ export function TicketDetailPage({
   onAction,
   onSave,
   onDelete,
+  present = [],
+  selfId,
+  isOwner = true,
 }: TicketDetailPageProps) {
   const [editOpen, setEditOpen] = useState(false);
+  const [coworkOpen, setCoworkOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editType, setEditType] = useState<TicketType>(ticket.type);
   const [editKind, setEditKind] = useState<string>(ticket.kind || NONE);
@@ -248,9 +265,14 @@ export function TicketDetailPage({
               </>
             ) : null}
           </nav>
-          <span className={cn(ticketCodeClass, "mt-3 block")}>
-            {ticketCode(ticket)}
-          </span>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className={ticketCodeClass}>{ticketCode(ticket)}</span>
+            <TicketPresence
+              members={present}
+              ticketId={ticket.id}
+              selfId={selfId}
+            />
+          </div>
           <h1 className="my-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
             {ticket.title}
           </h1>
@@ -347,6 +369,30 @@ export function TicketDetailPage({
               </a>
             </Button>
           ) : null}
+          {/*
+            Two different things, deliberately two buttons. Invite lets a person into THIS workspace, scoped to
+            this ticket — their browser, this machine, this agent: a remote session. Co-work asks another whole
+            workspace to take part of the work on its own machine, with its own agent, and gets into nothing here.
+          */}
+          <TicketInvite
+            ticketId={ticket.id}
+            ticketCode={ticketCode(ticket)}
+            isOwner={isOwner}
+            onError={(message) => message && toast.error(message)}
+          />
+          {isOwner ? (
+            <Button variant="outline" onClick={() => setCoworkOpen(true)}>
+              <UsersIcon /> Co-work
+            </Button>
+          ) : null}
+          <CoWorkDialog
+            ticketId={ticket.id}
+            ticketCode={ticketCode(ticket)}
+            ticketTitle={ticket.title}
+            open={coworkOpen}
+            onOpenChange={setCoworkOpen}
+            onError={(message) => message && toast.error(message)}
+          />
           <Button variant="outline" onClick={() => setEditOpen(true)}>
             <PencilIcon /> Edit
           </Button>
@@ -594,6 +640,10 @@ export function TicketDetailPage({
             </TabsList>
 
             <TabsContent value="overview" className="grid gap-4">
+              <CoWorkPanel
+                ticketId={ticket.id}
+                onError={(message) => message && toast.error(message)}
+              />
               <TicketDuplicates ticketId={ticket.id} onOpen={onOpen} />
               {isTask && localReview !== "pending" ? (
                 <SectionCard
@@ -701,6 +751,11 @@ export function TicketDetailPage({
                   <TicketAgentControls
                     ticketId={ticket.id}
                     onError={setDispatchError}
+                  />
+                  {/* What the elector decided, so watching the work means knowing what it set out to do. */}
+                  <ElectionNote
+                    ticketId={ticket.id}
+                    refreshKey={ticket.updated_at}
                   />
                   {dispatchError ? (
                     <p className="text-sm text-destructive">{dispatchError}</p>

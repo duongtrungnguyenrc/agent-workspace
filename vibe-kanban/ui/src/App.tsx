@@ -10,12 +10,21 @@ import {
   RotateCwIcon,
   ScrollTextIcon,
   SettingsIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
-import { AGENT_DRAWER_EVENT } from "./lib/agent-drawer";
-import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
+import { reconnectSocket } from "./lib/socket";
+import {
+  AGENT_DRAWER_EVENT,
+  COWORK_DRAWER_EVENT,
+} from "./lib/agent-drawer";
+import type {
+  SecurityStatus,
+  WorkspaceChangeEvent,
+  WorkspaceIdentity,
+} from "./types/workspace";
 import type { WaitingAgentInput } from "./types/gateway";
 import type {
   ActivityEvent,
@@ -45,13 +54,24 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
+import { JoinPage } from "./components/JoinPage";
+import { PresenceBar } from "./components/PresenceBar";
+import { MentionBell } from "./components/MentionBell";
+import { CoWorkInbox } from "./components/CoWorkInbox";
+import {
+  CoWorkPanelDrawer,
+  readCoworkPanelWidth,
+} from "./components/CoWorkPanelDrawer";
+import { RemoteBadge } from "./components/RemoteBadge";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
 import { useWaitingAgents } from "./hooks/useWaitingAgents";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
+import { usePresence } from "./lib/presence";
 import { formatKind, formatType, ticketCode } from "./lib/format";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Tooltip,
@@ -172,6 +192,7 @@ function DetailSkeleton() {
 }
 
 export default function App() {
+  const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [securityStatus, setSecurityStatus] = useState<SecurityStatus | null>(
     null,
   );
@@ -192,6 +213,25 @@ export default function App() {
   const [agentKey, setAgentKey] = useState(0);
   const [agentWidth, setAgentWidth] = useState(readPanelWidth);
   const agentReturnPath = useRef<string | null>(null);
+  /**
+   * Co-work rides along the same way the agent does, and for the same reason: working a ticket with somebody is
+   * something you do while looking at the board and the ticket, not instead of them.
+   */
+  const [coworkOpen, setCoworkOpen] = useState(
+    () => window.location.pathname === "/cowork",
+  );
+  const [coworkTicketId, setCoworkTicketId] = useState(
+    () => Number(new URLSearchParams(window.location.search).get("ticket")) || 0,
+  );
+  const [coworkWidth, setCoworkWidth] = useState(readCoworkPanelWidth);
+  /** How many workspaces are on the ticket in front of you, which is what makes the toggle worth showing. */
+  const [coworkers, setCoworkers] = useState(0);
+  const openCowork = useCallback((ticketId: number) => {
+    setCoworkTicketId(ticketId);
+    setCoworkOpen(true);
+    // Only one panel fits the edge at a time, and two would each be too narrow to use.
+    setAgentOpen(false);
+  }, []);
   const [skillName, setSkillName] = useState<string | null>(() =>
     nameFromPath("skills"),
   );
@@ -324,6 +364,7 @@ export default function App() {
   const toggleAgent = useCallback(
     (open: boolean) => {
       if (open) {
+        setCoworkOpen(false);
         openAgentAt("/agent");
         return;
       }
@@ -498,6 +539,12 @@ export default function App() {
   );
 
   const authenticated = Boolean(securityStatus?.authenticated);
+  // Until identity has loaded, assume the owner: a single-machine workspace has no members and must not flicker.
+  const isOwner = (identity?.role ?? "owner") === "owner";
+  const present = usePresence({
+    view: selectedId ? "ticket" : agentOpen ? "agent" : page,
+    ticketId: selectedId,
+  });
   useSocketTickets(handleSocketChange, handleWorkspaceChange, authenticated);
 
   const announceWaitingAgent = useCallback(
@@ -560,6 +607,18 @@ export default function App() {
       );
   }, []);
 
+  // Who is signed in, which decides what the interface offers. Only asked once there is a session to ask about.
+  const authenticatedNow = Boolean(securityStatus?.authenticated);
+  useEffect(() => {
+    if (!authenticatedNow) return;
+    api
+      .identity()
+      .then(setIdentity)
+      .catch(() =>
+        setIdentity({ member: null, role: "owner", lanEnabled: false }),
+      );
+  }, [authenticatedNow]);
+
   useEffect(() => {
     const handleUnauthorized = () =>
       setSecurityStatus((value) =>
@@ -611,11 +670,43 @@ export default function App() {
   }, [openAgentAt]);
 
   useEffect(() => {
+    const onOpen = (event: Event) =>
+      openCowork(
+        (event as CustomEvent<{ ticketId: number }>).detail?.ticketId || 0,
+      );
+    window.addEventListener(COWORK_DRAWER_EVENT, onOpen);
+    return () => window.removeEventListener(COWORK_DRAWER_EVENT, onOpen);
+  }, [openCowork]);
+
+  // The toggle follows the ticket you are on, so it appears exactly when there is something behind it.
+  useEffect(() => {
+    if (!authenticated || !selectedId) {
+      setCoworkers(0);
+      return;
+    }
+    let cancelled = false;
+    api
+      .ticketCowork(selectedId)
+      .then((links) => {
+        if (cancelled) return;
+        setCoworkers(links.filter((link) => link.live).length);
+        if (links.some((link) => link.live)) setCoworkTicketId(selectedId);
+      })
+      .catch(() => {
+        if (!cancelled) setCoworkers(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, selectedId, workspaceVersion]);
+
+  useEffect(() => {
     const onPopState = () => {
       setSelectedId(selectedIdFromPath());
       setPage(pageFromPath());
       setSettingsTab(settingsTabFromPath());
       setAgentOpen(window.location.pathname === "/agent");
+      setCoworkOpen(window.location.pathname === "/cowork");
       setSkillName(nameFromPath("skills"));
       setWorkflowName(nameFromPath("workflows"));
     };
@@ -810,8 +901,16 @@ export default function App() {
 
   const navClass = (active: boolean) =>
     cn(
-      "h-8 gap-1.5 px-2.5 text-muted-foreground",
+      "h-8 shrink-0 gap-1.5 px-2.5 text-muted-foreground",
       active && "bg-accent text-foreground",
+    );
+
+  // Opening an invite link is the one thing a person does before they have a session of any kind.
+  if (window.location.pathname === "/join")
+    return (
+      <JoinPage
+        token={new URLSearchParams(window.location.search).get("t") || ""}
+      />
     );
 
   if (!securityStatus) {
@@ -825,13 +924,15 @@ export default function App() {
   if (!securityStatus.authenticated) {
     return (
       <LoginPage
-        onAuthenticated={() =>
+        onAuthenticated={() => {
+          // The socket was refused before there was a password to give; it can be had now.
+          reconnectSocket();
           setSecurityStatus((value) =>
             value
               ? { ...value, authenticated: true, authenticationRequired: false }
               : value,
-          )
-        }
+          );
+        }}
       />
     );
   }
@@ -841,7 +942,7 @@ export default function App() {
       <header className="sticky top-0 z-30 h-[var(--app-bar-height)] border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex max-w-[1800px] items-center gap-2 px-4 py-2.5 sm:px-6">
           <button
-            className="flex min-w-0 items-center gap-2.5 rounded-md text-left"
+            className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-md text-left"
             type="button"
             onClick={backToBoard}
           >
@@ -858,7 +959,7 @@ export default function App() {
             </span>
           </button>
           <nav
-            className="ml-2 flex items-center gap-1 sm:ml-3"
+            className="ml-2 flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [-ms-overflow-style:none] [scrollbar-width:none] sm:ml-3 [&::-webkit-scrollbar]:hidden"
             aria-label="Pages"
           >
             <Button
@@ -915,17 +1016,54 @@ export default function App() {
             >
               <GaugeIcon /> <span className="max-xl:hidden">Operations</span>
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Settings"
-              className={navClass(page === "settings")}
-              onClick={() => openSettings()}
-            >
-              <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
-            </Button>
+            {isOwner ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Settings"
+                className={navClass(page === "settings")}
+                onClick={() => openSettings()}
+              >
+                <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
+              </Button>
+            ) : null}
           </nav>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <RemoteBadge identity={identity} />
+            <PresenceBar members={present} selfId={identity?.member?.id} />
+            <MentionBell
+              enabled={Boolean(identity?.member)}
+              onOpenTicket={openTicket}
+            />
+            <CoWorkInbox
+              enabled={identity?.role === "owner"}
+              onOpenTicket={openTicket}
+            />
+            {coworkers ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant={coworkOpen ? "secondary" : "ghost"}
+                    size="icon"
+                    aria-label={`Co-work (${coworkers} workspace${coworkers === 1 ? "" : "s"})`}
+                    aria-pressed={coworkOpen}
+                    className="relative"
+                    onClick={() =>
+                      coworkOpen ? setCoworkOpen(false) : openCowork(selectedId || 0)
+                    }
+                  >
+                    <UsersIcon />
+                    <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-sky-500 text-[10px] font-semibold text-white tabular-nums">
+                      {coworkers}
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Co-working this with{" "}
+                  {coworkers === 1 ? "another workspace" : `${coworkers} workspaces`}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1051,23 +1189,43 @@ export default function App() {
               />
             )
           ) : page === "settings" ? (
-            <SettingsPage
-              tab={settingsTab}
-              onTabChange={setSettingsTab}
-              onBack={backToBoard}
-              onError={setError}
-              onLogout={() =>
-                setSecurityStatus((value) =>
-                  value
-                    ? {
-                        ...value,
-                        authenticated: false,
-                        authenticationRequired: true,
-                      }
-                    : value,
-                )
-              }
-            />
+            !isOwner ? (
+              // Settings belongs to whoever runs the workspace. Saying so beats a page that never finishes loading.
+              <Card className="mx-auto mt-10 max-w-md gap-2 px-6 py-8 text-center">
+                <strong className="text-sm font-semibold">
+                  Settings belongs to the workspace owner
+                </strong>
+                <p className="m-0 text-sm text-muted-foreground">
+                  Providers, credentials, and network access are theirs to
+                  change. Everything else here is yours.
+                </p>
+                <Button
+                  className="mx-auto mt-2 w-fit"
+                  variant="outline"
+                  onClick={backToBoard}
+                >
+                  Back to the board
+                </Button>
+              </Card>
+            ) : (
+              <SettingsPage
+                tab={settingsTab}
+                onTabChange={setSettingsTab}
+                onBack={backToBoard}
+                onError={setError}
+                onLogout={() =>
+                  setSecurityStatus((value) =>
+                    value
+                      ? {
+                          ...value,
+                          authenticated: false,
+                          authenticationRequired: true,
+                        }
+                      : value,
+                  )
+                }
+              />
+            )
           ) : page === "workflow" ? (
             <WorkflowPage
               name={workflowName}
@@ -1091,6 +1249,9 @@ export default function App() {
                 onAction={runAction}
                 onSave={saveTicket}
                 onDelete={deleteTicket}
+                present={present}
+                selfId={identity?.member?.id}
+                isOwner={isOwner}
               />
             ) : (
               <DetailSkeleton />
@@ -1148,6 +1309,16 @@ export default function App() {
           )}
         </main>
 
+        <CoWorkPanelDrawer
+          open={coworkOpen}
+          ticketId={coworkTicketId}
+          width={coworkWidth}
+          onWidth={setCoworkWidth}
+          onClose={() => setCoworkOpen(false)}
+          onError={setError}
+          selfId={identity?.member?.id}
+          isOwner={isOwner}
+        />
         <AgentPanel
           open={agentOpen}
           sessionKey={agentKey}
@@ -1155,6 +1326,8 @@ export default function App() {
           onWidth={setAgentWidth}
           onClose={() => toggleAgent(false)}
           onError={setError}
+          selfId={identity?.member?.id}
+          isOwner={isOwner}
         />
       </div>
       <FloatingPlanStepper

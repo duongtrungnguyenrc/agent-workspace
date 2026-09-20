@@ -13,9 +13,8 @@ const PROTOCOLS = new Set<ProviderProtocol>([
   "custom",
 ]);
 const ENV_NAME = /^[A-Z][A-Z0-9_]{0,63}$/;
-// A secret belongs in the credential vault, never in a plain environment value the registry hands out.
-const SECRET_NAME =
-  /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS|TOKEN|PASSWORD)$/;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * What the agent runtimes read by default. Claude Code talks to a third-party gateway through
@@ -97,14 +96,15 @@ export function validateRuntimeEnv(
       const variable = name(key, key, `runtime variable ${key}`);
       if (variable === baseUrlVar || variable === authVar)
         throw new Error(`${variable} is already set by this provider`);
-      if (SECRET_NAME.test(variable))
-        throw new Error(
-          `${variable} looks like a secret; store it in the credential vault instead`,
-        );
-      const text = String(raw ?? "");
-      if (text.length > 500)
-        throw new Error(`${variable} value must not exceed 500 characters`);
-      extra[variable] = text;
+      // What is stored is which credential holds the value, never the value. Guessing from the variable's name
+      // which ones are secret was the old rule, and it was a guess: ORG_ID is not a secret until somebody's
+      // deployment makes it one.
+      const credentialId = String(raw ?? "").trim();
+      if (!credentialId)
+        throw new Error(`${variable} needs a credential from the vault`);
+      if (!ID_PATTERN.test(credentialId) && !UUID_PATTERN.test(credentialId))
+        throw new Error(`${variable} must name a credential in the vault`);
+      extra[variable] = credentialId;
     }
   }
   if (Object.keys(extra).length > 12)

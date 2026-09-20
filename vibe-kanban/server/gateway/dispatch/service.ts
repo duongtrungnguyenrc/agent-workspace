@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createDispatchContext, renderDispatchPrompt } from "./context.ts";
 import { createDispatchRepository } from "./repository.ts";
+import { createClaimService } from "./claims.ts";
 
 export function createDispatchService(options: {
   db: any;
@@ -11,9 +12,23 @@ export function createDispatchService(options: {
   registry: any;
   maxConcurrency?: number;
   operations?: any;
+  /**
+   * Deciding how a ticket should be worked, before any agent starts on it. Optional: without it, dispatch behaves
+   * as it always did and the caller says what the shape is.
+   */
+  elect?: (ticketId: number) => Promise<{
+    kind?: string | null;
+    workflow?: string | null;
+    skills?: string[];
+    specialists?: { key: string; focus: string }[];
+  } | null>;
 }) {
   const { db, deps, persistence, runtimes, routing, registry } = options;
   const repository = createDispatchRepository(db);
+  // Turn-taking on a session. A workspace with no members never meets it: maySteer(…, null) always says yes.
+  const claims = deps.memberById
+    ? createClaimService(db, { memberById: deps.memberById })
+    : null;
   const contextBuilder = createDispatchContext(deps, db);
   const workerId = `server-${process.pid}-${randomUUID().slice(0, 8)}`;
   const maxConcurrency = Math.max(
@@ -155,11 +170,16 @@ export function createDispatchService(options: {
         modelId: target.modelId,
         policyId: input.policyId,
       }) || {};
-    const continuing = role === "primary" && input.conversationId ? persistence.repository.conversation(input.conversationId) : null;
-    const conversation = continuing || persistence.createConversation({
-      title: `VK-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
-      ticketId: input.ticketId,
-    });
+    const continuing =
+      role === "primary" && input.conversationId
+        ? persistence.repository.conversation(input.conversationId)
+        : null;
+    const conversation =
+      continuing ||
+      persistence.createConversation({
+        title: `VK-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
+        ticketId: input.ticketId,
+      });
     try {
       const run = persistence.startRun({
         conversationId: conversation.id,
@@ -414,13 +434,21 @@ export function createDispatchService(options: {
         .forTicket(ticketId)
         .filter((lease: any) => ["leased", "running"].includes(lease.state))
         .map((lease: any) => persistence.repository.sessionForRun(lease.runId))
-        .filter((session: any) => session && ["running", "waiting_for_input"].includes(session.status));
+        .filter(
+          (session: any) =>
+            session &&
+            ["running", "waiting_for_input"].includes(session.status),
+        );
       if (!live.length) return { delivered: 0 };
       let delivered = 0;
       for (const session of live) {
         try {
           runtimes.input(session.id, message);
-          persistence.appendEvent(persistence.repository.session(session.id).runId, "input.delivered", { source: "ticket", message: message.slice(0, 2_000) });
+          persistence.appendEvent(
+            persistence.repository.session(session.id).runId,
+            "input.delivered",
+            { source: "ticket", message: message.slice(0, 2_000) },
+          );
           delivered += 1;
         } catch {
           // A session that is between runs cannot be told anything; the caller decides what to do about that.
@@ -438,7 +466,9 @@ export function createDispatchService(options: {
       const leases = repository
         .forTicket(ticketId)
         .filter((lease: any) => lease.role === "primary")
-        .sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        .sort((a: any, b: any) =>
+          String(b.createdAt).localeCompare(String(a.createdAt)),
+        );
       const last = leases[0];
       if (!last) return null;
       if (["pending", "leased", "running"].includes(last.state)) return null;
@@ -458,21 +488,56 @@ export function createDispatchService(options: {
       });
     },
     async changesRequested(ticketId: number, note: string) {
-      return this.continueAfterReview(ticketId, [
-        "Local review asked for changes before this work can be committed.",
-        note.trim() ? `What was asked for:\n${note.trim()}` : "No note was left, so read the ticket for what is missing.",
-        "Make the changes on the same branch, verify them, then request local review again.",
-      ].join("\n\n"));
+      return this.continueAfterReview(
+        ticketId,
+        [
+          "Local review asked for changes before this work can be committed.",
+          note.trim()
+            ? `What was asked for:\n${note.trim()}`
+            : "No note was left, so read the ticket for what is missing.",
+          "Make the changes on the same branch, verify them, then request local review again.",
+        ].join("\n\n"),
+      );
     },
     /** Confirmation opens the gate the workflow was waiting on, so the agent carries the ticket to its end. */
     async reviewConfirmed(ticketId: number, note: string) {
-      return this.continueAfterReview(ticketId, [
-        "Local review is confirmed, so the gate that was blocking this work is open.",
-        note.trim() ? `The reviewer said:\n${note.trim()}` : "",
-        "Continue the workflow from where it stopped: record the commits, open the pull request, and take the ticket to its next state. Do not redo work that is already done.",
-      ].filter(Boolean).join("\n\n"));
+      return this.continueAfterReview(
+        ticketId,
+        [
+          "Local review is confirmed, so the gate that was blocking this work is open.",
+          note.trim() ? `The reviewer said:\n${note.trim()}` : "",
+          "Continue the workflow from where it stopped: record the commits, open the pull request, and take the ticket to its next state. Do not redo work that is already done.",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      );
     },
     async dispatch(ticketId: number, input: any) {
+      /**
+       * Nothing said what shape this work has, so the elector decides rather than a person. Its answer is advice
+       * about how to split the work — the gates a person approves at are untouched, and a caller who already knows
+       * what it wants is never overruled.
+       */
+      if (
+        options.elect &&
+        !Array.isArray(input.specialists) &&
+        input.elect !== false
+      ) {
+        try {
+          const decided = await options.elect(ticketId);
+          if (decided) {
+            input = {
+              ...input,
+              specialists: decided.specialists || [],
+              skills: input.skills || decided.skills,
+              electedKind: decided.kind || null,
+              electedWorkflow: decided.workflow || null,
+            };
+          }
+        } catch {
+          // A workspace with no model configured still dispatches; it just does so undivided.
+        }
+      }
       const installed =
         typeof deps.listSkills === "function"
           ? new Set(deps.listSkills().skills.map((skill: any) => skill.name))
@@ -511,6 +576,14 @@ export function createDispatchService(options: {
       const previous = repository.byKey(
         `${normalized.idempotencyKey}:primary:0`,
       );
+      const electionNote =
+        input.electedKind || input.electedWorkflow || specialists.length
+          ? {
+              kind: input.electedKind || null,
+              workflow: input.electedWorkflow || null,
+              specialists: specialists.map((item: any) => item.key),
+            }
+          : null;
       const created: any[] = [];
       let primary: any;
       try {
@@ -526,6 +599,9 @@ export function createDispatchService(options: {
           );
         if (!previous) created.push(primary);
         if (!primary) throw new Error("primary execution could not be created");
+        // Written where a person watching can read what was decided and why, before anything acts on it.
+        if (electionNote && !previous)
+          persistence.appendEvent(primary.runId, "work.elected", electionNote);
         normalized.specialists.forEach((specialist: any, index: number) => {
           const before = repository.byKey(
             `${normalized.idempotencyKey}:specialist:${String(specialist.key || `specialist-${index + 1}`)}`,
@@ -570,14 +646,12 @@ export function createDispatchService(options: {
       await pump();
       return {
         primary: repository.get(primary.id),
-        executions: repository
-          .forTicket(ticketId)
-          .map((lease: any) => ({
-            ...lease,
-            conversationId: persistence.run(lease.runId).conversationId,
-            sessionId:
-              persistence.repository.sessionForRun(lease.runId)?.id || null,
-          })),
+        executions: repository.forTicket(ticketId).map((lease: any) => ({
+          ...lease,
+          conversationId: persistence.run(lease.runId).conversationId,
+          sessionId:
+            persistence.repository.sessionForRun(lease.runId)?.id || null,
+        })),
         idempotent: Boolean(previous),
       };
     },
@@ -586,14 +660,12 @@ export function createDispatchService(options: {
       if (ticket.type !== "task")
         throw new Error("only task tickets have executions");
       repository.reconcileRuns();
-      return repository
-        .forTicket(ticketId)
-        .map((lease: any) => ({
-          ...lease,
-          conversationId: persistence.run(lease.runId).conversationId,
-          sessionId:
-            persistence.repository.sessionForRun(lease.runId)?.id || null,
-        }));
+      return repository.forTicket(ticketId).map((lease: any) => ({
+        ...lease,
+        conversationId: persistence.run(lease.runId).conversationId,
+        sessionId:
+          persistence.repository.sessionForRun(lease.runId)?.id || null,
+      }));
     },
     async cancel(id: string) {
       const lease = repository.get(id);
@@ -668,14 +740,33 @@ export function createDispatchService(options: {
       await pump();
       return repository.get(id);
     },
-    async input(id: string, value: string, requestId?: string) {
+    /**
+     * Sends to a live agent. Steering is one person at a time, checked here rather than only in the interface,
+     * because a second browser tab is not a boundary. `actor` is who is sending, so the transcript and the agent
+     * both know which person is talking; a workspace with no members passes null and nothing changes for them.
+     */
+    async input(
+      id: string,
+      value: string,
+      requestId?: string,
+      actor?: { id: string; displayName: string; role: string } | null,
+    ) {
       const lease = repository.get(id);
       if (!lease) throw new Error("execution lease not found");
       const session = persistence.repository.sessionForRun(lease.runId);
+      const allowed = claims?.maySteer(session.id, actor || null);
+      if (allowed && !allowed.ok) throw new Error(allowed.reason);
+      if (actor)
+        persistence.appendEvent(lease.runId, "input.attributed", {
+          memberId: actor.id,
+          displayName: actor.displayName,
+          requestId: requestId || null,
+        });
       return requestId
         ? persistence.answerInput(session.id, requestId, value)
         : runtimes.input(session.id, value);
     },
+    claims,
     heartbeatRun(runId: string) {
       repository.heartbeatRun(runId, 30 * 60_000);
     },

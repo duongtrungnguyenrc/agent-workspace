@@ -12,7 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   dirname,
   extname,
@@ -391,9 +391,19 @@ function now() {
   return new Date().toISOString();
 }
 
+/**
+ * `@file` is a convenience for someone typing a command, and it belongs to the CLI process only. Over HTTP a body
+ * is written by whoever is holding a browser: expanding `@` there let any signed-in person read a file off the
+ * server's disk into a ticket, and made a comment that simply starts with a name fail with ENOENT.
+ */
+let expandFileValues = true;
+function useLiteralValues() {
+  expandFileValues = false;
+}
+
 function readValue(value) {
   if (!value) return "";
-  if (value.startsWith("@")) {
+  if (expandFileValues && value.startsWith("@")) {
     return readFileSync(resolve(process.cwd(), value.slice(1)), "utf8");
   }
   return value;
@@ -528,6 +538,181 @@ function openDb() {
       user_agent TEXT NOT NULL DEFAULT ''
     );
 
+    -- A person in this workspace. Created when someone redeems an invite and names themselves; the owner row is
+    -- created on demand for whoever holds the workspace password or is sitting at the machine.
+    CREATE TABLE IF NOT EXISTS workspace_members (
+      id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')),
+      invite_id TEXT,
+      color TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+
+    -- A link that lets one or more people join. The token itself is never stored, only its hash, so a link that is
+    -- lost is lost: revoke it and issue another.
+    CREATE TABLE IF NOT EXISTS workspace_invites (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL CHECK(role IN ('editor','viewer')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      max_uses INTEGER,
+      uses INTEGER NOT NULL DEFAULT 0,
+      ticket_id INTEGER,
+      revoked_at TEXT
+    );
+
+    -- Something waiting on one named person. The open-questions feature already says which kind of person should
+    -- answer; this says which person, which is what makes it actionable rather than a category.
+    -- Another Vibe Kanban, on somebody else's machine, that this one has paired with.
+    --
+    -- Not a client and not a server: each side keeps its own database, its own providers and its own agents, and
+    -- holds one secret for calling the other and the hash of the one it expects back. Either side can hang up.
+    CREATE TABLE IF NOT EXISTS workspace_peers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      url TEXT NOT NULL,
+      -- What we send them. What we expect from them is only ever stored hashed.
+      our_token TEXT NOT NULL,
+      their_token_hash TEXT NOT NULL,
+      direction TEXT NOT NULL CHECK(direction IN ('invited','accepted')),
+      created_at TEXT NOT NULL,
+      last_ping_at TEXT,
+      last_pong_at TEXT,
+      revoked_at TEXT,
+      UNIQUE(url)
+    );
+
+    -- A code one workspace mints for another to redeem. Single use by default: a pairing is between two machines.
+    CREATE TABLE IF NOT EXISTS workspace_peer_invites (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      used_at TEXT,
+      used_by TEXT,
+      revoked_at TEXT
+    );
+
+    -- Who is working a ticket alongside us, and on which machine.
+    --
+    -- Co-work starts from a ticket: this workspace asks another to take a part of it. Each side keeps its own row,
+    -- because each side has its own view of what it agreed to and its own agent doing the work.
+    -- A link between two whole workspaces about one ticket. Neither side can read anything of the other's
+    -- workspace through it: what crosses is only what this row's endpoints deliberately send about this ticket.
+    CREATE TABLE IF NOT EXISTS ticket_cowork (
+      id TEXT PRIMARY KEY,
+      -- The ticket on THIS machine. Null on a received invitation until it has been copied here.
+      ticket_id INTEGER,
+      -- Where they answered last. A cache: the code below is what finds them when this goes stale.
+      peer_url TEXT NOT NULL,
+      peer_name TEXT NOT NULL,
+      -- What they are called on the network, independent of where they are.
+      peer_code TEXT NOT NULL DEFAULT '',
+      -- 'sent' when we asked them, 'received' when they asked us.
+      direction TEXT NOT NULL CHECK(direction IN ('sent','received')),
+      status TEXT NOT NULL CHECK(status IN ('invited','accepted','declined','working','reviewing','done')),
+      -- What this side was asked to look at, once the election has decided the shape.
+      part TEXT NOT NULL DEFAULT '',
+      -- The same ticket as they know it, which is a different number on their machine.
+      remote_ticket_id INTEGER,
+      -- The secret we present when we call them.
+      our_token TEXT NOT NULL DEFAULT '',
+      -- The hash of the secret we accept from them. Never the secret itself.
+      their_token_hash TEXT NOT NULL DEFAULT '',
+      -- CODE#secret: who to find, and the one thing it opens. Shown once, on the sending side.
+      join_code TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      last_sync_at TEXT,
+      -- When we last called them, and when they last answered. Silence is what decides they are gone.
+      last_ping_at TEXT,
+      last_pong_at TEXT,
+      UNIQUE(direction, ticket_id, peer_code),
+      UNIQUE(direction, peer_code, remote_ticket_id)
+    );
+
+    -- The work, divided. One flat list per link, each item belonging to one workspace by its code.
+    --
+    -- Deliberately not a shared task tree: two workspaces agreeing on ordering and parentage across a link that
+    -- is offline half the time is a distributed data structure, and this needs to answer one question — who is
+    -- doing what, and how far along. Items merge by the clock, per item, so both sides can edit at once and
+    -- still converge; a flat list makes that a few lines rather than a protocol.
+    CREATE TABLE IF NOT EXISTS cowork_parts (
+      id TEXT PRIMARY KEY,
+      cowork_id TEXT NOT NULL REFERENCES ticket_cowork(id) ON DELETE CASCADE,
+      -- The workspace code of whoever it belongs to, which means the same thing on both machines.
+      owner_code TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL,
+      status TEXT NOT NULL CHECK(status IN ('todo','doing','blocked','review','done')),
+      progress INTEGER NOT NULL DEFAULT 0,
+      -- Part ids this one cannot start before, whosever they are. Ids are uuids minted once and merged by id,
+      -- so they mean the same thing on every machine and need no translation.
+      depends_on TEXT NOT NULL DEFAULT '[]',
+      -- Which revision of the plan this part belongs to. Editing a part moves the plan on, and approvals of an
+      -- older revision stop counting — otherwise "everybody approved" quietly stops being about anything.
+      plan_revision INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    -- An agent parked until something it needs happens.
+    --
+    -- The same row whether it is waiting for somebody's part, for an answer to a question, or for a plan to be
+    -- approved. A table rather than memory because a wait outlives a restart, and a wait nobody ever answers is
+    -- the failure this whole mechanism exists to avoid: on start, waits whose session is gone are woken as
+    -- abandoned rather than forgotten.
+    CREATE TABLE IF NOT EXISTS cowork_waits (
+      id TEXT PRIMARY KEY,
+      ticket_id INTEGER NOT NULL,
+      cowork_id TEXT,
+      kind TEXT NOT NULL CHECK(kind IN ('part','reply','approval')),
+      -- What is being waited for: part ids, a message id, or a plan revision.
+      waiting_on TEXT NOT NULL DEFAULT '[]',
+      -- The parked gateway session, or null when a terminal is blocking instead.
+      session_id TEXT,
+      request_id TEXT,
+      -- Every wait has one. Reaching it wakes the waiter with bad news; it never just hangs.
+      deadline_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'waiting' CHECK(status IN ('waiting','ready','failed','abandoned')),
+      reason TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      resolved_at TEXT
+    );
+
+    -- What the two sides say to each other about the ticket: people talking, agents' turns, the parts being
+    -- handed out, the reviews coming back. This is the shared context, and it is the only thing that is shared.
+    CREATE TABLE IF NOT EXISTS cowork_messages (
+      id TEXT PRIMARY KEY,
+      cowork_id TEXT NOT NULL REFERENCES ticket_cowork(id) ON DELETE CASCADE,
+      -- 'ours' when this side wrote it, 'theirs' when it arrived over the link.
+      origin TEXT NOT NULL CHECK(origin IN ('ours','theirs')),
+      kind TEXT NOT NULL CHECK(kind IN ('note','agent','part','review','status')),
+      author TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      metadata TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS workspace_mentions (
+      id TEXT PRIMARY KEY,
+      member_id TEXT NOT NULL REFERENCES workspace_members(id) ON DELETE CASCADE,
+      kind TEXT NOT NULL CHECK(kind IN ('mention','handoff')),
+      subject_type TEXT NOT NULL,
+      subject_id TEXT NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      created_by TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      read_at TEXT,
+      resolved_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS gateway_audit_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       action TEXT NOT NULL,
@@ -641,6 +826,17 @@ function openDb() {
       started_at TEXT,
       last_seen_at TEXT NOT NULL,
       completed_at TEXT
+    );
+
+    -- Who is steering an agent session right now. One holder at a time: two people typing into one agent turn
+    -- produces instructions that contradict each other halfway through a tool call. Watching together is the
+    -- common case and needs no row here; steering does.
+    CREATE TABLE IF NOT EXISTS gateway_session_claims (
+      session_id TEXT PRIMARY KEY REFERENCES gateway_agent_sessions(id) ON DELETE CASCADE,
+      member_id TEXT NOT NULL,
+      claimed_at TEXT NOT NULL,
+      heartbeat_at TEXT NOT NULL,
+      released_at TEXT
     );
 
     CREATE TABLE IF NOT EXISTS gateway_messages (
@@ -766,6 +962,14 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_limits_scope_idx ON gateway_limits(scope_type, scope_id, enabled);
 
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
+    CREATE INDEX IF NOT EXISTS workspace_members_active_idx ON workspace_members(revoked_at, last_seen_at DESC);
+    CREATE INDEX IF NOT EXISTS workspace_invites_token_hash_idx ON workspace_invites(token_hash);
+    CREATE INDEX IF NOT EXISTS ticket_cowork_ticket_idx ON ticket_cowork(ticket_id, status);
+    CREATE INDEX IF NOT EXISTS cowork_messages_idx ON cowork_messages(cowork_id, created_at);
+    CREATE INDEX IF NOT EXISTS cowork_parts_idx ON cowork_parts(cowork_id, updated_at);
+    CREATE INDEX IF NOT EXISTS cowork_waits_idx ON cowork_waits(ticket_id, status, deadline_at);
+    CREATE INDEX IF NOT EXISTS workspace_peers_live_idx ON workspace_peers(revoked_at, last_pong_at DESC);
+    CREATE INDEX IF NOT EXISTS workspace_mentions_inbox_idx ON workspace_mentions(member_id, resolved_at, created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
     CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
@@ -780,6 +984,16 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_inputs_pending_idx ON gateway_inputs(session_id, status, created_at);
     CREATE INDEX IF NOT EXISTS gateway_tool_run_idx ON gateway_tool_activity(run_id, updated_at);
   `);
+  migrateCoworkSessions(db);
+  ensureColumn(db, "ticket_cowork", "last_ping_at", "TEXT");
+  // The last thing they told us about themselves: their ticket's state, and whether their agent is running.
+  ensureColumn(db, "ticket_cowork", "their_state", "TEXT NOT NULL DEFAULT '{}'");
+  // Who does what in the orchestration: the side that opened the co-work leads it.
+  ensureColumn(db, "ticket_cowork", "plan_revision", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "ticket_cowork", "approved_revision", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "cowork_parts", "depends_on", "TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn(db, "cowork_parts", "plan_revision", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "ticket_cowork", "last_pong_at", "TEXT");
   ensureColumn(
     db,
     "gateway_providers",
@@ -835,6 +1049,19 @@ function openDb() {
     "TEXT NOT NULL DEFAULT 'text'",
   );
   ensureColumn(db, "gateway_inputs", "metadata", "TEXT NOT NULL DEFAULT '{}'");
+  // Which person a browser session belongs to. Null on databases that predate members, and on the owner's own
+  // loopback session, which needs no row to be trusted.
+  ensureColumn(db, "gateway_auth_sessions", "member_id", "TEXT");
+  // An invite made from a ticket remembers which one, so joining lands there instead of on the board.
+  ensureColumn(db, "workspace_invites", "ticket_id", "INTEGER");
+  // An invite can hand over one ticket rather than the whole workspace, and the member it creates remembers which.
+  ensureColumn(
+    db,
+    "workspace_invites",
+    "scope",
+    "TEXT NOT NULL DEFAULT 'workspace'",
+  );
+  ensureColumn(db, "workspace_members", "scope_ticket_id", "INTEGER");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
   return db;
@@ -3230,6 +3457,1831 @@ function updateMarketplaceSkill(db, args) {
   });
 }
 
+const MEMBER_ROLES = ["owner", "editor", "viewer"];
+const INVITE_ROLES = ["editor", "viewer"];
+// Enough contrast against both themes, and picked by hash so a person keeps the same colour everywhere.
+const MEMBER_COLORS = [
+  "violet",
+  "emerald",
+  "amber",
+  "sky",
+  "rose",
+  "teal",
+  "indigo",
+  "orange",
+];
+const MAX_DISPLAY_NAME = 40;
+
+function hashToken(token) {
+  return createHash("sha256").update(String(token)).digest("hex");
+}
+
+function memberColor(id) {
+  return MEMBER_COLORS[
+    parseInt(shortHash(id).slice(0, 4), 16) % MEMBER_COLORS.length
+  ];
+}
+
+function validateDisplayName(value) {
+  const name = String(value || "")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!name) fail("a display name is required");
+  if (name.length > MAX_DISPLAY_NAME)
+    fail(`a display name must not exceed ${MAX_DISPLAY_NAME} characters`);
+  // A name is shown next to what a person did, so it must not be able to impersonate the interface itself.
+  if (/[\u0000-\u001f<>]/.test(name))
+    fail("a display name cannot contain control characters or angle brackets");
+  return name;
+}
+
+const MEMBER_SCOPES = ["workspace", "ticket"];
+
+/**
+ * A ticket and everything under it. Access to a feature has to mean access to its tasks, or handing someone a piece
+ * of work would hand them nothing they can actually open.
+ */
+function ticketScope(db, rootId) {
+  const root = Number(rootId);
+  if (!Number.isInteger(root) || root < 1) return new Set();
+  const ids = new Set([root]);
+  let frontier = [root];
+  while (frontier.length) {
+    const rows = db
+      .prepare(
+        `SELECT id FROM tickets WHERE parent_id IN (${frontier.map(() => "?").join(",")})`,
+      )
+      .all(...frontier);
+    // The seen check is also what stops a parent cycle from looping forever.
+    frontier = rows.map((row) => Number(row.id)).filter((id) => !ids.has(id));
+    for (const id of frontier) ids.add(id);
+  }
+  return ids;
+}
+
+/** Which tickets a person may see: null when the answer is "all of them". */
+function memberTicketScope(db, member) {
+  const rootId = member?.scopeTicketId;
+  if (!rootId) return null;
+  return ticketScope(db, rootId);
+}
+
+/**
+ * Pairing with another Vibe Kanban on somebody else's machine.
+ *
+ * Both sides stay whole: each keeps its own database, its own providers, its own agents, and can do everything it
+ * could before. A pairing is a channel between two independent workspaces, not one of them becoming a client of
+ * the other — so the secrets are symmetric, each side holds one for calling out and the hash of the one it expects
+ * back, and either side can hang up without asking.
+ */
+const PEER_OFFLINE_MS = 90_000;
+
+function peerRow(row) {
+  if (!row) return null;
+  const lastPong = row.last_pong_at || null;
+  return {
+    id: row.id,
+    name: row.name,
+    url: row.url,
+    direction: row.direction,
+    createdAt: row.created_at,
+    lastPingAt: row.last_ping_at || null,
+    lastPongAt: lastPong,
+    revokedAt: row.revoked_at || null,
+    // Silence is the only evidence either way, so it is what decides.
+    online: Boolean(
+      !row.revoked_at &&
+      lastPong &&
+      Date.parse(now()) - Date.parse(lastPong) < PEER_OFFLINE_MS,
+    ),
+  };
+}
+
+/**
+ * A workspace's name on the network, independent of where it happens to be.
+ *
+ * An address ties an invitation to an IP and a port, which change when somebody moves desk, joins another wifi, or
+ * starts on a different port. A code does not: it is derived from the workspace's own identity, announced in its
+ * beacon, and resolved back to whatever address it is answering on today.
+ *
+ * The alphabet leaves out the characters people mistype for each other, because this gets read aloud.
+ */
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function workspaceCode(instanceId) {
+  const digest = createHash("sha256").update(String(instanceId)).digest();
+  let code = "";
+  for (let index = 0; index < 8; index += 1)
+    code += CODE_ALPHABET[digest[index] % CODE_ALPHABET.length];
+  return code;
+}
+
+/** Splits `ABCD2345#secret` into the workspace it names and the secret it carries. */
+function parseJoinCode(value) {
+  const text = String(value || "").trim();
+  const cut = text.lastIndexOf("#");
+  if (cut < 1) return { code: null, url: null, token: text || null };
+  const head = text.slice(0, cut).trim();
+  const token = text.slice(cut + 1).trim();
+  // Still accepts an address, because one that was already sent should not stop working.
+  if (/^https?:\/\//i.test(head)) return { code: null, url: head, token };
+  return { code: head.toUpperCase().replace(/[^A-Z0-9]/g, ""), url: null, token };
+}
+
+function newPeerSecret() {
+  return randomBytes(32).toString("base64url");
+}
+
+function peerUrl(value) {
+  const raw = String(value || "")
+    .trim()
+    .replace(/\/+$/, "");
+  if (!raw) fail("a peer needs an address");
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    fail("that is not a valid workspace address");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:")
+    fail("a workspace address must be http or https");
+  return parsed.origin;
+}
+
+function listPeers(db, args = {}) {
+  const rows = args.all
+    ? db.prepare("SELECT * FROM workspace_peers ORDER BY created_at DESC").all()
+    : db
+        .prepare(
+          "SELECT * FROM workspace_peers WHERE revoked_at IS NULL ORDER BY created_at DESC",
+        )
+        .all();
+  return rows.map(peerRow);
+}
+
+function peerById(db, id) {
+  return peerRow(
+    db.prepare("SELECT * FROM workspace_peers WHERE id = ?").get(String(id)),
+  );
+}
+
+/** The code one workspace mints for another to redeem. Single use: a pairing is between two machines. */
+function createPeerInvite(db, args = {}) {
+  const token = randomBytes(24).toString("base64url");
+  const id = randomUUID();
+  const createdAt = now();
+  const ttl = parseDuration(args.expires || "1h");
+  db.prepare(
+    "INSERT INTO workspace_peer_invites(id, token_hash, label, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    hashToken(token),
+    String(args.label || "")
+      .trim()
+      .slice(0, 120),
+    createdAt,
+    ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
+  );
+  // The address is included so the code is one thing to paste rather than two things to assemble.
+  const selfUrl = setting(db, "workspace_self_url", "") || null;
+  return {
+    id,
+    label: args.label || "",
+    createdAt,
+    token,
+    selfUrl,
+    code: selfUrl ? `${selfUrl}#${token}` : null,
+  };
+}
+
+function listPeerInvites(db) {
+  return db
+    .prepare(
+      "SELECT * FROM workspace_peer_invites ORDER BY created_at DESC LIMIT 50",
+    )
+    .all()
+    .map((row) => ({
+      id: row.id,
+      label: row.label,
+      createdAt: row.created_at,
+      expiresAt: row.expires_at || null,
+      usedAt: row.used_at || null,
+      usedBy: row.used_by || null,
+      revokedAt: row.revoked_at || null,
+      active:
+        !row.used_at &&
+        !row.revoked_at &&
+        !(row.expires_at && row.expires_at <= now()),
+    }));
+}
+
+function revokePeerInvite(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const result = db
+    .prepare(
+      "UPDATE workspace_peer_invites SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL",
+    )
+    .run(now(), id);
+  if (!result.changes) fail(`peer invite not found: ${id}`);
+  return { revoked: true, id };
+}
+
+/**
+ * The other half of the handshake, run on the workspace that minted the code. Takes the caller's address and the
+ * secret it wants us to use, and hands back the one it should use for us.
+ */
+function acceptPeer(db, args = {}) {
+  const token = String(args.token || "").trim();
+  const row = token
+    ? db
+        .prepare("SELECT * FROM workspace_peer_invites WHERE token_hash = ?")
+        .get(hashToken(token))
+    : null;
+  const usable =
+    row &&
+    !row.used_at &&
+    !row.revoked_at &&
+    !(row.expires_at && row.expires_at <= now());
+  // One answer for every way a code can be no good, because which one it was is not theirs to learn.
+  if (!usable) fail("that pairing code is not valid");
+
+  const url = peerUrl(args.url);
+  const theirToken = String(args.callbackToken || "").trim();
+  if (theirToken.length < 20) fail("a peer must supply a callback secret");
+  const name = String(args.name || "Vibe Kanban")
+    .replace(/[\u0000-\u001f<>]/g, "")
+    .trim()
+    .slice(0, 60);
+
+  const ourToken = randomBytes(32).toString("base64url");
+  const id = randomUUID();
+  const at = now();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Pairing again with the same workspace replaces the link rather than making a second one.
+    db.prepare("DELETE FROM workspace_peers WHERE url = ?").run(url);
+    db.prepare(
+      "INSERT INTO workspace_peers(id, name, url, our_token, their_token_hash, direction, created_at, last_pong_at) VALUES (?, ?, ?, ?, ?, 'invited', ?, ?)",
+    ).run(
+      id,
+      name || "Vibe Kanban",
+      url,
+      theirToken,
+      hashToken(ourToken),
+      at,
+      at,
+    );
+    db.prepare(
+      "UPDATE workspace_peer_invites SET used_at = ?, used_by = ? WHERE id = ?",
+    ).run(at, url, row.id);
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* keep the original failure */
+    }
+    throw error;
+  }
+  // ourToken is what they must send us; it is returned once and stored only as a hash.
+  return { peer: peerById(db, id), token: ourToken };
+}
+
+/**
+ * Pairing with a workspace that gave us a code, from whichever process is holding the database — the server, or
+ * somebody at a terminal. We generate the secret they will use for us and send it; they answer with the one we use
+ * for them. After this neither side needs the code again.
+ */
+async function pairPeer(db, args = {}) {
+  const url = peerUrl(args.url);
+  const selfUrl = String(
+    args.selfUrl || setting(db, "workspace_self_url", "") || "",
+  ).trim();
+  if (!selfUrl)
+    fail(
+      "this workspace has no address others can reach yet: open it to the network first",
+    );
+  if (peerUrl(selfUrl) === url) fail("a workspace cannot pair with itself");
+  // The same fallback the server uses, so a workspace introduces itself the same way from either process.
+  const selfName = String(
+    args.selfName ||
+      setting(db, "workspace_name", "") ||
+      workspaceRoot.split(sep).filter(Boolean).pop() ||
+      "Vibe Kanban",
+  );
+  const callbackToken = newPeerSecret();
+  const send = args.fetchImpl || fetch;
+  const response = await send(`${url}/api/peers/accept`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      token: String(args.token || "").trim(),
+      url: selfUrl,
+      name: selfName,
+      callbackToken,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const text = await response.text();
+  let answer = null;
+  try {
+    answer = text ? JSON.parse(text) : null;
+  } catch {
+    answer = null;
+  }
+  if (!response.ok)
+    fail(answer?.error || `the other workspace answered ${response.status}`);
+  if (!answer?.token) fail("the other workspace did not complete the pairing");
+  return savePeer(db, {
+    url,
+    name: answer.name,
+    ourToken: answer.token,
+    theirToken: callbackToken,
+  });
+}
+
+/** Recorded on the side that made the pairing request, once the other side has answered. */
+function savePeer(db, args = {}) {
+  const url = peerUrl(args.url);
+  const name = String(args.name || "Vibe Kanban")
+    .replace(/[\u0000-\u001f<>]/g, "")
+    .trim()
+    .slice(0, 60);
+  const ourToken = String(args.ourToken || "").trim();
+  const theirToken = String(args.theirToken || "").trim();
+  if (!ourToken || !theirToken)
+    fail("a pairing needs a secret in each direction");
+  const id = randomUUID();
+  const at = now();
+  db.prepare("DELETE FROM workspace_peers WHERE url = ?").run(url);
+  db.prepare(
+    "INSERT INTO workspace_peers(id, name, url, our_token, their_token_hash, direction, created_at, last_pong_at) VALUES (?, ?, ?, ?, ?, 'accepted', ?, ?)",
+  ).run(
+    id,
+    name || "Vibe Kanban",
+    url,
+    ourToken,
+    hashToken(theirToken),
+    at,
+    at,
+  );
+  return peerById(db, id);
+}
+
+/** Who is calling, by the secret they present. Nothing else identifies a peer. */
+function peerByToken(db, token) {
+  const value = String(token || "").trim();
+  if (!value) return null;
+  return peerRow(
+    db
+      .prepare(
+        "SELECT * FROM workspace_peers WHERE their_token_hash = ? AND revoked_at IS NULL",
+      )
+      .get(hashToken(value)),
+  );
+}
+
+/** They called: they are alive, and so is the link from their side. */
+function recordPeerPong(db, id) {
+  db.prepare("UPDATE workspace_peers SET last_pong_at = ? WHERE id = ?").run(
+    now(),
+    String(id),
+  );
+  return peerById(db, id);
+}
+
+/** We called: whether they answered is the only thing that decides whether they are there. */
+function recordPeerPing(db, id, answered) {
+  const at = now();
+  if (answered)
+    db.prepare(
+      "UPDATE workspace_peers SET last_ping_at = ?, last_pong_at = ? WHERE id = ?",
+    ).run(at, at, String(id));
+  else
+    db.prepare("UPDATE workspace_peers SET last_ping_at = ? WHERE id = ?").run(
+      at,
+      String(id),
+    );
+  return peerById(db, id);
+}
+
+/** Hanging up. One-sided on purpose: neither workspace needs the other's permission to stop. */
+function revokePeer(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const peer = peerById(db, id);
+  if (!peer) fail(`peer not found: ${id}`);
+  if (peer.revokedAt) return { revoked: false, id };
+  db.prepare("UPDATE workspace_peers SET revoked_at = ? WHERE id = ?").run(
+    now(),
+    id,
+  );
+  return { revoked: true, id, name: peer.name };
+}
+
+/**
+ * Co-working a ticket with another workspace.
+ *
+ * It starts on the ticket: this workspace asks another to take part of it, and that side's own agent does the work
+ * on that side's own machine. Each keeps its own row, because each agreed to its own thing and neither is running
+ * the other.
+ */
+/**
+ * Co-work used to hand somebody an invitation into this workspace. It is now a link between two whole workspaces
+ * about one ticket, so the row needs the two halves of that link — the secret we present and the hash of the one we
+ * accept — and more states than "invited or working". SQLite cannot widen a CHECK or drop a NOT NULL in place, so a
+ * database written by the old shape is rebuilt once, here, keeping every row it already had.
+ */
+function migrateCoworkSessions(db) {
+  const columns = db.prepare("PRAGMA table_info(ticket_cowork)").all();
+  if (!columns.length || columns.some((column) => column.name === "our_token"))
+    return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    db.exec(`
+      CREATE TABLE ticket_cowork_next (
+        id TEXT PRIMARY KEY,
+        ticket_id INTEGER,
+        peer_url TEXT NOT NULL,
+        peer_name TEXT NOT NULL,
+        peer_code TEXT NOT NULL DEFAULT '',
+        direction TEXT NOT NULL CHECK(direction IN ('sent','received')),
+        status TEXT NOT NULL CHECK(status IN ('invited','accepted','declined','working','reviewing','done')),
+        part TEXT NOT NULL DEFAULT '',
+        remote_ticket_id INTEGER,
+        our_token TEXT NOT NULL DEFAULT '',
+        their_token_hash TEXT NOT NULL DEFAULT '',
+        join_code TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        last_sync_at TEXT,
+        UNIQUE(direction, ticket_id, peer_code),
+        UNIQUE(direction, peer_code, remote_ticket_id)
+      );
+      INSERT INTO ticket_cowork_next(
+        id, ticket_id, peer_url, peer_name, peer_code, direction, status, part,
+        remote_ticket_id, join_code, title, created_at, updated_at)
+      SELECT
+        id,
+        -- A received row used to borrow the remote number as a stand-in; nothing here has been copied yet.
+        CASE WHEN direction = 'received' THEN NULL ELSE ticket_id END,
+        peer_url, peer_name,
+        -- Whatever code the old invitation carried, which is all the identity those rows have.
+        CASE WHEN instr(invite_url, '#') > 1 AND invite_url NOT LIKE 'http%'
+             THEN substr(invite_url, 1, instr(invite_url, '#') - 1) ELSE '' END,
+        direction, status, part, remote_ticket_id, invite_url, title, created_at, updated_at
+      FROM ticket_cowork;
+      DROP TABLE ticket_cowork;
+      ALTER TABLE ticket_cowork_next RENAME TO ticket_cowork;
+      CREATE INDEX IF NOT EXISTS ticket_cowork_ticket_idx ON ticket_cowork(ticket_id, status);
+    `);
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* Nothing to undo. */
+    }
+    throw error;
+  }
+}
+function coworkRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    /** The ticket on this machine. Null on an invitation that has not been taken up yet. */
+    ticketId: row.ticket_id === null ? null : Number(row.ticket_id),
+    peerUrl: row.peer_url,
+    peerName: row.peer_name,
+    peerCode: row.peer_code || "",
+    direction: row.direction,
+    status: row.status,
+    part: row.part || "",
+    remoteTicketId:
+      row.remote_ticket_id === null || row.remote_ticket_id === undefined
+        ? null
+        : Number(row.remote_ticket_id),
+    /** Shown once, on the side that minted it. Never handed out again. */
+    joinCode: row.join_code || "",
+    title: row.title || "",
+    /** True once both sides hold each other's secret, which is what makes the link usable. */
+    live: Boolean(row.our_token && row.their_token_hash),
+    /**
+     * Whether they have answered lately. A link that has gone quiet is not broken — the other laptop is shut, or
+     * on another network — but it is why an invitation can be sent again without anything being stuck.
+     */
+    online: Boolean(
+      row.our_token &&
+        row.their_token_hash &&
+        Date.parse(row.last_pong_at || row.last_sync_at || row.updated_at) >
+          Date.now() - COWORK_OFFLINE_MS,
+    ),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastSyncAt: row.last_sync_at || null,
+    lastPingAt: row.last_ping_at || null,
+    lastPongAt: row.last_pong_at || null,
+    /** Their ticket's state as they last reported it: how far along, and whether their agent is running. */
+    theirState: readJsonColumn(row.their_state),
+    /** The side that opened the co-work leads it: it divides, publishes and calls the review. */
+    role: row.direction === "sent" ? "leader" : "participant",
+    /** Which plan is on the table, and which one this side has agreed to. Zero means none. */
+    planRevision: Number(row.plan_revision) || 0,
+    approvedRevision: Number(row.approved_revision) || 0,
+  };
+}
+
+/** Three missed rounds: long enough to ride out a sleep, short enough that a closed laptop shows as gone. */
+const COWORK_OFFLINE_MS = 90_000;
+
+/** We called them. Whether they were there is a separate fact, recorded when they answer. */
+function recordCoworkPing(db, id) {
+  db.prepare("UPDATE ticket_cowork SET last_ping_at = ? WHERE id = ?").run(
+    now(),
+    String(id),
+  );
+  return coworkById(db, id);
+}
+
+/** They answered, or they called us — either way they are there, and so is the link from their side. */
+function recordCoworkPong(db, id) {
+  const at = now();
+  db.prepare(
+    "UPDATE ticket_cowork SET last_pong_at = ?, last_sync_at = ? WHERE id = ?",
+  ).run(at, at, String(id));
+  return coworkById(db, id);
+}
+
+/**
+ * Hanging up on a co-worker.
+ *
+ * One-sided and deliberate, like unpairing: this side lets go, the secrets stop working from here, and what was
+ * said is gone with them. The ticket stays — it is this workspace's ticket and always was — and the other side
+ * keeps its own record until it lets go too, because neither needs the other's permission.
+ *
+ * It exists because a link that has gone quiet is ambiguous: they may be coming back, or their workspace may be
+ * gone for good. Waiting is one answer and starting over is the other, and only the person can say which.
+ */
+function dropCowork(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  db.prepare("DELETE FROM cowork_messages WHERE cowork_id = ?").run(id);
+  db.prepare("DELETE FROM ticket_cowork WHERE id = ?").run(id);
+  return { dropped: true, ticketId: entry.ticketId, peerName: entry.peerName };
+}
+
+const PART_STATUSES = ["todo", "doing", "blocked", "review", "done"];
+
+function coworkPartRow(row) {
+  if (!row) return null;
+  const dependsOn = readJsonColumn(row.depends_on);
+  return {
+    id: row.id,
+    coworkId: row.cowork_id,
+    /** The workspace code of whoever it belongs to, which means the same thing on both machines. */
+    ownerCode: row.owner_code || "",
+    title: row.title,
+    status: row.status,
+    progress: Number(row.progress) || 0,
+    /** Parts this one cannot start before, whosever they are. */
+    dependsOn: Array.isArray(dependsOn) ? dependsOn : [],
+    planRevision: Number(row.plan_revision) || 0,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+/**
+ * Refusing a plan that cannot be worked.
+ *
+ * A cycle is two agents each waiting for the other with no error anywhere — the worst kind of failure, because
+ * nothing is wrong until nothing happens. It is cheaper to refuse the division and ask again than to discover it
+ * at three in the morning with both runs parked.
+ */
+function assertNoCycles(parts) {
+  const byId = new Map(parts.map((part) => [part.id, part]));
+  const state = new Map();
+  const walk = (id, trail) => {
+    if (state.get(id) === "done") return;
+    if (state.get(id) === "open")
+      fail(
+        `these parts wait on each other and nothing could start: ${[...trail, id]
+          .map((key) => byId.get(key)?.title || key)
+          .join(" → ")}`,
+      );
+    state.set(id, "open");
+    for (const next of byId.get(id)?.dependsOn || [])
+      if (byId.has(next)) walk(next, [...trail, id]);
+    state.set(id, "done");
+  };
+  for (const part of parts) walk(part.id, []);
+  return parts;
+}
+
+/** Everything a part is waiting on that has not finished, whichever workspace owns it. */
+function unmetDependencies(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  const part = listCoworkParts(db, { coworkId }).find(
+    (item) => item.id === String(args.id || ""),
+  );
+  if (!part) fail(`part not found: ${args.id}`);
+  const byId = new Map(
+    listCoworkParts(db, { coworkId }).map((item) => [item.id, item]),
+  );
+  return part.dependsOn
+    .map((id) => byId.get(id))
+    .filter((item) => item && item.status !== "done");
+}
+
+function listCoworkParts(db, args = {}) {
+  const coworkId = String(args.coworkId || args.cowork_id || "").trim();
+  if (!coworkId) return [];
+  return db
+    .prepare(
+      "SELECT * FROM cowork_parts WHERE cowork_id = ? ORDER BY created_at",
+    )
+    .all(coworkId)
+    .map(coworkPartRow);
+}
+
+/** Writing a piece of the work down, whoever it belongs to. Editing one is the same call with the same id. */
+function saveCoworkPart(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  if (!coworkById(db, coworkId)) fail(`co-work entry not found: ${coworkId}`);
+  const title = String(args.title || "").trim().slice(0, 200);
+  if (!title) fail("a part needs a title");
+  const status = PART_STATUSES.includes(String(args.status))
+    ? String(args.status)
+    : "todo";
+  const progress = Math.max(0, Math.min(100, Number(args.progress) || 0));
+  const id = String(args.id || "").trim() || randomUUID();
+  const at = String(args.updatedAt || now());
+  const dependsOn = [
+    ...new Set(
+      (Array.isArray(args.dependsOn) ? args.dependsOn : [])
+        .map((value) => String(value || "").trim())
+        .filter((value) => value && value !== id),
+    ),
+  ];
+  const revision =
+    args.planRevision === undefined
+      ? coworkById(db, coworkId)?.planRevision || 0
+      : Number(args.planRevision) || 0;
+  // Judged before the write, on the graph this change would make. Checking afterwards left the bad edge in the
+  // database when it threw: the command failed, the plan was quietly wrong, and only the next reader found out.
+  assertNoCycles([
+    ...listCoworkParts(db, { coworkId }).filter((part) => part.id !== id),
+    { id, title, dependsOn },
+  ]);
+  db.prepare(
+    `INSERT INTO cowork_parts(id, cowork_id, owner_code, title, status, progress, depends_on, plan_revision, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       owner_code = excluded.owner_code, title = excluded.title, status = excluded.status,
+       progress = excluded.progress, depends_on = excluded.depends_on,
+       plan_revision = excluded.plan_revision, updated_at = excluded.updated_at
+     WHERE excluded.updated_at >= cowork_parts.updated_at`,
+  ).run(
+    id,
+    coworkId,
+    String(args.ownerCode || "").toUpperCase(),
+    title,
+    status,
+    progress,
+    JSON.stringify(dependsOn),
+    revision,
+    String(args.createdAt || at),
+    at,
+  );
+  return coworkPartRow(
+    db.prepare("SELECT * FROM cowork_parts WHERE id = ?").get(id),
+  );
+}
+
+/**
+ * Dropping a part.
+ *
+ * Refused while something still waits on it, because the alternative is an orphan: a part that can never start
+ * and an agent parked on a thing that no longer exists. Clearing the edges is a decision, so it is asked for.
+ */
+function deleteCoworkPart(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const row = db.prepare("SELECT * FROM cowork_parts WHERE id = ?").get(id);
+  if (!row) fail(`part not found: ${id}`);
+  const dependents = listCoworkParts(db, { coworkId: row.cowork_id }).filter(
+    (part) => part.dependsOn.includes(id),
+  );
+  if (dependents.length && !args.force)
+    fail(
+      `${dependents.map((part) => part.title).join(", ")} still wait${dependents.length === 1 ? "s" : ""} on this; clear that first, or pass force`,
+    );
+  for (const part of dependents)
+    saveCoworkPart(db, {
+      ...part,
+      coworkId: row.cowork_id,
+      dependsOn: part.dependsOn.filter((value) => value !== id),
+      updatedAt: now(),
+    });
+  db.prepare("DELETE FROM cowork_parts WHERE id = ?").run(id);
+  return { deleted: true, id, freed: dependents.map((part) => part.id) };
+}
+
+/**
+ * Moving the plan on.
+ *
+ * Every edit after a plan was published makes it a different plan, so the approvals of the old one stop
+ * counting. Said out loud rather than inferred: the whole value of "everybody approved" is that it is true.
+ */
+function bumpCoworkRevision(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  const next = entry.planRevision + 1;
+  db.prepare(
+    "UPDATE ticket_cowork SET plan_revision = ?, approved_revision = 0, updated_at = ? WHERE id = ?",
+  ).run(next, now(), id);
+  return coworkById(db, id);
+}
+
+/**
+ * Following the leader's numbering.
+ *
+ * Which plan is on the table is one fact, and the side that publishes owns it. A participant adopts it; a new
+ * number means a different plan, so this side's approval of the old one stops counting.
+ */
+function adoptCoworkRevision(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  const revision = Number(args.revision) || 0;
+  if (revision === entry.planRevision) return entry;
+  db.prepare(
+    `UPDATE ticket_cowork SET plan_revision = ?,
+       approved_revision = CASE WHEN approved_revision = ? THEN approved_revision ELSE 0 END,
+       updated_at = ? WHERE id = ?`,
+  ).run(revision, revision, now(), id);
+  return coworkById(db, id);
+}
+
+/** What the other side has told us they have approved, which is the leader's half of the same fact. */
+function recordCoworkApproval(db, args = {}) {
+  const id = String(args.id || "").trim();
+  db.prepare(
+    "UPDATE ticket_cowork SET approved_revision = ?, updated_at = ? WHERE id = ?",
+  ).run(Number(args.revision) || 0, now(), id);
+  return coworkById(db, id);
+}
+
+/** This side agreeing to the plan as it currently stands. An approval names the revision it is about. */
+function approveCoworkPlan(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const entry = coworkById(db, id);
+  if (!entry) fail(`co-work entry not found: ${id}`);
+  const revision = Number(args.revision ?? entry.planRevision);
+  if (!revision) fail("there is no published plan to approve yet");
+  if (revision !== entry.planRevision)
+    fail(
+      `that approval is for revision ${revision}; the plan is now at ${entry.planRevision}`,
+    );
+  db.prepare(
+    "UPDATE ticket_cowork SET approved_revision = ?, updated_at = ? WHERE id = ?",
+  ).run(revision, now(), id);
+  return coworkById(db, id);
+}
+
+/**
+ * Taking in the other side's copy of the list.
+ *
+ * Item by item, and the newer clock wins — so both people can be editing different parts at the same time, or
+ * the same one, and the two lists end up the same without either side being in charge. A part that is gone from
+ * their copy is left alone: only whoever is looking at a part gets to delete it, and they say so directly.
+ */
+function mergeCoworkParts(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  if (!coworkById(db, coworkId)) fail(`co-work entry not found: ${coworkId}`);
+  // Every field a part has, because a merge that drops one strips it from the original too: their copy comes
+  // back without it, with the same clock, and overwrites what it was copied from. Dependencies were lost that
+  // way and the only symptom was a plan that had forgotten what waited on what.
+  for (const item of Array.isArray(args.parts) ? args.parts : [])
+    saveCoworkPart(db, {
+      id: item?.id,
+      coworkId,
+      ownerCode: item?.ownerCode,
+      title: item?.title,
+      status: item?.status,
+      progress: item?.progress,
+      dependsOn: item?.dependsOn,
+      planRevision: item?.planRevision,
+      createdAt: item?.createdAt,
+      updatedAt: item?.updatedAt,
+    });
+  return listCoworkParts(db, { coworkId });
+}
+
+/** What they last told us about themselves. Their word for it, kept as they sent it. */
+function setCoworkPeerState(db, args = {}) {
+  const id = String(args.id || "").trim();
+  db.prepare("UPDATE ticket_cowork SET their_state = ? WHERE id = ?").run(
+    JSON.stringify(args.state || {}),
+    id,
+  );
+  return coworkById(db, id);
+}
+
+/** Long enough to outlast a slow run, short enough that nobody comes back from lunch to a parked agent. */
+const WAIT_DEADLINE_MS = 20 * 60 * 1000;
+
+function coworkWaitRow(row) {
+  if (!row) return null;
+  const waitingOn = readJsonColumn(row.waiting_on);
+  return {
+    id: row.id,
+    ticketId: Number(row.ticket_id),
+    coworkId: row.cowork_id || null,
+    kind: row.kind,
+    waitingOn: Array.isArray(waitingOn) ? waitingOn : [],
+    sessionId: row.session_id || null,
+    requestId: row.request_id || null,
+    deadlineAt: row.deadline_at,
+    status: row.status,
+    reason: row.reason || "",
+    createdAt: row.created_at,
+    resolvedAt: row.resolved_at || null,
+  };
+}
+
+/**
+ * Parking an agent until something it needs happens.
+ *
+ * The one primitive behind every kind of waiting here: a part somebody else has to finish, a question asked
+ * across the link, a plan everybody has to approve. Written down rather than held in memory because a wait has
+ * to outlive a restart — and because a wait nobody ever answers is the failure this exists to prevent.
+ */
+function openCoworkWait(db, args = {}) {
+  const ticketId = Number(args.ticketId);
+  requireTicket(db, ticketId);
+  const kind = String(args.kind || "part");
+  if (!["part", "reply", "approval"].includes(kind))
+    fail("a wait is for a part, a reply or an approval");
+  const at = now();
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO cowork_waits(id, ticket_id, cowork_id, kind, waiting_on, session_id, request_id, deadline_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    ticketId,
+    args.coworkId ? String(args.coworkId) : null,
+    kind,
+    JSON.stringify(
+      (Array.isArray(args.waitingOn) ? args.waitingOn : [args.waitingOn])
+        .map((value) => String(value || "").trim())
+        .filter(Boolean),
+    ),
+    args.sessionId ? String(args.sessionId) : null,
+    args.requestId ? String(args.requestId) : null,
+    new Date(
+      Date.parse(at) + (Number(args.timeoutMs) || WAIT_DEADLINE_MS),
+    ).toISOString(),
+    at,
+  );
+  return coworkWaitRow(
+    db.prepare("SELECT * FROM cowork_waits WHERE id = ?").get(id),
+  );
+}
+
+function listCoworkWaits(db, args = {}) {
+  const ticketId = Number(args.ticketId ?? args.ticket_id);
+  const clauses = [];
+  const values = [];
+  if (Number.isInteger(ticketId)) {
+    clauses.push("ticket_id = ?");
+    values.push(ticketId);
+  }
+  if (args.status) {
+    clauses.push("status = ?");
+    values.push(String(args.status));
+  }
+  return db
+    .prepare(
+      `SELECT * FROM cowork_waits${clauses.length ? ` WHERE ${clauses.join(" AND ")}` : ""} ORDER BY created_at`,
+    )
+    .all(...values)
+    .map(coworkWaitRow);
+}
+
+/**
+ * Waking a waiter.
+ *
+ * Always with an answer, including when the answer is bad: a part was deleted, an owner stopped answering, a
+ * deadline passed. An agent that resumes and reports is recoverable; an agent still parked at midnight is not.
+ */
+function closeCoworkWait(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const status = String(args.status || "ready");
+  if (!["ready", "failed", "abandoned"].includes(status))
+    fail("a wait ends ready, failed or abandoned");
+  const result = db
+    .prepare(
+      "UPDATE cowork_waits SET status = ?, reason = ?, resolved_at = ? WHERE id = ? AND status = 'waiting'",
+    )
+    .run(status, String(args.reason || "").slice(0, 500), now(), id);
+  if (!result.changes) return null;
+  return coworkWaitRow(
+    db.prepare("SELECT * FROM cowork_waits WHERE id = ?").get(id),
+  );
+}
+
+/**
+ * Every wait on a ticket that can now be woken, and why.
+ *
+ * Pure: it decides, and the caller does the waking — which is what lets the same rule serve a parked gateway
+ * session and a terminal blocking on the same rows.
+ */
+function settleCoworkWaits(db, args = {}) {
+  const ticketId = Number(args.ticketId);
+  const waits = listCoworkWaits(db, { ticketId, status: "waiting" });
+  if (!waits.length) return [];
+  const parts = new Map();
+  for (const link of listCowork(db, { ticketId }))
+    for (const part of listCoworkParts(db, { coworkId: link.id }))
+      parts.set(part.id, { ...part, link });
+  const at = Date.now();
+  const settled = [];
+  for (const wait of waits) {
+    if (Date.parse(wait.deadlineAt) <= at) {
+      settled.push({
+        wait,
+        status: "failed",
+        reason: `nothing moved in ${Math.round((Date.parse(wait.deadlineAt) - Date.parse(wait.createdAt)) / 60000)} minutes`,
+      });
+      continue;
+    }
+    if (wait.kind === "part") {
+      const known = wait.waitingOn.map((id) => parts.get(id));
+      const gone = wait.waitingOn.filter((id) => !parts.get(id));
+      if (gone.length) {
+        settled.push({
+          wait,
+          status: "failed",
+          reason: "the part you were waiting on was removed from the plan",
+        });
+        continue;
+      }
+      // A quiet owner is bad news rather than more waiting: they may not be coming back this hour.
+      const quiet = known.find(
+        (part) => part.ownerCode !== args.selfCode && !part.link.online,
+      );
+      if (quiet) {
+        settled.push({
+          wait,
+          status: "failed",
+          reason: `${quiet.link.peerName} has stopped answering, so ${quiet.title} may not move`,
+        });
+        continue;
+      }
+      if (known.every((part) => part.status === "done"))
+        settled.push({
+          wait,
+          status: "ready",
+          reason: known.map((part) => part.title).join(", "),
+        });
+      continue;
+    }
+    if (wait.kind === "approval") {
+      const links = listCowork(db, { ticketId }).filter((link) => link.live);
+      const revision = Number(wait.waitingOn[0]) || 0;
+      if (links.length && links.every((link) => link.approvedRevision >= revision))
+        settled.push({
+          wait,
+          status: "ready",
+          reason: `${links.map((link) => link.peerName).join(", ")} approved revision ${revision}`,
+        });
+      continue;
+    }
+    if (wait.kind === "reply") {
+      const since = wait.createdAt;
+      const reply = wait.waitingOn
+        .map((coworkId) =>
+          listCoworkMessages(db, { coworkId, since }).find(
+            (message) => message.origin === "theirs",
+          ),
+        )
+        .find(Boolean);
+      if (reply)
+        settled.push({ wait, status: "ready", reason: reply.body.slice(0, 400) });
+    }
+  }
+  return settled;
+}
+
+/** Every link worth calling: both secrets held, and not hung up on. */
+function liveCowork(db) {
+  return listCowork(db, {}).filter((entry) => entry.live);
+}
+
+function listCowork(db, args = {}) {
+  const ticketId = Number(args.ticket_id ?? args.ticketId ?? args._?.[1]);
+  const rows = Number.isInteger(ticketId)
+    ? db
+        .prepare(
+          "SELECT * FROM ticket_cowork WHERE ticket_id = ? ORDER BY created_at",
+        )
+        .all(ticketId)
+    : db
+        .prepare("SELECT * FROM ticket_cowork ORDER BY created_at DESC LIMIT 100")
+        .all();
+  return rows.map(coworkRow);
+}
+
+function coworkById(db, id) {
+  return coworkRow(
+    db.prepare("SELECT * FROM ticket_cowork WHERE id = ?").get(String(id)),
+  );
+}
+
+/**
+ * The secret a co-work link is held together by, and the only thing it authorises.
+ *
+ * It is not a session and not a member: presenting it says "I am the workspace this one ticket was shared with",
+ * and every endpoint that takes it works on that row alone. There is no path from here to the rest of the
+ * workspace, which is the whole difference between co-work and letting somebody in.
+ */
+function coworkByToken(db, token) {
+  const value = String(token || "").trim();
+  if (!value) return null;
+  return coworkRow(
+    db
+      .prepare(
+        "SELECT * FROM ticket_cowork WHERE their_token_hash = ? AND their_token_hash <> '' AND status <> 'declined'",
+      )
+      .get(hashToken(value)),
+  );
+}
+
+/**
+ * Asking another workspace to take part of a ticket.
+ *
+ * Recorded before they have answered, with the secret they will present back to us stored only as a hash. What
+ * they are given — `CODE#secret` — names this workspace and this one ticket, and opens nothing else anywhere.
+ */
+function openCowork(db, args = {}) {
+  const ticketId = Number(args.ticketId);
+  const ticket = requireTicket(db, ticketId);
+  const at = now();
+  const id = randomUUID();
+  const theirSecret = newPeerSecret();
+  const code = String(args.peerCode || "").toUpperCase();
+
+  // Asking again is allowed and often necessary — an invitation can be missed, or the other machine can have
+  // been away when it arrived. What it must not do is cut a link that is already working: minting a new secret
+  // would invalidate the one they are using, so a live link is refreshed rather than replaced.
+  const existing = db
+    .prepare(
+      "SELECT * FROM ticket_cowork WHERE direction = 'sent' AND ticket_id = ? AND peer_code = ?",
+    )
+    .get(ticketId, code);
+  if (existing?.our_token && existing?.their_token_hash) {
+    if (args.part !== undefined)
+      db.prepare(
+        "UPDATE ticket_cowork SET part = ?, updated_at = ? WHERE id = ?",
+      ).run(String(args.part || "").slice(0, 500), at, existing.id);
+    return { ...coworkById(db, existing.id), secret: null, already: true };
+  }
+  // An invitation made to hand over by other means has nobody in mind yet, and so has no address to keep.
+  const url = args.peerUrl ? peerUrl(args.peerUrl) : "";
+  db.prepare(
+    `INSERT INTO ticket_cowork(
+       id, ticket_id, peer_url, peer_name, peer_code, direction, status, part,
+       their_token_hash, join_code, title, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, 'sent', 'invited', ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(direction, ticket_id, peer_code) DO UPDATE SET
+       status = 'invited', part = excluded.part, peer_name = excluded.peer_name,
+       peer_url = excluded.peer_url, their_token_hash = excluded.their_token_hash,
+       join_code = excluded.join_code, updated_at = excluded.updated_at`,
+  ).run(
+    id,
+    ticketId,
+    url,
+    String(args.peerName || "Vibe Kanban").slice(0, 60),
+    code,
+    String(args.part || "").slice(0, 500),
+    hashToken(theirSecret),
+    String(args.joinCode || "").slice(0, 200),
+    String(ticket.title || "").slice(0, 200),
+    at,
+    at,
+  );
+  const row = db
+    .prepare(
+      "SELECT * FROM ticket_cowork WHERE direction = 'sent' AND ticket_id = ? AND peer_code = ?",
+    )
+    .get(ticketId, code);
+  // Returned once, to be put in the invitation and then forgotten by this side.
+  return { ...coworkRow(row), secret: theirSecret };
+}
+
+/**
+ * Recorded on the side that was asked, before anybody has decided anything.
+ *
+ * Nothing of their workspace is fetched here and no ticket is made: an invitation is a sentence about some work
+ * and a code for finding whoever sent it. Taking it up is a separate, deliberate act.
+ */
+function recordCoworkReceived(db, args = {}) {
+  const at = now();
+  const id = randomUUID();
+  const url = peerUrl(args.peerUrl);
+  const parsed = parseJoinCode(String(args.invite || ""));
+  const code = String(args.peerCode || parsed.code || "").toUpperCase();
+  const remoteTicketId = Number(args.remoteTicketId) || null;
+  db.prepare(
+    `INSERT INTO ticket_cowork(
+       id, ticket_id, peer_url, peer_name, peer_code, direction, status, part,
+       remote_ticket_id, join_code, title, created_at, updated_at)
+     VALUES (?, NULL, ?, ?, ?, 'received', 'invited', ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(direction, peer_code, remote_ticket_id) DO UPDATE SET
+       status = 'invited', part = excluded.part, title = excluded.title,
+       peer_url = excluded.peer_url, peer_name = excluded.peer_name,
+       join_code = excluded.join_code, updated_at = excluded.updated_at`,
+  ).run(
+    id,
+    url,
+    String(args.peerName || "Vibe Kanban").slice(0, 60),
+    code,
+    String(args.part || "").slice(0, 500),
+    remoteTicketId,
+    String(args.invite || "").slice(0, 200),
+    String(args.title || "").slice(0, 200),
+    at,
+    at,
+  );
+  return coworkRow(
+    db
+      .prepare(
+        "SELECT * FROM ticket_cowork WHERE direction = 'received' AND peer_code = ? AND remote_ticket_id IS ?",
+      )
+      .get(code, remoteTicketId),
+  );
+}
+
+/**
+ * The far half of taking up an invitation, run on the workspace that sent it.
+ *
+ * They present the secret from the invitation and the one they want us to use for them; they get back what the
+ * work is. That exchange is the whole of the trust: after it, each side holds one secret good for one ticket.
+ */
+function acceptCowork(db, args = {}) {
+  const token = String(args.token || "").trim();
+  const row = token
+    ? db
+        .prepare(
+          "SELECT * FROM ticket_cowork WHERE their_token_hash = ? AND direction = 'sent'",
+        )
+        .get(hashToken(token))
+    : null;
+  // One answer for every way an invitation can be no good: which one it was is not theirs to learn.
+  if (!row || row.status === "declined") fail("that invitation is not valid");
+
+  const callbackToken = String(args.callbackToken || "").trim();
+  if (callbackToken.length < 20)
+    fail("a workspace must supply a callback secret");
+  const at = now();
+  db.prepare(
+    `UPDATE ticket_cowork SET status = 'accepted', our_token = ?, peer_name = ?, peer_url = ?,
+       peer_code = ?, remote_ticket_id = ?, updated_at = ?, last_sync_at = ? WHERE id = ?`,
+  ).run(
+    callbackToken,
+    String(args.name || row.peer_name || "Vibe Kanban")
+      .replace(/[\u0000-\u001f<>]/g, "")
+      .trim()
+      .slice(0, 60),
+    args.url ? peerUrl(args.url) : row.peer_url,
+    String(args.code || row.peer_code || "").toUpperCase(),
+    Number(args.remoteTicketId) || row.remote_ticket_id || null,
+    at,
+    at,
+    row.id,
+  );
+  return coworkById(db, row.id);
+}
+
+/** Once they have answered, this side knows which secret to present and where they keep the work. */
+function completeCowork(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const at = now();
+  db.prepare(
+    `UPDATE ticket_cowork SET status = ?, our_token = ?, peer_name = ?, peer_code = ?,
+       peer_url = ?, remote_ticket_id = ?, ticket_id = COALESCE(?, ticket_id),
+       updated_at = ?, last_sync_at = ? WHERE id = ?`,
+  ).run(
+    String(args.status || "accepted"),
+    String(args.ourToken || ""),
+    String(args.peerName || "Vibe Kanban").slice(0, 60),
+    String(args.peerCode || "").toUpperCase(),
+    peerUrl(args.peerUrl),
+    Number(args.remoteTicketId) || null,
+    Number(args.ticketId) || null,
+    at,
+    at,
+    id,
+  );
+  return coworkById(db, id);
+}
+
+const COWORK_STATUSES = [
+  "invited",
+  "accepted",
+  "declined",
+  "working",
+  "reviewing",
+  "done",
+];
+
+function setCoworkStatus(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const status = String(args.status || "").trim();
+  if (!COWORK_STATUSES.includes(status))
+    fail(`a co-work status must be one of: ${COWORK_STATUSES.join(", ")}`);
+  const result = db
+    .prepare("UPDATE ticket_cowork SET status = ?, updated_at = ? WHERE id = ?")
+    .run(status, now(), id);
+  if (!result.changes) fail(`co-work entry not found: ${id}`);
+  return coworkById(db, id);
+}
+
+/** What this side has been asked to take on, once the work has been divided. */
+function setCoworkPart(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const at = now();
+  const result = db
+    .prepare(
+      "UPDATE ticket_cowork SET part = ?, status = ?, updated_at = ? WHERE id = ?",
+    )
+    .run(
+      String(args.part || "").slice(0, 500),
+      COWORK_STATUSES.includes(String(args.status))
+        ? String(args.status)
+        : "working",
+      at,
+      id,
+    );
+  if (!result.changes) fail(`co-work entry not found: ${id}`);
+  return coworkById(db, id);
+}
+
+/**
+ * Copying the work onto this machine.
+ *
+ * A workspace does not accept another's rows into its board. It is told what the work is and writes its own
+ * ticket for it, in its own numbering, which it then owns completely — its agent, its providers, its branch. The
+ * link back is recorded as the source, by code rather than address, so it survives them moving.
+ */
+function mirrorCoworkTicket(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const row = coworkById(db, id);
+  if (!row) fail(`co-work entry not found: ${id}`);
+  if (row.ticketId) return { cowork: row, ticket: requireTicket(db, row.ticketId) };
+  const remote = args.ticket || {};
+  const ticket = createTicket(db, {
+    title: String(remote.title || row.title || "Co-work").slice(0, 200),
+    type: "task",
+    kind: remote.kind || undefined,
+    raw_requirement: String(remote.raw_requirement || ""),
+    specification: String(remote.specification || ""),
+    source_type: "cowork",
+    // Their number, under their name — not an address, which is the thing that goes stale.
+    source_id: `${row.peerCode || row.peerName}#${row.remoteTicketId ?? ""}`,
+    actor: row.peerName,
+  });
+  const updated = db
+    .prepare(
+      "UPDATE ticket_cowork SET ticket_id = ?, updated_at = ? WHERE id = ?",
+    )
+    .run(ticket.id, now(), id);
+  if (!updated.changes) fail(`co-work entry not found: ${id}`);
+  return { cowork: coworkById(db, id), ticket };
+}
+
+/**
+ * The shared context: what the two sides have said to each other about this ticket.
+ *
+ * Both people work with their own agent, configured their own way, on their own machine — and see the other's
+ * turns arrive here as they happen. Nothing is executed from this stream; it is what each side knows.
+ */
+function addCoworkMessage(db, args = {}) {
+  const coworkId = String(args.coworkId || "").trim();
+  if (!coworkById(db, coworkId)) fail(`co-work entry not found: ${coworkId}`);
+  const kind = String(args.kind || "note");
+  if (!["note", "agent", "part", "review", "status"].includes(kind))
+    fail("a co-work message must be a note, agent, part, review or status");
+  const origin = args.origin === "theirs" ? "theirs" : "ours";
+  const id = String(args.id || "").trim() || randomUUID();
+  const at = String(args.createdAt || now());
+  db.prepare(
+    `INSERT INTO cowork_messages(id, cowork_id, origin, kind, author, body, metadata, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO NOTHING`,
+  ).run(
+    id,
+    coworkId,
+    origin,
+    kind,
+    String(args.author || "").slice(0, 60),
+    String(args.body || "").slice(0, 20000),
+    typeof args.metadata === "string"
+      ? args.metadata
+      : JSON.stringify(args.metadata || {}),
+    at,
+  );
+  return coworkMessageRow(
+    db.prepare("SELECT * FROM cowork_messages WHERE id = ?").get(id),
+  );
+}
+
+/** A JSON column written by this process, read back without letting a bad row take the request down. */
+function readJsonColumn(value) {
+  try {
+    return JSON.parse(value || "{}");
+  } catch {
+    return {};
+  }
+}
+
+function coworkMessageRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    coworkId: row.cowork_id,
+    origin: row.origin,
+    kind: row.kind,
+    author: row.author || "",
+    body: row.body || "",
+    metadata: readJsonColumn(row.metadata),
+    createdAt: row.created_at,
+  };
+}
+
+function listCoworkMessages(db, args = {}) {
+  const coworkId = String(args.coworkId || args.cowork_id || "").trim();
+  const since = String(args.since || "").trim();
+  const rows = coworkId
+    ? db
+        .prepare(
+          `SELECT * FROM cowork_messages WHERE cowork_id = ?${since ? " AND created_at > ?" : ""} ORDER BY created_at LIMIT 500`,
+        )
+        .all(...(since ? [coworkId, since] : [coworkId]))
+    : [];
+  return rows.map(coworkMessageRow);
+}
+
+/** Every co-work link on a ticket, with what has been said on each, for showing it all in one place. */
+function coworkForTicket(db, ticketId) {
+  return listCowork(db, { ticketId: Number(ticketId) }).map((entry) => ({
+    ...entry,
+    // The secret never leaves the database, whatever anything upstream asks for.
+    joinCode: entry.direction === "sent" ? entry.joinCode : "",
+    messages: listCoworkMessages(db, { coworkId: entry.id }),
+    parts: listCoworkParts(db, { coworkId: entry.id }),
+  }));
+}
+
+function memberRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    role: row.role,
+    inviteId: row.invite_id || null,
+    // Null means the whole workspace; a number means that ticket and everything under it.
+    scopeTicketId:
+      row.scope_ticket_id === null || row.scope_ticket_id === undefined
+        ? null
+        : Number(row.scope_ticket_id),
+    color: row.color || memberColor(row.id),
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    revokedAt: row.revoked_at || null,
+  };
+}
+
+/** Everyone who has joined, newest activity first. Revoked people are kept so past attribution still resolves. */
+function listMembers(db, options = {}) {
+  const rows = db
+    .prepare(
+      options.includeRevoked
+        ? "SELECT * FROM workspace_members ORDER BY last_seen_at DESC"
+        : "SELECT * FROM workspace_members WHERE revoked_at IS NULL ORDER BY last_seen_at DESC",
+    )
+    .all();
+  return rows.map(memberRow);
+}
+
+function memberById(db, id) {
+  if (!id) return null;
+  return memberRow(
+    db.prepare("SELECT * FROM workspace_members WHERE id = ?").get(String(id)),
+  );
+}
+
+/**
+ * The person running the workspace. There is exactly one, created the first time anything needs to attribute
+ * something to them, so a single-machine workspace never has to think about members at all.
+ */
+function ownerMember(db) {
+  const existing = db
+    .prepare(
+      "SELECT * FROM workspace_members WHERE role = 'owner' ORDER BY created_at LIMIT 1",
+    )
+    .get();
+  if (existing) return memberRow(existing);
+  const id = randomUUID();
+  const at = now();
+  db.prepare(
+    "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at) VALUES (?, ?, 'owner', NULL, ?, ?, ?)",
+  ).run(id, "Owner", memberColor(id), at, at);
+  return memberById(db, id);
+}
+
+function touchMember(db, id) {
+  if (!id) return;
+  db.prepare("UPDATE workspace_members SET last_seen_at = ? WHERE id = ?").run(
+    now(),
+    String(id),
+  );
+}
+
+function renameMember(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const displayName = validateDisplayName(args.name ?? args.display_name);
+  const result = db
+    .prepare(
+      "UPDATE workspace_members SET display_name = ? WHERE id = ? AND revoked_at IS NULL",
+    )
+    .run(displayName, id);
+  if (!result.changes) fail(`member not found: ${id}`);
+  return memberById(db, id);
+}
+
+/** Revoking a person keeps their name on what they already did and ends every session they hold. */
+function revokeMember(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const member = memberById(db, id);
+  if (!member) fail(`member not found: ${id}`);
+  if (member.role === "owner") fail("the owner cannot be revoked");
+  if (member.revokedAt)
+    return { revoked: false, id, reason: "already revoked" };
+  db.prepare("UPDATE workspace_members SET revoked_at = ? WHERE id = ?").run(
+    now(),
+    id,
+  );
+  const sessions = db
+    .prepare(
+      "UPDATE gateway_auth_sessions SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL",
+    )
+    .run(now(), id);
+  return {
+    revoked: true,
+    id,
+    displayName: member.displayName,
+    sessions: Number(sessions.changes),
+  };
+}
+
+/** `7d`, `12h`, `30m`, or a plain number of days. */
+function parseDuration(value) {
+  const text = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (!text) return null;
+  const found = text.match(/^(\d+)\s*([dhm]?)$/);
+  if (!found) fail("expiry must look like 7d, 12h, or 30m");
+  const amount = Number(found[1]);
+  if (!amount) fail("expiry must be greater than zero");
+  const unit = { d: 86_400_000, h: 3_600_000, m: 60_000 }[found[2] || "d"];
+  return amount * unit;
+}
+
+function inviteRow(row) {
+  if (!row) return null;
+  const expired = Boolean(row.expires_at && row.expires_at <= now());
+  const usedUp = row.max_uses !== null && row.uses >= row.max_uses;
+  return {
+    id: row.id,
+    label: row.label,
+    role: row.role,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at || null,
+    maxUses: row.max_uses === null ? null : Number(row.max_uses),
+    uses: Number(row.uses),
+    ticketId:
+      row.ticket_id === null || row.ticket_id === undefined
+        ? null
+        : Number(row.ticket_id),
+    // "ticket" hands over that ticket and the work under it; "workspace" hands over everything.
+    scope: row.scope === "ticket" ? "ticket" : "workspace",
+    revokedAt: row.revoked_at || null,
+    active: !row.revoked_at && !expired && !usedUp,
+  };
+}
+
+/**
+ * Creates a link that lets someone join. The token is returned exactly once and stored only as a hash, which is
+ * what makes revoking a link meaningful rather than cosmetic.
+ */
+function createInvite(db, args = {}) {
+  const role = String(args.role || "viewer").trim();
+  if (!INVITE_ROLES.includes(role))
+    fail(`invite role must be one of ${INVITE_ROLES.join(", ")}`);
+  const label = String(args.label || "")
+    .trim()
+    .slice(0, 120);
+  const ttl = parseDuration(args.expires);
+  const maxUsesRaw = args.max_uses ?? args.maxUses;
+  const maxUses =
+    maxUsesRaw === undefined || maxUsesRaw === null || maxUsesRaw === ""
+      ? null
+      : Number(maxUsesRaw);
+  if (
+    maxUses !== null &&
+    (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000)
+  )
+    fail("max uses must be a whole number between 1 and 1000");
+  // An invite can be about one ticket: the person lands on it, and it is waiting for them when they arrive.
+  const scope = String(args.scope || "workspace").trim();
+  if (!MEMBER_SCOPES.includes(scope))
+    fail(`invite scope must be one of ${MEMBER_SCOPES.join(", ")}`);
+  const ticketRaw = args.ticket_id ?? args.ticketId;
+  let ticketId = null;
+  if (
+    ticketRaw !== undefined &&
+    ticketRaw !== null &&
+    String(ticketRaw).trim() !== ""
+  ) {
+    ticketId = Number(ticketRaw);
+    if (!Number.isInteger(ticketId) || ticketId < 1)
+      fail("a ticket id must be a whole number");
+    requireTicket(db, ticketId);
+  }
+  if (scope === "ticket" && !ticketId)
+    fail("an invite scoped to a ticket needs --ticket <id>");
+  const token = randomBytes(32).toString("base64url");
+  const id = randomUUID();
+  const createdAt = now();
+  db.prepare(
+    "INSERT INTO workspace_invites(id, token_hash, label, role, created_at, expires_at, max_uses, ticket_id, scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    hashToken(token),
+    label,
+    role,
+    createdAt,
+    ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
+    maxUses,
+    ticketId,
+    scope,
+  );
+  return {
+    ...inviteRow(
+      db.prepare("SELECT * FROM workspace_invites WHERE id = ?").get(id),
+    ),
+    token,
+  };
+}
+
+function listInvites(db) {
+  return db
+    .prepare("SELECT * FROM workspace_invites ORDER BY created_at DESC")
+    .all()
+    .map(inviteRow);
+}
+
+function revokeInvite(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const row = db
+    .prepare("SELECT * FROM workspace_invites WHERE id = ?")
+    .get(id);
+  if (!row) fail(`invite not found: ${id}`);
+  if (row.revoked_at) return { revoked: false, id, reason: "already revoked" };
+  db.prepare("UPDATE workspace_invites SET revoked_at = ? WHERE id = ?").run(
+    now(),
+    id,
+  );
+  return { revoked: true, id };
+}
+
+/**
+ * Turns a link into a person. Every rejection reads the same, because telling a stranger whether a token was real
+ * but expired, or never existed at all, is telling them something they have not earned.
+ */
+function redeemInvite(db, args = {}) {
+  const token = String(args.token || "").trim();
+  const displayName = validateDisplayName(
+    args.displayName ?? args.display_name ?? args.name,
+  );
+  if (!token) fail("that invite is not valid");
+  const row = db
+    .prepare("SELECT * FROM workspace_invites WHERE token_hash = ?")
+    .get(hashToken(token));
+  const invite = inviteRow(row);
+  if (!invite || !invite.active) fail("that invite is not valid");
+  const id = randomUUID();
+  const at = now();
+  let current_ticket = null;
+  let current_scope = "workspace";
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Re-read inside the transaction: two people opening the last seat of a link at once must not both get in.
+    const current = inviteRow(
+      db.prepare("SELECT * FROM workspace_invites WHERE id = ?").get(invite.id),
+    );
+    if (!current.active) fail("that invite is not valid");
+    current_ticket = current.ticketId;
+    current_scope = current.scope;
+    db.prepare(
+      "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at, scope_ticket_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      displayName,
+      current.role,
+      current.id,
+      memberColor(id),
+      at,
+      at,
+      // Scoped to the ticket the invite was about, or to nothing at all, which means the whole workspace.
+      current.scope === "ticket" ? current.ticketId : null,
+    );
+    db.prepare("UPDATE workspace_invites SET uses = uses + 1 WHERE id = ?").run(
+      current.id,
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* keep the original failure */
+    }
+    throw error;
+  }
+  const member = memberById(db, id);
+  // An invite made from a ticket is about that ticket: the person lands on it, and it is waiting for them.
+  if (current_ticket !== null) {
+    recordMention(db, {
+      memberId: member.id,
+      kind: "handoff",
+      subjectType: "ticket",
+      subjectId: String(current_ticket),
+      text: args.invitedNote ? String(args.invitedNote) : "",
+      createdBy: "invite",
+    });
+  }
+  return {
+    ...member,
+    landing: current_ticket ? `/tickets/${current_ticket}` : "/",
+  };
+}
+
+/**
+ * Names written as @minh in a comment or an answer. Matched against the people who are actually here, longest name
+ * first so "@minh nguyen" is one person rather than Minh plus a stray word.
+ */
+function findMentions(db, text) {
+  const body = String(text || "");
+  if (!body.includes("@")) return [];
+  const people = listMembers(db).sort(
+    (a, b) => b.displayName.length - a.displayName.length,
+  );
+  const found = new Map();
+  for (const member of people) {
+    const escaped = member.displayName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // A name may contain spaces, so the boundary is what follows it, not a word break.
+    const pattern = new RegExp(`@${escaped}(?![\\p{L}\\p{N}_-])`, "iu");
+    if (pattern.test(body)) found.set(member.id, member);
+  }
+  return [...found.values()];
+}
+
+function mentionRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    memberId: row.member_id,
+    kind: row.kind,
+    subjectType: row.subject_type,
+    subjectId: row.subject_id,
+    text: row.text,
+    createdBy: row.created_by,
+    createdAt: row.created_at,
+    readAt: row.read_at || null,
+    resolvedAt: row.resolved_at || null,
+  };
+}
+
+function recordMention(db, input) {
+  const id = randomUUID();
+  db.prepare(
+    "INSERT INTO workspace_mentions(id, member_id, kind, subject_type, subject_id, text, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    String(input.memberId),
+    input.kind === "handoff" ? "handoff" : "mention",
+    String(input.subjectType || "ticket"),
+    String(input.subjectId),
+    String(input.text || "").slice(0, 2000),
+    String(input.createdBy || ""),
+    now(),
+  );
+  return mentionRow(
+    db.prepare("SELECT * FROM workspace_mentions WHERE id = ?").get(id),
+  );
+}
+
+/** Everything still waiting on one person, newest first. */
+function listMentions(db, args = {}) {
+  const memberId = String(args.memberId || args.member_id || "").trim();
+  if (!memberId) fail("listing mentions needs a member");
+  const rows = args.all
+    ? db
+        .prepare(
+          "SELECT * FROM workspace_mentions WHERE member_id = ? ORDER BY created_at DESC LIMIT 100",
+        )
+        .all(memberId)
+    : db
+        .prepare(
+          "SELECT * FROM workspace_mentions WHERE member_id = ? AND resolved_at IS NULL ORDER BY created_at DESC LIMIT 100",
+        )
+        .all(memberId);
+  return rows.map(mentionRow);
+}
+
+function resolveMention(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const row = db
+    .prepare("SELECT * FROM workspace_mentions WHERE id = ?")
+    .get(id);
+  if (!row) fail(`mention not found: ${id}`);
+  if (args.memberId && row.member_id !== args.memberId)
+    fail("that is not yours to clear");
+  db.prepare(
+    "UPDATE workspace_mentions SET resolved_at = ?, read_at = COALESCE(read_at, ?) WHERE id = ?",
+  ).run(now(), now(), id);
+  return mentionRow(
+    db.prepare("SELECT * FROM workspace_mentions WHERE id = ?").get(id),
+  );
+}
+
+function readMentions(db, args) {
+  const memberId = String(args.memberId || "").trim();
+  if (!memberId) fail("marking mentions read needs a member");
+  const result = db
+    .prepare(
+      "UPDATE workspace_mentions SET read_at = ? WHERE member_id = ? AND read_at IS NULL",
+    )
+    .run(now(), memberId);
+  return { read: Number(result.changes) };
+}
+
+/**
+ * Gives a ticket to a named person. The ticket's own state is untouched — a handoff says who is being waited on,
+ * which is the part the open-questions feature never had.
+ */
+function handoffTicket(db, args) {
+  const ticketId = Number(args.ticket_id ?? args.ticketId ?? args._?.[1]);
+  requireTicket(db, ticketId);
+  const wanted = String(args.to || args.member || "")
+    .trim()
+    .replace(/^@/, "");
+  const people = listMembers(db);
+  const member =
+    people.find((item) => item.id === wanted) ||
+    people.find(
+      (item) => item.displayName.toLowerCase() === wanted.toLowerCase(),
+    );
+  if (!member) fail(`nobody here is called ${wanted || "that"}`);
+  const note = String(args.note || args.description || "").trim();
+  const mention = recordMention(db, {
+    memberId: member.id,
+    kind: "handoff",
+    subjectType: "ticket",
+    subjectId: String(ticketId),
+    text: note,
+    createdBy: String(args.actor || "user"),
+  });
+  recordEvent(
+    db,
+    ticketId,
+    "ticket.handed_off",
+    { to: member.displayName, member_id: member.id, note },
+    String(args.actor || "user"),
+  );
+  return {
+    handedTo: member.displayName,
+    memberId: member.id,
+    ticketId,
+    mention,
+  };
+}
+
 function listSkills() {
   const skills = [];
   const index = workflowSkillIndex();
@@ -4690,6 +6742,73 @@ function serve(args) {
     installMarketplaceSkill,
     updateMarketplaceSkill,
     marketplaceProvenance,
+    workspaceCode,
+    parseJoinCode,
+    newPeerSecret,
+    hashToken,
+    pairPeer,
+    listCowork,
+    openCowork,
+    acceptCowork,
+    completeCowork,
+    coworkById,
+    coworkByToken,
+    coworkForTicket,
+    mirrorCoworkTicket,
+    setCoworkPart,
+    addCoworkMessage,
+    listCoworkMessages,
+    recordCoworkPing,
+    recordCoworkPong,
+    liveCowork,
+    listCoworkParts,
+    saveCoworkPart,
+    deleteCoworkPart,
+    mergeCoworkParts,
+    setCoworkPeerState,
+    unmetDependencies,
+    bumpCoworkRevision,
+    approveCoworkPlan,
+    adoptCoworkRevision,
+    recordCoworkApproval,
+    openCoworkWait,
+    listCoworkWaits,
+    closeCoworkWait,
+    settleCoworkWaits,
+    dropCowork,
+    recordCoworkReceived,
+    setCoworkStatus,
+    listPeers,
+    peerById,
+    createPeerInvite,
+    listPeerInvites,
+    revokePeerInvite,
+    acceptPeer,
+    savePeer,
+    peerByToken,
+    recordPeerPong,
+    recordPeerPing,
+    revokePeer,
+    peerUrl,
+    ticketScope,
+    memberTicketScope,
+    useLiteralValues,
+    findMentions,
+    recordMention,
+    listMentions,
+    resolveMention,
+    readMentions,
+    handoffTicket,
+    createInvite,
+    listInvites,
+    revokeInvite,
+    redeemInvite,
+    listMembers,
+    memberById,
+    ownerMember,
+    touchMember,
+    renameMember,
+    revokeMember,
     createSkill,
     getSkill,
     saveSkillFile,
@@ -4736,6 +6855,73 @@ export {
   listMarketplaces,
   marketplaceProvenance,
   parseMarketplaceUrl,
+  workspaceCode,
+  parseJoinCode,
+  newPeerSecret,
+  hashToken,
+  pairPeer,
+  listCowork,
+  openCowork,
+  acceptCowork,
+  completeCowork,
+  coworkById,
+  coworkByToken,
+  coworkForTicket,
+  mirrorCoworkTicket,
+  setCoworkPart,
+  addCoworkMessage,
+  listCoworkMessages,
+  recordCoworkPing,
+  recordCoworkPong,
+  liveCowork,
+  listCoworkParts,
+  saveCoworkPart,
+  deleteCoworkPart,
+  mergeCoworkParts,
+  setCoworkPeerState,
+  unmetDependencies,
+  bumpCoworkRevision,
+  approveCoworkPlan,
+  adoptCoworkRevision,
+  recordCoworkApproval,
+  openCoworkWait,
+  listCoworkWaits,
+  closeCoworkWait,
+  settleCoworkWaits,
+  dropCowork,
+  recordCoworkReceived,
+  setCoworkStatus,
+  listPeers,
+  peerById,
+  createPeerInvite,
+  listPeerInvites,
+  revokePeerInvite,
+  acceptPeer,
+  savePeer,
+  peerByToken,
+  recordPeerPong,
+  recordPeerPing,
+  revokePeer,
+  peerUrl,
+  ticketScope,
+  memberTicketScope,
+  useLiteralValues,
+  findMentions,
+  recordMention,
+  listMentions,
+  resolveMention,
+  readMentions,
+  handoffTicket,
+  createInvite,
+  listInvites,
+  revokeInvite,
+  redeemInvite,
+  listMembers,
+  memberById,
+  ownerMember,
+  touchMember,
+  renameMember,
+  revokeMember,
   removeMarketplace,
   updateMarketplaceSkill,
   commentTicket,

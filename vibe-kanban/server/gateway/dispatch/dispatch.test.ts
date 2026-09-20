@@ -3,11 +3,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+// prettier-ignore
 // @ts-expect-error production domain is JavaScript without declarations
 import { approve, createTicket, loadWorkflow, openDb, ticketWithGuidance } from "../../../cli/domain.mjs";
 import { createGatewayPersistence } from "../persistence/service.ts";
 import { createOperationsService } from "../operations/service.ts";
 import { createDispatchService } from "./service.ts";
+import { renderDispatchPrompt } from "./context.ts";
 
 function setup(
   options: {
@@ -16,6 +18,10 @@ function setup(
     onInput?: (sessionId: string, value: string) => void;
     operations?: any;
     registry?: any;
+    /** Present once the workspace has people in it, which is what turns on turn-taking. */
+    members?: Record<string, { id: string; displayName: string; role: string }>;
+    /** Present once something decides the shape of the work, which is what an elector is. */
+    elect?: (ticketId: number) => Promise<any>;
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "vk-dispatch-"));
@@ -54,6 +60,9 @@ function setup(
     },
   };
   const deps = {
+    ...(options.members
+      ? { memberById: (_db: any, id: string) => options.members![id] || null }
+      : {}),
     ticketWithGuidance,
     listInstructions: () => ({
       instructions: [
@@ -82,6 +91,7 @@ function setup(
         reason: "selected",
       }),
     },
+    elect: options.elect,
     registry: options.registry || {
       resolve: () => {
         throw new Error("not used");
@@ -169,7 +179,10 @@ test("dispatch is idempotent, bounded, attributable, and preserves ticket gates"
 test("review feedback puts the agent back to work in the session that did the work", async () => {
   const { persistence, service, taskId, close } = setup();
   try {
-    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const first = await service.dispatch(taskId, {
+      workspace: { root: process.cwd() },
+      prompt: "Build it",
+    });
     const primary = first.primary!;
     await service.pump();
     const firstRun = persistence.run(primary.runId);
@@ -177,59 +190,119 @@ test("review feedback puts the agent back to work in the session that did the wo
     persistence.transitionSession(session.id, "completed");
     await service.pump();
 
-    const lease = await service.changesRequested(taskId, "The CSV writer drops the header row.");
-    assert.ok(lease, "a ticket that was implemented by an agent is picked back up");
+    const lease = await service.changesRequested(
+      taskId,
+      "The CSV writer drops the header row.",
+    );
+    assert.ok(
+      lease,
+      "a ticket that was implemented by an agent is picked back up",
+    );
     const next = persistence.run(lease!.primary!.runId);
-    assert.equal(next.conversationId, firstRun.conversationId, "the same conversation, so the agent keeps its own thread");
+    assert.equal(
+      next.conversationId,
+      firstRun.conversationId,
+      "the same conversation, so the agent keeps its own thread",
+    );
     assert.notEqual(next.id, firstRun.id);
     assert.match(next.contextSnapshot.dispatch.request, /drops the header row/);
-    assert.match(next.contextSnapshot.dispatch.request, /request local review again/);
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /request local review again/,
+    );
     // The new session inherits the thread the previous run left behind.
-    assert.equal(persistence.repository.sessionForRun(next.id)!.workspaceId, session.workspaceId);
+    assert.equal(
+      persistence.repository.sessionForRun(next.id)!.workspaceId,
+      session.workspaceId,
+    );
 
     // While that work is running there is nothing to re-trigger, and a ticket no agent touched is left alone.
     assert.equal(await service.changesRequested(taskId, "again"), null);
-  } finally { close(); }
+  } finally {
+    close();
+  }
 });
 
 test("what a person decides on a ticket reaches the agent that is working on it", async () => {
   const delivered: Array<{ sessionId: string; value: string }> = [];
-  const { persistence, service, taskId, close } = setup({ onInput: (sessionId: string, value: string) => delivered.push({ sessionId, value }) });
+  const { persistence, service, taskId, close } = setup({
+    onInput: (sessionId: string, value: string) =>
+      delivered.push({ sessionId, value }),
+  });
   try {
-    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const first = await service.dispatch(taskId, {
+      workspace: { root: process.cwd() },
+      prompt: "Build it",
+    });
     await service.pump();
     const session = persistence.repository.sessionForRun(first.primary!.runId)!;
 
-    assert.deepEqual(service.notifyTicket(taskId, "A question you asked has been answered."), { delivered: 1 });
+    assert.deepEqual(
+      service.notifyTicket(taskId, "A question you asked has been answered."),
+      { delivered: 1 },
+    );
     assert.equal(delivered[0].sessionId, session.id);
     assert.match(delivered[0].value, /has been answered/);
     // It is recorded on the run as well, so the conversation shows what the agent was told.
-    assert.equal(persistence.events(first.primary!.runId).some((event: any) => event.type === "input.delivered"), true);
+    assert.equal(
+      persistence
+        .events(first.primary!.runId)
+        .some((event: any) => event.type === "input.delivered"),
+      true,
+    );
 
     // Once the agent has finished there is nobody to tell, and the caller is told that.
     persistence.transitionSession(session.id, "completed");
     await service.pump();
-    assert.deepEqual(service.notifyTicket(taskId, "Anything"), { delivered: 0 });
-  } finally { close(); }
+    assert.deepEqual(service.notifyTicket(taskId, "Anything"), {
+      delivered: 0,
+    });
+  } finally {
+    close();
+  }
 });
 
 test("confirming review carries the ticket on in the same session", async () => {
   const { persistence, service, taskId, close } = setup();
   try {
-    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const first = await service.dispatch(taskId, {
+      workspace: { root: process.cwd() },
+      prompt: "Build it",
+    });
     const primary = first.primary!;
     await service.pump();
     const firstRun = persistence.run(primary.runId);
-    persistence.transitionSession(persistence.repository.sessionForRun(primary.runId)!.id, "completed");
+    persistence.transitionSession(
+      persistence.repository.sessionForRun(primary.runId)!.id,
+      "completed",
+    );
     await service.pump();
 
-    const lease = await service.reviewConfirmed(taskId, "Looks right, ship it.");
+    const lease = await service.reviewConfirmed(
+      taskId,
+      "Looks right, ship it.",
+    );
     const next = persistence.run(lease!.primary!.runId);
-    assert.equal(next.conversationId, firstRun.conversationId, "the agent keeps the thread it did the work in");
-    assert.match(next.contextSnapshot.dispatch.request, /gate that was blocking this work is open/);
-    assert.match(next.contextSnapshot.dispatch.request, /Looks right, ship it\./);
-    assert.match(next.contextSnapshot.dispatch.request, /Do not redo work that is already done/);
-  } finally { close(); }
+    assert.equal(
+      next.conversationId,
+      firstRun.conversationId,
+      "the agent keeps the thread it did the work in",
+    );
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /gate that was blocking this work is open/,
+    );
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /Looks right, ship it\./,
+    );
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /Do not redo work that is already done/,
+    );
+  } finally {
+    close();
+  }
 });
 
 test("a ticket no agent has implemented is left alone when review asks for changes", async () => {
@@ -237,7 +310,9 @@ test("a ticket no agent has implemented is left alone when review asks for chang
   try {
     assert.equal(await service.changesRequested(taskId, "please fix"), null);
     assert.equal(await service.reviewConfirmed(taskId, "looks good"), null);
-  } finally { close(); }
+  } finally {
+    close();
+  }
 });
 
 test("interrupted executions become resumable without creating a duplicate run", async () => {
@@ -511,4 +586,209 @@ test("primary retry reparents aggregation and retry limits cover the whole linea
   } finally {
     close();
   }
+});
+
+test("only one person steers a live session, and the input path is where that is enforced", async () => {
+  const delivered: string[] = [];
+  const PEOPLE = {
+    minh: { id: "minh", displayName: "Minh", role: "editor" },
+    hoa: { id: "hoa", displayName: "Hoa", role: "editor" },
+    linh: { id: "linh", displayName: "Linh", role: "viewer" },
+    owner: { id: "owner", displayName: "Owner", role: "owner" },
+  };
+  const { service, taskId, persistence, close } = setup({
+    members: PEOPLE,
+    onInput: (_sessionId, value) => delivered.push(value),
+  });
+  try {
+    const dispatched = await service.dispatch(taskId, {});
+    const lease = dispatched.primary;
+    assert.ok(lease);
+    const session = persistence.repository.sessionForRun(lease.runId);
+    assert.ok(session);
+    const claims = service.claims;
+    assert.ok(claims, "a workspace with members has turn-taking");
+
+    // Whoever speaks first into a free session takes it.
+    await service.input(
+      lease.id,
+      "use the existing retry helper",
+      undefined,
+      PEOPLE.minh,
+    );
+    assert.deepEqual(delivered, ["use the existing retry helper"]);
+    assert.equal(claims.holder(session.id)?.displayName, "Minh");
+
+    // A second editor is refused rather than talked over, and nothing reaches the agent.
+    await assert.rejects(
+      () =>
+        service.input(
+          lease.id,
+          "no, rewrite it from scratch",
+          undefined,
+          PEOPLE.hoa,
+        ),
+      /Minh is steering this session/,
+    );
+    assert.equal(
+      delivered.length,
+      1,
+      "the refused message must not reach the agent",
+    );
+
+    // A viewer cannot steer even a session nobody holds.
+    claims.release(session.id, "minh");
+    await assert.rejects(
+      () => service.input(lease.id, "let me try", undefined, PEOPLE.linh),
+      /viewer can watch/,
+    );
+    assert.equal(delivered.length, 1);
+
+    // The holder keeps going, and the transcript records who said what.
+    await service.input(lease.id, "carry on", undefined, PEOPLE.hoa);
+    assert.deepEqual(delivered, ["use the existing retry helper", "carry on"]);
+    const attributed = persistence
+      .events(lease.runId, 0, 1000)
+      .filter((event: any) => event.type === "input.attributed")
+      .map((event: any) => event.payload.displayName);
+    assert.deepEqual(attributed, ["Minh", "Hoa"]);
+
+    // A workspace with no members is unaffected: no actor, no turn-taking.
+    await service.input(lease.id, "from the CLI", undefined, null);
+    assert.equal(delivered.length, 3);
+  } finally {
+    close();
+  }
+});
+
+test("the elector decides the shape of the work, and a caller that already knows is not overruled", async () => {
+  const asked: number[] = [];
+  const { service, taskId, persistence, close } = setup({
+    elect: async (ticketId: number) => {
+      asked.push(ticketId);
+      return {
+        kind: "bugfix",
+        workflow: "task-implementation",
+        skills: ["vibe-kanban"],
+        specialists: [
+          { key: "data-path", focus: "where the retry state is written" },
+          { key: "callers", focus: "who depends on the current behaviour" },
+        ],
+      };
+    },
+  });
+  try {
+    // Nothing said how to split this, so the elector said.
+    const decided = await service.dispatch(taskId, {});
+    assert.ok(decided.primary);
+    assert.deepEqual(asked, [taskId]);
+    const roles = decided.executions.map((lease: any) => lease.role).sort();
+    assert.deepEqual(roles, [
+      "aggregation",
+      "primary",
+      "specialist",
+      "specialist",
+    ]);
+    assert.deepEqual(
+      decided.executions
+        .filter((lease: any) => lease.role === "specialist")
+        .map((lease: any) => lease.specialistKey)
+        .sort(),
+      ["callers", "data-path"],
+    );
+
+    // What it decided is on the record, so a person watching can see the shape before anything acts on it.
+    const elected = persistence
+      .events(decided.primary.runId, 0, 1000)
+      .find((event: any) => event.type === "work.elected");
+    assert.ok(elected, "the decision has to be visible");
+    assert.equal(elected.payload.kind, "bugfix");
+    assert.deepEqual(elected.payload.specialists.sort(), [
+      "callers",
+      "data-path",
+    ]);
+  } finally {
+    close();
+  }
+});
+
+test("a workspace with nothing to ask still dispatches, undivided", async () => {
+  const { service, taskId, close } = setup({
+    elect: async () => {
+      throw new Error("no model is configured");
+    },
+  });
+  try {
+    const result = await service.dispatch(taskId, {});
+    assert.ok(result.primary);
+    assert.equal(result.primary.role, "primary");
+    assert.deepEqual(
+      result.executions.map((lease: any) => lease.role),
+      ["primary"],
+      "an election that cannot happen is not a dispatch that cannot happen",
+    );
+  } finally {
+    close();
+  }
+});
+
+test("a caller that names its own specialists is left alone", async () => {
+  const asked: number[] = [];
+  const { service, taskId, close } = setup({
+    elect: async (ticketId: number) => {
+      asked.push(ticketId);
+      return { specialists: [{ key: "chosen-by-model", focus: "x" }] };
+    },
+  });
+  try {
+    const result = await service.dispatch(taskId, {
+      specialists: [{ key: "chosen-by-caller", focus: "y" }],
+    });
+    assert.deepEqual(asked, [], "nothing is asked when the answer was given");
+    assert.deepEqual(
+      result.executions
+        .filter((lease: any) => lease.role === "specialist")
+        .map((lease: any) => lease.specialistKey),
+      ["chosen-by-caller"],
+    );
+  } finally {
+    close();
+  }
+});
+
+test("an agent on a co-worked ticket is told which part is not its own", () => {
+  const solo = renderDispatchPrompt({ ticket: { id: 1 } }, "Do the thing");
+  assert.equal(
+    solo.includes("co-worked"),
+    false,
+    "a ticket nobody else is on says nothing about co-work",
+  );
+
+  const shared = renderDispatchPrompt(
+    {
+      ticket: { id: 1 },
+      coWork: {
+        yourPart: "the retry path",
+        with: [
+          {
+            workspace: "vk-bob",
+            theirPart: "the empty states",
+            said: [{ from: "vk-bob", text: "backoff is capped at 30s" }],
+          },
+        ],
+      },
+    },
+    "Do the thing",
+  );
+
+  // The division has to be an instruction, not a key in a JSON blob: two agents given the same ticket and no
+  // word about each other do the same work twice and then disagree about it.
+  assert.match(shared, /co-worked on another machine/);
+  assert.match(shared, /vk-bob is taking the empty states/);
+  assert.match(shared, /Your part is the retry path; leave the rest to them/);
+  assert.match(shared, /do not repeat it/);
+  // And what they have already found travels with it.
+  assert.match(shared, /backoff is capped at 30s/);
+  // What it must never suggest is that their workspace is reachable.
+  assert.match(shared, /cannot see or change their workspace/);
 });

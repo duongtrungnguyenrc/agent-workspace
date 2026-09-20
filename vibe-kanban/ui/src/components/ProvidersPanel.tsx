@@ -95,27 +95,30 @@ const emptyProvider = {
   authVar: ENV_DEFAULTS["openai-compatible"].authVar,
   wireApi: ENV_DEFAULTS["openai-compatible"].wireApi as ProviderWireApi,
   auth: "credential" as ProviderAuthMode,
-  extra: "",
+  /** Extra variables the runtime needs, each naming a vault credential rather than holding a value. */
+  extra: [] as Array<{ variable: string; credentialId: string }>,
   enabled: true,
 };
 
-function parseExtra(text: string) {
+function parseExtra(
+  rows: Array<{ variable: string; credentialId: string }>,
+) {
   const extra: Record<string, string> = {};
-  for (const line of text.split("\n")) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const index = trimmed.indexOf("=");
-    if (index < 1)
-      throw new Error(`"${trimmed}" must be written as NAME=value`);
-    extra[trimmed.slice(0, index).trim()] = trimmed.slice(index + 1).trim();
+  for (const row of rows) {
+    const variable = row.variable.trim().toUpperCase();
+    if (!variable) continue;
+    if (!row.credentialId)
+      throw new Error(`${variable} needs a credential from the vault`);
+    extra[variable] = row.credentialId;
   }
   return extra;
 }
 
 function formatExtra(extra: Record<string, string>) {
-  return Object.entries(extra || {})
-    .map(([key, value]) => `${key}=${value}`)
-    .join("\n");
+  return Object.entries(extra || {}).map(([variable, credentialId]) => ({
+    variable,
+    credentialId,
+  }));
 }
 
 /**
@@ -613,8 +616,87 @@ export function ProvidersPanel({
             </div>
             <div className="grid content-start gap-1.5 sm:col-span-2">
               <Label className="text-xs text-muted-foreground">Extra variables</Label>
-              <Input value={provider.extra} placeholder="ROUTER_PROFILE=team" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, extra: event.target.value })} />
-              <span className="text-[11px] text-muted-foreground">One NAME=value per line. Anything that looks like a key is refused, because secrets belong in the vault.</span>
+              {/*
+                A variable name and the credential holding its value. Nothing is typed in here that ends up in
+                the database: whether a given deployment treats its organisation id as a secret is not something
+                this form can know, so all of them go in the vault and none of them are stored in the clear.
+              */}
+              {provider.extra.map((row, index) => (
+                <div className="flex items-center gap-2" key={index}>
+                  <Input
+                    value={row.variable}
+                    placeholder="ROUTER_PROFILE"
+                    className="font-mono text-xs"
+                    onChange={(event) =>
+                      setProvider({
+                        ...provider,
+                        extra: provider.extra.map((item, at) =>
+                          at === index
+                            ? { ...item, variable: event.target.value.toUpperCase() }
+                            : item,
+                        ),
+                      })
+                    }
+                  />
+                  <Select
+                    value={row.credentialId || "__none__"}
+                    onValueChange={(value) =>
+                      setProvider({
+                        ...provider,
+                        extra: provider.extra.map((item, at) =>
+                          at === index
+                            ? { ...item, credentialId: value === "__none__" ? "" : value }
+                            : item,
+                        ),
+                      })
+                    }
+                  >
+                    <SelectTrigger className="w-48 text-xs">
+                      <SelectValue placeholder="From the vault" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">From the vault…</SelectItem>
+                      {credentials.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={`Remove ${row.variable || "this variable"}`}
+                    onClick={() =>
+                      setProvider({
+                        ...provider,
+                        extra: provider.extra.filter((_, at) => at !== index),
+                      })
+                    }
+                  >
+                    <Trash2Icon />
+                  </Button>
+                </div>
+              ))}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="justify-self-start"
+                onClick={() =>
+                  setProvider({
+                    ...provider,
+                    extra: [...provider.extra, { variable: "", credentialId: "" }],
+                  })
+                }
+              >
+                Add a variable
+              </Button>
+              <span className="text-[11px] text-muted-foreground">
+                The runtime is launched with these. Their values come from the credential vault and are never
+                written to this workspace's database, whatever they hold.
+              </span>
             </div>
           </div>
         </details>

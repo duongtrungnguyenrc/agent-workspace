@@ -10,10 +10,12 @@ import { createGatewayPersistence } from "../gateway/persistence/service.ts";
 import { createAssistService, readJson } from "./service.ts";
 import {
   diffReview,
+  division,
   planReview,
   questionAnswer,
   runDigest,
   triage,
+  election,
 } from "./features.ts";
 
 function setup(answer: string | (() => string)) {
@@ -282,4 +284,144 @@ test("a ticket's plan and question prompts carry the ticket, not a summary of it
   } finally {
     close();
   }
+});
+
+test("the elector's answer is read strictly, because the whole graph is built from it", () => {
+  const decided = election.shape({
+    kind: "bugfix",
+    workflow: "task-implementation",
+    skills: ["vibe-kanban", "task-implementer"],
+    specialists: [
+      { key: "Data Path", focus: "where the retry state is written" },
+      { key: "callers", focus: "who depends on the current behaviour" },
+    ],
+    reason: "Two independent questions, so worth splitting.",
+  });
+  assert.equal(decided!.payload.kind, "bugfix");
+  assert.equal(decided!.payload.workflow, "task-implementation");
+  assert.match(decided!.title, /2 parts/);
+  assert.equal(decided!.body, "Two independent questions, so worth splitting.");
+  // A key becomes part of a lease's identity, so it is normalised rather than trusted.
+  assert.deepEqual(
+    (decided!.payload.specialists as any[]).map((item) => item.key),
+    ["data-path", "callers"],
+  );
+
+  // Most tickets are not worth splitting, and saying so is a real answer.
+  const undivided = election.shape({
+    kind: "docs",
+    workflow: "documentation",
+    specialists: [],
+    reason: "One file.",
+  });
+  assert.match(undivided!.title, /undivided/);
+  assert.deepEqual(undivided!.payload.specialists, []);
+
+  // A kind nobody recognises does not become one, and the split is capped however long the list is.
+  const odd = election.shape({
+    kind: "refactor-everything",
+    specialists: Array.from({ length: 9 }, (_item, index) => ({
+      key: `part-${index}`,
+      focus: "something",
+    })),
+  });
+  assert.equal(odd!.payload.kind, "chore");
+  assert.equal((odd!.payload.specialists as any[]).length, 3);
+
+  // And an answer that is not one is refused rather than half-read.
+  assert.equal(election.shape({}), null);
+  assert.equal(election.shape(null), null);
+  assert.deepEqual(
+    election.shape({
+      kind: "feature",
+      specialists: [{ focus: "no key at all" }],
+    })!.payload.specialists,
+    [],
+    "a specialist with no name is not a specialist",
+  );
+});
+
+test("the elector is asked about the ticket in front of it, with what this workspace actually has", () => {
+  const prompt = election.prompt({
+    ticket: {
+      title: "Retry storms on the webhook",
+      type: "task",
+      kind: null,
+      raw_requirement: "It retries forever",
+      specification: "Cap the retries",
+      execution_plan: "",
+    },
+    workflows: ["task-planning", "task-implementation"],
+    skills: ["vibe-kanban"],
+  });
+  assert.match(prompt, /Retry storms on the webhook/);
+  assert.match(prompt, /task-planning, task-implementation/);
+  assert.match(prompt, /vibe-kanban/);
+  assert.match(prompt, /choosing the shape of the work, not doing it/);
+  // The thing most likely to go wrong is over-splitting, so the instruction says so plainly.
+  assert.match(prompt, /empty list is the right answer for most tickets/);
+});
+
+test("a division names a part, an owner and a boundary, and refuses anything less", () => {
+  // The model's answer is the one thing here nobody controls, so the shape is where this has to hold.
+  const good = division.shape({
+    parts: [
+      {
+        title: "the retry path",
+        ownerCode: "jf4xywdb",
+        focus: "webhook sender only",
+      },
+      {
+        title: "the empty states",
+        ownerCode: "DDSXLYYH",
+        focus: "the three list views",
+      },
+    ],
+    reason: "Two seams that do not touch.",
+  });
+  assert.equal(good?.payload.parts.length, 2);
+  // A code is a code however it was typed, because it has to match a workspace on the other machine.
+  assert.equal(good?.payload.parts[0].ownerCode, "JF4XYWDB");
+  assert.equal(good?.title, "Split into 2 parts");
+  assert.equal(good?.body, "Two seams that do not touch.");
+
+  // A part with nobody to do it is not a division, and an answer of only those is no answer.
+  assert.equal(
+    division.shape({ parts: [{ title: "something", focus: "somewhere" }] }),
+    null,
+  );
+  assert.equal(division.shape({ parts: [] }), null);
+  assert.equal(division.shape({}), null);
+  assert.equal(division.shape(null), null);
+
+  // Whatever the model returns, the list stays small enough to act on.
+  const many = division.shape({
+    parts: Array.from({ length: 40 }, (_, index) => ({
+      title: `part ${index}`,
+      ownerCode: "AAAA2222",
+    })),
+  });
+  assert.equal(many?.payload.parts.length, 12);
+});
+
+test("the division prompt says who the workspaces are and which one is asking", () => {
+  const prompt = division.prompt({
+    ticket: {
+      title: "Cap the retries",
+      raw_requirement: "",
+      specification: "",
+    },
+    workspaces: [
+      { name: "vk-alice", code: "JF4XYWDB", theirs: false },
+      { name: "vk-bob", code: "DDSXLYYH", theirs: true },
+    ],
+    said: ["vk-bob: I have the parser open already"],
+  });
+  assert.match(prompt, /JF4XYWDB — vk-alice \(this workspace\)/);
+  assert.match(prompt, /DDSXLYYH — vk-bob$/m);
+  // What has already been agreed is part of the question, or the split ignores it.
+  assert.match(prompt, /I have the parser open already/);
+  // The two constraints that make a split workable across machines that cannot see each other.
+  assert.match(prompt, /Parts must not overlap/);
+  assert.match(prompt, /seam in the code/);
 });

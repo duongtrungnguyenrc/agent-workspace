@@ -5,6 +5,9 @@ import type {
   TicketDetail,
 } from "../types/kanban";
 import type {
+  CoworkStatus,
+  CoworkMessage,
+  CoworkPart,
   AssistSuggestion,
   WorkflowTelemetry,
   CredentialMetadata,
@@ -15,7 +18,18 @@ import type {
   MarketplaceInstall,
   MarketplaceListing,
   MarketplaceSource,
+  DiscoverySettings,
+  PeerInvite,
+  PeerSettings,
+  TicketCowork,
+  WorkspacePeer,
   SecuritySettings,
+  TunnelSettings,
+  TunnelState,
+  WorkspaceIdentity,
+  WorkspaceInvite,
+  WorkspaceMember,
+  WorkspaceMention,
   SecurityStatus,
   SkillAgent,
   SkillCollection,
@@ -42,6 +56,7 @@ import type {
   GatewayRun,
   GatewayRunEvent,
   GatewayRuntime,
+  SessionHolder,
   GatewayWorkspace,
   ModelInput,
   ProviderInput,
@@ -76,6 +91,167 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   securityStatus: () => request<SecurityStatus>("/api/security/status"),
+
+  tunnel: () => request<TunnelSettings>("/api/tunnel"),
+  discovery: () => request<DiscoverySettings>("/api/discovery"),
+
+  peers: () => request<PeerSettings>("/api/peers"),
+  ticketCowork: (ticketId: number) =>
+    request<TicketCowork[]>(`/api/tickets/${ticketId}/cowork`),
+  /** Invitations other workspaces have sent here, whether or not we are paired with them. */
+  coworkInvitations: () => request<TicketCowork[]>("/api/cowork"),
+  /**
+   * Asking an agent which half of the work is whose.
+   *
+   * It writes the answer into the shared plan and says why in the conversation, so both sides see the division
+   * rather than being handed it. Either side can then change or drop a part.
+   */
+  divideCowork: (ticketId: number) =>
+    post<{ parts: { title: string; ownerCode: string; focus: string }[]; reason: string }>(
+      `/api/tickets/${ticketId}/cowork/divide`,
+      {},
+    ),
+  /** A co-work code for a ticket, to hand over by other means. Shown once; nothing keeps it. */
+  coworkCode: (ticketId: number) =>
+    post<{ joinCode: string }>(`/api/tickets/${ticketId}/cowork/code`, {}),
+  /**
+   * Taking up an invitation. Their workspace is asked what the work is and a ticket for it is written here —
+   * this workspace's own, worked by its own agent. Nobody visits anybody.
+   */
+  acceptCowork: (id: string) =>
+    post<{ cowork: TicketCowork; ticket: { id: number; title: string } }>(
+      `/api/cowork/${encodeURIComponent(id)}/accept`,
+      {},
+    ),
+  /** Saying something into the shared conversation, which puts it in front of the other side too. */
+  coworkSay: (id: string, body: string, kind?: CoworkMessage["kind"]) =>
+    post<CoworkMessage>(`/api/cowork/${encodeURIComponent(id)}/say`, {
+      body,
+      kind,
+    }),
+  /** Handing over the part of the work this side decided is theirs. */
+  coworkAssign: (id: string, part: string, status?: CoworkStatus) =>
+    post<TicketCowork>(`/api/cowork/${encodeURIComponent(id)}/part`, {
+      part,
+      status,
+    }),
+  /** The work divided. Whoever writes a part says whose it is; it reaches the other side at once. */
+  saveCoworkPart: (
+    id: string,
+    part: {
+      partId?: string;
+      ownerCode: string;
+      title: string;
+      status?: CoworkPart["status"];
+      progress?: number;
+    },
+  ) =>
+    post<CoworkPart>(`/api/cowork/${encodeURIComponent(id)}/parts`, part),
+  removeCoworkPart: (id: string, partId: string) =>
+    post<{ deleted: true }>(
+      `/api/cowork/${encodeURIComponent(id)}/parts/${encodeURIComponent(partId)}/remove`,
+      {},
+    ),
+  /** Letting go of a co-worker, so the same workspace can be asked again from scratch. */
+  dropCowork: (id: string) =>
+    post<{ dropped: true; peerName: string }>(
+      `/api/cowork/${encodeURIComponent(id)}/drop`,
+      {},
+    ),
+  setCoworkStatus: (id: string, status: CoworkStatus) =>
+    post<TicketCowork>(`/api/cowork/${encodeURIComponent(id)}/status`, {
+      status,
+    }),
+  // A secret good for this ticket's co-work endpoints — not an invitation into this workspace.
+  inviteToCowork: (
+    ticketId: number,
+    peerUrl: string,
+    part?: string,
+    peerName?: string,
+    peerCode?: string,
+  ) =>
+    post<TicketCowork>(`/api/tickets/${ticketId}/cowork/invite`, {
+      peerUrl,
+      part,
+      peerName,
+      peerCode,
+    }),
+  createPeerInvite: (label?: string) =>
+    post<PeerInvite & { token: string }>("/api/peers/invite", { label }),
+  revokePeerInvite: (id: string) =>
+    post<{ revoked: boolean }>(
+      `/api/peers/invite/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  pairWithPeer: (url: string, token: string) =>
+    post<WorkspacePeer>("/api/peers/pair", { url, token }),
+  revokePeer: (id: string) =>
+    post<{ revoked: boolean; name?: string }>(
+      `/api/peers/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  saveDiscovery: (body: { name?: string; enabled?: boolean }) =>
+    post<DiscoverySettings>("/api/discovery", body),
+  startTunnel: (provider: string, url?: string) =>
+    post<TunnelState>("/api/tunnel/start", { provider, url }),
+  stopTunnel: () => post<TunnelState>("/api/tunnel/stop", {}),
+  // Answers as soon as the download starts; how it is going arrives on the socket as `tunnel:install`.
+  installTunnelProvider: (provider: string) =>
+    post<{ started: true; provider: string }>("/api/tunnel/install", {
+      provider,
+    }),
+  uninstallTunnelProvider: (provider: string) =>
+    post<{ removed: boolean }>("/api/tunnel/uninstall", { provider }),
+
+  identity: () => request<WorkspaceIdentity>("/api/members/me"),
+  mentions: () => request<WorkspaceMention[]>("/api/mentions"),
+  readMentions: () => post<{ read: number }>("/api/mentions/read", {}),
+  resolveMention: (id: string) =>
+    post<WorkspaceMention>(
+      `/api/mentions/${encodeURIComponent(id)}/resolve`,
+      {},
+    ),
+  handoffTicket: (ticketId: number, to: string, note?: string) =>
+    post<{ handedTo: string; memberId: string }>(
+      `/api/tickets/${ticketId}/handoff`,
+      {
+        to,
+        note,
+      },
+    ),
+  members: (includeRevoked = false) =>
+    request<WorkspaceMember[]>(
+      `/api/members${includeRevoked ? "?all=true" : ""}`,
+    ),
+  renameMember: (id: string, name: string) =>
+    post<WorkspaceMember>(`/api/members/${encodeURIComponent(id)}/rename`, {
+      name,
+    }),
+  revokeMember: (id: string) =>
+    post<{ revoked: boolean; id: string; sessions?: number }>(
+      `/api/members/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  invites: () => request<WorkspaceInvite[]>("/api/invites"),
+  // The token comes back exactly once, in this response.
+  createInvite: (body: {
+    role: "editor" | "viewer";
+    label?: string;
+    expires?: string;
+    max_uses?: number;
+    ticket_id?: number;
+    scope?: "workspace" | "ticket";
+  }) => post<WorkspaceInvite>("/api/invites", body),
+  revokeInvite: (id: string) =>
+    post<{ revoked: boolean; id: string }>(
+      `/api/invites/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  join: (token: string, displayName: string) =>
+    post<{ member: WorkspaceMember; landing: string; expiresAt: string }>(
+      "/api/members/join",
+      { token, displayName },
+    ),
   login: (password: string) =>
     post<{ authenticated: boolean; expiresAt?: string }>(
       "/api/security/login",
@@ -89,10 +265,14 @@ export const api = {
     sessionTtlHours?: number;
     allowedOrigins?: string[];
   }) =>
-    post<{ saved: true; restartRequired: true }>(
-      "/api/security/settings",
-      body,
-    ),
+    post<{
+      saved: true;
+      /** The listener is moving to `host`; this connection is about to be closed by that move. */
+      moving: boolean;
+      host: string | null;
+      lanUrl: string | null;
+      restartRequired: boolean;
+    }>("/api/security/settings", body),
   logout: () => post<{ authenticated: false }>("/api/security/logout", {}),
   revokeSession: (id: string) =>
     post<{ revoked: boolean; id: string }>(
@@ -301,6 +481,30 @@ export const api = {
     post<GatewayAgentSession>(
       `/api/gateway/sessions/${encodeURIComponent(sessionId)}/launch`,
       body,
+    ),
+  sessionControl: (sessionId: string) =>
+    request<{
+      holder: SessionHolder | null;
+      last: SessionHolder | null;
+      idleMs: number | null;
+    }>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/control`),
+  claimSession: (sessionId: string, force = false) =>
+    post<{
+      ok: boolean;
+      holder: SessionHolder | null;
+      takenFrom?: SessionHolder | null;
+    }>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/claim`, {
+      force,
+    }),
+  heartbeatSession: (sessionId: string) =>
+    post<{ ok: boolean; holder: SessionHolder | null }>(
+      `/api/gateway/sessions/${encodeURIComponent(sessionId)}/heartbeat`,
+      {},
+    ),
+  releaseSession: (sessionId: string) =>
+    post<{ released: boolean }>(
+      `/api/gateway/sessions/${encodeURIComponent(sessionId)}/release`,
+      {},
     ),
   sendGatewayRuntimeInput: (sessionId: string, input: string) =>
     post<{ delivered: true }>(

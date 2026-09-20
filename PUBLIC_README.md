@@ -30,6 +30,7 @@ It runs entirely on your machine. Nothing is sent anywhere except to the model p
 - [Where your work lives](#where-your-work-lives)
 - [Connect a model provider](#connect-a-model-provider)
 - [Connect a coding agent](#connect-a-coding-agent)
+- [Work with other people](#work-with-other-people)
 - [The working loop](#the-working-loop)
 - [Workflows](#workflows)
 - [Skills](#skills)
@@ -268,6 +269,55 @@ The agent panel and ticket dispatch drive a real coding agent on your machine.
 Conversations survive a reload: reopening a session resumes the thread the agent was already in rather than starting a blank one.
 
 ---
+
+## Work with other people
+
+A workspace can have more than one person in it. The agent and the repository stay on your machine; everyone else joins it.
+
+### Invite someone
+
+**Settings → People** mints an invite link, or `pnpm vk invite create --role editor --label Minh --expires 7d`. They open it, type a name, and they are in — no account to administer and no second password.
+
+| Role     | Can                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------ |
+| `owner`  | Everything. You, and anyone holding the workspace password.                                |
+| `editor` | Comment, approve, answer questions, steer agents. Not settings, providers, or credentials. |
+| `viewer` | Read everything and watch an agent work. Change nothing.                                   |
+
+Everything a person does afterwards carries their name, and it comes from their session — the request cannot claim to be someone else. Revoking them ends every session they hold, while keeping their name on what they already did.
+
+### Let them reach it on the same network
+
+If everyone is on the same wifi, nothing needs to be installed and no tunnel is involved — they are already on the same wire.
+
+By default Vibe Kanban listens on `127.0.0.1`, which is an address meaning "this machine" on whatever device reads it — so out of the box nothing else can reach it, by design. **Settings → Network & access → Open to this network** changes that: set a workspace password, press the button, and the listener moves to every interface straight away, with no restart. The panel then shows the address this machine answers on — `http://192.168.x.x:8765` — with a QR beside it. A phone on the same wifi scans it and is there. **Keep it to this machine** puts it back.
+
+Once the workspace is on the network, everyone signs in, including you on this machine: a request from `127.0.0.1` could be the tunnel or a proxy forwarding a stranger, so being local stops being proof of who you are.
+
+Other Vibe Kanban workspaces on the network appear under **Nearby workspaces** within a few seconds, so nobody has to read an IP address out loud. Each one says its name and its address every few seconds and nothing else — never who is in it, never anything secret — and joining one still needs an invite from whoever runs it. Turn the switch off and this workspace stops announcing itself while still listening for the others.
+
+### Let them reach it from anywhere
+
+When people are _not_ on the same network, **Settings → Network & access → Share this workspace** gives the workspace a public address. The provider runs on your machine and dials out, so **nothing is port-forwarded and no firewall rule is opened** — every connection is one your machine made itself. The server keeps listening on loopback either way.
+
+Pick a provider and press **Install** — Vibe Kanban fetches the official build into the workspace's own `.vibe-kanban/bin`. Nothing is installed system-wide, nothing asks for a password, and removing it is deleting a file. The exact URL it will fetch is shown before it fetches anything, and the download is proved by running it rather than assumed.
+
+- **Cloudflare Quick Tunnel** — no account needed. The one to start with.
+- **ngrok** — installs the same way, then needs `ngrok config add-authtoken <token>` once.
+- **Tailscale Funnel** — a system daemon rather than a single file, so it is installed from [tailscale.com](https://tailscale.com/download) and used once it is there.
+- Or paste in an https address you already have: a reverse proxy, a VPN, a tunnel this does not know about.
+
+The workspace is not tied to any of them: each is a command that prints a URL.
+
+A fresh invite shows a **QR code** carrying the invite and the best address the workspace has — the public one if it is sharing, otherwise the local one. Point a phone at it and it lands on "what should we call you?" — nothing else to type. The interface works at phone width, so a review or an answer from a phone is a normal thing to do.
+
+> **Sharing requires a workspace password, and changes what loopback means.** A tunnel forwards from `127.0.0.1`, so once there is a public address every request arrives from loopback — a stranger's included. Vibe Kanban therefore stops treating loopback as "the person sitting here" and asks everyone, including you, to sign in. Turn sharing off and the single-machine behaviour returns.
+
+### Work on the same thing at once
+
+- **Presence** — who is connected, and what they are looking at. An avatar stack in the app bar, and a line on a ticket saying who else is reading it.
+- **One person steers an agent at a time.** Several people can watch a session; the one who speaks first holds it. Holding is by heartbeat, so a closed laptop hands it back after two minutes rather than locking it. An owner can take a session outright.
+- **Handoff and @mentions** — `@name` in a comment or an answer, or `pnpm vk handoff <ticket-id> --to <name>`, puts the thing in that person's inbox. The bell in the app bar carries the count.
 
 ## The working loop
 

@@ -14,6 +14,12 @@ export function createGatewayPersistence(
   db: any,
   emit: (event: any) => void = () => undefined,
   usageObserver: (run: any, usage: any) => void = () => undefined,
+  /**
+   * What the server knows about a run that the caller could not. Co-work is the case that matters: whether
+   * another workspace is on this ticket is not the browser's business to assert, and a run started from the CLI
+   * would otherwise never learn it. Applied here so every door into a run goes through the same enrichment.
+   */
+  enrichContext: (input: any) => any = (input) => input.contextSnapshot,
 ) {
   const repository = createGatewayRepository(db);
   const inputHandlers = new Map<
@@ -96,6 +102,7 @@ export function createGatewayPersistence(
       const kind = input.kind === "agent" ? "agent" : "proxy";
       const created = repository.createRun({
         ...input,
+        contextSnapshot: enrichContext(input),
         id: input.id || randomUUID(),
         kind,
         status: "queued",

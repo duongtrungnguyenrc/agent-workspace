@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { MessagesSquareIcon, UsersIcon } from "lucide-react";
 import { api } from "../lib/api";
+import { openCoworkDrawer } from "../lib/agent-drawer";
 import { mutedTextClass } from "../lib/styles";
 import { acquireSocket } from "../lib/socket";
 import type { TicketCowork } from "../types/workspace";
@@ -125,7 +126,10 @@ export function CoWorkPanel({
           {link.live ? (
             <div className="flex flex-wrap items-center gap-1.5">
               <Button size="sm" asChild>
-                <a href={`/cowork?ticket=${ticketId}`}>
+                <a
+                  href={`/cowork?ticket=${ticketId}`}
+                  onClick={(event) => openCoworkDrawer(event, ticketId)}
+                >
                   <MessagesSquareIcon /> Open co-work
                 </a>
               </Button>

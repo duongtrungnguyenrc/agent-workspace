@@ -10,12 +10,16 @@ import {
   RotateCwIcon,
   ScrollTextIcon,
   SettingsIcon,
+  UsersIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
 import { reconnectSocket } from "./lib/socket";
-import { AGENT_DRAWER_EVENT } from "./lib/agent-drawer";
+import {
+  AGENT_DRAWER_EVENT,
+  COWORK_DRAWER_EVENT,
+} from "./lib/agent-drawer";
 import type {
   SecurityStatus,
   WorkspaceChangeEvent,
@@ -54,7 +58,10 @@ import { JoinPage } from "./components/JoinPage";
 import { PresenceBar } from "./components/PresenceBar";
 import { MentionBell } from "./components/MentionBell";
 import { CoWorkInbox } from "./components/CoWorkInbox";
-import { CoWorkWindow } from "./components/CoWorkWindow";
+import {
+  CoWorkPanelDrawer,
+  readCoworkPanelWidth,
+} from "./components/CoWorkPanelDrawer";
 import { RemoteBadge } from "./components/RemoteBadge";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
@@ -95,8 +102,7 @@ type Page =
   | "skills"
   | "workflow"
   | "settings"
-  | "operations"
-  | "cowork";
+  | "operations";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -107,7 +113,6 @@ function pageFromPath(): Page {
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
   if (path === "/operations") return "operations";
-  if (path === "/cowork") return "cowork";
   return "board";
 }
 
@@ -208,6 +213,25 @@ export default function App() {
   const [agentKey, setAgentKey] = useState(0);
   const [agentWidth, setAgentWidth] = useState(readPanelWidth);
   const agentReturnPath = useRef<string | null>(null);
+  /**
+   * Co-work rides along the same way the agent does, and for the same reason: working a ticket with somebody is
+   * something you do while looking at the board and the ticket, not instead of them.
+   */
+  const [coworkOpen, setCoworkOpen] = useState(
+    () => window.location.pathname === "/cowork",
+  );
+  const [coworkTicketId, setCoworkTicketId] = useState(
+    () => Number(new URLSearchParams(window.location.search).get("ticket")) || 0,
+  );
+  const [coworkWidth, setCoworkWidth] = useState(readCoworkPanelWidth);
+  /** How many workspaces are on the ticket in front of you, which is what makes the toggle worth showing. */
+  const [coworkers, setCoworkers] = useState(0);
+  const openCowork = useCallback((ticketId: number) => {
+    setCoworkTicketId(ticketId);
+    setCoworkOpen(true);
+    // Only one panel fits the edge at a time, and two would each be too narrow to use.
+    setAgentOpen(false);
+  }, []);
   const [skillName, setSkillName] = useState<string | null>(() =>
     nameFromPath("skills"),
   );
@@ -340,6 +364,7 @@ export default function App() {
   const toggleAgent = useCallback(
     (open: boolean) => {
       if (open) {
+        setCoworkOpen(false);
         openAgentAt("/agent");
         return;
       }
@@ -645,11 +670,43 @@ export default function App() {
   }, [openAgentAt]);
 
   useEffect(() => {
+    const onOpen = (event: Event) =>
+      openCowork(
+        (event as CustomEvent<{ ticketId: number }>).detail?.ticketId || 0,
+      );
+    window.addEventListener(COWORK_DRAWER_EVENT, onOpen);
+    return () => window.removeEventListener(COWORK_DRAWER_EVENT, onOpen);
+  }, [openCowork]);
+
+  // The toggle follows the ticket you are on, so it appears exactly when there is something behind it.
+  useEffect(() => {
+    if (!authenticated || !selectedId) {
+      setCoworkers(0);
+      return;
+    }
+    let cancelled = false;
+    api
+      .ticketCowork(selectedId)
+      .then((links) => {
+        if (cancelled) return;
+        setCoworkers(links.filter((link) => link.live).length);
+        if (links.some((link) => link.live)) setCoworkTicketId(selectedId);
+      })
+      .catch(() => {
+        if (!cancelled) setCoworkers(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authenticated, selectedId, workspaceVersion]);
+
+  useEffect(() => {
     const onPopState = () => {
       setSelectedId(selectedIdFromPath());
       setPage(pageFromPath());
       setSettingsTab(settingsTabFromPath());
       setAgentOpen(window.location.pathname === "/agent");
+      setCoworkOpen(window.location.pathname === "/cowork");
       setSkillName(nameFromPath("skills"));
       setWorkflowName(nameFromPath("workflows"));
     };
@@ -982,6 +1039,31 @@ export default function App() {
               enabled={identity?.role === "owner"}
               onOpenTicket={openTicket}
             />
+            {coworkers ? (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant={coworkOpen ? "secondary" : "ghost"}
+                    size="icon"
+                    aria-label={`Co-work (${coworkers} workspace${coworkers === 1 ? "" : "s"})`}
+                    aria-pressed={coworkOpen}
+                    className="relative"
+                    onClick={() =>
+                      coworkOpen ? setCoworkOpen(false) : openCowork(selectedId || 0)
+                    }
+                  >
+                    <UsersIcon />
+                    <span className="absolute -top-0.5 -right-0.5 grid size-4 place-items-center rounded-full bg-sky-500 text-[10px] font-semibold text-white tabular-nums">
+                      {coworkers}
+                    </span>
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  Co-working this with{" "}
+                  {coworkers === 1 ? "another workspace" : `${coworkers} workspaces`}
+                </TooltipContent>
+              </Tooltip>
+            ) : null}
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1076,22 +1158,6 @@ export default function App() {
               onLoadMore={loadMoreActivity}
               onBack={backToBoard}
               onOpen={openTicket}
-            />
-          ) : page === "cowork" ? (
-            /*
-             * Its own window on purpose: the conversation between two workspaces and the agent doing the work
-             * are different things at different tempos, and the ordinary agent drawer is for the agent alone.
-             */
-            <CoWorkWindow
-              ticketId={
-                Number(
-                  new URLSearchParams(window.location.search).get("ticket"),
-                ) || 0
-              }
-              onBack={backToBoard}
-              onError={setError}
-              selfId={identity?.member?.id}
-              isOwner={isOwner}
             />
           ) : page === "operations" ? (
             <OperationsPage
@@ -1243,6 +1309,16 @@ export default function App() {
           )}
         </main>
 
+        <CoWorkPanelDrawer
+          open={coworkOpen}
+          ticketId={coworkTicketId}
+          width={coworkWidth}
+          onWidth={setCoworkWidth}
+          onClose={() => setCoworkOpen(false)}
+          onError={setError}
+          selfId={identity?.member?.id}
+          isOwner={isOwner}
+        />
         <AgentPanel
           open={agentOpen}
           sessionKey={agentKey}

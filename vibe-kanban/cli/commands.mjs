@@ -36,6 +36,12 @@ import {
   updatePr,
   updateProgress,
   updateTicket,
+  createInvite,
+  listInvites,
+  revokeInvite,
+  listMembers,
+  renameMember,
+  revokeMember,
 } from "./domain.mjs";
 import { fail } from "./errors.mjs";
 
@@ -118,6 +124,10 @@ function runCommand(db, command, id, args) {
       return listSkills();
     case "marketplace":
       return marketplaceCommand(db, id, args);
+    case "invite":
+      return inviteCommand(db, id, args);
+    case "members":
+      return memberCommand(db, id, args);
     case "workflows":
       return listWorkflows();
     case "workflow":
@@ -132,6 +142,33 @@ function runCommand(db, command, id, args) {
 }
 
 /** Skills other people wrote: list the sources, see what they offer, install one, keep it current. */
+function inviteCommand(db, action, args) {
+  switch (String(action || "list")) {
+    case "list":
+      return listInvites(db);
+    // The token is in the result and nowhere else: it is not stored, and this is the only time it can be read.
+    case "create":
+      return createInvite(db, args);
+    case "revoke":
+      return revokeInvite(db, args);
+    default:
+      return undefined;
+  }
+}
+
+function memberCommand(db, action, args) {
+  switch (String(action || "list")) {
+    case "list":
+      return listMembers(db, { includeRevoked: Boolean(args.all) });
+    case "rename":
+      return renameMember(db, args);
+    case "revoke":
+      return revokeMember(db, args);
+    default:
+      return undefined;
+  }
+}
+
 function marketplaceCommand(db, action, args) {
   switch (String(action || "list")) {
     case "list":

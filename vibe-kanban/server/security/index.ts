@@ -19,6 +19,17 @@ type SecurityDependencies = {
   db: any;
   setting: (db: any, key: string, fallback?: string | null) => string | null;
   setSetting: (db: any, key: string, value: string) => void;
+  // The member and invite domain, which the CLI owns and the server borrows.
+  memberById: (db: any, id: string) => any;
+  ownerMember: (db: any) => any;
+  touchMember: (db: any, id: string) => void;
+  listMembers: (db: any, options?: { includeRevoked?: boolean }) => any[];
+  renameMember: (db: any, args: any) => any;
+  revokeMember: (db: any, args: any) => any;
+  createInvite: (db: any, args: any) => any;
+  listInvites: (db: any) => any[];
+  revokeInvite: (db: any, args: any) => any;
+  redeemInvite: (db: any, args: any) => any;
 };
 
 function remote(req: Request) {
@@ -29,9 +40,41 @@ export function createSecurity(deps: SecurityDependencies) {
   const { db, setting, setSetting } = deps;
   const config = readNetworkConfig(db, setting);
   const vault = createCredentialVault(db);
-  const auth = createAuthService(db, config, () =>
-    String(setting(db, "gateway_password_hash", "") || ""),
+  const auth = createAuthService(
+    db,
+    config,
+    () => String(setting(db, "gateway_password_hash", "") || ""),
+    {
+      memberById: deps.memberById,
+      ownerMember: deps.ownerMember,
+      touchMember: deps.touchMember,
+    },
   );
+  /**
+   * Roles are a ladder, not a set: an owner can do anything an editor can. Enforced here rather than only in the
+   * interface, because a second browser tab is not a security boundary.
+   */
+  const RANK: Record<string, number> = { viewer: 1, editor: 2, owner: 3 };
+  const requireRole =
+    (minimum: "viewer" | "editor" | "owner") =>
+    (req: Request, res: Response, next: NextFunction) => {
+      const role = String(res.locals.gatewaySession?.role || "owner");
+      if ((RANK[role] || 0) < RANK[minimum]) {
+        recordAudit(db, {
+          action: "auth.role",
+          status: "blocked",
+          actor:
+            res.locals.gatewaySession?.member?.id ||
+            res.locals.gatewaySession?.id,
+          remoteAddress: remote(req),
+          detail: { required: minimum, held: role, path: req.path },
+        });
+        return res
+          .status(403)
+          .json({ error: `this action needs the ${minimum} role` });
+      }
+      next();
+    };
   const publicRouter = Router();
   const protectedRouter = Router();
   const loginLimit = createRateLimit({ windowMs: 60_000, limit: 10 });
@@ -72,93 +115,133 @@ export function createSecurity(deps: SecurityDependencies) {
     res.json({ authenticated: true, expiresAt: session.expiresAt });
   });
 
+  /**
+   * Turning an invite link into a session. Public by necessity — the person holding the link has no session yet —
+   * and rate-limited on the same limiter as the password, because a token is the only thing standing here.
+   */
+  publicRouter.post("/members/join", loginLimit, (req, res) => {
+    if (!auth.originAllowed(req, config))
+      return res.status(403).json({ error: "request origin is not allowed" });
+    const member = deps.redeemInvite(db, {
+      token: String(req.body?.token || ""),
+      displayName: String(req.body?.displayName || ""),
+    });
+    const session = auth.loginAsMember(member.id, {
+      remoteAddress: remote(req),
+      userAgent: String(req.headers["user-agent"] || ""),
+    });
+    if (req.body?.mode === "bearer")
+      return res
+        .status(201)
+        .json({ member, token: session.token, expiresAt: session.expiresAt });
+    res.setHeader(
+      "Set-Cookie",
+      sessionCookie(
+        session.token,
+        config.sessionTtlHours * 60 * 60,
+        req.secure,
+      ),
+    );
+    res.status(201).json({ member, expiresAt: session.expiresAt });
+  });
+
   protectedRouter.use((req, res, next) => auth.middleware(req, res, next));
   protectedRouter.use((req, res, next) =>
     ["GET", "HEAD", "OPTIONS"].includes(req.method)
       ? next()
       : mutationLimit(req, res, next),
   );
-  protectedRouter.get("/security/settings", (_req, res) => {
-    const current = readNetworkConfig(db, setting);
-    res.json({
-      lanEnabled: current.lanEnabled,
-      bindHost: current.bindHost,
-      authConfigured: current.authConfigured,
-      sessionTtlHours: current.sessionTtlHours,
-      allowedOrigins: current.allowedOrigins,
-      restartRequired: true,
-      vault: vault.status(),
-      credentials: vault.list(),
-      sessions: auth.sessions(),
-      audit: listAudit(db, 30),
-    });
-  });
-  protectedRouter.post("/security/settings", (req, res) => {
-    const body = req.body || {};
-    const nextPasswordHash = body.password
-      ? hashPassword(String(body.password))
-      : "";
-    const hasPassword = Boolean(
-      nextPasswordHash || setting(db, "gateway_password_hash", ""),
-    );
-    if (body.lanEnabled && !hasPassword)
-      throw new Error("configure a password before enabling LAN mode");
-    const bindHost =
-      body.bindHost === undefined ? null : String(body.bindHost).trim();
-    if (bindHost !== null && !bindHost)
-      throw new Error("bind host is required");
-    let ttl: number | null = null;
-    if (body.sessionTtlHours !== undefined) {
-      ttl = Number(body.sessionTtlHours);
-      if (!Number.isFinite(ttl) || ttl < 1 || ttl > 168)
-        throw new Error("session TTL must be between 1 and 168 hours");
-    }
-    let origins: string[] | null = null;
-    if (body.allowedOrigins !== undefined) {
-      const nextOrigins: string[] = Array.isArray(body.allowedOrigins)
-        ? body.allowedOrigins.map(String)
-        : [];
-      for (const origin of nextOrigins) {
-        const protocol = new URL(origin).protocol;
-        if (protocol !== "http:" && protocol !== "https:")
-          throw new Error("allowed origins must use http or https");
+  protectedRouter.get(
+    "/security/settings",
+    requireRole("owner"),
+    (_req, res) => {
+      const current = readNetworkConfig(db, setting);
+      res.json({
+        lanEnabled: current.lanEnabled,
+        bindHost: current.bindHost,
+        authConfigured: current.authConfigured,
+        sessionTtlHours: current.sessionTtlHours,
+        allowedOrigins: current.allowedOrigins,
+        restartRequired: true,
+        vault: vault.status(),
+        credentials: vault.list(),
+        sessions: auth.sessions(),
+        audit: listAudit(db, 30),
+      });
+    },
+  );
+  protectedRouter.post(
+    "/security/settings",
+    requireRole("owner"),
+    (req, res) => {
+      const body = req.body || {};
+      const nextPasswordHash = body.password
+        ? hashPassword(String(body.password))
+        : "";
+      const hasPassword = Boolean(
+        nextPasswordHash || setting(db, "gateway_password_hash", ""),
+      );
+      if (body.lanEnabled && !hasPassword)
+        throw new Error("configure a password before enabling LAN mode");
+      const bindHost =
+        body.bindHost === undefined ? null : String(body.bindHost).trim();
+      if (bindHost !== null && !bindHost)
+        throw new Error("bind host is required");
+      let ttl: number | null = null;
+      if (body.sessionTtlHours !== undefined) {
+        ttl = Number(body.sessionTtlHours);
+        if (!Number.isFinite(ttl) || ttl < 1 || ttl > 168)
+          throw new Error("session TTL must be between 1 and 168 hours");
       }
-      origins = nextOrigins;
-    }
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      if (nextPasswordHash)
-        setSetting(db, "gateway_password_hash", nextPasswordHash);
-      if (body.lanEnabled !== undefined)
-        setSetting(
-          db,
-          "gateway_lan_enabled",
-          body.lanEnabled ? "true" : "false",
-        );
-      if (bindHost !== null) setSetting(db, "gateway_bind_host", bindHost);
-      if (ttl !== null)
-        setSetting(db, "gateway_session_ttl_hours", String(ttl));
-      if (origins !== null)
-        setSetting(db, "gateway_allowed_origins", origins.join(","));
-      if (nextPasswordHash) auth.revokeAll();
-      db.exec("COMMIT");
-    } catch (error) {
+      let origins: string[] | null = null;
+      if (body.allowedOrigins !== undefined) {
+        const nextOrigins: string[] = Array.isArray(body.allowedOrigins)
+          ? body.allowedOrigins.map(String)
+          : [];
+        for (const origin of nextOrigins) {
+          const protocol = new URL(origin).protocol;
+          if (protocol !== "http:" && protocol !== "https:")
+            throw new Error("allowed origins must use http or https");
+        }
+        origins = nextOrigins;
+      }
+      db.exec("BEGIN IMMEDIATE");
       try {
-        db.exec("ROLLBACK");
-      } catch {
-        /* Preserve the original settings error. */
+        if (nextPasswordHash)
+          setSetting(db, "gateway_password_hash", nextPasswordHash);
+        if (body.lanEnabled !== undefined)
+          setSetting(
+            db,
+            "gateway_lan_enabled",
+            body.lanEnabled ? "true" : "false",
+          );
+        if (bindHost !== null) setSetting(db, "gateway_bind_host", bindHost);
+        if (ttl !== null)
+          setSetting(db, "gateway_session_ttl_hours", String(ttl));
+        if (origins !== null)
+          setSetting(db, "gateway_allowed_origins", origins.join(","));
+        if (nextPasswordHash) auth.revokeAll();
+        db.exec("COMMIT");
+      } catch (error) {
+        try {
+          db.exec("ROLLBACK");
+        } catch {
+          /* Preserve the original settings error. */
+        }
+        throw error;
       }
-      throw error;
-    }
-    recordAudit(db, {
-      action: "security.settings",
-      status: "updated",
-      actor: res.locals.gatewaySession?.id,
-      remoteAddress: remote(req),
-      detail: { fields: Object.keys(body).filter((key) => key !== "password") },
-    });
-    res.json({ saved: true, restartRequired: true });
-  });
+      recordAudit(db, {
+        action: "security.settings",
+        status: "updated",
+        actor: res.locals.gatewaySession?.id,
+        remoteAddress: remote(req),
+        detail: {
+          fields: Object.keys(body).filter((key) => key !== "password"),
+        },
+      });
+      res.json({ saved: true, restartRequired: true });
+    },
+  );
   protectedRouter.post("/security/logout", (req, res) => {
     const id = res.locals.gatewaySession?.id;
     if (id && id !== "local") auth.revoke(id);
@@ -169,7 +252,78 @@ export function createSecurity(deps: SecurityDependencies) {
     res.json(auth.revoke(req.params.id)),
   );
 
-  protectedRouter.post("/credentials", (req, res) => {
+  /** Who you are, which the interface needs before it can decide what to show. */
+  protectedRouter.get("/members/me", (_req, res) =>
+    res.json({
+      member: res.locals.gatewaySession?.member || null,
+      role: res.locals.gatewaySession?.role || "owner",
+      lanEnabled: config.lanEnabled,
+    }),
+  );
+  protectedRouter.get("/members", (req, res) =>
+    res.json(
+      deps.listMembers(db, { includeRevoked: req.query.all === "true" }),
+    ),
+  );
+  protectedRouter.post(
+    "/members/:id/rename",
+    requireRole("owner"),
+    (req, res) =>
+      res.json(
+        deps.renameMember(db, {
+          id: String(req.params.id),
+          name: req.body?.name,
+        }),
+      ),
+  );
+  protectedRouter.post(
+    "/members/:id/revoke",
+    requireRole("owner"),
+    (req, res) => {
+      const result = deps.revokeMember(db, { id: String(req.params.id) });
+      recordAudit(db, {
+        action: "member.revoke",
+        status: "succeeded",
+        actor: res.locals.gatewaySession?.member?.id,
+        remoteAddress: remote(req),
+        detail: { memberId: String(req.params.id), sessions: result.sessions },
+      });
+      res.json(result);
+    },
+  );
+
+  protectedRouter.get("/invites", requireRole("owner"), (_req, res) =>
+    res.json(deps.listInvites(db)),
+  );
+  protectedRouter.post("/invites", requireRole("owner"), (req, res) => {
+    const invite = deps.createInvite(db, req.body || {});
+    recordAudit(db, {
+      action: "invite.create",
+      status: "succeeded",
+      actor: res.locals.gatewaySession?.member?.id,
+      remoteAddress: remote(req),
+      // The token is deliberately not in the audit detail: it is a secret, and this is a log.
+      detail: { inviteId: invite.id, role: invite.role, label: invite.label },
+    });
+    res.status(201).json(invite);
+  });
+  protectedRouter.post(
+    "/invites/:id/revoke",
+    requireRole("owner"),
+    (req, res) => {
+      const result = deps.revokeInvite(db, { id: String(req.params.id) });
+      recordAudit(db, {
+        action: "invite.revoke",
+        status: "succeeded",
+        actor: res.locals.gatewaySession?.member?.id,
+        remoteAddress: remote(req),
+        detail: { inviteId: String(req.params.id) },
+      });
+      res.json(result);
+    },
+  );
+
+  protectedRouter.post("/credentials", requireRole("owner"), (req, res) => {
     const credential = vault.upsert(req.body || {});
     recordAudit(db, {
       action: "credential.upsert",
@@ -180,47 +334,60 @@ export function createSecurity(deps: SecurityDependencies) {
     });
     res.status(req.body?.id ? 200 : 201).json(credential);
   });
-  protectedRouter.post("/credentials/:id/test", (req, res) => {
-    const result = vault.test(req.params.id);
-    recordAudit(db, {
-      action: "credential.test",
-      status: result.ok ? "succeeded" : "failed",
-      actor: res.locals.gatewaySession?.id,
-      remoteAddress: remote(req),
-      detail: { credentialId: req.params.id },
-    });
-    res.json(result);
-  });
-  protectedRouter.delete("/credentials/:id", (req, res) => {
-    const result = vault.remove(req.params.id);
-    recordAudit(db, {
-      action: "credential.delete",
-      status: "succeeded",
-      actor: res.locals.gatewaySession?.id,
-      remoteAddress: remote(req),
-      detail: { credentialId: req.params.id },
-    });
-    res.json(result);
-  });
-  protectedRouter.post("/credentials/rotate", (req, res) => {
-    const result = vault.rotate();
-    recordAudit(db, {
-      action: "credential.rotate",
-      status: "succeeded",
-      actor: res.locals.gatewaySession?.id,
-      remoteAddress: remote(req),
-      detail: { credentialCount: result.credentialCount },
-    });
-    res.json({
-      rotated: result.rotated,
-      credentialCount: result.credentialCount,
-    });
-  });
+  protectedRouter.post(
+    "/credentials/:id/test",
+    requireRole("owner"),
+    (req, res) => {
+      const result = vault.test(String(req.params.id));
+      recordAudit(db, {
+        action: "credential.test",
+        status: result.ok ? "succeeded" : "failed",
+        actor: res.locals.gatewaySession?.id,
+        remoteAddress: remote(req),
+        detail: { credentialId: String(req.params.id) },
+      });
+      res.json(result);
+    },
+  );
+  protectedRouter.delete(
+    "/credentials/:id",
+    requireRole("owner"),
+    (req, res) => {
+      const result = vault.remove(String(req.params.id));
+      recordAudit(db, {
+        action: "credential.delete",
+        status: "succeeded",
+        actor: res.locals.gatewaySession?.id,
+        remoteAddress: remote(req),
+        detail: { credentialId: String(req.params.id) },
+      });
+      res.json(result);
+    },
+  );
+  protectedRouter.post(
+    "/credentials/rotate",
+    requireRole("owner"),
+    (req, res) => {
+      const result = vault.rotate();
+      recordAudit(db, {
+        action: "credential.rotate",
+        status: "succeeded",
+        actor: res.locals.gatewaySession?.id,
+        remoteAddress: remote(req),
+        detail: { credentialCount: result.credentialCount },
+      });
+      res.json({
+        rotated: result.rotated,
+        credentialCount: result.credentialCount,
+      });
+    },
+  );
 
   return {
     config,
     auth,
     vault,
+    requireRole,
     publicRouter,
     protectedRouter,
     protect: (req: Request, res: Response, next: NextFunction) =>

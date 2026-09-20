@@ -16,6 +16,9 @@ import type {
   MarketplaceListing,
   MarketplaceSource,
   SecuritySettings,
+  WorkspaceIdentity,
+  WorkspaceInvite,
+  WorkspaceMember,
   SecurityStatus,
   SkillAgent,
   SkillCollection,
@@ -76,6 +79,39 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 
 export const api = {
   securityStatus: () => request<SecurityStatus>("/api/security/status"),
+
+  identity: () => request<WorkspaceIdentity>("/api/members/me"),
+  members: (includeRevoked = false) =>
+    request<WorkspaceMember[]>(
+      `/api/members${includeRevoked ? "?all=true" : ""}`,
+    ),
+  renameMember: (id: string, name: string) =>
+    post<WorkspaceMember>(`/api/members/${encodeURIComponent(id)}/rename`, {
+      name,
+    }),
+  revokeMember: (id: string) =>
+    post<{ revoked: boolean; id: string; sessions?: number }>(
+      `/api/members/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  invites: () => request<WorkspaceInvite[]>("/api/invites"),
+  // The token comes back exactly once, in this response.
+  createInvite: (body: {
+    role: "editor" | "viewer";
+    label?: string;
+    expires?: string;
+    max_uses?: number;
+  }) => post<WorkspaceInvite>("/api/invites", body),
+  revokeInvite: (id: string) =>
+    post<{ revoked: boolean; id: string }>(
+      `/api/invites/${encodeURIComponent(id)}/revoke`,
+      {},
+    ),
+  join: (token: string, displayName: string) =>
+    post<{ member: WorkspaceMember; expiresAt: string }>("/api/members/join", {
+      token,
+      displayName,
+    }),
   login: (password: string) =>
     post<{ authenticated: boolean; expiresAt?: string }>(
       "/api/security/login",

@@ -91,6 +91,16 @@ export function startServer(
     db,
     setting: deps.setting,
     setSetting: deps.setSetting,
+    memberById: deps.memberById,
+    ownerMember: deps.ownerMember,
+    touchMember: deps.touchMember,
+    listMembers: deps.listMembers,
+    renameMember: deps.renameMember,
+    revokeMember: deps.revokeMember,
+    createInvite: deps.createInvite,
+    listInvites: deps.listInvites,
+    revokeInvite: deps.revokeInvite,
+    redeemInvite: deps.redeemInvite,
   });
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
@@ -233,33 +243,67 @@ export function startServer(
        * in the conversation it is already in. When nothing is listening, a review answer starts the next run instead,
        * and anything else is left in the ticket where the agent reads it at its next step.
        */
-      onInteraction: (ticketId: number, interaction: { kind: string; status?: string; note: string }) => {
-        const said = {
-          approve: "The execution plan was approved. Carry on with it.",
-          comment: "A reviewer left a comment on the ticket.",
-          "question-answered": "A question you asked on the ticket has been answered.",
-          cancel: "This ticket was cancelled. Stop work and leave the branch as it is.",
-          "local-review": interaction.status === "confirmed"
-            ? "Local review is confirmed. Record the commits, open the pull request, and take the ticket to its next state."
-            : "Local review asked for changes before this work can be committed.",
-        }[interaction.kind] || "The ticket changed.";
-        const message = [said, interaction.note.trim()].filter(Boolean).join("\n\n");
+      onInteraction: (
+        ticketId: number,
+        interaction: { kind: string; status?: string; note: string },
+      ) => {
+        const said =
+          {
+            approve: "The execution plan was approved. Carry on with it.",
+            comment: "A reviewer left a comment on the ticket.",
+            "question-answered":
+              "A question you asked on the ticket has been answered.",
+            cancel:
+              "This ticket was cancelled. Stop work and leave the branch as it is.",
+            "local-review":
+              interaction.status === "confirmed"
+                ? "Local review is confirmed. Record the commits, open the pull request, and take the ticket to its next state."
+                : "Local review asked for changes before this work can be committed.",
+          }[interaction.kind] || "The ticket changed.";
+        const message = [said, interaction.note.trim()]
+          .filter(Boolean)
+          .join("\n\n");
         try {
           const { delivered } = dispatch.notifyTicket(ticketId, message);
           if (delivered) {
-            logger.info("told the agent what changed on the ticket", { ticketId, kind: interaction.kind, delivered });
+            logger.info("told the agent what changed on the ticket", {
+              ticketId,
+              kind: interaction.kind,
+              delivered,
+            });
             return;
           }
         } catch (error) {
-          logger.warn("could not reach the agent session for this ticket", { ticketId, error: error instanceof Error ? error.message : String(error) });
+          logger.warn("could not reach the agent session for this ticket", {
+            ticketId,
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
         if (interaction.kind !== "local-review" || !interaction.status) return;
-        void (interaction.status === "confirmed" ? dispatch.reviewConfirmed(ticketId, interaction.note) : dispatch.changesRequested(ticketId, interaction.note))
+        void (
+          interaction.status === "confirmed"
+            ? dispatch.reviewConfirmed(ticketId, interaction.note)
+            : dispatch.changesRequested(ticketId, interaction.note)
+        )
           .then((lease: any) => {
-            if (lease) logger.info("continued the agent after local review", { ticketId, status: interaction.status, leaseId: lease.primary?.id });
-            else logger.info("local review answered with no agent session to continue", { ticketId, status: interaction.status });
+            if (lease)
+              logger.info("continued the agent after local review", {
+                ticketId,
+                status: interaction.status,
+                leaseId: lease.primary?.id,
+              });
+            else
+              logger.info(
+                "local review answered with no agent session to continue",
+                { ticketId, status: interaction.status },
+              );
           })
-          .catch((error: unknown) => logger.error("could not continue the agent after local review", { ticketId, error: error instanceof Error ? error.message : String(error) }));
+          .catch((error: unknown) =>
+            logger.error("could not continue the agent after local review", {
+              ticketId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
       },
     }),
   );

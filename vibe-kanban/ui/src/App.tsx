@@ -15,7 +15,11 @@ import {
 import { toast } from "sonner";
 import { api } from "./lib/api";
 import { AGENT_DRAWER_EVENT } from "./lib/agent-drawer";
-import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
+import type {
+  SecurityStatus,
+  WorkspaceChangeEvent,
+  WorkspaceIdentity,
+} from "./types/workspace";
 import type { WaitingAgentInput } from "./types/gateway";
 import type {
   ActivityEvent,
@@ -45,6 +49,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
+import { JoinPage } from "./components/JoinPage";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
@@ -52,6 +57,7 @@ import { useWaitingAgents } from "./hooks/useWaitingAgents";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Tooltip,
@@ -172,6 +178,7 @@ function DetailSkeleton() {
 }
 
 export default function App() {
+  const [identity, setIdentity] = useState<WorkspaceIdentity | null>(null);
   const [securityStatus, setSecurityStatus] = useState<SecurityStatus | null>(
     null,
   );
@@ -498,6 +505,8 @@ export default function App() {
   );
 
   const authenticated = Boolean(securityStatus?.authenticated);
+  // Until identity has loaded, assume the owner: a single-machine workspace has no members and must not flicker.
+  const isOwner = (identity?.role ?? "owner") === "owner";
   useSocketTickets(handleSocketChange, handleWorkspaceChange, authenticated);
 
   const announceWaitingAgent = useCallback(
@@ -559,6 +568,18 @@ export default function App() {
         }),
       );
   }, []);
+
+  // Who is signed in, which decides what the interface offers. Only asked once there is a session to ask about.
+  const authenticatedNow = Boolean(securityStatus?.authenticated);
+  useEffect(() => {
+    if (!authenticatedNow) return;
+    api
+      .identity()
+      .then(setIdentity)
+      .catch(() =>
+        setIdentity({ member: null, role: "owner", lanEnabled: false }),
+      );
+  }, [authenticatedNow]);
 
   useEffect(() => {
     const handleUnauthorized = () =>
@@ -814,6 +835,14 @@ export default function App() {
       active && "bg-accent text-foreground",
     );
 
+  // Opening an invite link is the one thing a person does before they have a session of any kind.
+  if (window.location.pathname === "/join")
+    return (
+      <JoinPage
+        token={new URLSearchParams(window.location.search).get("t") || ""}
+      />
+    );
+
   if (!securityStatus) {
     return (
       <div className="grid min-h-screen place-items-center bg-background">
@@ -915,15 +944,17 @@ export default function App() {
             >
               <GaugeIcon /> <span className="max-xl:hidden">Operations</span>
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Settings"
-              className={navClass(page === "settings")}
-              onClick={() => openSettings()}
-            >
-              <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
-            </Button>
+            {isOwner ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                aria-label="Settings"
+                className={navClass(page === "settings")}
+                onClick={() => openSettings()}
+              >
+                <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
+              </Button>
+            ) : null}
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
             {agentReady ? (
@@ -1051,23 +1082,43 @@ export default function App() {
               />
             )
           ) : page === "settings" ? (
-            <SettingsPage
-              tab={settingsTab}
-              onTabChange={setSettingsTab}
-              onBack={backToBoard}
-              onError={setError}
-              onLogout={() =>
-                setSecurityStatus((value) =>
-                  value
-                    ? {
-                        ...value,
-                        authenticated: false,
-                        authenticationRequired: true,
-                      }
-                    : value,
-                )
-              }
-            />
+            !isOwner ? (
+              // Settings belongs to whoever runs the workspace. Saying so beats a page that never finishes loading.
+              <Card className="mx-auto mt-10 max-w-md gap-2 px-6 py-8 text-center">
+                <strong className="text-sm font-semibold">
+                  Settings belongs to the workspace owner
+                </strong>
+                <p className="m-0 text-sm text-muted-foreground">
+                  Providers, credentials, and network access are theirs to
+                  change. Everything else here is yours.
+                </p>
+                <Button
+                  className="mx-auto mt-2 w-fit"
+                  variant="outline"
+                  onClick={backToBoard}
+                >
+                  Back to the board
+                </Button>
+              </Card>
+            ) : (
+              <SettingsPage
+                tab={settingsTab}
+                onTabChange={setSettingsTab}
+                onBack={backToBoard}
+                onError={setError}
+                onLogout={() =>
+                  setSecurityStatus((value) =>
+                    value
+                      ? {
+                          ...value,
+                          authenticated: false,
+                          authenticationRequired: true,
+                        }
+                      : value,
+                  )
+                }
+              />
+            )
           ) : page === "workflow" ? (
             <WorkflowPage
               name={workflowName}

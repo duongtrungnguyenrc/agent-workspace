@@ -225,6 +225,40 @@ export interface WorkspaceChangeEvent {
   at: string;
 }
 
+export type MemberRole = "owner" | "editor" | "viewer";
+
+/** A person in this workspace. The owner is whoever runs it; everyone else joined through an invite link. */
+export interface WorkspaceMember {
+  id: string;
+  displayName: string;
+  role: MemberRole;
+  inviteId: string | null;
+  color: string;
+  createdAt: string;
+  lastSeenAt: string;
+  revokedAt: string | null;
+}
+
+export interface WorkspaceIdentity {
+  member: WorkspaceMember | null;
+  role: MemberRole;
+  lanEnabled: boolean;
+}
+
+export interface WorkspaceInvite {
+  id: string;
+  label: string;
+  role: Exclude<MemberRole, "owner">;
+  createdAt: string;
+  expiresAt: string | null;
+  maxUses: number | null;
+  uses: number;
+  revokedAt: string | null;
+  active: boolean;
+  /** Present only in the response that created it: the token is never stored, so this is the only chance to copy it. */
+  token?: string;
+}
+
 export interface SecurityStatus {
   lanEnabled: boolean;
   authenticationRequired: boolean;

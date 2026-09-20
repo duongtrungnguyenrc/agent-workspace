@@ -12,7 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
   dirname,
   extname,
@@ -528,6 +528,33 @@ function openDb() {
       user_agent TEXT NOT NULL DEFAULT ''
     );
 
+    -- A person in this workspace. Created when someone redeems an invite and names themselves; the owner row is
+    -- created on demand for whoever holds the workspace password or is sitting at the machine.
+    CREATE TABLE IF NOT EXISTS workspace_members (
+      id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL,
+      role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')),
+      invite_id TEXT,
+      color TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL,
+      revoked_at TEXT
+    );
+
+    -- A link that lets one or more people join. The token itself is never stored, only its hash, so a link that is
+    -- lost is lost: revoke it and issue another.
+    CREATE TABLE IF NOT EXISTS workspace_invites (
+      id TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL UNIQUE,
+      label TEXT NOT NULL DEFAULT '',
+      role TEXT NOT NULL CHECK(role IN ('editor','viewer')),
+      created_at TEXT NOT NULL,
+      expires_at TEXT,
+      max_uses INTEGER,
+      uses INTEGER NOT NULL DEFAULT 0,
+      revoked_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS gateway_audit_events (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       action TEXT NOT NULL,
@@ -766,6 +793,8 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_limits_scope_idx ON gateway_limits(scope_type, scope_id, enabled);
 
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
+    CREATE INDEX IF NOT EXISTS workspace_members_active_idx ON workspace_members(revoked_at, last_seen_at DESC);
+    CREATE INDEX IF NOT EXISTS workspace_invites_token_hash_idx ON workspace_invites(token_hash);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
     CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
@@ -835,6 +864,9 @@ function openDb() {
     "TEXT NOT NULL DEFAULT 'text'",
   );
   ensureColumn(db, "gateway_inputs", "metadata", "TEXT NOT NULL DEFAULT '{}'");
+  // Which person a browser session belongs to. Null on databases that predate members, and on the owner's own
+  // loopback session, which needs no row to be trusted.
+  ensureColumn(db, "gateway_auth_sessions", "member_id", "TEXT");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
   return db;
@@ -3230,6 +3262,279 @@ function updateMarketplaceSkill(db, args) {
   });
 }
 
+const MEMBER_ROLES = ["owner", "editor", "viewer"];
+const INVITE_ROLES = ["editor", "viewer"];
+// Enough contrast against both themes, and picked by hash so a person keeps the same colour everywhere.
+const MEMBER_COLORS = [
+  "violet",
+  "emerald",
+  "amber",
+  "sky",
+  "rose",
+  "teal",
+  "indigo",
+  "orange",
+];
+const MAX_DISPLAY_NAME = 40;
+
+function hashToken(token) {
+  return createHash("sha256").update(String(token)).digest("hex");
+}
+
+function memberColor(id) {
+  return MEMBER_COLORS[
+    parseInt(shortHash(id).slice(0, 4), 16) % MEMBER_COLORS.length
+  ];
+}
+
+function validateDisplayName(value) {
+  const name = String(value || "")
+    .trim()
+    .replace(/\s+/g, " ");
+  if (!name) fail("a display name is required");
+  if (name.length > MAX_DISPLAY_NAME)
+    fail(`a display name must not exceed ${MAX_DISPLAY_NAME} characters`);
+  // A name is shown next to what a person did, so it must not be able to impersonate the interface itself.
+  if (/[\u0000-\u001f<>]/.test(name))
+    fail("a display name cannot contain control characters or angle brackets");
+  return name;
+}
+
+function memberRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    role: row.role,
+    inviteId: row.invite_id || null,
+    color: row.color || memberColor(row.id),
+    createdAt: row.created_at,
+    lastSeenAt: row.last_seen_at,
+    revokedAt: row.revoked_at || null,
+  };
+}
+
+/** Everyone who has joined, newest activity first. Revoked people are kept so past attribution still resolves. */
+function listMembers(db, options = {}) {
+  const rows = db
+    .prepare(
+      options.includeRevoked
+        ? "SELECT * FROM workspace_members ORDER BY last_seen_at DESC"
+        : "SELECT * FROM workspace_members WHERE revoked_at IS NULL ORDER BY last_seen_at DESC",
+    )
+    .all();
+  return rows.map(memberRow);
+}
+
+function memberById(db, id) {
+  if (!id) return null;
+  return memberRow(
+    db.prepare("SELECT * FROM workspace_members WHERE id = ?").get(String(id)),
+  );
+}
+
+/**
+ * The person running the workspace. There is exactly one, created the first time anything needs to attribute
+ * something to them, so a single-machine workspace never has to think about members at all.
+ */
+function ownerMember(db) {
+  const existing = db
+    .prepare(
+      "SELECT * FROM workspace_members WHERE role = 'owner' ORDER BY created_at LIMIT 1",
+    )
+    .get();
+  if (existing) return memberRow(existing);
+  const id = randomUUID();
+  const at = now();
+  db.prepare(
+    "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at) VALUES (?, ?, 'owner', NULL, ?, ?, ?)",
+  ).run(id, "Owner", memberColor(id), at, at);
+  return memberById(db, id);
+}
+
+function touchMember(db, id) {
+  if (!id) return;
+  db.prepare("UPDATE workspace_members SET last_seen_at = ? WHERE id = ?").run(
+    now(),
+    String(id),
+  );
+}
+
+function renameMember(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const displayName = validateDisplayName(args.name ?? args.display_name);
+  const result = db
+    .prepare(
+      "UPDATE workspace_members SET display_name = ? WHERE id = ? AND revoked_at IS NULL",
+    )
+    .run(displayName, id);
+  if (!result.changes) fail(`member not found: ${id}`);
+  return memberById(db, id);
+}
+
+/** Revoking a person keeps their name on what they already did and ends every session they hold. */
+function revokeMember(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const member = memberById(db, id);
+  if (!member) fail(`member not found: ${id}`);
+  if (member.role === "owner") fail("the owner cannot be revoked");
+  if (member.revokedAt)
+    return { revoked: false, id, reason: "already revoked" };
+  db.prepare("UPDATE workspace_members SET revoked_at = ? WHERE id = ?").run(
+    now(),
+    id,
+  );
+  const sessions = db
+    .prepare(
+      "UPDATE gateway_auth_sessions SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL",
+    )
+    .run(now(), id);
+  return {
+    revoked: true,
+    id,
+    displayName: member.displayName,
+    sessions: Number(sessions.changes),
+  };
+}
+
+/** `7d`, `12h`, `30m`, or a plain number of days. */
+function parseDuration(value) {
+  const text = String(value || "")
+    .trim()
+    .toLowerCase();
+  if (!text) return null;
+  const found = text.match(/^(\d+)\s*([dhm]?)$/);
+  if (!found) fail("expiry must look like 7d, 12h, or 30m");
+  const amount = Number(found[1]);
+  if (!amount) fail("expiry must be greater than zero");
+  const unit = { d: 86_400_000, h: 3_600_000, m: 60_000 }[found[2] || "d"];
+  return amount * unit;
+}
+
+function inviteRow(row) {
+  if (!row) return null;
+  const expired = Boolean(row.expires_at && row.expires_at <= now());
+  const usedUp = row.max_uses !== null && row.uses >= row.max_uses;
+  return {
+    id: row.id,
+    label: row.label,
+    role: row.role,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at || null,
+    maxUses: row.max_uses === null ? null : Number(row.max_uses),
+    uses: Number(row.uses),
+    revokedAt: row.revoked_at || null,
+    active: !row.revoked_at && !expired && !usedUp,
+  };
+}
+
+/**
+ * Creates a link that lets someone join. The token is returned exactly once and stored only as a hash, which is
+ * what makes revoking a link meaningful rather than cosmetic.
+ */
+function createInvite(db, args = {}) {
+  const role = String(args.role || "viewer").trim();
+  if (!INVITE_ROLES.includes(role))
+    fail(`invite role must be one of ${INVITE_ROLES.join(", ")}`);
+  const label = String(args.label || "")
+    .trim()
+    .slice(0, 120);
+  const ttl = parseDuration(args.expires);
+  const maxUsesRaw = args.max_uses ?? args.maxUses;
+  const maxUses =
+    maxUsesRaw === undefined || maxUsesRaw === null || maxUsesRaw === ""
+      ? null
+      : Number(maxUsesRaw);
+  if (
+    maxUses !== null &&
+    (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000)
+  )
+    fail("max uses must be a whole number between 1 and 1000");
+  const token = randomBytes(32).toString("base64url");
+  const id = randomUUID();
+  const createdAt = now();
+  db.prepare(
+    "INSERT INTO workspace_invites(id, token_hash, label, role, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    id,
+    hashToken(token),
+    label,
+    role,
+    createdAt,
+    ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
+    maxUses,
+  );
+  return {
+    ...inviteRow(
+      db.prepare("SELECT * FROM workspace_invites WHERE id = ?").get(id),
+    ),
+    token,
+  };
+}
+
+function listInvites(db) {
+  return db
+    .prepare("SELECT * FROM workspace_invites ORDER BY created_at DESC")
+    .all()
+    .map(inviteRow);
+}
+
+function revokeInvite(db, args) {
+  const id = String(args.id || args._?.[1] || "").trim();
+  const row = db
+    .prepare("SELECT * FROM workspace_invites WHERE id = ?")
+    .get(id);
+  if (!row) fail(`invite not found: ${id}`);
+  if (row.revoked_at) return { revoked: false, id, reason: "already revoked" };
+  db.prepare("UPDATE workspace_invites SET revoked_at = ? WHERE id = ?").run(
+    now(),
+    id,
+  );
+  return { revoked: true, id };
+}
+
+/**
+ * Turns a link into a person. Every rejection reads the same, because telling a stranger whether a token was real
+ * but expired, or never existed at all, is telling them something they have not earned.
+ */
+function redeemInvite(db, args = {}) {
+  const token = String(args.token || "").trim();
+  const displayName = validateDisplayName(
+    args.displayName ?? args.display_name ?? args.name,
+  );
+  if (!token) fail("that invite is not valid");
+  const row = db
+    .prepare("SELECT * FROM workspace_invites WHERE token_hash = ?")
+    .get(hashToken(token));
+  const invite = inviteRow(row);
+  if (!invite || !invite.active) fail("that invite is not valid");
+  const id = randomUUID();
+  const at = now();
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    // Re-read inside the transaction: two people opening the last seat of a link at once must not both get in.
+    const current = inviteRow(
+      db.prepare("SELECT * FROM workspace_invites WHERE id = ?").get(invite.id),
+    );
+    if (!current.active) fail("that invite is not valid");
+    db.prepare(
+      "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(id, displayName, current.role, current.id, memberColor(id), at, at);
+    db.prepare("UPDATE workspace_invites SET uses = uses + 1 WHERE id = ?").run(
+      current.id,
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    try {
+      db.exec("ROLLBACK");
+    } catch {
+      /* keep the original failure */
+    }
+    throw error;
+  }
+  return memberById(db, id);
+}
+
 function listSkills() {
   const skills = [];
   const index = workflowSkillIndex();
@@ -4690,6 +4995,16 @@ function serve(args) {
     installMarketplaceSkill,
     updateMarketplaceSkill,
     marketplaceProvenance,
+    createInvite,
+    listInvites,
+    revokeInvite,
+    redeemInvite,
+    listMembers,
+    memberById,
+    ownerMember,
+    touchMember,
+    renameMember,
+    revokeMember,
     createSkill,
     getSkill,
     saveSkillFile,
@@ -4736,6 +5051,16 @@ export {
   listMarketplaces,
   marketplaceProvenance,
   parseMarketplaceUrl,
+  createInvite,
+  listInvites,
+  revokeInvite,
+  redeemInvite,
+  listMembers,
+  memberById,
+  ownerMember,
+  touchMember,
+  renameMember,
+  revokeMember,
   removeMarketplace,
   updateMarketplaceSkill,
   commentTicket,

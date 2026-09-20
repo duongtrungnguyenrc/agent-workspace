@@ -14,6 +14,8 @@ const SPA_ROUTES = [
   "/workflows",
   "/skills",
   "/settings",
+  // Where an invite link lands, which is the one route reached without a session.
+  "/join",
 ];
 
 export function configureHttp(app: Express, dist: string) {

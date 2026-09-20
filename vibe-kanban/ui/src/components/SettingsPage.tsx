@@ -7,6 +7,7 @@ import {
   LoaderCircleIcon,
   LockKeyholeIcon,
   NetworkIcon,
+  UsersIcon,
   RefreshCwIcon,
   RotateCcwKeyIcon,
   SaveIcon,
@@ -20,6 +21,7 @@ import { formatDate } from "../lib/format";
 import type { CredentialMetadata, SecuritySettings } from "../types/workspace";
 import { Badge } from "./Badge";
 import { GatewayLimitsPanel } from "./GatewayLimitsPanel";
+import { PeoplePanel } from "./PeoplePanel";
 import { ProvidersPanel } from "./ProvidersPanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -234,6 +236,9 @@ export function SettingsPage({
           <TabsTrigger value="access" className="flex-none">
             <NetworkIcon className="size-4" /> Network &amp; access
           </TabsTrigger>
+          <TabsTrigger value="people" className="flex-none">
+            <UsersIcon className="size-4" /> People
+          </TabsTrigger>
           <TabsTrigger value="activity" className="flex-none">
             <ShieldAlertIcon className="size-4" /> Sessions &amp; activity
             {settings.sessions.length ? (
@@ -445,6 +450,10 @@ export function SettingsPage({
 
         <TabsContent value="limits">
           <GatewayLimitsPanel onError={onError} />
+        </TabsContent>
+
+        <TabsContent value="people">
+          <PeoplePanel onError={onError} />
         </TabsContent>
 
         <TabsContent value="access">

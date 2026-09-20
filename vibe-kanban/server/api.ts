@@ -12,6 +12,19 @@ type ApiContext = {
   ) => void;
 };
 
+/**
+ * Who did this. A person who joined through an invite is named by their session and cannot be renamed by the
+ * request body: signing someone else's name to an approval was possible until members existed, because `actor` was
+ * whatever the client sent. The owner keeps the body-supplied value, which is how the CLI — the agent — says which
+ * role it is acting as on its own machine.
+ */
+function actorFor(res: Response, supplied?: unknown, fallback = "user") {
+  const session = res.locals.gatewaySession;
+  const member = session?.member;
+  if (member && session?.role !== "owner") return String(member.displayName);
+  return String(supplied || "").trim() || member?.displayName || fallback;
+}
+
 function methodNotAllowed(_req: Request, res: Response) {
   res.status(405).json({ error: "method not allowed" });
 }
@@ -248,7 +261,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   router.post("/tickets", (req, res) => {
     const result = createTicket(db, {
       ...req.body,
-      actor: req.body.actor || "user",
+      actor: actorFor(res, req.body.actor),
     });
     notify();
     res.status(201).json(result);
@@ -281,7 +294,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   router.delete("/tickets/:id", (req, res) => {
     const result = deleteTicket(db, Number(req.params.id), {
       cascade: req.query.cascade === "true",
-      actor: "user",
+      actor: actorFor(res),
     });
     notify();
     res.json(result);
@@ -292,14 +305,20 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     const body = req.body;
     let result;
     if (action === "delete")
-      result = deleteTicket(db, id, { ...body, actor: body.actor || "user" });
+      result = deleteTicket(db, id, {
+        ...body,
+        actor: actorFor(res, body.actor),
+      });
     else if (action === "approve")
-      result = approve(db, id, body.actor || "user", body);
+      result = approve(db, id, actorFor(res, body.actor), body);
     else if (action === "start") result = start(db, id, body);
     else if (action === "hold")
       result = transition(db, id, "hold", "ticket.status_changed", body);
     else if (action === "comment") {
-      result = commentTicket(db, id, body);
+      result = commentTicket(db, id, {
+        ...body,
+        actor: actorFor(res, body.actor),
+      });
       options.onInteraction?.(id, {
         kind: "comment",
         note: String(body.comment || ""),
@@ -313,7 +332,10 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
           note: `${String(body.question || "")}\n${String(body.answer || "")}`.trim(),
         });
     } else if (action === "local-review") {
-      result = localReview(db, id, body);
+      result = localReview(db, id, {
+        ...body,
+        actor: actorFor(res, body.actor),
+      });
       // Either answer at review is the start of the next step, not the end of the work.
       const reviewed = String(body.status || "");
       if (reviewed === "changes_requested" || reviewed === "confirmed")
@@ -338,7 +360,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     else if (action === "reload")
       result = reloadWorkspace(db, id, {
         ...body,
-        actor: body.actor || "user",
+        actor: actorFor(res, body.actor),
       });
     else return res.status(404).json({ error: "unknown action" });
     notify();

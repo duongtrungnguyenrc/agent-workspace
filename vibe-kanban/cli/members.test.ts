@@ -1,0 +1,256 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+// The workspace root and the database path are read once, when the domain module is first imported.
+const root = mkdtempSync(join(tmpdir(), "vk-members-"));
+process.env.VIBE_KANBAN_WORKSPACE = root;
+process.env.VIBE_KANBAN_DB = join(root, ".vibe-kanban", "test.sqlite");
+mkdirSync(join(root, ".vibe-kanban"), { recursive: true });
+
+const {
+  createInvite,
+  listInvites,
+  listMembers,
+  memberById,
+  openDb,
+  ownerMember,
+  redeemInvite,
+  renameMember,
+  revokeInvite,
+  revokeMember,
+  touchMember,
+  // The production domain is JavaScript and intentionally has no declaration surface.
+  // @ts-expect-error imported for the member and invite helpers
+} = await import("./domain.mjs");
+
+const db = openDb();
+process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+
+test("an invite hands back its token exactly once", () => {
+  const invite = createInvite(db, { role: "editor", label: "Minh" });
+  assert.equal(invite.role, "editor");
+  assert.equal(invite.active, true);
+  assert.equal(invite.uses, 0);
+  assert.match(invite.token, /^[A-Za-z0-9_-]{43}$/);
+  // Everything that reads invites back leaves the token out, because it was never stored.
+  const listed = listInvites(db).find((item: any) => item.id === invite.id);
+  assert.equal(listed.token, undefined);
+  assert.equal(listed.label, "Minh");
+});
+
+test("an invite role must be one a stranger may hold", () => {
+  assert.throws(
+    () => createInvite(db, { role: "owner" }),
+    /invite role must be one of/,
+  );
+  assert.throws(
+    () => createInvite(db, { role: "admin" }),
+    /invite role must be one of/,
+  );
+  assert.throws(
+    () => createInvite(db, { role: "editor", expires: "soon" }),
+    /7d, 12h, or 30m/,
+  );
+  assert.throws(
+    () => createInvite(db, { role: "editor", max_uses: 0 }),
+    /between 1 and 1000/,
+  );
+});
+
+test("redeeming a link turns it into a person with the invited role", () => {
+  const invite = createInvite(db, { role: "viewer", label: "design review" });
+  const member = redeemInvite(db, {
+    token: invite.token,
+    displayName: "  Hoa   Nguyen ",
+  });
+  assert.equal(member.displayName, "Hoa Nguyen");
+  assert.equal(member.role, "viewer");
+  assert.equal(member.inviteId, invite.id);
+  assert.ok(member.color);
+  assert.equal(
+    listInvites(db).find((item: any) => item.id === invite.id).uses,
+    1,
+  );
+  assert.ok(listMembers(db).some((item: any) => item.id === member.id));
+});
+
+test("a display name has to be something that can sit next to an action", () => {
+  const invite = createInvite(db, { role: "viewer" });
+  assert.throws(
+    () => redeemInvite(db, { token: invite.token, displayName: "  " }),
+    /display name is required/,
+  );
+  assert.throws(
+    () =>
+      redeemInvite(db, { token: invite.token, displayName: "x".repeat(41) }),
+    /40 characters/,
+  );
+  assert.throws(
+    () =>
+      redeemInvite(db, {
+        token: invite.token,
+        displayName: "<script>alert(1)</script>",
+      }),
+    /angle brackets/,
+  );
+  assert.throws(
+    () =>
+      redeemInvite(db, { token: invite.token, displayName: "bad\u0007name" }),
+    /control characters/,
+  );
+  // A pasted newline or tab is an accident, not an attack: it collapses to a space rather than being refused.
+  assert.equal(
+    redeemInvite(db, { token: invite.token, displayName: "Line\nBreak" })
+      .displayName,
+    "Line Break",
+  );
+});
+
+test("every rejected invite reads the same, whatever was wrong with it", () => {
+  const expired = createInvite(db, { role: "viewer", expires: "30m" });
+  db.prepare("UPDATE workspace_invites SET expires_at = ? WHERE id = ?").run(
+    new Date(Date.now() - 1000).toISOString(),
+    expired.id,
+  );
+  const revoked = createInvite(db, { role: "viewer" });
+  revokeInvite(db, { id: revoked.id });
+  const usedUp = createInvite(db, { role: "viewer", max_uses: 1 });
+  redeemInvite(db, { token: usedUp.token, displayName: "First" });
+
+  for (const token of [
+    expired.token,
+    revoked.token,
+    usedUp.token,
+    "not-a-real-token",
+    "",
+  ]) {
+    assert.throws(
+      () => redeemInvite(db, { token, displayName: "Someone" }),
+      /that invite is not valid/,
+    );
+  }
+});
+
+test("a link with a seat limit stops at the limit", () => {
+  const invite = createInvite(db, { role: "editor", max_uses: 2 });
+  redeemInvite(db, { token: invite.token, displayName: "One" });
+  redeemInvite(db, { token: invite.token, displayName: "Two" });
+  assert.throws(
+    () => redeemInvite(db, { token: invite.token, displayName: "Three" }),
+    /that invite is not valid/,
+  );
+  assert.equal(
+    listInvites(db).find((item: any) => item.id === invite.id).active,
+    false,
+  );
+});
+
+test("the owner exists once, is created on demand, and cannot be revoked", () => {
+  const owner = ownerMember(db);
+  assert.equal(owner.role, "owner");
+  assert.equal(
+    ownerMember(db).id,
+    owner.id,
+    "asking twice must not create a second owner",
+  );
+  assert.equal(
+    listMembers(db).filter((item: any) => item.role === "owner").length,
+    1,
+  );
+  assert.throws(
+    () => revokeMember(db, { id: owner.id }),
+    /owner cannot be revoked/,
+  );
+});
+
+test("revoking a person ends their sessions but keeps their name on what they did", () => {
+  const invite = createInvite(db, { role: "editor" });
+  const member = redeemInvite(db, {
+    token: invite.token,
+    displayName: "Leaving",
+  });
+  const at = new Date().toISOString();
+  for (const id of ["session-a", "session-b"]) {
+    db.prepare(
+      "INSERT INTO gateway_auth_sessions(id, token_hash, created_at, expires_at, last_seen_at, member_id) VALUES (?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      `hash-${id}`,
+      at,
+      new Date(Date.now() + 3_600_000).toISOString(),
+      at,
+      member.id,
+    );
+  }
+
+  const result = revokeMember(db, { id: member.id });
+  assert.equal(result.revoked, true);
+  assert.equal(
+    result.sessions,
+    2,
+    "both of their browser sessions must be revoked",
+  );
+  assert.equal(
+    db
+      .prepare(
+        "SELECT COUNT(*) AS open FROM gateway_auth_sessions WHERE member_id = ? AND revoked_at IS NULL",
+      )
+      .get(member.id).open,
+    0,
+  );
+  // Still resolvable, so an approval they signed last week still shows who signed it.
+  assert.equal(memberById(db, member.id).displayName, "Leaving");
+  assert.equal(
+    listMembers(db).some((item: any) => item.id === member.id),
+    false,
+  );
+  assert.equal(
+    listMembers(db, { includeRevoked: true }).some(
+      (item: any) => item.id === member.id,
+    ),
+    true,
+  );
+  assert.deepEqual(revokeMember(db, { id: member.id }), {
+    revoked: false,
+    id: member.id,
+    reason: "already revoked",
+  });
+});
+
+test("a person can be renamed, and only while they are still here", () => {
+  const invite = createInvite(db, { role: "editor" });
+  const member = redeemInvite(db, { token: invite.token, displayName: "Typo" });
+  assert.equal(
+    renameMember(db, { id: member.id, name: "Correct" }).displayName,
+    "Correct",
+  );
+  revokeMember(db, { id: member.id });
+  assert.throws(
+    () => renameMember(db, { id: member.id, name: "Again" }),
+    /member not found/,
+  );
+  assert.throws(
+    () => renameMember(db, { id: "nobody", name: "Ghost" }),
+    /member not found/,
+  );
+});
+
+test("last seen moves when a person is active", () => {
+  const invite = createInvite(db, { role: "viewer" });
+  const member = redeemInvite(db, {
+    token: invite.token,
+    displayName: "Active",
+  });
+  db.prepare("UPDATE workspace_members SET last_seen_at = ? WHERE id = ?").run(
+    "2020-01-01T00:00:00.000Z",
+    member.id,
+  );
+  touchMember(db, member.id);
+  assert.notEqual(
+    memberById(db, member.id).lastSeenAt,
+    "2020-01-01T00:00:00.000Z",
+  );
+});

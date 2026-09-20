@@ -76,10 +76,24 @@ function originAllowed(req: Request, config: NetworkSecurityConfig) {
   }
 }
 
+export type SessionMember = {
+  id: string;
+  displayName: string;
+  role: "owner" | "editor" | "viewer";
+  color: string;
+};
+
+export type MemberDirectory = {
+  memberById: (db: any, id: string) => SessionMember | null;
+  ownerMember: (db: any) => SessionMember;
+  touchMember: (db: any, id: string) => void;
+};
+
 export function createAuthService(
   db: any,
   config: NetworkSecurityConfig,
   passwordHash: () => string,
+  directory?: MemberDirectory,
 ) {
   const cleanup = () =>
     db
@@ -101,7 +115,70 @@ export function createAuthService(
     return row || null;
   };
 
+  /**
+   * Who a session belongs to. A session with no member is the owner: either someone sitting at the machine with LAN
+   * mode off, or someone who signed in with the workspace password, which is the owner's password. A session whose
+   * member has been revoked is no longer a session at all.
+   */
+  const resolveMember = (session: any) => {
+    if (!session || !directory) return session;
+    if (!session.member_id)
+      return {
+        ...session,
+        member: directory.ownerMember(db),
+        role: "owner" as const,
+      };
+    const member = directory.memberById(db, session.member_id);
+    if (!member || (member as any).revokedAt) return null;
+    directory.touchMember(db, member.id);
+    return { ...session, member, role: member.role };
+  };
+
+  const issueSession = (
+    memberId: string | null,
+    meta: { remoteAddress?: string; userAgent?: string },
+  ) => {
+    const token = randomBytes(32).toString("base64url");
+    const id = randomUUID();
+    const createdAt = new Date();
+    const expiresAt = new Date(
+      createdAt.getTime() + config.sessionTtlHours * 60 * 60 * 1000,
+    );
+    db.prepare(
+      "INSERT INTO gateway_auth_sessions(id, token_hash, created_at, expires_at, last_seen_at, remote_address, user_agent, member_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      hashToken(token),
+      createdAt.toISOString(),
+      expiresAt.toISOString(),
+      createdAt.toISOString(),
+      meta.remoteAddress || "",
+      meta.userAgent || "",
+      memberId,
+    );
+    return {
+      id,
+      token,
+      createdAt: createdAt.toISOString(),
+      expiresAt: expiresAt.toISOString(),
+    };
+  };
+
   return {
+    /** A session for someone who redeemed an invite. They never see the workspace password. */
+    loginAsMember(
+      memberId: string,
+      meta: { remoteAddress?: string; userAgent?: string },
+    ) {
+      const session = issueSession(memberId, meta);
+      recordAudit(db, {
+        action: "auth.join",
+        status: "succeeded",
+        actor: memberId,
+        remoteAddress: meta.remoteAddress,
+      });
+      return session;
+    },
     login(
       password: string,
       meta: { remoteAddress?: string; userAgent?: string },
@@ -115,47 +192,40 @@ export function createAuthService(
         });
         return null;
       }
-      const token = randomBytes(32).toString("base64url");
-      const id = randomUUID();
-      const createdAt = new Date();
-      const expiresAt = new Date(
-        createdAt.getTime() + config.sessionTtlHours * 60 * 60 * 1000,
-      );
-      db.prepare(
-        "INSERT INTO gateway_auth_sessions(id, token_hash, created_at, expires_at, last_seen_at, remote_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      ).run(
-        id,
-        hashToken(token),
-        createdAt.toISOString(),
-        expiresAt.toISOString(),
-        createdAt.toISOString(),
-        meta.remoteAddress || "",
-        meta.userAgent || "",
-      );
+      // The workspace password is the owner's password, so it issues an owner session with no member of its own.
+      const session = issueSession(null, meta);
       recordAudit(db, {
         action: "auth.login",
         status: "succeeded",
-        actor: id,
+        actor: session.id,
         remoteAddress: meta.remoteAddress,
       });
-      return {
-        id,
-        token,
-        createdAt: createdAt.toISOString(),
-        expiresAt: expiresAt.toISOString(),
-      };
+      return session;
     },
     authenticateRequest(req: Request) {
       if (!config.lanEnabled && isLoopbackRequest(req))
-        return { id: "local", local: true, tokenKind: "local" as const };
+        return {
+          id: "local",
+          local: true,
+          tokenKind: "local" as const,
+          role: "owner" as const,
+          member: directory ? directory.ownerMember(db) : null,
+        };
       const token = requestToken(req);
       const session = token ? authenticateToken(token.value) : null;
-      return session
-        ? { ...session, local: false, tokenKind: token!.kind }
+      const resolved = session ? resolveMember(session) : null;
+      return resolved
+        ? { ...resolved, local: false, tokenKind: token!.kind }
         : null;
     },
     authenticateSocket(headers: Record<string, string | string[] | undefined>) {
-      if (!config.lanEnabled) return { id: "local", local: true };
+      if (!config.lanEnabled)
+        return {
+          id: "local",
+          local: true,
+          role: "owner" as const,
+          member: directory ? directory.ownerMember(db) : null,
+        };
       const cookieToken = cookies(
         typeof headers.cookie === "string" ? headers.cookie : "",
       )[SESSION_COOKIE];
@@ -164,7 +234,7 @@ export function createAuthService(
       const bearer = authorization.startsWith("Bearer ")
         ? authorization.slice(7)
         : "";
-      return authenticateToken(cookieToken || bearer);
+      return resolveMember(authenticateToken(cookieToken || bearer));
     },
     middleware(req: Request, res: Response, next: NextFunction) {
       const session = this.authenticateRequest(req);

@@ -9,6 +9,7 @@ const BOOLEAN_OPTIONS = new Set([
   "clear",
   "reset",
   "force",
+  "all",
 ]);
 
 const HELP = `
@@ -49,6 +50,12 @@ Commands:
   marketplace browse [--id <source-id>] [--json]
   marketplace install --entry <path> [--id <source-id>] [--as <skill-name>] [--force]
   marketplace update --name <skill-name>
+  invite create --role <editor|viewer> [--label <text>] [--expires <7d|12h|30m>] [--max-uses <n>]
+  invite list [--json]
+  invite revoke --id <invite-id>
+  members [list] [--all] [--json]
+  members rename --id <member-id> --name <display name>
+  members revoke --id <member-id>
   workflows [--json]
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
   reload <ticket-id> [--json] [--quiet]

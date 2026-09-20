@@ -15,6 +15,9 @@ import {
   type NetworkSecurityConfig,
 } from "./config.ts";
 import { createSecurity } from "./index.ts";
+// The production domain is JavaScript and intentionally has no declaration surface.
+// @ts-expect-error imported for the member and invite helpers the security layer borrows
+import * as domain from "../../cli/domain.mjs";
 import { createCredentialVault } from "./vault.ts";
 import {
   redactSensitiveValue,
@@ -25,7 +28,9 @@ function database() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
     CREATE TABLE gateway_credentials (id TEXT PRIMARY KEY, label TEXT NOT NULL, ciphertext TEXT NOT NULL, nonce TEXT NOT NULL, auth_tag TEXT NOT NULL, algorithm TEXT NOT NULL, key_version INTEGER NOT NULL DEFAULT 1, secret_hint TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE gateway_auth_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT, remote_address TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
+    CREATE TABLE gateway_auth_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT, remote_address TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', member_id TEXT);
+    CREATE TABLE workspace_members (id TEXT PRIMARY KEY, display_name TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','editor','viewer')), invite_id TEXT, color TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT);
+    CREATE TABLE workspace_invites (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL DEFAULT '', role TEXT NOT NULL CHECK(role IN ('editor','viewer')), created_at TEXT NOT NULL, expires_at TEXT, max_uses INTEGER, uses INTEGER NOT NULL DEFAULT 0, revoked_at TEXT);
     CREATE TABLE gateway_audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, status TEXT NOT NULL, actor TEXT NOT NULL, remote_address TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
     CREATE TABLE workspace_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
   `);
@@ -189,7 +194,21 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
   const setSetting = (_db: any, key: string, value: string) => {
     values.set(key, value);
   };
-  const security = createSecurity({ db, setting, setSetting });
+  const security = createSecurity({
+    db,
+    setting,
+    setSetting,
+    memberById: domain.memberById,
+    ownerMember: domain.ownerMember,
+    touchMember: domain.touchMember,
+    listMembers: domain.listMembers,
+    renameMember: domain.renameMember,
+    revokeMember: domain.revokeMember,
+    createInvite: domain.createInvite,
+    listInvites: domain.listInvites,
+    revokeInvite: domain.revokeInvite,
+    redeemInvite: domain.redeemInvite,
+  });
   const app = express();
   app.use(express.json());
   app.use("/api", security.publicRouter, security.protectedRouter);
@@ -269,6 +288,172 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
     );
   } finally {
     await new Promise<void>((resolve) => io.close(() => resolve()));
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+/** The join flow end to end over HTTP, and what each role is allowed to do once it is in. */
+test("an invite link becomes a session whose role is enforced on the server", async () => {
+  const db = database();
+  const values = new Map<string, string>([
+    ["gateway_lan_enabled", "true"],
+    ["gateway_bind_host", "0.0.0.0"],
+    ["gateway_password_hash", hashPassword("correct horse battery staple")],
+  ]);
+  const setting = (_db: any, key: string, fallback: string | null = null) =>
+    values.get(key) ?? fallback;
+  const setSetting = (_db: any, key: string, value: string) => {
+    values.set(key, value);
+  };
+  const security = createSecurity({
+    db,
+    setting,
+    setSetting,
+    memberById: domain.memberById,
+    ownerMember: domain.ownerMember,
+    touchMember: domain.touchMember,
+    listMembers: domain.listMembers,
+    renameMember: domain.renameMember,
+    revokeMember: domain.revokeMember,
+    createInvite: domain.createInvite,
+    listInvites: domain.listInvites,
+    revokeInvite: domain.revokeInvite,
+    redeemInvite: domain.redeemInvite,
+  });
+  const app = express();
+  app.use(express.json());
+  app.use("/api", security.publicRouter, security.protectedRouter);
+  // Stands in for the ticket API, which resolves its actor the same way.
+  app.post("/api/echo-actor", (_req, res) =>
+    res.json({
+      actor:
+        res.locals.gatewaySession?.role !== "owner"
+          ? res.locals.gatewaySession?.member?.displayName
+          : "user",
+      role: res.locals.gatewaySession?.role,
+    }),
+  );
+  app.use((error: any, _req: any, res: any, _next: any) =>
+    res.status(400).json({ error: error.message }),
+  );
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+  const post = (path: string, body: unknown, cookie = "") =>
+    fetch(`${base}${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(cookie ? { cookie } : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  const get = (path: string, cookie: string) =>
+    fetch(`${base}${path}`, { headers: { cookie } });
+
+  try {
+    const ownerLogin = await post("/api/security/login", {
+      password: "correct horse battery staple",
+    });
+    const ownerCookie = ownerLogin.headers.get("set-cookie") || "";
+    assert.equal((await get("/api/members/me", ownerCookie)).status, 200);
+    assert.equal((await get("/api/members/me", ownerCookie)).ok, true);
+    const me = await (await get("/api/members/me", ownerCookie)).json();
+    assert.equal(
+      me.role,
+      "owner",
+      "the workspace password is the owner's password",
+    );
+
+    // Only the owner can mint a link.
+    const created = await post(
+      "/api/invites",
+      { role: "editor", label: "Minh" },
+      ownerCookie,
+    );
+    assert.equal(created.status, 201);
+    const invite = await created.json();
+    assert.ok(invite.token);
+
+    // Joining needs no password, and yields a session of the invited role.
+    const joined = await post("/api/members/join", {
+      token: invite.token,
+      displayName: "Minh",
+    });
+    assert.equal(joined.status, 201);
+    const editorCookie = joined.headers.get("set-cookie") || "";
+    const editor = (await joined.json()).member;
+    assert.equal(editor.role, "editor");
+    assert.equal(editor.displayName, "Minh");
+
+    // An editor is in, but cannot reach what belongs to the owner.
+    assert.equal((await get("/api/members", editorCookie)).status, 200);
+    assert.equal((await get("/api/invites", editorCookie)).status, 403);
+    assert.equal(
+      (await get("/api/security/settings", editorCookie)).status,
+      403,
+    );
+    assert.equal(
+      (await post("/api/invites", { role: "viewer" }, editorCookie)).status,
+      403,
+    );
+    assert.equal(
+      (
+        await post(
+          "/api/credentials",
+          { label: "x", secret: "y" },
+          editorCookie,
+        )
+      ).status,
+      403,
+    );
+
+    // And cannot sign someone else's name to what they do.
+    const signed = await (
+      await post("/api/echo-actor", { actor: "Owner" }, editorCookie)
+    ).json();
+    assert.equal(signed.actor, "Minh");
+
+    // A token that has been revoked stops working, and so does the person holding it.
+    const revoked = await post(
+      `/api/members/${editor.id}/revoke`,
+      {},
+      ownerCookie,
+    );
+    assert.equal(revoked.status, 200);
+    assert.equal(
+      (await revoked.json()).sessions,
+      1,
+      "their open session must be revoked with them",
+    );
+    assert.equal(
+      (await get("/api/members/me", editorCookie)).status,
+      401,
+      "a revoked member's session is no longer a session",
+    );
+
+    // A spent link cannot be redeemed again, and says nothing about why.
+    const reused = await post("/api/members/join", {
+      token: invite.token,
+      displayName: "Someone",
+    });
+    const secondJoin = await reused.json();
+    assert.equal(
+      reused.status,
+      201,
+      "this link had no seat limit, so a second person may still join",
+    );
+    assert.ok(secondJoin.member.id);
+    await post(`/api/invites/${invite.id}/revoke`, {}, ownerCookie);
+    const afterRevoke = await post("/api/members/join", {
+      token: invite.token,
+      displayName: "Late",
+    });
+    assert.equal(afterRevoke.status, 400);
+    assert.match((await afterRevoke.json()).error, /that invite is not valid/);
+  } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });

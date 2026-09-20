@@ -148,6 +148,23 @@ export type TranscriptItem =
       runId: string;
       label: string;
       text: string;
+    }
+  /**
+   * A turn from somebody else working the same ticket — a person on the other workspace, or their agent.
+   *
+   * It is not part of this conversation and is never executed: the console is handed these already built, by
+   * whatever knows about the other side, and only shows them. The agent panel proper is never given any.
+   */
+  | {
+      kind: "cowork";
+      id: string;
+      at: string;
+      runId: null;
+      workspace: string;
+      author: string;
+      body: string;
+      messageKind: string;
+      mine: boolean;
     };
 
 type Ordered = {
@@ -622,5 +639,7 @@ export function sameTranscriptItem(a: TranscriptItem, b: TranscriptItem) {
     return a.channel === other.channel && a.text === other.text;
   if (a.kind === "error")
     return a.message === other.message && a.code === other.code;
+  // A turn from somebody else never changes once it has arrived; the id settles it.
+  if (a.kind === "cowork") return a.body === other.body;
   return a.text === other.text && a.label === other.label;
 }

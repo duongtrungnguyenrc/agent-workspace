@@ -45,6 +45,7 @@ import {
   consoleRunAction,
   consoleSuggestions,
   consoleTranscript,
+  type TranscriptItem,
   consoleUsage,
   resolveConsoleTarget,
   resumableConsoleRun,
@@ -74,12 +75,21 @@ export function AgentConsole({
   action,
   selfId,
   isOwner = true,
+  extraItems,
 }: {
   onError: (message: string) => void;
   action?: React.ReactNode;
   /** The signed-in person, so the console knows whether the session in front of them is theirs to steer. */
   selfId?: string | null;
   isOwner?: boolean;
+  /**
+   * Turns from somewhere other than this conversation, merged into the transcript by time.
+   *
+   * Co-work is what uses it: another workspace's people and agent working the same ticket, shown beside your own
+   * run so their finding lands where it happened relative to yours. The console neither fetches these nor acts on
+   * them — it is handed them, and shows them. Given none, it is the agent and nothing else.
+   */
+  extraItems?: TranscriptItem[];
 }) {
   const params = new URLSearchParams(window.location.search);
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
@@ -268,7 +278,13 @@ export function AgentConsole({
 
   const active = useMemo(() => activeConsoleRun(history), [history]);
   const resumable = useMemo(() => resumableConsoleRun(history), [history]);
-  const transcript = useMemo(() => consoleTranscript(history), [history]);
+  const transcript = useMemo(() => {
+    const own = consoleTranscript(history);
+    if (!extraItems?.length) return own;
+    return [...own, ...extraItems].sort((a, b) =>
+      a.at === b.at ? 0 : a.at < b.at ? -1 : 1,
+    );
+  }, [history, extraItems]);
   const usage = useMemo(() => consoleUsage(history), [history]);
   // A loaded conversation describes itself: show the runtime that ran it, not whatever the picker defaults to.
   const shownRuntimeId = active?.runtimeId || resumable?.runtimeId || runtimeId;

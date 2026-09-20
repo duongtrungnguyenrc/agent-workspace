@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CheckIcon,
   CopyIcon,
+  DownloadIcon,
   GlobeIcon,
   LoaderCircleIcon,
   TriangleAlertIcon,
@@ -69,6 +70,7 @@ export function SharePanel({
   const [provider, setProvider] = useState<string>("cloudflared");
   const [manualUrl, setManualUrl] = useState("");
   const [busy, setBusy] = useState(false);
+  const [installing, setInstalling] = useState<string | null>(null);
 
   const apply = useCallback(
     (state: TunnelState) => {
@@ -101,12 +103,31 @@ export function SharePanel({
   // A tunnel that dies on its own is news, so the panel does not keep showing an address nobody can reach.
   useEffect(() => {
     const handle = acquireSocket();
+    const onInstall = (progress: {
+      stage: string;
+      message: string;
+      percent?: number;
+    }) => {
+      const done =
+        progress.stage === "installed" || progress.stage === "failed";
+      setInstalling(
+        done
+          ? null
+          : progress.percent !== undefined
+            ? `${progress.message} (${progress.percent}%)`
+            : progress.message,
+      );
+      if (progress.stage === "failed") onError(progress.message);
+      if (done) void load();
+    };
     handle.socket.on("tunnel:changed", apply);
+    handle.socket.on("tunnel:install", onInstall);
     return () => {
       handle.socket.off("tunnel:changed", apply);
+      handle.socket.off("tunnel:install", onInstall);
       handle.release();
     };
-  }, [apply]);
+  }, [apply, load, onError]);
 
   if (!settings) return null;
   const live = settings.status === "live" && settings.url;
@@ -219,8 +240,86 @@ export function SharePanel({
             ) : null}
           </div>
           {chosen && !chosen.installed && provider !== "manual" ? (
-            <p className="m-0 text-xs text-muted-foreground">
-              Not installed on this machine: {chosen.install}.
+            <div className="grid gap-2 rounded-lg border bg-muted/30 p-3">
+              <span className="text-xs font-semibold">
+                {chosen.label} is not on this machine yet.
+              </span>
+              {chosen.installable ? (
+                <>
+                  <p className="m-0 text-xs text-muted-foreground">
+                    It can be fetched into this workspace&apos;s own folder —
+                    nothing is installed system-wide, nothing needs a password,
+                    and removing it is deleting a file. It comes from{" "}
+                    <code className="font-mono text-[11px] break-all">
+                      {chosen.source}
+                    </code>
+                    .
+                  </p>
+                  {installing ? (
+                    <p className="m-0 flex items-center gap-1.5 text-xs text-muted-foreground">
+                      <LoaderCircleIcon className="size-3.5 animate-spin" />
+                      {installing}
+                    </p>
+                  ) : null}
+                  <div className="flex justify-end">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || Boolean(installing)}
+                      onClick={async () => {
+                        setInstalling("Starting…");
+                        try {
+                          // It answers as soon as the download begins; the rest arrives on the socket.
+                          await api.installTunnelProvider(provider);
+                          onError(null);
+                        } catch (err) {
+                          setInstalling(null);
+                          onError(
+                            err instanceof Error
+                              ? err.message
+                              : `Could not install ${chosen.label}`,
+                          );
+                        }
+                      }}
+                    >
+                      <DownloadIcon /> Install {chosen.label}
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <p className="m-0 text-xs text-muted-foreground">
+                  It has to be installed on the system itself: {chosen.install}.{" "}
+                  {chosen.manual ? (
+                    <a
+                      className="underline"
+                      href={chosen.manual}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Instructions
+                    </a>
+                  ) : null}
+                </p>
+              )}
+            </div>
+          ) : null}
+          {chosen?.managed ? (
+            <p className="m-0 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <Badge tone="sky">In this workspace</Badge>
+              {chosen.label} was fetched here rather than installed on the
+              system.
+              <button
+                type="button"
+                className="underline"
+                onClick={async () => {
+                  await api
+                    .uninstallTunnelProvider(provider)
+                    .catch(() => undefined);
+                  await load();
+                }}
+              >
+                Remove it
+              </button>
             </p>
           ) : null}
           {provider === "manual" ? (

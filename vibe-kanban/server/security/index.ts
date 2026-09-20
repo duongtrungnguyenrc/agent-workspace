@@ -38,6 +38,8 @@ type SecurityDependencies = {
   };
   /** The other workspaces on this network, and this one's own presence on it. */
   discovery?: any;
+  /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
+  installer?: any;
   workspaceName?: () => string;
   /** The port this server bound, so a LAN address can be built without being told it twice. */
   listeningPort?: () => number;
@@ -399,7 +401,13 @@ export function createSecurity(deps: SecurityDependencies) {
     if (!tunnel) return;
     res.json({
       ...tunnel.status(),
-      providers: tunnel.providers(),
+      // What each provider needs, merged with what this workspace can fetch for it.
+      providers: tunnel.providers().map((provider: any) => ({
+        ...provider,
+        ...(deps.installer
+          ?.catalogue()
+          .find((item: any) => item.id === provider.id) || {}),
+      })),
       authConfigured: Boolean(setting(db, "gateway_password_hash", "")),
     });
   });
@@ -432,6 +440,73 @@ export function createSecurity(deps: SecurityDependencies) {
       } catch (error) {
         next(error);
       }
+    },
+  );
+  /**
+   * A provider is tens of megabytes, which over a slow link is minutes — far longer than a request should be held
+   * open. So this starts the download and answers at once; how it is going arrives on the socket, and how it ended
+   * is in the catalogue.
+   */
+  let installInFlight: string | null = null;
+  protectedRouter.post("/tunnel/install", requireRole("owner"), (req, res) => {
+    if (!deps.installer)
+      return res
+        .status(503)
+        .json({ error: "installing is not available in this build" });
+    if (installInFlight)
+      return res
+        .status(409)
+        .json({ error: `${installInFlight} is already being installed` });
+    // Only an id from the table: nothing here is a command or a URL a request can choose.
+    const provider = String(req.body?.provider || "");
+    const actor = res.locals.gatewaySession?.member?.id;
+    const address = remote(req);
+    installInFlight = provider;
+    void deps.installer
+      .install(provider)
+      .then((result: any) =>
+        recordAudit(db, {
+          action: "tunnel.install",
+          status: result.stage === "installed" ? "succeeded" : "failed",
+          actor,
+          remoteAddress: address,
+          detail: { provider: result.provider, message: result.message },
+        }),
+      )
+      .catch((error: unknown) => {
+        const message = error instanceof Error ? error.message : String(error);
+        recordAudit(db, {
+          action: "tunnel.install",
+          status: "failed",
+          actor,
+          remoteAddress: address,
+          detail: { provider, message },
+        });
+        // Nothing is listening on the promise, so the interface hears about it the same way as everything else.
+        deps.installer.report?.({ provider, stage: "failed", message });
+      })
+      .finally(() => {
+        installInFlight = null;
+      });
+    res.status(202).json({ started: true, provider });
+  });
+  protectedRouter.post(
+    "/tunnel/uninstall",
+    requireRole("owner"),
+    (req, res) => {
+      if (!deps.installer)
+        return res
+          .status(503)
+          .json({ error: "installing is not available in this build" });
+      const result = deps.installer.remove(String(req.body?.provider || ""));
+      recordAudit(db, {
+        action: "tunnel.uninstall",
+        status: "succeeded",
+        actor: res.locals.gatewaySession?.member?.id,
+        remoteAddress: remote(req),
+        detail: { provider: String(req.body?.provider || ""), ...result },
+      });
+      res.json(result);
     },
   );
   protectedRouter.post("/tunnel/stop", requireRole("owner"), (req, res) => {

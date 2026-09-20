@@ -300,13 +300,14 @@ Other Vibe Kanban workspaces on the network appear under **Nearby workspaces** w
 
 When people are _not_ on the same network, **Settings → Network & access → Share this workspace** gives the workspace a public address. The provider runs on your machine and dials out, so **nothing is port-forwarded and no firewall rule is opened** — every connection is one your machine made itself. The server keeps listening on loopback either way.
 
-Install whichever you prefer; the workspace is not tied to any of them:
+Pick a provider and press **Install** — Vibe Kanban fetches the official build into the workspace's own `.vibe-kanban/bin`. Nothing is installed system-wide, nothing asks for a password, and removing it is deleting a file. The exact URL it will fetch is shown before it fetches anything, and the download is proved by running it rather than assumed.
 
-```bash
-brew install cloudflared     # no account needed
-brew install ngrok           # then: ngrok config add-authtoken <token>
-# or Tailscale Funnel, or paste in an https address you already have
-```
+- **Cloudflare Quick Tunnel** — no account needed. The one to start with.
+- **ngrok** — installs the same way, then needs `ngrok config add-authtoken <token>` once.
+- **Tailscale Funnel** — a system daemon rather than a single file, so it is installed from [tailscale.com](https://tailscale.com/download) and used once it is there.
+- Or paste in an https address you already have: a reverse proxy, a VPN, a tunnel this does not know about.
+
+The workspace is not tied to any of them: each is a command that prints a URL.
 
 A fresh invite shows a **QR code** carrying the invite and the best address the workspace has — the public one if it is sharing, otherwise the local one. Point a phone at it and it lands on "what should we call you?" — nothing else to type. The interface works at phone width, so a review or an answer from a phone is a normal thing to do.
 

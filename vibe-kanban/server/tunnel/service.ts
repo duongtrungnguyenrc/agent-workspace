@@ -82,7 +82,8 @@ function cleanUrl(value: string) {
 }
 
 export function createTunnelService(options: {
-  which: (file: string) => boolean;
+  /** Where a provider's command actually is: the workspace's own copy first, then the PATH. */
+  locate: (file: string) => string | null;
   onChange?: (state: TunnelState) => void;
   spawnProcess?: typeof spawn;
   startTimeoutMs?: number;
@@ -103,7 +104,7 @@ export function createTunnelService(options: {
   const refreshAvailable = () => {
     state.available = [
       ...PROVIDERS.filter((provider) =>
-        options.which(provider.command(0).file),
+        options.locate(provider.command(0).file),
       ).map((provider) => provider.id),
       // A URL from anything else can always be pasted in, so this one is always on offer.
       "manual" as const,
@@ -189,7 +190,9 @@ export function createTunnelService(options: {
       });
 
       const { file, args } = provider.command(target);
-      const process_ = spawnCommand(file, args, {
+      // The workspace's own copy wins, so installing one takes effect without touching the PATH or restarting.
+      const executable = options.locate(file) || file;
+      const process_ = spawnCommand(executable, args, {
         stdio: ["ignore", "pipe", "pipe"],
       });
       child = process_;

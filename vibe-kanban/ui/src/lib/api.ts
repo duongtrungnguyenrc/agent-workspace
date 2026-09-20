@@ -92,6 +92,13 @@ export const api = {
   startTunnel: (provider: string, url?: string) =>
     post<TunnelState>("/api/tunnel/start", { provider, url }),
   stopTunnel: () => post<TunnelState>("/api/tunnel/stop", {}),
+  // Answers as soon as the download starts; how it is going arrives on the socket as `tunnel:install`.
+  installTunnelProvider: (provider: string) =>
+    post<{ started: true; provider: string }>("/api/tunnel/install", {
+      provider,
+    }),
+  uninstallTunnelProvider: (provider: string) =>
+    post<{ removed: boolean }>("/api/tunnel/uninstall", { provider }),
 
   identity: () => request<WorkspaceIdentity>("/api/members/me"),
   mentions: () => request<WorkspaceMention[]>("/api/mentions"),

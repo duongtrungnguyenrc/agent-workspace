@@ -7,6 +7,7 @@ import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
 import { createTunnelService } from "./tunnel/service.ts";
+import { createProviderInstaller } from "./tunnel/install.ts";
 import { createDiscoveryService, lanUrl } from "./discovery/service.ts";
 import { watchWorkspaceFiles } from "./watchers.ts";
 import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
@@ -100,11 +101,23 @@ export function startServer(
    * A public address for this workspace, if the owner asks for one. The provider runs here and dials out, so no
    * router is touched and no inbound rule exists — and the server keeps listening on loopback either way.
    */
+  const installer = createProviderInstaller({
+    // The workspace's own bin, so installing a provider needs no sudo and changes nothing outside this folder.
+    binDir: join(
+      resolve(deps.workspaceRoot || process.cwd()),
+      ".vibe-kanban",
+      "bin",
+    ),
+    onProgress: (progress) => io?.emit("tunnel:install", progress),
+  });
   const tunnel = createTunnelService({
-    which: (file: string) =>
-      spawnSync(process.platform === "win32" ? "where" : "which", [file], {
+    locate: (file: string) =>
+      installer.resolve(file) ||
+      (spawnSync(process.platform === "win32" ? "where" : "which", [file], {
         stdio: "ignore",
-      }).status === 0,
+      }).status === 0
+        ? file
+        : null),
     onChange: (state) => io?.emit("tunnel:changed", state),
   });
 
@@ -141,6 +154,7 @@ export function startServer(
   const security = createSecurity({
     db,
     tunnel,
+    installer,
     discovery,
     workspaceName,
     listeningPort: () => port,

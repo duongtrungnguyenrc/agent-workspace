@@ -308,6 +308,11 @@ export interface TunnelSettings extends TunnelState {
     installed: boolean;
     install: string;
     account: boolean;
+    /** Whether this workspace can fetch it, and whether the copy in use is the one it fetched. */
+    installable?: boolean;
+    managed?: boolean;
+    manual?: string;
+    source?: string | null;
   }[];
   /** Sharing needs a workspace password first, because loopback stops granting ownership once it is on. */
   authConfigured: boolean;

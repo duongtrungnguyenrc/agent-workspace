@@ -22,7 +22,7 @@ function setup(options: { installed?: string[] } = {}) {
   const children: any[] = [];
   const changes: any[] = [];
   const service = createTunnelService({
-    which: (file) => installed.has(file),
+    locate: (file) => (installed.has(file) ? `/usr/local/bin/${file}` : null),
     onChange: (state) => changes.push(state),
     startTimeoutMs: 50,
     spawnProcess: ((file: string, args: string[]) => {
@@ -61,7 +61,7 @@ test("starting points the provider at the loopback port the server already liste
   const state = await starting;
 
   assert.deepEqual(spawned[0], {
-    file: "cloudflared",
+    file: "/usr/local/bin/cloudflared",
     // No inbound rule and no router: the provider dials out and forwards back to loopback.
     args: ["tunnel", "--url", "http://127.0.0.1:8765", "--no-autoupdate"],
   });

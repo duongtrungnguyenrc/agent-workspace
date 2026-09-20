@@ -3592,6 +3592,59 @@ function acceptPeer(db, args = {}) {
   return { peer: peerById(db, id), token: ourToken };
 }
 
+/**
+ * Pairing with a workspace that gave us a code, from whichever process is holding the database — the server, or
+ * somebody at a terminal. We generate the secret they will use for us and send it; they answer with the one we use
+ * for them. After this neither side needs the code again.
+ */
+async function pairPeer(db, args = {}) {
+  const url = peerUrl(args.url);
+  const selfUrl = String(
+    args.selfUrl || setting(db, "workspace_self_url", "") || "",
+  ).trim();
+  if (!selfUrl)
+    fail(
+      "this workspace has no address others can reach yet: open it to the network first",
+    );
+  if (peerUrl(selfUrl) === url) fail("a workspace cannot pair with itself");
+  // The same fallback the server uses, so a workspace introduces itself the same way from either process.
+  const selfName = String(
+    args.selfName ||
+      setting(db, "workspace_name", "") ||
+      workspaceRoot.split(sep).filter(Boolean).pop() ||
+      "Vibe Kanban",
+  );
+  const callbackToken = newPeerSecret();
+  const send = args.fetchImpl || fetch;
+  const response = await send(`${url}/api/peers/accept`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      token: String(args.token || "").trim(),
+      url: selfUrl,
+      name: selfName,
+      callbackToken,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const text = await response.text();
+  let answer = null;
+  try {
+    answer = text ? JSON.parse(text) : null;
+  } catch {
+    answer = null;
+  }
+  if (!response.ok)
+    fail(answer?.error || `the other workspace answered ${response.status}`);
+  if (!answer?.token) fail("the other workspace did not complete the pairing");
+  return savePeer(db, {
+    url,
+    name: answer.name,
+    ourToken: answer.token,
+    theirToken: callbackToken,
+  });
+}
+
 /** Recorded on the side that made the pairing request, once the other side has answered. */
 function savePeer(db, args = {}) {
   const url = peerUrl(args.url);
@@ -5567,6 +5620,7 @@ function serve(args) {
     updateMarketplaceSkill,
     marketplaceProvenance,
     newPeerSecret,
+    pairPeer,
     listPeers,
     peerById,
     createPeerInvite,
@@ -5645,6 +5699,7 @@ export {
   marketplaceProvenance,
   parseMarketplaceUrl,
   newPeerSecret,
+  pairPeer,
   listPeers,
   peerById,
   createPeerInvite,

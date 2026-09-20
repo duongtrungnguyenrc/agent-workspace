@@ -5,14 +5,15 @@ import { openDb, serve, warnWorkspaceDrift } from "./domain.mjs";
 import { VibeKanbanError } from "./errors.mjs";
 import { print } from "./output.mjs";
 
-function main() {
+// Pairing reaches across the network to another workspace, so a command's result may not be ready yet.
+async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
   if (command === "serve") return serve(args);
 
   const db = openDb();
-  const result = runCommand(db, command, id, args);
+  const result = await runCommand(db, command, id, args);
   if (result === undefined) usage(2);
   print(
     result,
@@ -22,9 +23,7 @@ function main() {
   if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
 }
 
-try {
-  main();
-} catch (error) {
+function report(error) {
   if (error instanceof VibeKanbanError) {
     console.error(error.message);
     process.exit(error.code);
@@ -41,3 +40,5 @@ try {
   }
   throw error;
 }
+
+main().catch(report);

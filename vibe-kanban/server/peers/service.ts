@@ -67,32 +67,19 @@ export function createPeerService(options: {
      * the request; they answer with the one we use for them. After this neither side needs the code again.
      */
     async pair(input: { url: string; token: string }) {
-      const url = deps.peerUrl(input.url);
       const me = options.identity();
-      if (!me.url)
-        throw new Error(
-          "this workspace has no address others can reach yet: open it to the network first",
-        );
-      if (deps.peerUrl(me.url) === url)
-        throw new Error("a workspace cannot pair with itself");
-      const callbackToken = deps.newPeerSecret();
-      const answer = await call(url, "/api/peers/accept", "", {
-        token: String(input.token || "").trim(),
-        url: me.url,
-        name: me.name,
-        callbackToken,
-      });
-      if (!answer?.token)
-        throw new Error("the other workspace did not complete the pairing");
-      const peer = deps.savePeer(db, {
-        url,
-        name: answer.name,
-        // What we send them, and what we will expect from them.
-        ourToken: answer.token,
-        theirToken: callbackToken,
+      const peer = await deps.pairPeer(db, {
+        url: input.url,
+        token: input.token,
+        selfUrl: me.url,
+        selfName: me.name,
+        fetchImpl,
       });
       publish();
-      logger.info("paired with a workspace", { url, name: peer.name });
+      logger.info("paired with a workspace", {
+        url: peer.url,
+        name: peer.name,
+      });
       return peer;
     },
 

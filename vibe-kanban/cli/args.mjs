@@ -56,6 +56,12 @@ Commands:
   members [list] [--all] [--json]
   members rename --id <member-id> --name <display name>
   members revoke --id <member-id>
+  peers list [--all] [--json]
+  peers invite [--label <text>] [--expires <1h|7d>]
+  peers pair --code <url>#<token>
+  peers pair --url <workspace-url> --token <token>
+  peers unpair --id <peer-id>
+  peers revoke-code --id <code-id>
   handoff <ticket-id> --to <name|member-id> [--note <text|@file>] [--actor <name>]
   workflows [--json]
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]

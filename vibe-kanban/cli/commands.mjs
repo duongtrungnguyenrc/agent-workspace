@@ -43,6 +43,12 @@ import {
   renameMember,
   revokeMember,
   handoffTicket,
+  listPeers,
+  createPeerInvite,
+  listPeerInvites,
+  revokePeerInvite,
+  pairPeer,
+  revokePeer,
 } from "./domain.mjs";
 import { fail } from "./errors.mjs";
 
@@ -129,6 +135,8 @@ function runCommand(db, command, id, args) {
       return inviteCommand(db, id, args);
     case "members":
       return memberCommand(db, id, args);
+    case "peers":
+      return peerCommand(db, id, args);
     case "handoff":
       return handoffTicket(db, { ...args, ticket_id: id });
     case "workflows":
@@ -145,6 +153,31 @@ function runCommand(db, command, id, args) {
 }
 
 /** Skills other people wrote: list the sources, see what they offer, install one, keep it current. */
+function peerCommand(db, action, args) {
+  switch (String(action || "list")) {
+    case "list":
+      return { peers: listPeers(db, args), codes: listPeerInvites(db) };
+    // The code is in the result and nowhere else: it is stored only as a hash.
+    case "invite":
+      return createPeerInvite(db, args);
+    case "revoke-code":
+      return revokePeerInvite(db, args);
+    case "pair": {
+      // A code carries the address it belongs to, so `--code <url>#<token>` is all anyone has to paste.
+      const code = String(args.code || "").trim();
+      const cut = code.lastIndexOf("#");
+      return pairPeer(db, {
+        url: cut > 0 ? code.slice(0, cut) : args.url,
+        token: cut > 0 ? code.slice(cut + 1) : args.token,
+      });
+    }
+    case "unpair":
+      return revokePeer(db, args);
+    default:
+      return undefined;
+  }
+}
+
 function inviteCommand(db, action, args) {
   switch (String(action || "list")) {
     case "list":

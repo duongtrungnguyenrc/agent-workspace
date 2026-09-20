@@ -161,10 +161,31 @@ export function startServer(
    * The other workspaces this one is paired with. Each stays whole — its own database, its own providers, its own
    * agents — and the link is only ever "are you there?" in both directions.
    */
-  const selfIdentity = () => ({
-    name: workspaceName(),
-    url: tunnel.status().status === "live" ? tunnel.status().url : lanUrl(port),
-  });
+  /**
+   * The address to hand another workspace, which must be one that actually answers: the public one while sharing,
+   * the network one while open to it, and otherwise loopback — which is the whole address when both workspaces are
+   * on the same machine, as they are when somebody is trying this out.
+   */
+  const selfIdentity = () => {
+    const shared = tunnel.status();
+    if (shared.status === "live" && shared.url)
+      return { name: workspaceName(), url: shared.url };
+    const onNetwork = security.config.lanEnabled ? lanUrl(port) : null;
+    return {
+      name: workspaceName(),
+      url: onNetwork || `http://127.0.0.1:${port}`,
+    };
+  };
+  /**
+   * The address this workspace answers on, written down so anything else holding the database — the CLI, most of
+   * all — can pair without being told where it lives.
+   */
+  const rememberSelf = () => {
+    const url = selfIdentity().url;
+    if (url && deps.setting(db, "workspace_self_url", "") !== url)
+      deps.setSetting(db, "workspace_self_url", url);
+  };
+
   const peers = createPeerService({
     db,
     deps,
@@ -197,6 +218,7 @@ export function startServer(
       host = result.host;
       logger.info("listening moved", { host, port });
       announceOnNetwork();
+      rememberSelf();
       return result;
     },
     setting: deps.setting,
@@ -688,6 +710,7 @@ export function startServer(
   peers.start();
   server.listen(port, host, () => {
     announceOnNetwork();
+    rememberSelf();
     const address = server.address();
     console.log(
       `Vibe Kanban running at http://${host}:${typeof address === "object" && address ? address.port : port}`,

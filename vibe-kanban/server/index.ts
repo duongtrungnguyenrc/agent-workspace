@@ -6,6 +6,7 @@ import express from "express";
 import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
+import { createCoworkMirror } from "./cowork-mirror.ts";
 import { createRebinder } from "./rebind.ts";
 import { createTunnelService } from "./tunnel/service.ts";
 import { createProviderInstaller } from "./tunnel/install.ts";
@@ -441,55 +442,13 @@ export function startServer(
    * Only ever outward, and only ever text: nothing arriving from the other side is executed, and nothing about
    * this workspace beyond this ticket's turns is reachable through it.
    */
-  mirrorToCoworkers = (event: any) => {
-    const interesting =
-      event?.type === "dispatch.started" ||
-      (event?.type === "run.status" &&
-        ["succeeded", "failed", "cancelled"].includes(event.payload?.status));
-    if (!interesting || !event.runId) return;
-    const run = gatewayPersistence.repository.run(event.runId);
-    if (!run || run.kind !== "agent") return;
-    const conversation = gatewayPersistence.repository.conversation(
-      run.conversationId,
-    );
-    const ticketId = Number(conversation?.ticketId) || 0;
-    if (!ticketId) return;
-    const links = deps
-      .listCowork(db, { ticketId })
-      .filter((link: any) => link.live);
-    if (!links.length) return;
-
-    const said =
-      event.type === "dispatch.started"
-        ? "started working on it"
-        : event.payload?.status === "succeeded"
-          ? lastAssistantWord(run.conversationId) || "finished its run"
-          : `stopped: the run ${event.payload?.status}`;
-    for (const link of links)
-      void peers
-        .say({
-          id: link.id,
-          kind: "agent",
-          author: `${workspaceName()}'s agent`,
-          body: said,
-        })
-        .catch(() => undefined);
-  };
-
-  /** What the agent came back with, short enough to be worth putting in somebody else's window. */
-  const lastAssistantWord = (conversationId: string) => {
-    try {
-      const messages =
-        gatewayPersistence.repository.messages(conversationId, 0, 200) || [];
-      const last = [...messages]
-        .reverse()
-        .find((message: any) => message.role === "assistant");
-      const text = String(last?.content || "").trim();
-      return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
-    } catch {
-      return "";
-    }
-  };
+  mirrorToCoworkers = createCoworkMirror({
+    persistence: gatewayPersistence,
+    links: (ticketId: number) =>
+      deps.listCowork(db, { ticketId }).filter((link: any) => link.live),
+    say: (input) => peers.say(input),
+    author: () => `${workspaceName()}'s agent`,
+  }).handle;
 
   triageFailedRun = (event: any) => {
     if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId))

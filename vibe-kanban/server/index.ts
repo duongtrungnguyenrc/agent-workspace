@@ -29,7 +29,7 @@ import { createOperationsService } from "./gateway/operations/service.ts";
 import { createOperationsRouter } from "./gateway/operations/router.ts";
 import { createAssistService } from "./assist/service.ts";
 import { createAssistRouter } from "./assist/router.ts";
-import { runDigest, triage } from "./assist/features.ts";
+import { election, runDigest, triage } from "./assist/features.ts";
 import { createEmbeddingIndex } from "./assist/embeddings.ts";
 import { logger } from "./logging.ts";
 
@@ -251,6 +251,32 @@ export function startServer(
     routing,
     registry: providerRegistry,
     operations,
+    /**
+     * Who decides the shape of the work. One structured question rather than an agent session: it is choosing how
+     * to proceed, not doing anything, so it needs no workspace and no runtime.
+     */
+    elect: async (ticketId: number) => {
+      const ticket = deps.ticketWithGuidance(db, ticketId);
+      if (!ticket) return null;
+      const suggestion = await assist.suggest({
+        kind: election.kind,
+        subjectType: "ticket",
+        subjectId: String(ticketId),
+        system: election.system,
+        prompt: election.prompt({
+          ticket,
+          workflows: (deps.listWorkflows().workflows || []).map(
+            (item: any) => item.name,
+          ),
+          skills: (deps.listSkills().skills || []).map(
+            (item: any) => item.name,
+          ),
+        }),
+        expectJson: true,
+        shape: election.shape,
+      });
+      return (suggestion?.payload as any) || null;
+    },
   });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));

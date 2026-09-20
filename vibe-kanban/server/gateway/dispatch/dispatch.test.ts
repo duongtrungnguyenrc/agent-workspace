@@ -19,6 +19,8 @@ function setup(
     registry?: any;
     /** Present once the workspace has people in it, which is what turns on turn-taking. */
     members?: Record<string, { id: string; displayName: string; role: string }>;
+    /** Present once something decides the shape of the work, which is what an elector is. */
+    elect?: (ticketId: number) => Promise<any>;
   } = {},
 ) {
   const directory = mkdtempSync(join(tmpdir(), "vk-dispatch-"));
@@ -88,6 +90,7 @@ function setup(
         reason: "selected",
       }),
     },
+    elect: options.elect,
     registry: options.registry || {
       resolve: () => {
         throw new Error("not used");
@@ -652,6 +655,101 @@ test("only one person steers a live session, and the input path is where that is
     // A workspace with no members is unaffected: no actor, no turn-taking.
     await service.input(lease.id, "from the CLI", undefined, null);
     assert.equal(delivered.length, 3);
+  } finally {
+    close();
+  }
+});
+
+test("the elector decides the shape of the work, and a caller that already knows is not overruled", async () => {
+  const asked: number[] = [];
+  const { service, taskId, persistence, close } = setup({
+    elect: async (ticketId: number) => {
+      asked.push(ticketId);
+      return {
+        kind: "bugfix",
+        workflow: "task-implementation",
+        skills: ["vibe-kanban"],
+        specialists: [
+          { key: "data-path", focus: "where the retry state is written" },
+          { key: "callers", focus: "who depends on the current behaviour" },
+        ],
+      };
+    },
+  });
+  try {
+    // Nothing said how to split this, so the elector said.
+    const decided = await service.dispatch(taskId, {});
+    assert.ok(decided.primary);
+    assert.deepEqual(asked, [taskId]);
+    const roles = decided.executions.map((lease: any) => lease.role).sort();
+    assert.deepEqual(roles, [
+      "aggregation",
+      "primary",
+      "specialist",
+      "specialist",
+    ]);
+    assert.deepEqual(
+      decided.executions
+        .filter((lease: any) => lease.role === "specialist")
+        .map((lease: any) => lease.specialistKey)
+        .sort(),
+      ["callers", "data-path"],
+    );
+
+    // What it decided is on the record, so a person watching can see the shape before anything acts on it.
+    const elected = persistence
+      .events(decided.primary.runId, 0, 1000)
+      .find((event: any) => event.type === "work.elected");
+    assert.ok(elected, "the decision has to be visible");
+    assert.equal(elected.payload.kind, "bugfix");
+    assert.deepEqual(elected.payload.specialists.sort(), [
+      "callers",
+      "data-path",
+    ]);
+  } finally {
+    close();
+  }
+});
+
+test("a workspace with nothing to ask still dispatches, undivided", async () => {
+  const { service, taskId, close } = setup({
+    elect: async () => {
+      throw new Error("no model is configured");
+    },
+  });
+  try {
+    const result = await service.dispatch(taskId, {});
+    assert.ok(result.primary);
+    assert.equal(result.primary.role, "primary");
+    assert.deepEqual(
+      result.executions.map((lease: any) => lease.role),
+      ["primary"],
+      "an election that cannot happen is not a dispatch that cannot happen",
+    );
+  } finally {
+    close();
+  }
+});
+
+test("a caller that names its own specialists is left alone", async () => {
+  const asked: number[] = [];
+  const { service, taskId, close } = setup({
+    elect: async (ticketId: number) => {
+      asked.push(ticketId);
+      return { specialists: [{ key: "chosen-by-model", focus: "x" }] };
+    },
+  });
+  try {
+    const result = await service.dispatch(taskId, {
+      specialists: [{ key: "chosen-by-caller", focus: "y" }],
+    });
+    assert.deepEqual(asked, [], "nothing is asked when the answer was given");
+    assert.deepEqual(
+      result.executions
+        .filter((lease: any) => lease.role === "specialist")
+        .map((lease: any) => lease.specialistKey),
+      ["chosen-by-caller"],
+    );
   } finally {
     close();
   }

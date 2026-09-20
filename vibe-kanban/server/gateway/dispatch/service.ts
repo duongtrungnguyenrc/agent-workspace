@@ -12,6 +12,16 @@ export function createDispatchService(options: {
   registry: any;
   maxConcurrency?: number;
   operations?: any;
+  /**
+   * Deciding how a ticket should be worked, before any agent starts on it. Optional: without it, dispatch behaves
+   * as it always did and the caller says what the shape is.
+   */
+  elect?: (ticketId: number) => Promise<{
+    kind?: string | null;
+    workflow?: string | null;
+    skills?: string[];
+    specialists?: { key: string; focus: string }[];
+  } | null>;
 }) {
   const { db, deps, persistence, runtimes, routing, registry } = options;
   const repository = createDispatchRepository(db);
@@ -503,6 +513,31 @@ export function createDispatchService(options: {
       );
     },
     async dispatch(ticketId: number, input: any) {
+      /**
+       * Nothing said what shape this work has, so the elector decides rather than a person. Its answer is advice
+       * about how to split the work — the gates a person approves at are untouched, and a caller who already knows
+       * what it wants is never overruled.
+       */
+      if (
+        options.elect &&
+        !Array.isArray(input.specialists) &&
+        input.elect !== false
+      ) {
+        try {
+          const decided = await options.elect(ticketId);
+          if (decided) {
+            input = {
+              ...input,
+              specialists: decided.specialists || [],
+              skills: input.skills || decided.skills,
+              electedKind: decided.kind || null,
+              electedWorkflow: decided.workflow || null,
+            };
+          }
+        } catch {
+          // A workspace with no model configured still dispatches; it just does so undivided.
+        }
+      }
       const installed =
         typeof deps.listSkills === "function"
           ? new Set(deps.listSkills().skills.map((skill: any) => skill.name))
@@ -541,6 +576,14 @@ export function createDispatchService(options: {
       const previous = repository.byKey(
         `${normalized.idempotencyKey}:primary:0`,
       );
+      const electionNote =
+        input.electedKind || input.electedWorkflow || specialists.length
+          ? {
+              kind: input.electedKind || null,
+              workflow: input.electedWorkflow || null,
+              specialists: specialists.map((item: any) => item.key),
+            }
+          : null;
       const created: any[] = [];
       let primary: any;
       try {
@@ -556,6 +599,9 @@ export function createDispatchService(options: {
           );
         if (!previous) created.push(primary);
         if (!primary) throw new Error("primary execution could not be created");
+        // Written where a person watching can read what was decided and why, before anything acts on it.
+        if (electionNote && !previous)
+          persistence.appendEvent(primary.runId, "work.elected", electionNote);
         normalized.specialists.forEach((specialist: any, index: number) => {
           const before = repository.byKey(
             `${normalized.idempotencyKey}:specialist:${String(specialist.key || `specialist-${index + 1}`)}`,

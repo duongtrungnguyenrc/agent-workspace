@@ -66,6 +66,75 @@ export const triage = {
   },
 };
 
+/**
+ * Deciding how a ticket should be worked before any agent starts on it.
+ *
+ * Until now a caller had to say which specialists to run, which meant a person chose the shape of the work and the
+ * agents only carried it out. The elector makes that first decision itself: what kind of work this is, which
+ * workflow governs it, and whether it is worth splitting up at all. The orchestrator then plans within that, and
+ * the gates a person already approves at are untouched — the decision is agent-first, the approval is not.
+ */
+export const election = {
+  kind: "work-election",
+  system: REVIEWER,
+  prompt(input: { ticket: any; workflows: string[]; skills: string[] }) {
+    return [
+      "Decide how this ticket should be worked before any agent starts. You are choosing the shape of the work, not doing it.",
+      `Title: ${clip(input.ticket.title, 200)}`,
+      `Type: ${input.ticket.type || "unknown"}. Current kind: ${input.ticket.kind || "unspecified"}.`,
+      `Requirement:\n${clip(input.ticket.raw_requirement, 3_000)}`,
+      `Specification:\n${clip(input.ticket.specification, 6_000)}`,
+      input.ticket.execution_plan
+        ? `Existing plan:\n${clip(input.ticket.execution_plan, 4_000)}`
+        : "",
+      `Workflows available: ${input.workflows.join(", ") || "none"}`,
+      `Skills installed: ${input.skills.join(", ") || "none"}`,
+      "",
+      'Answer as {"kind": "feature|bugfix|refactor|chore|docs|test", "workflow": "one of the workflows above", "skills": ["skill to load"], "specialists": [{"key": "short-name", "focus": "one sentence on what this one investigates"}], "reason": "one sentence on why this shape"}.',
+      "Split into specialists only when parts can genuinely be investigated independently; at most three, and an empty list is the right answer for most tickets.",
+      "A specialist reads and reports. It does not write code.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  },
+  shape(value: any) {
+    if (!value?.kind) return null;
+    const kinds = ["feature", "bugfix", "refactor", "chore", "docs", "test"];
+    const specialists = Array.isArray(value.specialists)
+      ? value.specialists
+          .slice(0, 3)
+          .map((item: any) => ({
+            key: clip(
+              String(item?.key || "")
+                .toLowerCase()
+                .replace(/[^a-z0-9-]+/g, "-"),
+              40,
+            ),
+            focus: clip(item?.focus, 300),
+          }))
+          .filter((item: any) => item.key && item.focus)
+      : [];
+    const skills = Array.isArray(value.skills)
+      ? value.skills
+          .slice(0, 6)
+          .map((item: any) => clip(item, 60))
+          .filter(Boolean)
+      : [];
+    return {
+      title: specialists.length
+        ? `Work it as ${value.kind} in ${specialists.length} part${specialists.length === 1 ? "" : "s"}`
+        : `Work it as ${value.kind}, undivided`,
+      body: clip(value.reason || "", 500),
+      payload: {
+        kind: kinds.includes(value.kind) ? value.kind : "chore",
+        workflow: clip(value.workflow, 60) || null,
+        skills,
+        specialists,
+      },
+    };
+  },
+};
+
 export const planReview = {
   kind: "plan-review",
   system: REVIEWER,

@@ -14,6 +14,7 @@ import {
   questionAnswer,
   runDigest,
   triage,
+  election,
 } from "./features.ts";
 
 function setup(answer: string | (() => string)) {
@@ -282,4 +283,80 @@ test("a ticket's plan and question prompts carry the ticket, not a summary of it
   } finally {
     close();
   }
+});
+
+test("the elector's answer is read strictly, because the whole graph is built from it", () => {
+  const decided = election.shape({
+    kind: "bugfix",
+    workflow: "task-implementation",
+    skills: ["vibe-kanban", "task-implementer"],
+    specialists: [
+      { key: "Data Path", focus: "where the retry state is written" },
+      { key: "callers", focus: "who depends on the current behaviour" },
+    ],
+    reason: "Two independent questions, so worth splitting.",
+  });
+  assert.equal(decided!.payload.kind, "bugfix");
+  assert.equal(decided!.payload.workflow, "task-implementation");
+  assert.match(decided!.title, /2 parts/);
+  assert.equal(decided!.body, "Two independent questions, so worth splitting.");
+  // A key becomes part of a lease's identity, so it is normalised rather than trusted.
+  assert.deepEqual(
+    (decided!.payload.specialists as any[]).map((item) => item.key),
+    ["data-path", "callers"],
+  );
+
+  // Most tickets are not worth splitting, and saying so is a real answer.
+  const undivided = election.shape({
+    kind: "docs",
+    workflow: "documentation",
+    specialists: [],
+    reason: "One file.",
+  });
+  assert.match(undivided!.title, /undivided/);
+  assert.deepEqual(undivided!.payload.specialists, []);
+
+  // A kind nobody recognises does not become one, and the split is capped however long the list is.
+  const odd = election.shape({
+    kind: "refactor-everything",
+    specialists: Array.from({ length: 9 }, (_item, index) => ({
+      key: `part-${index}`,
+      focus: "something",
+    })),
+  });
+  assert.equal(odd!.payload.kind, "chore");
+  assert.equal((odd!.payload.specialists as any[]).length, 3);
+
+  // And an answer that is not one is refused rather than half-read.
+  assert.equal(election.shape({}), null);
+  assert.equal(election.shape(null), null);
+  assert.deepEqual(
+    election.shape({
+      kind: "feature",
+      specialists: [{ focus: "no key at all" }],
+    })!.payload.specialists,
+    [],
+    "a specialist with no name is not a specialist",
+  );
+});
+
+test("the elector is asked about the ticket in front of it, with what this workspace actually has", () => {
+  const prompt = election.prompt({
+    ticket: {
+      title: "Retry storms on the webhook",
+      type: "task",
+      kind: null,
+      raw_requirement: "It retries forever",
+      specification: "Cap the retries",
+      execution_plan: "",
+    },
+    workflows: ["task-planning", "task-implementation"],
+    skills: ["vibe-kanban"],
+  });
+  assert.match(prompt, /Retry storms on the webhook/);
+  assert.match(prompt, /task-planning, task-implementation/);
+  assert.match(prompt, /vibe-kanban/);
+  assert.match(prompt, /choosing the shape of the work, not doing it/);
+  // The thing most likely to go wrong is over-splitting, so the instruction says so plainly.
+  assert.match(prompt, /empty list is the right answer for most tickets/);
 });

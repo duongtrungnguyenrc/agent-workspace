@@ -84,6 +84,7 @@ import { LinkText } from "./LinkText";
 import { PlanStepper } from "./PlanStepper";
 import { ProgressBar } from "./ProgressBar";
 import { TicketAgentControls } from "./TicketAgentControls";
+import { ElectionNote } from "./ElectionNote";
 import { TicketQuestions } from "./TicketQuestions";
 import { AssistCard } from "./AssistCard";
 import { TicketDuplicates } from "./TicketDuplicates";
@@ -724,6 +725,11 @@ export function TicketDetailPage({
                   <TicketAgentControls
                     ticketId={ticket.id}
                     onError={setDispatchError}
+                  />
+                  {/* What the elector decided, so watching the work means knowing what it set out to do. */}
+                  <ElectionNote
+                    ticketId={ticket.id}
+                    refreshKey={ticket.updated_at}
                   />
                   {dispatchError ? (
                     <p className="text-sm text-destructive">{dispatchError}</p>

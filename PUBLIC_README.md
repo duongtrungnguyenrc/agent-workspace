@@ -288,7 +288,11 @@ Everything a person does afterwards carries their name, and it comes from their 
 
 ### Let them reach it on the same network
 
-If everyone is on the same wifi, nothing needs to be installed and no tunnel is involved — they are already on the same wire. Turn on LAN mode under **Settings → Network & access** (it needs a workspace password), and the **On this network** panel shows the address this machine answers on, with a QR for it. A phone on the same wifi scans it and is there.
+If everyone is on the same wifi, nothing needs to be installed and no tunnel is involved — they are already on the same wire.
+
+By default Vibe Kanban listens on `127.0.0.1`, which is an address meaning "this machine" on whatever device reads it — so out of the box nothing else can reach it, by design. **Settings → Network & access → Open to this network** changes that: set a workspace password, press the button, and the listener moves to every interface straight away, with no restart. The panel then shows the address this machine answers on — `http://192.168.x.x:8765` — with a QR beside it. A phone on the same wifi scans it and is there. **Keep it to this machine** puts it back.
+
+Once the workspace is on the network, everyone signs in, including you on this machine: a request from `127.0.0.1` could be the tunnel or a proxy forwarding a stranger, so being local stops being proof of who you are.
 
 Other Vibe Kanban workspaces on the network appear under **Nearby workspaces** within a few seconds, so nobody has to read an IP address out loud. Each one says its name and its address every few seconds and nothing else — never who is in it, never anything secret — and joining one still needs an invite from whoever runs it. Turn the switch off and this workspace stops announcing itself while still listening for the others.
 

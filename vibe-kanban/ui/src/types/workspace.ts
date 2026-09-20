@@ -334,6 +334,8 @@ export interface DiscoverySettings {
   lanUrl: string | null;
   addresses: { name: string; address: string }[];
   enabled: boolean;
+  /** Reaching this workspace from the network needs a password, which the first time means setting one. */
+  authConfigured: boolean;
 }
 
 export interface SecurityStatus {

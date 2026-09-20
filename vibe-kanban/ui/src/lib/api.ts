@@ -154,10 +154,14 @@ export const api = {
     sessionTtlHours?: number;
     allowedOrigins?: string[];
   }) =>
-    post<{ saved: true; restartRequired: true }>(
-      "/api/security/settings",
-      body,
-    ),
+    post<{
+      saved: true;
+      /** The listener is moving to `host`; this connection is about to be closed by that move. */
+      moving: boolean;
+      host: string | null;
+      lanUrl: string | null;
+      restartRequired: boolean;
+    }>("/api/security/settings", body),
   logout: () => post<{ authenticated: false }>("/api/security/logout", {}),
   revokeSession: (id: string) =>
     post<{ revoked: boolean; id: string }>(

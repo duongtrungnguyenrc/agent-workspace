@@ -40,7 +40,9 @@ export function startServer(
 
   const db = deps.openDb();
   const initialNetworkConfig = readNetworkConfig(db, deps.setting);
-  const host = resolveServerHost(args.host, initialNetworkConfig);
+  let host = resolveServerHost(args.host, initialNetworkConfig);
+  // An explicit --host is the operator's decision and is not overridden by a switch in the interface.
+  const hostIsPinned = Boolean(args.host);
   const port = Number(args.port || 8765);
   deps.migrateLegacyWorkflow();
   const databasePath = deps.dbPath();
@@ -126,12 +128,46 @@ export function startServer(
     onChange: (peers) => io?.emit("discovery:changed", { peers }),
   });
 
+  /** Only worth announcing an address the network can answer on, which is what LAN mode means. */
+  const announceOnNetwork = () => {
+    const reachable = security.config.lanEnabled ? lanUrl(port) : null;
+    discovery.advertise(
+      reachable && deps.setting(db, "discovery_enabled", "true") !== "false"
+        ? { name: workspaceName(), url: reachable }
+        : null,
+    );
+  };
+
   const security = createSecurity({
     db,
     tunnel,
     discovery,
     workspaceName,
     listeningPort: () => port,
+    /**
+     * Moving the listener between loopback and the network without a restart. Turning LAN mode on used to change
+     * nothing until the server was started again, which is a strange thing to ask of a switch — and nothing said so.
+     */
+    rebind: async (nextHost: string) => {
+      if (hostIsPinned || nextHost === host) return { host, moved: false };
+      await new Promise<void>((resolve) => {
+        // Websockets never end on their own, so a plain close would wait forever.
+        server.closeAllConnections?.();
+        server.close(() => resolve());
+      });
+      await new Promise<void>((resolve, reject) => {
+        const onError = (error: Error) => reject(error);
+        server.once("error", onError);
+        server.listen(port, nextHost, () => {
+          server.off("error", onError);
+          resolve();
+        });
+      });
+      host = nextHost;
+      logger.info("listening moved", { host, port });
+      announceOnNetwork();
+      return { host, moved: true };
+    },
     setting: deps.setting,
     setSetting: deps.setSetting,
     memberById: deps.memberById,
@@ -569,10 +605,7 @@ export function startServer(
   tunnel.listeningOn(port);
   discovery.start();
   server.listen(port, host, () => {
-    // Only worth announcing an address the network can answer on, which is what LAN mode means.
-    const reachable = security.config.lanEnabled ? lanUrl(port) : null;
-    if (reachable && deps.setting(db, "discovery_enabled", "true") !== "false")
-      discovery.advertise({ name: workspaceName(), url: reachable });
+    announceOnNetwork();
     const address = server.address();
     console.log(
       `Vibe Kanban running at http://${host}:${typeof address === "object" && address ? address.port : port}`,

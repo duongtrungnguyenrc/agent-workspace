@@ -559,3 +559,119 @@ test("a public address stops loopback from meaning the person sitting here", asy
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+/**
+ * The default is loopback, which is an address that means "here" on whatever device reads it — so out of the box
+ * nothing on the network can reach the workspace at all. Turning that around used to need a restart that nothing
+ * mentioned, which made the switch look broken.
+ */
+test("opening the workspace to the network moves the listener there and then", async () => {
+  const db = database();
+  const values = new Map<string, string>();
+  const setting = (_db: any, key: string, fallback: string | null = null) =>
+    values.get(key) ?? fallback;
+  const setSetting = (_db: any, key: string, value: string) => {
+    values.set(key, value);
+  };
+  const moves: string[] = [];
+  let rebindFails = false;
+  const security = createSecurity({
+    db,
+    setting,
+    setSetting,
+    memberById: domain.memberById,
+    ownerMember: domain.ownerMember,
+    touchMember: domain.touchMember,
+    listMembers: domain.listMembers,
+    renameMember: domain.renameMember,
+    revokeMember: domain.revokeMember,
+    createInvite: domain.createInvite,
+    listInvites: domain.listInvites,
+    revokeInvite: domain.revokeInvite,
+    redeemInvite: domain.redeemInvite,
+    listeningPort: () => 8765,
+    rebind: async (host: string) => {
+      if (rebindFails) throw new Error("address already in use");
+      moves.push(host);
+      return { host, moved: true };
+    },
+  });
+  const app = express();
+  app.use(express.json());
+  app.use("/api", security.publicRouter, security.protectedRouter);
+  const server = createServer(app);
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const base = `http://127.0.0.1:${address.port}`;
+  const save = (body: unknown) =>
+    fetch(`${base}/api/security/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+
+  try {
+    // Nothing is exposed until asked, and asking without a password is refused.
+    assert.equal(security.config.lanEnabled, false);
+    assert.equal((await save({ lanEnabled: true })).status, 500);
+    assert.deepEqual(moves, []);
+
+    const opened = await save({
+      lanEnabled: true,
+      password: "correct horse battery staple",
+    });
+    const result = await opened.json();
+    assert.equal(result.moving, true);
+    assert.equal(result.host, "0.0.0.0", "it must actually leave loopback");
+    assert.equal(result.lanUrl ? result.lanUrl.includes(":8765") : true, true);
+    assert.equal(
+      result.restartRequired,
+      false,
+      "a switch that needs a restart is a switch that did nothing",
+    );
+
+    // The move happens once the answer is written, because it closes this very connection.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(moves, ["0.0.0.0"]);
+
+    // And the boundary is using the new setting, not the one captured at startup.
+    assert.equal(security.config.lanEnabled, true);
+    assert.equal(
+      (await (await fetch(`${base}/api/security/status`)).json())
+        .authenticationRequired,
+      true,
+      "on the network, being on this machine no longer proves who you are",
+    );
+
+    // Going back is the same move in reverse.
+    const cookie =
+      (
+        await fetch(`${base}/api/security/login`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ password: "correct horse battery staple" }),
+        })
+      ).headers.get("set-cookie") || "";
+    await fetch(`${base}/api/security/settings`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ lanEnabled: false }),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.deepEqual(moves, ["0.0.0.0", "127.0.0.1"]);
+    assert.equal(security.config.lanEnabled, false);
+
+    // A move that cannot happen puts the switch back, rather than reporting an address nothing answers on.
+    rebindFails = true;
+    await save({ lanEnabled: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(
+      security.config.lanEnabled,
+      false,
+      "a failed move must not leave the workspace claiming to be on the network",
+    );
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});

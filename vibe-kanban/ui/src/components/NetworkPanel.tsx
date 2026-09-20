@@ -161,14 +161,100 @@ export function NetworkPanel({
               Point a phone on the same wifi at this. An invite link built here
               uses this address when the workspace has no public one.
             </p>
+            <div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await api.saveSecuritySettings({ lanEnabled: false });
+                    window.setTimeout(() => window.location.reload(), 600);
+                  } catch (err) {
+                    onError(
+                      err instanceof Error
+                        ? err.message
+                        : "Could not close it to the network",
+                    );
+                    setBusy(false);
+                  }
+                }}
+              >
+                Keep it to this machine
+              </Button>
+            </div>
           </div>
         </div>
-      ) : (
+      ) : settings.lanEnabled ? (
         <p className="m-0 rounded-lg border px-3 py-2 text-xs text-muted-foreground">
-          {settings.lanEnabled
-            ? "This machine has no local network address right now."
-            : "Turn on LAN mode below and set a password, and this workspace becomes reachable from the rest of the network."}
+          This machine has no local network address right now.
         </p>
+      ) : (
+        <form
+          className="grid gap-3 rounded-xl border p-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const data = Object.fromEntries(
+              new FormData(event.currentTarget).entries(),
+            ) as Record<string, string>;
+            setBusy(true);
+            try {
+              const result = await api.saveSecuritySettings({
+                lanEnabled: true,
+                ...(settings.authConfigured ? {} : { password: data.password }),
+              });
+              onError(
+                result.restartRequired
+                  ? "Saved, but this build cannot move the listener — restart the server to finish."
+                  : null,
+              );
+              // The move closes this connection, and everyone signs in from here including this tab.
+              window.setTimeout(() => window.location.reload(), 600);
+            } catch (err) {
+              onError(
+                err instanceof Error
+                  ? err.message
+                  : "Could not open this workspace to the network",
+              );
+              setBusy(false);
+            }
+          }}
+        >
+          <p className="m-0 text-xs text-muted-foreground">
+            This workspace is listening on this machine only, which is why its
+            address is 127.0.0.1 — a number that means "here" on whatever device
+            reads it, so it is no use to anyone else. Opening it to the network
+            makes it answer on{" "}
+            {settings.addresses[0]?.address || "this machine's network address"}{" "}
+            as well.
+          </p>
+          {settings.authConfigured ? null : (
+            <div className="grid gap-1.5">
+              <Label className="text-xs text-muted-foreground">
+                Workspace password
+              </Label>
+              <Input
+                name="password"
+                type="password"
+                required
+                minLength={12}
+                autoComplete="new-password"
+                placeholder="At least 12 characters"
+              />
+              <span className="text-xs text-muted-foreground">
+                Anyone reaching it over the network signs in with this. You will
+                be asked for it here too, because once the workspace is on the
+                network, being on this machine no longer proves who you are.
+              </span>
+            </div>
+          )}
+          <div className="flex justify-end">
+            <Button type="submit" size="sm" disabled={busy}>
+              <WifiIcon /> {busy ? "Opening…" : "Open to this network"}
+            </Button>
+          </div>
+        </form>
       )}
 
       <div className="grid gap-3 rounded-xl border p-4">

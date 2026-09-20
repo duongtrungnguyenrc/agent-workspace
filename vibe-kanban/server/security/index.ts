@@ -11,7 +11,8 @@ import {
   sessionCookie,
 } from "./auth.ts";
 import { listAudit, recordAudit } from "./audit.ts";
-import { readNetworkConfig } from "./config.ts";
+import { readNetworkConfig, resolveServerHost } from "./config.ts";
+import { logger } from "../logging.ts";
 import { lanAddresses, lanUrl } from "../discovery/service.ts";
 import { createRateLimit } from "./rate-limit.ts";
 import { createCredentialVault } from "./vault.ts";
@@ -40,6 +41,8 @@ type SecurityDependencies = {
   workspaceName?: () => string;
   /** The port this server bound, so a LAN address can be built without being told it twice. */
   listeningPort?: () => number;
+  /** Moves the listener between loopback and the network, so the switch below means something immediately. */
+  rebind?: (host: string) => Promise<{ host: string; moved: boolean }>;
 };
 
 function remote(req: Request) {
@@ -49,6 +52,9 @@ function remote(req: Request) {
 export function createSecurity(deps: SecurityDependencies) {
   const { db, setting, setSetting } = deps;
   const config = readNetworkConfig(db, setting);
+  // Captured by the auth service, so it is refreshed in place rather than replaced.
+  const refreshConfig = () =>
+    Object.assign(config, readNetworkConfig(db, setting));
   const vault = createCredentialVault(db);
   const sharedUrl = () =>
     deps.tunnel?.status().status === "live" ? deps.tunnel.status().url : null;
@@ -193,7 +199,7 @@ export function createSecurity(deps: SecurityDependencies) {
         authConfigured: current.authConfigured,
         sessionTtlHours: current.sessionTtlHours,
         allowedOrigins: current.allowedOrigins,
-        restartRequired: true,
+        restartRequired: false,
         vault: vault.status(),
         credentials: vault.list(),
         sessions: auth.sessions(),
@@ -204,7 +210,7 @@ export function createSecurity(deps: SecurityDependencies) {
   protectedRouter.post(
     "/security/settings",
     requireRole("owner"),
-    (req, res) => {
+    async (req, res) => {
       const body = req.body || {};
       const nextPasswordHash = body.password
         ? hashPassword(String(body.password))
@@ -270,7 +276,32 @@ export function createSecurity(deps: SecurityDependencies) {
           fields: Object.keys(body).filter((key) => key !== "password"),
         },
       });
-      res.json({ saved: true, restartRequired: true });
+      // What was just saved is what the boundary must use from here, including everywhere already holding it.
+      const previousLan = config.lanEnabled;
+      refreshConfig();
+      const wanted = resolveServerHost(null, config);
+      const moving = Boolean(deps.rebind) && body.lanEnabled !== undefined;
+
+      // Moving the listener destroys every open connection, this request's included, so the answer goes out first
+      // and the move happens once it has actually been written.
+      res.json({
+        saved: true,
+        moving,
+        host: wanted,
+        lanUrl: config.lanEnabled ? lanUrl(deps.listeningPort?.() || 0) : null,
+        restartRequired: !moving && body.lanEnabled !== undefined,
+      });
+      if (!moving) return;
+      res.on("finish", () => {
+        void deps.rebind!(wanted).catch((error: unknown) => {
+          // Put the switch back rather than report a network address that nothing answers on.
+          logger.warn("could not move the listener", {
+            error: error instanceof Error ? error.message : String(error),
+          });
+          setSetting(db, "gateway_lan_enabled", previousLan ? "true" : "false");
+          refreshConfig();
+        });
+      });
     },
   );
   protectedRouter.post("/security/logout", (req, res) => {
@@ -432,7 +463,13 @@ export function createSecurity(deps: SecurityDependencies) {
       lanEnabled: config.lanEnabled,
       lanUrl: lanUrl(deps.listeningPort?.() || 0),
       addresses: lanAddresses(),
-      enabled: setting(db, "discovery_enabled", "true") !== "false",
+      // What is actually happening, not merely what is stored: nothing is announced while the workspace is
+      // listening on this machine alone, so the switch must not claim otherwise.
+      enabled:
+        config.lanEnabled &&
+        setting(db, "discovery_enabled", "true") !== "false",
+      // Whether opening it to the network will also need a password, which it does the first time.
+      authConfigured: Boolean(setting(db, "gateway_password_hash", "")),
     });
   });
   protectedRouter.post("/discovery", requireRole("owner"), (req, res) => {
@@ -523,6 +560,7 @@ export function createSecurity(deps: SecurityDependencies) {
 
   return {
     config,
+    refreshConfig,
     auth,
     vault,
     requireRole,

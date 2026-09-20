@@ -119,14 +119,23 @@ function PeerRow({
  */
 export function PeersPanel({
   onError,
+  pairWith,
 }: {
   onError: (message: string | null) => void;
+  /** An address chosen from the nearby list, so only the code is left to paste. */
+  pairWith?: string | null;
 }) {
   const [settings, setSettings] = useState<PeerSettings | null>(null);
   const [fresh, setFresh] = useState<(PeerInvite & { token: string }) | null>(
     null,
   );
   const [busy, setBusy] = useState(false);
+  const [address, setAddress] = useState("");
+
+  // Choosing a nearby workspace fills the address in, and the form asks only for the code it cannot know.
+  useEffect(() => {
+    if (pairWith) setAddress(pairWith);
+  }, [pairWith]);
 
   const load = useCallback(async () => {
     try {
@@ -211,17 +220,20 @@ export function PeersPanel({
           onSubmit={async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
-            const value = String(new FormData(form).get("code") || "").trim();
-            // A code carries the address it belongs to, so there is nothing else to type.
-            const cut = value.lastIndexOf("#");
-            if (cut < 1) {
-              onError("That does not look like a pairing code");
+            const code = String(new FormData(form).get("code") || "").trim();
+            // A code carries its own address, so either field alone is enough.
+            const cut = code.lastIndexOf("#");
+            const url = cut > 0 ? code.slice(0, cut) : address.trim();
+            const token = cut > 0 ? code.slice(cut + 1) : code;
+            if (!url || !token) {
+              onError("Paste the whole code, or pick a workspace to pair with");
               return;
             }
             setBusy(true);
             try {
-              await api.pairWithPeer(value.slice(0, cut), value.slice(cut + 1));
+              await api.pairWithPeer(url, token);
               form.reset();
+              setAddress("");
               onError(null);
               await load();
             } catch (err) {
@@ -232,12 +244,21 @@ export function PeersPanel({
           }}
         >
           <Label className="text-xs text-muted-foreground">
-            Or paste one you were sent
+            Or pair with a code you were sent
           </Label>
+          {address ? (
+            <span className="truncate font-mono text-[11px] text-muted-foreground">
+              pairing with {address}
+            </span>
+          ) : null}
           <div className="flex items-center gap-2">
             <Input
               name="code"
-              placeholder="http://192.168.1.42:8765#…"
+              placeholder={
+                address
+                  ? "the code they gave you"
+                  : "http://192.168.1.42:8765#…"
+              }
               className="font-mono text-xs"
             />
             <Button type="submit" size="sm" disabled={busy || !reachable}>

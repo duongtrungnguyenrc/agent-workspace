@@ -42,11 +42,22 @@ type SecurityDependencies = {
   };
   /** The other workspaces on this network, and this one's own presence on it. */
   discovery?: any;
+  /** Puts this workspace's beacon on the network, exactly as the server assembles it. */
+  announce?: () => void;
+  workspaceCode?: () => string;
+  listCowork?: (db: any) => any[];
+  setCoworkStatus?: (db: any, args: { id: string; status: string }) => any;
   /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
   installer?: any;
   /** Pairing with another workspace, and how this one refers to itself when it calls. */
   pairWithPeer?: (input: { url: string; token: string }) => Promise<any>;
   peerIdentity?: () => { name: string; url: string | null };
+  /** Splits a join code into the workspace it names and the secret it carries. */
+  parseJoinCode?: (value: string) => {
+    code: string | null;
+    url: string | null;
+    token: string | null;
+  };
   listPeers?: (db: any, args?: any) => any[];
   listPeerInvites?: (db: any) => any[];
   createPeerInvite?: (db: any, args: any) => any;
@@ -121,6 +132,8 @@ export function createSecurity(deps: SecurityDependencies) {
   const protectedRouter = Router();
   const loginLimit = createRateLimit({ windowMs: 60_000, limit: 10 });
   const mutationLimit = createRateLimit({ windowMs: 60_000, limit: 120 });
+  // For the open co-work endpoint, which anybody on the network can reach.
+  const knockLimit = createRateLimit({ windowMs: 60_000, limit: 20 });
 
   publicRouter.get("/security/status", (req, res) => {
     const session = auth.authenticateRequest(req);
@@ -571,6 +584,8 @@ export function createSecurity(deps: SecurityDependencies) {
     res.json({
       ...status,
       name: deps.workspaceName?.() || "Vibe Kanban",
+      // What to give somebody instead of an address: it survives this machine moving network or port.
+      code: deps.workspaceCode?.() || "",
       lanEnabled: config.lanEnabled,
       lanUrl: lanUrl(deps.listeningPort?.() || 0),
       addresses: lanAddresses(),
@@ -597,17 +612,65 @@ export function createSecurity(deps: SecurityDependencies) {
     const on =
       config.lanEnabled && setting(db, "discovery_enabled", "true") !== "false";
     const url = lanUrl(deps.listeningPort?.() || 0);
-    deps.discovery?.advertise(
-      on && url ? { name: deps.workspaceName?.() || "Vibe Kanban", url } : null,
-    );
+    // The server owns what goes into a beacon — the name, the address and the code — so ask it rather than
+    // assembling a second, shorter version here that silently drops the code.
+    deps.announce?.();
     res.json({
       ...(deps.discovery?.status() || {}),
       name: deps.workspaceName?.() || "Vibe Kanban",
+      code: deps.workspaceCode?.() || "",
       lanEnabled: config.lanEnabled,
       lanUrl: url,
       enabled: on,
     });
   });
+
+  /**
+   * Invitations that arrived from other workspaces.
+   *
+   * An invitation is a code and a sentence about the work, nothing more: what it opens lives on the machine that
+   * sent it, and it opens one ticket there. Only the owner of this workspace sees them, because deciding to go and
+   * work on somebody else's ticket is not something a guest scoped to a single ticket here gets to do.
+   */
+  protectedRouter.get("/cowork", requireRole("owner"), (_req, res) =>
+    res.json(
+      (deps.listCowork?.(db) || []).filter(
+        (entry: any) => entry.direction === "received",
+      ),
+    ),
+  );
+
+  /**
+   * Turning a code back into somewhere to go.
+   *
+   * Deliberately done now rather than when the invitation arrived: the workspace that sent it may have moved
+   * network, changed port, or been asleep since. The code names the workspace; this network is asked where it is.
+   */
+  protectedRouter.post("/cowork/resolve", requireRole("owner"), (req, res) => {
+    const parsed = deps.parseJoinCode?.(String(req.body?.code || ""));
+    if (!parsed?.token) throw new Error("that is not a co-work code");
+    const url = parsed.url || (parsed.code ? deps.discovery?.resolve(parsed.code) : null);
+    if (!url)
+      throw new Error(
+        parsed.code
+          ? `no workspace called ${parsed.code} is announcing itself on this network`
+          : "that code does not say which workspace it is for",
+      );
+    res.json({
+      url,
+      // Where the person actually lands: the ticket the invitation was for, and nothing else of that workspace.
+      joinUrl: `${String(url).replace(/\/$/, "")}/join?t=${encodeURIComponent(parsed.token)}`,
+    });
+  });
+
+  protectedRouter.post("/cowork/:id/status", requireRole("owner"), (req, res) =>
+    res.json(
+      deps.setCoworkStatus!(db, {
+        id: String(req.params.id),
+        status: String(req.body?.status || ""),
+      }),
+    ),
+  );
 
   /** Pairing with another workspace is the owner's decision, like every other way in or out. */
   protectedRouter.get("/peers", requireRole("owner"), (_req, res) =>
@@ -643,9 +706,25 @@ export function createSecurity(deps: SecurityDependencies) {
           return res
             .status(503)
             .json({ error: "pairing is not available in this build" });
+        // A code names a workspace; where it is answering is something this network can be asked.
+        const parsed = deps.parseJoinCode?.(
+          String(
+            req.body?.code || `${req.body?.url || ""}#${req.body?.token || ""}`,
+          ),
+        );
+        const url =
+          parsed?.url ||
+          (parsed?.code ? deps.discovery?.resolve(parsed.code) : null) ||
+          req.body?.url;
+        if (!url)
+          throw new Error(
+            parsed?.code
+              ? `no workspace called ${parsed.code} is announcing itself on this network`
+              : "a pairing needs a code or an address",
+          );
         const peer = await deps.pairWithPeer({
-          url: req.body?.url,
-          token: req.body?.token,
+          url,
+          token: parsed?.token || req.body?.token,
         });
         recordAudit(db, {
           action: "peer.pair",
@@ -738,6 +817,7 @@ export function createSecurity(deps: SecurityDependencies) {
 
   return {
     config,
+    knockLimit,
     refreshConfig,
     auth,
     vault,

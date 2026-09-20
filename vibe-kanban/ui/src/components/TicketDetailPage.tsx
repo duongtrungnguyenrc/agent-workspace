@@ -10,6 +10,7 @@ import {
   MessageSquareTextIcon,
   PencilIcon,
   Trash2Icon,
+  UsersIcon,
 } from "lucide-react";
 import { agentDrawerHref, openAgentDrawer } from "../lib/agent-drawer";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
@@ -40,7 +41,7 @@ import type {
 } from "../types/kanban";
 import type { PresentMember } from "../types/workspace";
 import { TicketPresence } from "./PresenceBar";
-import { TicketInvite } from "./TicketInvite";
+import { CoWorkDialog } from "./CoWorkDialog";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -179,6 +180,7 @@ export function TicketDetailPage({
   isOwner = true,
 }: TicketDetailPageProps) {
   const [editOpen, setEditOpen] = useState(false);
+  const [coworkOpen, setCoworkOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editType, setEditType] = useState<TicketType>(ticket.type);
   const [editKind, setEditKind] = useState<string>(ticket.kind || NONE);
@@ -365,10 +367,17 @@ export function TicketDetailPage({
               </a>
             </Button>
           ) : null}
-          <TicketInvite
+          {isOwner ? (
+            <Button variant="outline" onClick={() => setCoworkOpen(true)}>
+              <UsersIcon /> Co-work
+            </Button>
+          ) : null}
+          <CoWorkDialog
             ticketId={ticket.id}
             ticketCode={ticketCode(ticket)}
-            isOwner={isOwner}
+            ticketTitle={ticket.title}
+            open={coworkOpen}
+            onOpenChange={setCoworkOpen}
             onError={(message) => message && toast.error(message)}
           />
           <Button variant="outline" onClick={() => setEditOpen(true)}>

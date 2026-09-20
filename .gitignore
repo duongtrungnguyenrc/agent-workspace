@@ -5,10 +5,7 @@ node_modules/
 .codegraph/
 .claude/
 .codex/
-.vibe-kanban/*.sqlite
-.vibe-kanban/*.sqlite-*
-.vibe-kanban/attachments/
-.vibe-kanban/marketplace/
+.vibe-kanban/
 
 source/*
 
@@ -17,5 +14,6 @@ vibe-kanban/release/
 
 # AgentMemory local state
 data/
+tmp/
 
 PROJECTS.md

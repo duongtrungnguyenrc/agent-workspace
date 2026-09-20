@@ -83,6 +83,75 @@ export function createPeerService(options: {
       return peer;
     },
 
+    /**
+     * Asking a paired workspace to take part of a ticket. Their agent does it on their machine; all that travels is
+     * what the work is.
+     */
+    async invite(input: {
+      peerUrl: string;
+      ticketId: number;
+      title: string;
+      part: string;
+      /** A link that opens this ticket and nothing else. Co-work is on a ticket, not on a workspace. */
+      invite: string;
+    }) {
+      const secret = db
+        .prepare(
+          "SELECT our_token FROM workspace_peers WHERE url = ? AND revoked_at IS NULL",
+        )
+        .get(deps.peerUrl(input.peerUrl))?.our_token;
+      if (!secret) throw new Error("that workspace is not paired with this one");
+      await call(deps.peerUrl(input.peerUrl), "/api/peers/cowork", secret, {
+        ticketId: input.ticketId,
+        title: input.title,
+        part: input.part,
+        invite: input.invite,
+      });
+      return deps.recordCoworkSent(db, {
+        ticketId: input.ticketId,
+        peerUrl: input.peerUrl,
+        peerName:
+          deps
+            .listPeers(db)
+            .find((peer: any) => peer.url === deps.peerUrl(input.peerUrl))?.name ||
+          "Vibe Kanban",
+        title: input.title,
+        part: input.part,
+        status: "invited",
+      });
+    },
+
+    /**
+     * Asking a workspace we merely found on the network, rather than one we are paired with. It is the same thing
+     * as handing over the code, minus the handing over.
+     */
+    async knock(input: {
+      peerUrl: string;
+      peerName: string;
+      ticketId: number;
+      title: string;
+      part: string;
+      code: string;
+    }) {
+      const me = options.identity();
+      await call(deps.peerUrl(input.peerUrl), "/api/peers/cowork-request", "", {
+        from: me.name,
+        url: me.url,
+        ticketId: input.ticketId,
+        title: input.title,
+        part: input.part,
+        code: input.code,
+      });
+      return deps.recordCoworkSent(db, {
+        ticketId: input.ticketId,
+        peerUrl: input.peerUrl,
+        peerName: input.peerName,
+        title: input.title,
+        part: input.part,
+        status: "invited",
+      });
+    },
+
     /** One round of "are you there?" to everyone we are paired with. */
     async ping() {
       const peers = deps.listPeers(db);

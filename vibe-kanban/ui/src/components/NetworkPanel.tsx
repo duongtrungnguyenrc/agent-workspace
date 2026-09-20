@@ -3,6 +3,7 @@ import {
   CheckIcon,
   CopyIcon,
   ExternalLinkIcon,
+  PlugZapIcon,
   RadarIcon,
   WifiIcon,
 } from "lucide-react";
@@ -47,7 +48,14 @@ function CopyRow({ url }: { url: string }) {
   );
 }
 
-function PeerRow({ peer }: { peer: DiscoveredPeer }) {
+function PeerRow({
+  peer,
+  onPair,
+}: {
+  peer: DiscoveredPeer;
+  /** Pairing starts from here, so nobody has to copy an address by hand. */
+  onPair?: (url: string) => void;
+}) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3 py-2">
       <div className="min-w-0">
@@ -55,12 +63,19 @@ function PeerRow({ peer }: { peer: DiscoveredPeer }) {
           {peer.name}
         </strong>
         <span className="block truncate font-mono text-[11px] text-muted-foreground">
+          {/* What it is called, then where it happens to be — in that order, because only the first one lasts. */}
+          {peer.code ? `${peer.code} · ` : ""}
           {peer.url}
         </span>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         {peer.requiresInvite ? <Badge tone="neutral">Invite only</Badge> : null}
-        <Button size="sm" variant="outline" asChild>
+        {onPair ? (
+          <Button size="sm" variant="outline" onClick={() => onPair(peer.url)}>
+            <PlugZapIcon /> Pair
+          </Button>
+        ) : null}
+        <Button size="sm" variant="ghost" asChild>
           <a href={peer.url} target="_blank" rel="noreferrer">
             <ExternalLinkIcon /> Open
           </a>
@@ -77,8 +92,10 @@ function PeerRow({ peer }: { peer: DiscoveredPeer }) {
  */
 export function NetworkPanel({
   onError,
+  onPair,
 }: {
   onError: (message: string | null) => void;
+  onPair?: (url: string) => void;
 }) {
   const [settings, setSettings] = useState<DiscoverySettings | null>(null);
   const [name, setName] = useState("");
@@ -161,6 +178,17 @@ export function NetworkPanel({
               Point a phone on the same wifi at this. An invite link built here
               uses this address when the workspace has no public one.
             </p>
+            {settings.code ? (
+              <p className={`m-0 ${mutedTextClass}`}>
+                This workspace is{" "}
+                <strong className="font-mono text-foreground">
+                  {settings.code}
+                </strong>{" "}
+                on the network — the same name tomorrow, on another wifi, on
+                another port. An invitation carries the code rather than the
+                address above, so it keeps working after this machine moves.
+              </p>
+            ) : null}
             <div>
               <Button
                 size="sm"
@@ -305,7 +333,9 @@ export function NetworkPanel({
           {settings.peers.length}
         </h3>
         {settings.peers.length ? (
-          settings.peers.map((peer) => <PeerRow key={peer.id} peer={peer} />)
+          settings.peers.map((peer) => (
+            <PeerRow key={peer.id} peer={peer} onPair={onPair} />
+          ))
         ) : (
           <p className="m-0 rounded-lg border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
             Nothing else is announcing itself on this network. A workspace

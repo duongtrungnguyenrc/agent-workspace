@@ -16,6 +16,9 @@ export function createPeerRouter(options: {
   deps: Record<string, any>;
   identity: () => { name: string; url: string | null };
   onChange?: () => void;
+  onCowork?: (entry: unknown) => void;
+  /** An open endpoint needs a limit, since anybody on the network can reach it. */
+  knockLimit?: (req: Request, res: Response, next: () => void) => void;
 }) {
   const { db, deps } = options;
   const router = Router();
@@ -61,6 +64,51 @@ export function createPeerRouter(options: {
       url: me.url,
       at: new Date().toISOString(),
     });
+  });
+
+  /**
+   * Another workspace asking this one to take part of a ticket. Nothing is imposed: it is recorded as a request,
+   * and this side decides whether to work it — with its own agent, on its own machine.
+   */
+  router.post("/peers/cowork", (req: Request, res: Response) => {
+    const peer = deps.peerByToken(db, bearer(req));
+    if (!peer) return res.status(401).json({ error: "not paired" });
+    const entry = deps.recordCoworkReceived(db, {
+      peerUrl: peer.url,
+      peerName: peer.name,
+      remoteTicketId: req.body?.ticketId,
+      title: req.body?.title,
+      part: req.body?.part,
+      // The link they sent opens that one ticket on their workspace, and nothing else of it.
+      invite: req.body?.invite,
+    });
+    options.onCowork?.(entry);
+    res.status(201).json({ received: true, id: entry.id });
+  });
+
+  /**
+   * A workspace on this network asking this one to co-work a ticket, with no pairing behind it.
+   *
+   * Deliberately open, and deliberately harmless: it records a request and grants nothing. What it carries is a
+   * join code the other side minted, scoped to one ticket — the same thing they would have sent by hand. Somebody
+   * here still has to open it, which is where the decision is made.
+   */
+  router.post("/peers/cowork-request", options.knockLimit || ((_q, _s, next) => next()), (req: Request, res: Response) => {
+    const from = String(req.body?.from || "").trim();
+    const code = String(req.body?.code || "").trim();
+    if (!from || !code)
+      return res.status(400).json({ error: "a request needs a workspace and a code" });
+    const entry = deps.recordCoworkReceived(db, {
+      // No address is stored: the code is what finds them, wherever they are.
+      peerUrl: String(req.body?.url || "http://0.0.0.0"),
+      peerName: from,
+      remoteTicketId: req.body?.ticketId,
+      title: req.body?.title,
+      part: req.body?.part,
+      invite: code,
+    });
+    options.onCowork?.(entry);
+    res.status(201).json({ received: true });
   });
 
   return router;

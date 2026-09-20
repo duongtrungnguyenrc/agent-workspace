@@ -12,6 +12,16 @@ type ApiContext = {
   ) => void;
   /** Tells one person's open tabs that something is now waiting on them. */
   onMention?: (memberId: string, mention: unknown) => void;
+  /** Asks another workspace to take part of a ticket, with a link that opens only that ticket. */
+  inviteToCowork?: (
+    ticketId: number,
+    input: {
+      peerUrl: string;
+      peerName?: string;
+      part: string;
+      role: "editor" | "viewer";
+    },
+  ) => Promise<unknown>;
 };
 
 /**
@@ -45,6 +55,8 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     listSkills,
     ticketScope,
     memberTicketScope,
+    listCowork,
+    createInvite,
     findMentions,
     recordMention,
     listMentions,
@@ -142,6 +154,40 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
       context.onMention?.(member.id, mention);
     }
   }
+
+  /**
+   * Co-working a ticket: who has been asked to take part of it, and asking somebody new.
+   *
+   * What travels is an invite scoped to this ticket and the work under it — never the workspace. The other side
+   * opens it on their own machine and their own agent does that part.
+   */
+  router.get("/tickets/:id/cowork", (req, res) => {
+    const id = Number(req.params.id);
+    if (outOfScope(res, id)) return;
+    res.json(listCowork(db, { ticketId: id }));
+  });
+  router.post("/tickets/:id/cowork/invite", async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (outOfScope(res, id)) return;
+      if (!context.inviteToCowork)
+        return res
+          .status(503)
+          .json({ error: "co-work is not available in this build" });
+      res
+        .status(201)
+        .json(
+          await context.inviteToCowork(id, {
+            peerUrl: String(req.body?.peerUrl || ""),
+            peerName: String(req.body?.peerName || ""),
+            part: String(req.body?.part || ""),
+            role: req.body?.role === "viewer" ? "viewer" : "editor",
+          }),
+        );
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.get("/mentions", (_req, res) => {
     const member = (res.locals.gatewaySession as any)?.member;

@@ -149,13 +149,19 @@ export function startServer(
     const reachable = security.config.lanEnabled ? lanUrl(port) : null;
     discovery.advertise(
       reachable && deps.setting(db, "discovery_enabled", "true") !== "false"
-        ? { name: workspaceName(), url: reachable }
+        ? {
+            name: workspaceName(),
+            code: deps.workspaceCode(instanceId),
+            url: reachable,
+          }
         : null,
     );
   };
 
   // Built once the server exists, further down; the settings route only ever reaches it later.
   let rebinder: ReturnType<typeof createRebinder> | null = null;
+  /** True only while the listener is being moved between addresses, which is not the server going away. */
+  let moving = false;
 
   /**
    * The other workspaces this one is paired with. Each stays whole — its own database, its own providers, its own
@@ -199,12 +205,17 @@ export function startServer(
     installer,
     pairWithPeer: (input: { url: string; token: string }) => peers.pair(input),
     peerIdentity: selfIdentity,
+    parseJoinCode: deps.parseJoinCode,
     listPeers: deps.listPeers,
     listPeerInvites: deps.listPeerInvites,
     createPeerInvite: deps.createPeerInvite,
     revokePeerInvite: deps.revokePeerInvite,
     revokePeer: deps.revokePeer,
     discovery,
+    announce: () => announceOnNetwork(),
+    workspaceCode: () => deps.workspaceCode(instanceId),
+    listCowork: deps.listCowork,
+    setCoworkStatus: deps.setCoworkStatus,
     workspaceName,
     listeningPort: () => port,
     /**
@@ -214,12 +225,20 @@ export function startServer(
     rebind: async (nextHost: string) => {
       if (hostIsPinned || nextHost === host || !rebinder)
         return { host, moved: false };
-      const result = await rebinder.move(host, nextHost);
-      host = result.host;
-      logger.info("listening moved", { host, port });
-      announceOnNetwork();
-      rememberSelf();
-      return result;
+      // A move closes the listening socket, and closing it is indistinguishable from shutting down unless somebody
+      // says so. Without this the workspace kept running while its beacon, its peer pings, its watchers and its
+      // dispatch loop had all been torn down underneath it — so turning LAN mode on made it invisible.
+      moving = true;
+      try {
+        const result = await rebinder.move(host, nextHost);
+        host = result.host;
+        logger.info("listening moved", { host, port });
+        announceOnNetwork();
+        rememberSelf();
+        return result;
+      } finally {
+        moving = false;
+      }
     },
     setting: deps.setting,
     setSetting: deps.setSetting,
@@ -242,6 +261,9 @@ export function startServer(
       deps,
       identity: selfIdentity,
       onChange: () => io?.emit("peers:changed", { peers: deps.listPeers(db) }),
+      onCowork: (entry) => io?.emit("cowork:invited", entry),
+      // Anybody on the network can reach this one, so it is rate limited like the password is.
+      knockLimit: security.knockLimit,
     }),
   );
   app.use("/api", security.publicRouter);
@@ -412,6 +434,49 @@ export function startServer(
       db,
       notify: () => emitNewEvents("api"),
       notifyWorkspace,
+      /**
+       * Asking another workspace to take part of a ticket. The link that travels is scoped to that ticket and the
+       * work beneath it, so co-working one thing never hands over the board.
+       */
+      inviteToCowork: async (
+        ticketId: number,
+        input: {
+          peerUrl: string;
+          peerName?: string;
+          part: string;
+          role: "editor" | "viewer";
+        },
+      ) => {
+        const ticket = deps.ticketWithGuidance(db, ticketId);
+        const invite = deps.createInvite(db, {
+          role: input.role,
+          scope: "ticket",
+          ticket_id: ticketId,
+          label: `co-work ${ticket.title}`.slice(0, 120),
+          expires: "7d",
+        });
+        // A code rather than an address: the invitation survives the other side changing network or port.
+        const joinCode = `${deps.workspaceCode(instanceId)}#${invite.token}`;
+        const paired = deps
+          .listPeers(db)
+          .some((peer: any) => peer.url === deps.peerUrl(input.peerUrl));
+        return paired
+          ? peers.invite({
+              peerUrl: input.peerUrl,
+              ticketId,
+              title: ticket.title,
+              part: input.part,
+              invite: joinCode,
+            })
+          : peers.knock({
+              peerUrl: input.peerUrl,
+              peerName: input.peerName || "Vibe Kanban",
+              ticketId,
+              title: ticket.title,
+              part: input.part,
+              code: joinCode,
+            });
+      },
       /** A mention reaches only the person it is about: everyone else has no business seeing it appear. */
       onMention: (memberId: string, mention: unknown) => {
         for (const [socketId, entry] of presence.entries()) {
@@ -674,6 +739,7 @@ export function startServer(
     toPosix: deps.toPosix,
   });
   server.on("close", () => {
+    if (moving) return;
     clearInterval(poll);
     clearInterval(dispatchPoll);
     closeWatchers();

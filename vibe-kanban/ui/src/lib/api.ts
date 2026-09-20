@@ -18,6 +18,7 @@ import type {
   DiscoverySettings,
   PeerInvite,
   PeerSettings,
+  TicketCowork,
   WorkspacePeer,
   SecuritySettings,
   TunnelSettings,
@@ -92,6 +93,29 @@ export const api = {
   discovery: () => request<DiscoverySettings>("/api/discovery"),
 
   peers: () => request<PeerSettings>("/api/peers"),
+  ticketCowork: (ticketId: number) =>
+    request<TicketCowork[]>(`/api/tickets/${ticketId}/cowork`),
+  /** Invitations other workspaces have sent here, whether or not we are paired with them. */
+  coworkInvitations: () => request<TicketCowork[]>("/api/cowork"),
+  /** A code names a workspace; where it is answering is something this network can be asked, now. */
+  resolveCoworkCode: (code: string) =>
+    post<{ url: string; joinUrl: string }>("/api/cowork/resolve", { code }),
+  setCoworkStatus: (id: string, status: "accepted" | "declined" | "working") =>
+    post<TicketCowork>(`/api/cowork/${encodeURIComponent(id)}/status`, {
+      status,
+    }),
+  // What travels is an invite scoped to this ticket, never the workspace — and a code, never an address.
+  inviteToCowork: (
+    ticketId: number,
+    peerUrl: string,
+    part?: string,
+    peerName?: string,
+  ) =>
+    post<TicketCowork>(`/api/tickets/${ticketId}/cowork/invite`, {
+      peerUrl,
+      part,
+      peerName,
+    }),
   createPeerInvite: (label?: string) =>
     post<PeerInvite & { token: string }>("/api/peers/invite", { label }),
   revokePeerInvite: (id: string) =>

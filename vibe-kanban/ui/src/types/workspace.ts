@@ -332,6 +332,8 @@ export interface TunnelSettings extends TunnelState {
 export interface DiscoveredPeer {
   id: string;
   name: string;
+  /** What to give somebody instead of an address, so an invitation survives this machine moving. */
+  code: string;
   url: string;
   requiresInvite: boolean;
   address: string;
@@ -344,6 +346,8 @@ export interface DiscoverySettings {
   advertising: string | null;
   peers: DiscoveredPeer[];
   name: string;
+  /** This workspace's own identity code, which is what an invitation names rather than an address. */
+  code: string;
   lanEnabled: boolean;
   /** Where this workspace answers on the local network, which needs no tunnel at all. */
   lanUrl: string | null;
@@ -383,6 +387,23 @@ export interface PeerSettings {
   peers: WorkspacePeer[];
   invites: PeerInvite[];
   self: { name: string; url: string | null } | null;
+}
+
+/** Another workspace asked to take part of a ticket, or asking us to. */
+export interface TicketCowork {
+  id: string;
+  ticketId: number;
+  peerUrl: string;
+  peerName: string;
+  direction: "sent" | "received";
+  status: "invited" | "accepted" | "declined" | "working";
+  part: string;
+  remoteTicketId: number | null;
+  /** The join code — `CODE#secret` — naming the workspace and the one ticket of it this opens. */
+  inviteUrl: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SecurityStatus {

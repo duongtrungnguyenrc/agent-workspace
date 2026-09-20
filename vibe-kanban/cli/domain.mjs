@@ -599,6 +599,29 @@ function openDb() {
       revoked_at TEXT
     );
 
+    -- Who is working a ticket alongside us, and on which machine.
+    --
+    -- Co-work starts from a ticket: this workspace asks another to take a part of it. Each side keeps its own row,
+    -- because each side has its own view of what it agreed to and its own agent doing the work.
+    CREATE TABLE IF NOT EXISTS ticket_cowork (
+      id TEXT PRIMARY KEY,
+      ticket_id INTEGER NOT NULL,
+      peer_url TEXT NOT NULL,
+      peer_name TEXT NOT NULL,
+      -- 'sent' when we asked them, 'received' when they asked us.
+      direction TEXT NOT NULL CHECK(direction IN ('sent','received')),
+      status TEXT NOT NULL CHECK(status IN ('invited','accepted','declined','working')),
+      -- What this side was asked to look at, once the election has decided the shape.
+      part TEXT NOT NULL DEFAULT '',
+      remote_ticket_id INTEGER,
+      -- A link that opens their ticket and nothing else of their workspace.
+      invite_url TEXT NOT NULL DEFAULT '',
+      title TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(ticket_id, peer_url, direction)
+    );
+
     CREATE TABLE IF NOT EXISTS workspace_mentions (
       id TEXT PRIMARY KEY,
       member_id TEXT NOT NULL REFERENCES workspace_members(id) ON DELETE CASCADE,
@@ -863,6 +886,7 @@ function openDb() {
     CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS workspace_members_active_idx ON workspace_members(revoked_at, last_seen_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_invites_token_hash_idx ON workspace_invites(token_hash);
+    CREATE INDEX IF NOT EXISTS ticket_cowork_ticket_idx ON ticket_cowork(ticket_id, status);
     CREATE INDEX IF NOT EXISTS workspace_peers_live_idx ON workspace_peers(revoked_at, last_pong_at DESC);
     CREATE INDEX IF NOT EXISTS workspace_mentions_inbox_idx ON workspace_mentions(member_id, resolved_at, created_at DESC);
     CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
@@ -3442,6 +3466,37 @@ function peerRow(row) {
   };
 }
 
+/**
+ * A workspace's name on the network, independent of where it happens to be.
+ *
+ * An address ties an invitation to an IP and a port, which change when somebody moves desk, joins another wifi, or
+ * starts on a different port. A code does not: it is derived from the workspace's own identity, announced in its
+ * beacon, and resolved back to whatever address it is answering on today.
+ *
+ * The alphabet leaves out the characters people mistype for each other, because this gets read aloud.
+ */
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+function workspaceCode(instanceId) {
+  const digest = createHash("sha256").update(String(instanceId)).digest();
+  let code = "";
+  for (let index = 0; index < 8; index += 1)
+    code += CODE_ALPHABET[digest[index] % CODE_ALPHABET.length];
+  return code;
+}
+
+/** Splits `ABCD2345#secret` into the workspace it names and the secret it carries. */
+function parseJoinCode(value) {
+  const text = String(value || "").trim();
+  const cut = text.lastIndexOf("#");
+  if (cut < 1) return { code: null, url: null, token: text || null };
+  const head = text.slice(0, cut).trim();
+  const token = text.slice(cut + 1).trim();
+  // Still accepts an address, because one that was already sent should not stop working.
+  if (/^https?:\/\//i.test(head)) return { code: null, url: head, token };
+  return { code: head.toUpperCase().replace(/[^A-Z0-9]/g, ""), url: null, token };
+}
+
 function newPeerSecret() {
   return randomBytes(32).toString("base64url");
 }
@@ -3496,7 +3551,16 @@ function createPeerInvite(db, args = {}) {
     createdAt,
     ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
   );
-  return { id, label: args.label || "", createdAt, token };
+  // The address is included so the code is one thing to paste rather than two things to assemble.
+  const selfUrl = setting(db, "workspace_self_url", "") || null;
+  return {
+    id,
+    label: args.label || "",
+    createdAt,
+    token,
+    selfUrl,
+    code: selfUrl ? `${selfUrl}#${token}` : null,
+  };
 }
 
 function listPeerInvites(db) {
@@ -3721,6 +3785,126 @@ function revokePeer(db, args) {
     id,
   );
   return { revoked: true, id, name: peer.name };
+}
+
+/**
+ * Co-working a ticket with another workspace.
+ *
+ * It starts on the ticket: this workspace asks another to take part of it, and that side's own agent does the work
+ * on that side's own machine. Each keeps its own row, because each agreed to its own thing and neither is running
+ * the other.
+ */
+function coworkRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    ticketId: Number(row.ticket_id),
+    peerUrl: row.peer_url,
+    peerName: row.peer_name,
+    direction: row.direction,
+    status: row.status,
+    part: row.part || "",
+    remoteTicketId:
+      row.remote_ticket_id === null || row.remote_ticket_id === undefined
+        ? null
+        : Number(row.remote_ticket_id),
+    inviteUrl: row.invite_url || "",
+    title: row.title || "",
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+}
+
+function listCowork(db, args = {}) {
+  const ticketId = Number(args.ticket_id ?? args.ticketId ?? args._?.[1]);
+  const rows = Number.isInteger(ticketId)
+    ? db
+        .prepare(
+          "SELECT * FROM ticket_cowork WHERE ticket_id = ? ORDER BY created_at",
+        )
+        .all(ticketId)
+    : db.prepare("SELECT * FROM ticket_cowork ORDER BY created_at DESC LIMIT 100").all();
+  return rows.map(coworkRow);
+}
+
+/** Recorded on the side that asked, before the other side has answered. */
+function recordCoworkSent(db, args = {}) {
+  const ticketId = Number(args.ticketId);
+  requireTicket(db, ticketId);
+  const at = now();
+  const id = randomUUID();
+  db.prepare(
+    `INSERT INTO ticket_cowork(id, ticket_id, peer_url, peer_name, direction, status, part, title, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'sent', ?, ?, ?, ?, ?)
+     ON CONFLICT(ticket_id, peer_url, direction) DO UPDATE SET
+       status = excluded.status, part = excluded.part, peer_name = excluded.peer_name, updated_at = excluded.updated_at`,
+  ).run(
+    id,
+    ticketId,
+    peerUrl(args.peerUrl),
+    String(args.peerName || "Vibe Kanban").slice(0, 60),
+    String(args.status || "invited"),
+    String(args.part || "").slice(0, 500),
+    String(args.title || "").slice(0, 200),
+    at,
+    at,
+  );
+  return coworkRow(
+    db
+      .prepare(
+        "SELECT * FROM ticket_cowork WHERE ticket_id = ? AND peer_url = ? AND direction = 'sent'",
+      )
+      .get(ticketId, peerUrl(args.peerUrl)),
+  );
+}
+
+/**
+ * Recorded on the side that was asked. The ticket is theirs to make: a workspace does not accept rows from another
+ * machine into its own board, it is told what the work is and writes its own ticket for it.
+ */
+function recordCoworkReceived(db, args = {}) {
+  const at = now();
+  const id = randomUUID();
+  const url = peerUrl(args.peerUrl);
+  db.prepare(
+    `INSERT INTO ticket_cowork(id, ticket_id, peer_url, peer_name, direction, status, part, remote_ticket_id, invite_url, title, created_at, updated_at)
+     VALUES (?, ?, ?, ?, 'received', 'invited', ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(ticket_id, peer_url, direction) DO UPDATE SET
+       status = 'invited', part = excluded.part, title = excluded.title,
+       invite_url = excluded.invite_url, updated_at = excluded.updated_at`,
+  ).run(
+    id,
+    Number(args.remoteTicketId) || 0,
+    url,
+    String(args.peerName || "Vibe Kanban").slice(0, 60),
+    String(args.part || "").slice(0, 500),
+    Number(args.remoteTicketId) || null,
+    String(args.invite || "").slice(0, 500),
+    String(args.title || "").slice(0, 200),
+    at,
+    at,
+  );
+  return coworkRow(
+    db
+      .prepare(
+        "SELECT * FROM ticket_cowork WHERE peer_url = ? AND direction = 'received' AND remote_ticket_id IS ?",
+      )
+      .get(url, Number(args.remoteTicketId) || null),
+  );
+}
+
+function setCoworkStatus(db, args = {}) {
+  const id = String(args.id || "").trim();
+  const status = String(args.status || "").trim();
+  if (!["invited", "accepted", "declined", "working"].includes(status))
+    fail("a co-work status must be invited, accepted, declined or working");
+  const result = db
+    .prepare("UPDATE ticket_cowork SET status = ?, updated_at = ? WHERE id = ?")
+    .run(status, now(), id);
+  if (!result.changes) fail(`co-work entry not found: ${id}`);
+  return coworkRow(
+    db.prepare("SELECT * FROM ticket_cowork WHERE id = ?").get(id),
+  );
 }
 
 function memberRow(row) {
@@ -5619,8 +5803,14 @@ function serve(args) {
     installMarketplaceSkill,
     updateMarketplaceSkill,
     marketplaceProvenance,
+    workspaceCode,
+    parseJoinCode,
     newPeerSecret,
     pairPeer,
+    listCowork,
+    recordCoworkSent,
+    recordCoworkReceived,
+    setCoworkStatus,
     listPeers,
     peerById,
     createPeerInvite,
@@ -5698,8 +5888,14 @@ export {
   listMarketplaces,
   marketplaceProvenance,
   parseMarketplaceUrl,
+  workspaceCode,
+  parseJoinCode,
   newPeerSecret,
   pairPeer,
+  listCowork,
+  recordCoworkSent,
+  recordCoworkReceived,
+  setCoworkStatus,
   listPeers,
   peerById,
   createPeerInvite,

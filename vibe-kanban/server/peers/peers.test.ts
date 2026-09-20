@@ -39,6 +39,8 @@ async function workspace(name: string): Promise<Workspace> {
   for (const statement of [
     `CREATE TABLE workspace_peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, our_token TEXT NOT NULL, their_token_hash TEXT NOT NULL, direction TEXT NOT NULL, created_at TEXT NOT NULL, last_ping_at TEXT, last_pong_at TEXT, revoked_at TEXT, UNIQUE(url))`,
     `CREATE TABLE workspace_peer_invites (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT, used_at TEXT, used_by TEXT, revoked_at TEXT)`,
+    `CREATE TABLE workspace_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
+    `CREATE TABLE ticket_cowork (id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, peer_url TEXT NOT NULL, peer_name TEXT NOT NULL, direction TEXT NOT NULL, status TEXT NOT NULL, part TEXT NOT NULL DEFAULT '', remote_ticket_id INTEGER, invite_url TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(ticket_id, peer_url, direction))`,
   ])
     own.exec(statement);
   void db;
@@ -51,6 +53,10 @@ async function workspace(name: string): Promise<Workspace> {
   const url = `http://127.0.0.1:${(address as any).port}`;
   const identity = () => ({ name, url });
 
+  // A pairing code carries the address this workspace answers on, which it reads from its own settings.
+  own
+    .prepare("INSERT INTO workspace_settings(key, value, updated_at) VALUES (?, ?, ?)")
+    .run("workspace_self_url", url, new Date().toISOString());
   app.use("/api", createPeerRouter({ db: own, deps: domain, identity }));
   app.use((error: any, _req: any, res: any, _next: any) =>
     res.status(400).json({ error: error.message }),
@@ -58,6 +64,19 @@ async function workspace(name: string): Promise<Workspace> {
 
   const peers = createPeerService({ db: own, deps: domain, identity });
   return { name, db: own, url, server, peers };
+}
+
+/**
+ * Letting go of a workspace.
+ *
+ * `close()` releases the listening socket but waits on every connection still open, and a workspace that has been
+ * called by another leaves a keep-alive socket behind — so closing alone leaves the handle, and the process, alive.
+ */
+function shut(...list: Workspace[]) {
+  for (const item of list) {
+    item.server.closeAllConnections();
+    item.server.close();
+  }
 }
 
 async function pairThem(a: Workspace, b: Workspace) {
@@ -105,8 +124,7 @@ test("two workspaces pair, and each ends up holding its own half", async () => {
       assert.notEqual(row.our_token, row.their_token_hash);
     }
   } finally {
-    a.server.close();
-    b.server.close();
+    shut(a, b);
   }
 });
 
@@ -134,8 +152,7 @@ test("each side decides for itself whether the other is there", async () => {
     assert.ok(domain.listPeers(a.db)[0].lastPingAt, "A has now called as well");
     assert.equal(domain.listPeers(a.db)[0].online, true);
   } finally {
-    a.server.close();
-    b.server.close();
+    shut(a, b);
   }
 });
 
@@ -148,6 +165,7 @@ test("a workspace that goes away stops being online, and comes back on its own",
     assert.equal(domain.listPeers(a.db)[0].online, true);
 
     // Their machine is closed.
+    b.server.closeAllConnections();
     await new Promise<void>((resolve) => b.server.close(() => resolve()));
     await a.peers.ping();
     const peer = domain.listPeers(a.db)[0];
@@ -165,7 +183,7 @@ test("a workspace that goes away stops being online, and comes back on its own",
     // Nothing was lost: the pairing is still there, waiting.
     assert.equal(domain.listPeers(a.db).length, 1);
   } finally {
-    a.server.close();
+    shut(a);
   }
 });
 
@@ -187,9 +205,7 @@ test("a pairing code works once, and only for the workspace it was minted by", a
     // Every refusal reads the same, so a stranger learns nothing from which one it was.
     assert.equal(domain.listPeers(a.db).length, 1);
   } finally {
-    a.server.close();
-    b.server.close();
-    c.server.close();
+    shut(a, b, c);
   }
 });
 
@@ -230,8 +246,7 @@ test("only a paired workspace is answered, and hanging up is one-sided", async (
       "B still holds its own side until it lets go",
     );
   } finally {
-    a.server.close();
-    b.server.close();
+    shut(a, b);
   }
 });
 
@@ -244,7 +259,7 @@ test("a workspace will not pair with itself", async () => {
       /cannot pair with itself/,
     );
   } finally {
-    a.server.close();
+    shut(a);
   }
 });
 
@@ -259,7 +274,87 @@ test("pairing again with the same workspace replaces the link rather than doubli
     assert.equal(after.length, 1, "one workspace, one link");
     assert.notEqual(after[0].id, before.id, "and it is the new one");
   } finally {
-    a.server.close();
-    b.server.close();
+    shut(a, b);
   }
+});
+
+test("an invitation reaches a workspace nobody has paired with", async () => {
+  const host = await workspace("Asking");
+  const guest = await workspace("Asked");
+  try {
+    // No pairing, no code pasted anywhere: one side saw the other on the network and pressed a button.
+    const response = await fetch(`${guest.url}/api/peers/cowork-request`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        from: "Asking",
+        url: host.url,
+        ticketId: 7,
+        title: "Cap the webhook retries",
+        part: "the retry path",
+        code: "ABCD2345#a-secret",
+      }),
+    });
+    assert.equal(response.status, 201);
+
+    const waiting = domain.listCowork(guest.db);
+    assert.equal(waiting.length, 1);
+    assert.equal(waiting[0].direction, "received");
+    assert.equal(waiting[0].peerName, "Asking");
+    assert.equal(waiting[0].part, "the retry path");
+    assert.equal(waiting[0].remoteTicketId, 7);
+    // What arrived names a workspace, not a place: that is what survives their laptop moving.
+    assert.equal(waiting[0].inviteUrl, "ABCD2345#a-secret");
+
+    // And it granted nothing by arriving — the two are still strangers to each other.
+    assert.deepEqual(domain.listPeers(guest.db), []);
+    assert.deepEqual(domain.listPeers(host.db), []);
+  } finally {
+    shut(host, guest);
+  }
+});
+
+test("an invitation with no workspace behind it is refused", async () => {
+  const guest = await workspace("Careful");
+  try {
+    for (const body of [{ from: "", code: "ABCD2345#x" }, { from: "A" }]) {
+      const response = await fetch(`${guest.url}/api/peers/cowork-request`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 400);
+    }
+    assert.deepEqual(domain.listCowork(guest.db), []);
+  } finally {
+    shut(guest);
+  }
+});
+
+test("a workspace code is the same every time, and says nothing about where the workspace is", () => {
+  const code = domain.workspaceCode("instance-one");
+  assert.match(code, /^[A-Z2-9]{8}$/);
+  assert.equal(code, domain.workspaceCode("instance-one"), "stable");
+  assert.notEqual(code, domain.workspaceCode("instance-two"));
+  // Nothing a person can misread aloud or mistype from a whiteboard.
+  assert.equal(/[01OIL]/.test(code), false);
+});
+
+test("a join code separates the workspace it names from the secret it carries", () => {
+  assert.deepEqual(domain.parseJoinCode("ABCD2345#s3cret"), {
+    code: "ABCD2345",
+    url: null,
+    token: "s3cret",
+  });
+  // Lowercase and punctuation are how somebody types it, not how it is stored.
+  assert.equal(domain.parseJoinCode("abcd-2345#s3cret").code, "ABCD2345");
+  // An address still works, because invitations made before codes existed carry one.
+  assert.deepEqual(domain.parseJoinCode("http://192.168.1.4:8765#s3cret"), {
+    code: null,
+    url: "http://192.168.1.4:8765",
+    token: "s3cret",
+  });
+  // A bare secret names no workspace at all, and must not be read as one.
+  assert.equal(domain.parseJoinCode("just-a-token").code, null);
+  assert.equal(domain.parseJoinCode("just-a-token").token, "just-a-token");
 });

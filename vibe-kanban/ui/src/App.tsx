@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
+import { reconnectSocket } from "./lib/socket";
 import { AGENT_DRAWER_EVENT } from "./lib/agent-drawer";
 import type {
   SecurityStatus,
@@ -52,6 +53,7 @@ import { LoginPage } from "./components/LoginPage";
 import { JoinPage } from "./components/JoinPage";
 import { PresenceBar } from "./components/PresenceBar";
 import { MentionBell } from "./components/MentionBell";
+import { CoWorkInbox } from "./components/CoWorkInbox";
 import { RemoteBadge } from "./components/RemoteBadge";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
@@ -862,13 +864,15 @@ export default function App() {
   if (!securityStatus.authenticated) {
     return (
       <LoginPage
-        onAuthenticated={() =>
+        onAuthenticated={() => {
+          // The socket was refused before there was a password to give; it can be had now.
+          reconnectSocket();
           setSecurityStatus((value) =>
             value
               ? { ...value, authenticated: true, authenticationRequired: false }
               : value,
-          )
-        }
+          );
+        }}
       />
     );
   }
@@ -971,6 +975,7 @@ export default function App() {
               enabled={Boolean(identity?.member)}
               onOpenTicket={openTicket}
             />
+            <CoWorkInbox enabled={identity?.role === "owner"} />
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>

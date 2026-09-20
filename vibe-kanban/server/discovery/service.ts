@@ -24,6 +24,8 @@ const MAGIC = "vibe-kanban/discovery@1";
 export type DiscoveredPeer = {
   id: string;
   name: string;
+  /** What this workspace is called on the network, independent of the address it happens to answer on. */
+  code: string;
   url: string;
   /** Whether this workspace asks for an invite, which every shared one does. */
   requiresInvite: boolean;
@@ -72,6 +74,10 @@ function parseBeacon(raw: Buffer, from: string): DiscoveredPeer | null {
   const at = new Date().toISOString();
   return {
     id,
+    code: String(payload.code || "")
+      .toUpperCase()
+      .replace(/[^A-Z0-9]/g, "")
+      .slice(0, 16),
     // Shown next to an address, so it must not be able to pretend to be the interface around it.
     name: String(payload.name || "Vibe Kanban")
       .replace(/[\u0000-\u001f<>]/g, "")
@@ -100,6 +106,7 @@ export function createDiscoveryService(options: {
   let timer: ReturnType<typeof setInterval> | null = null;
   let advertising: {
     name: string;
+    code: string;
     url: string;
     requiresInvite: boolean;
   } | null = null;
@@ -188,11 +195,17 @@ export function createDiscoveryService(options: {
      * what LAN mode means — before that the address in the beacon would be one nothing answers on.
      */
     advertise(
-      value: { name: string; url: string; requiresInvite?: boolean } | null,
+      value: {
+        name: string;
+        code: string;
+        url: string;
+        requiresInvite?: boolean;
+      } | null,
     ) {
       advertising = value
         ? {
             name: String(value.name || "Vibe Kanban").slice(0, 60),
+            code: String(value.code || "").slice(0, 16),
             url: String(value.url),
             requiresInvite: value.requiresInvite !== false,
           }
@@ -202,6 +215,15 @@ export function createDiscoveryService(options: {
         send();
       }
       return this.status();
+    },
+
+    /** Where the workspace with this code is answering, right now. The point of a code is that this can change. */
+    resolve(code: string) {
+      const wanted = String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+      if (!wanted) return null;
+      return (
+        [...peers.values()].find((peer) => peer.code === wanted)?.url || null
+      );
     },
 
     peers() {

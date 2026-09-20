@@ -50,6 +50,8 @@ export function SettingsPage({
   onLogout,
 }: Props) {
   const [settings, setSettings] = useState<SecuritySettings | null>(null);
+  // A workspace picked from the nearby list, handed to the pairing form below it.
+  const [pairWith, setPairWith] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [credentialBusy, setCredentialBusy] = useState<string | null>(null);
   const [network, setNetwork] = useState({
@@ -463,8 +465,8 @@ export function SettingsPage({
           value="access"
           className="grid grid-cols-[minmax(0,1fr)] gap-5"
         >
-          <NetworkPanel onError={onError} />
-          <PeersPanel onError={onError} />
+          <NetworkPanel onError={onError} onPair={setPairWith} />
+          <PeersPanel onError={onError} pairWith={pairWith} />
           <SharePanel onError={onError} />
           <Card className="p-5">
             <div className="mb-5">

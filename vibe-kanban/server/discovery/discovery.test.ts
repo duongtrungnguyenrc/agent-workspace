@@ -83,6 +83,7 @@ test("a workspace that says where it is becomes findable by the others", () => {
 
   theirs.service.advertise({
     name: "Nguyên's workspace",
+    code: "NGUYEN01",
     url: "http://192.168.1.42:8765",
   });
 
@@ -99,11 +100,42 @@ test("a workspace that says where it is becomes findable by the others", () => {
   theirs.service.stop();
 });
 
+test("a workspace is found by its code, whatever address it is on today", () => {
+  const wire = bus();
+  const mine = workspace("mine", wire);
+  const theirs = workspace("theirs", wire);
+  try {
+    mine.service.start();
+    theirs.service.start();
+    theirs.service.advertise({
+      name: "Theirs",
+      code: "K7M2QP9X",
+      url: "http://192.168.1.42:8765",
+    });
+    assert.equal(mine.service.resolve("K7M2QP9X"), "http://192.168.1.42:8765");
+    // Typed the way a person would: lower case, with the spacing they saw on screen.
+    assert.equal(mine.service.resolve("k7m2-qp9x"), "http://192.168.1.42:8765");
+    assert.equal(mine.service.resolve("NOBODY01"), null);
+    assert.equal(mine.service.resolve(""), null);
+
+    // They move to another network and announce again; the same code still finds them.
+    theirs.service.advertise({
+      name: "Theirs",
+      code: "K7M2QP9X",
+      url: "http://10.0.0.9:9100",
+    });
+    assert.equal(mine.service.resolve("K7M2QP9X"), "http://10.0.0.9:9100");
+  } finally {
+    mine.service.stop();
+    theirs.service.stop();
+  }
+});
+
 test("a beacon goes to the group and nowhere else", () => {
   const wire = bus();
   const mine = workspace("mine", wire);
   mine.service.start();
-  mine.service.advertise({ name: "Mine", url: "http://192.168.1.10:8765" });
+  mine.service.advertise({ name: "Mine", code: "MINE0001", url: "http://192.168.1.10:8765" });
   const { port, group } = wire.sockets[0].sent[0];
   assert.deepEqual(
     { port, group },
@@ -116,7 +148,7 @@ test("a workspace never discovers itself", () => {
   const wire = bus();
   const mine = workspace("mine", wire);
   mine.service.start();
-  mine.service.advertise({ name: "Mine", url: "http://192.168.1.10:8765" });
+  mine.service.advertise({ name: "Mine", code: "MINE0001", url: "http://192.168.1.10:8765" });
   assert.deepEqual(mine.service.peers(), []);
   mine.service.stop();
 });
@@ -150,6 +182,7 @@ test("a workspace that stops beaconing disappears rather than lingering", async 
     theirs.service.start();
     theirs.service.advertise({
       name: "Theirs",
+      code: "THEIRS01",
       url: "http://192.168.1.42:8765",
     });
     assert.equal(mine.peers().length, 1);
@@ -219,12 +252,15 @@ test("a beacon carries an address and a name, never a roster or a secret", () =>
     theirs.service.start();
     theirs.service.advertise({
       name: "Theirs",
+      code: "THEIRS01",
       url: "http://192.168.1.42:8765",
     });
 
     // What actually went onto the wire.
     const beacon = JSON.parse(wire.sockets[1].sent[0].body);
+    // A code names the workspace; it is derived from its identity and carries nothing about anyone in it.
     assert.deepEqual(Object.keys(beacon).sort(), [
+      "code",
       "id",
       "magic",
       "name",
@@ -235,6 +271,7 @@ test("a beacon carries an address and a name, never a roster or a secret", () =>
     // And what a receiver keeps: still no people, no tokens, nothing about the work.
     assert.deepEqual(Object.keys(mine.service.peers()[0]).sort(), [
       "address",
+      "code",
       "firstSeen",
       "id",
       "lastSeen",

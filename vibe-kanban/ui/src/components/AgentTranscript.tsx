@@ -13,7 +13,6 @@ import {
   LoaderCircleIcon,
   TerminalIcon,
   UserIcon,
-  UsersIcon,
   WrenchIcon,
 } from "lucide-react";
 import { Markdown } from "../lib/markdown";
@@ -209,39 +208,6 @@ const TranscriptRow = memo(
                       aria-label="still writing"
                     />
                   ) : null}
-                </div>
-              </div>
-            );
-          }
-          if (item.kind === "cowork") {
-            return (
-              <div className="flex gap-2" key={item.id}>
-                <span
-                  className={`mt-1 grid size-6 shrink-0 place-items-center rounded-full ${
-                    item.mine
-                      ? "bg-muted text-muted-foreground"
-                      : "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-                  }`}
-                >
-                  {item.messageKind === "agent" ? (
-                    <BotIcon className="size-3.5" />
-                  ) : (
-                    <UsersIcon className="size-3.5" />
-                  )}
-                </span>
-                <div
-                  className={`min-w-0 flex-1 rounded-2xl rounded-tl-sm border px-3.5 py-2 ${
-                    item.mine ? "" : "border-sky-500/30 bg-sky-500/5"
-                  }`}
-                >
-                  <span className="block text-[11px] font-semibold">
-                    {item.mine ? "you, to" : "from"} {item.workspace}
-                    {item.author ? ` · ${item.author}` : ""}
-                    {item.messageKind !== "note" ? ` · ${item.messageKind}` : ""}
-                  </span>
-                  <span className="mt-0.5 block text-sm leading-6 whitespace-pre-wrap">
-                    {item.body}
-                  </span>
                 </div>
               </div>
             );

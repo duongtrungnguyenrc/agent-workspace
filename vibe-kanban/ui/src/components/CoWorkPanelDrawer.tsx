@@ -18,17 +18,14 @@ import type {
   CoworkStatus,
   TicketCowork,
 } from "../types/workspace";
-import type { TranscriptItem } from "./agent-console-model";
 import { AgentConsole } from "./AgentConsole";
 import { CoWorkPlan } from "./CoWorkPlan";
 import { SidePanel, readPanelWidth as read } from "./SidePanel";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Switch } from "@/components/ui/switch";
 
 const STORAGE_KEY = "vibe-kanban:cowork-panel-width";
-const MERGE_KEY = "vibe-kanban:cowork-merge-turns";
 /** Wide enough that the conversation and the agent can sit side by side instead of taking turns. */
 const SPLIT_AT = 700;
 
@@ -111,20 +108,6 @@ export function CoWorkPanelDrawer({
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [showing, setShowing] = useState<"talk" | "agent">("talk");
-  /**
-   * Whether the other side's turns appear in the agent's transcript as well as in the conversation.
-   *
-   * On by default, because the reason to have this panel open is that somebody else is working the same ticket
-   * and you would rather not miss what they found. Off is for when the noise outweighs that — a long run of your
-   * own, or the two columns open side by side where it would only be saying the same thing twice.
-   */
-  const [merge, setMerge] = useState(() => {
-    try {
-      return window.localStorage.getItem(MERGE_KEY) !== "false";
-    } catch {
-      return true;
-    }
-  });
   const foot = useRef<HTMLDivElement | null>(null);
 
   const load = useCallback(async () => {
@@ -261,39 +244,15 @@ export function CoWorkPanelDrawer({
     </div>
   );
 
-  const theirTurns: TranscriptItem[] = said.map(({ message, them }) => ({
-    kind: "cowork",
-    id: `cowork-${message.id}`,
-    at: message.createdAt,
-    runId: null,
-    workspace: them,
-    author: message.origin === "ours" ? "" : message.author,
-    body: message.body,
-    messageKind: message.kind,
-    mine: message.origin === "ours",
-  }));
-
+  /**
+   * The agent, and only the agent: what you asked it and what it answered.
+   *
+   * The conversation between the two workspaces has its own column and stays there. Interleaving it here read as
+   * the agent having said things it had not, and put somebody else's sentences in the one place where everything
+   * is something you or your agent produced.
+   */
   const agent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border">
-      <label className="flex items-center justify-between gap-2 border-b px-3 py-1.5 text-[11px] text-muted-foreground">
-        <span className="flex items-center gap-1.5">
-          <UsersIcon className="size-3 text-sky-600 dark:text-sky-400" />
-          {/* Phrased so it reads the same for one workspace or four, and for any name. */}
-          Show turns from{" "}
-          {links.map((link) => link.peerName).join(" and ") || "the others"} here
-        </span>
-        <Switch
-          checked={merge}
-          onCheckedChange={(next) => {
-            setMerge(next);
-            try {
-              window.localStorage.setItem(MERGE_KEY, String(next));
-            } catch {
-              /* a private window keeps the default */
-            }
-          }}
-        />
-      </label>
       <div className="flex min-h-0 flex-1 flex-col p-2">
         {/*
           The ticket is handed over rather than left to the address bar. Co-work is always about one ticket, and
@@ -306,7 +265,6 @@ export function CoWorkPanelDrawer({
           onError={onError}
           selfId={selfId}
           isOwner={isOwner}
-          extraItems={merge ? theirTurns : undefined}
         />
       </div>
     </div>

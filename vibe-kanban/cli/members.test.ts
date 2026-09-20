@@ -12,6 +12,8 @@ mkdirSync(join(root, ".vibe-kanban"), { recursive: true });
 
 const {
   createTicket,
+  ticketScope,
+  memberTicketScope,
   listMentions,
   createInvite,
   listInvites,
@@ -303,5 +305,115 @@ test("an invite cannot be about a ticket that does not exist", () => {
   assert.throws(
     () => createInvite(db, { role: "editor", ticket_id: 0 }),
     /whole number/,
+  );
+});
+
+test("a ticket scope is that ticket and everything under it", () => {
+  const group = createTicket(db, {
+    title: "Group",
+    type: "group",
+    actor: "user",
+  });
+  const feature = createTicket(db, {
+    title: "Feature",
+    type: "feature",
+    parent_id: group.id,
+    actor: "user",
+  });
+  const taskA = createTicket(db, {
+    title: "Task A",
+    type: "task",
+    parent_id: feature.id,
+    actor: "user",
+  });
+  const taskB = createTicket(db, {
+    title: "Task B",
+    type: "task",
+    parent_id: feature.id,
+    actor: "user",
+  });
+  const elsewhere = createTicket(db, {
+    title: "Elsewhere",
+    type: "task",
+    actor: "user",
+  });
+
+  // Sharing a feature has to share the work under it, or it shares nothing anyone can open.
+  const scope = ticketScope(db, feature.id);
+  assert.deepEqual(
+    [...scope].sort((a: number, b: number) => a - b),
+    [feature.id, taskA.id, taskB.id],
+  );
+  assert.equal(
+    scope.has(group.id),
+    false,
+    "upwards is not included: the parent is not theirs",
+  );
+  assert.equal(scope.has(elsewhere.id), false);
+
+  // The group above it reaches everything below.
+  assert.equal(ticketScope(db, group.id).size, 4);
+  assert.deepEqual(
+    ticketScope(db, 99999),
+    new Set([99999]),
+    "a ticket with no children is just itself",
+  );
+  assert.deepEqual(ticketScope(db, 0), new Set());
+});
+
+test("a member is scoped by the invite that let them in", () => {
+  const parent = createTicket(db, {
+    title: "Scope group",
+    type: "group",
+    actor: "user",
+  });
+  const feature = createTicket(db, {
+    title: "Scoped feature",
+    type: "feature",
+    parent_id: parent.id,
+    actor: "user",
+  });
+  const task = createTicket(db, {
+    title: "Under it",
+    type: "task",
+    parent_id: feature.id,
+    actor: "user",
+  });
+
+  const scoped = redeemInvite(db, {
+    token: createInvite(db, {
+      role: "editor",
+      scope: "ticket",
+      ticket_id: feature.id,
+    }).token,
+    displayName: "Scoped",
+  });
+  assert.equal(scoped.scopeTicketId, feature.id);
+  const theirs = memberTicketScope(db, scoped);
+  assert.equal(theirs.has(feature.id), true);
+  assert.equal(theirs.has(task.id), true, "the work under it comes with it");
+
+  // An invite to the workspace is not scoped, even when it lands on a ticket.
+  const whole = redeemInvite(db, {
+    token: createInvite(db, { role: "editor", ticket_id: feature.id }).token,
+    displayName: "Whole",
+  });
+  assert.equal(whole.scopeTicketId, null);
+  assert.equal(memberTicketScope(db, whole), null, "null means everything");
+  assert.equal(
+    whole.landing,
+    `/tickets/${feature.id}`,
+    "it still lands where it was made",
+  );
+});
+
+test("a scope has to say which ticket it is about", () => {
+  assert.throws(
+    () => createInvite(db, { role: "editor", scope: "ticket" }),
+    /needs --ticket/,
+  );
+  assert.throws(
+    () => createInvite(db, { role: "editor", scope: "everything" }),
+    /scope must be one of/,
   );
 });

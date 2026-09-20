@@ -256,7 +256,13 @@ export function startServer(
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager, dispatch?.claims));
   app.use("/api", createRoutingRouter(routing));
-  app.use("/api", createDispatchRouter(dispatch));
+  app.use(
+    "/api",
+    createDispatchRouter(dispatch, (res) => {
+      const member = res.locals.gatewaySession?.member;
+      return member ? deps.memberTicketScope(db, member) : null;
+    }),
+  );
   app.use("/api", createOperationsRouter(operations));
   /**
    * A failed run explains itself. The diagnosis is written back as an event, so it appears in the conversation and in

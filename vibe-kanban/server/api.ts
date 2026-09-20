@@ -43,6 +43,8 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     listInstructions,
     saveInstruction,
     listSkills,
+    ticketScope,
+    memberTicketScope,
     findMentions,
     recordMention,
     listMentions,
@@ -93,6 +95,27 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   const { db, notify, notifyWorkspace } = context;
   const options = context;
   const router = Router();
+
+  /**
+   * Which tickets the person making this request may see. Null means all of them, which is every owner and every
+   * member invited to the workspace rather than to one piece of it.
+   *
+   * Access to a feature has to mean access to its tasks — handing someone a feature and none of the work under it
+   * would be handing them nothing they can open — so a scope is a ticket and everything beneath it.
+   */
+  function scopeFor(res: Response): Set<number> | null {
+    const member = res.locals.gatewaySession?.member;
+    if (!member || !memberTicketScope) return null;
+    return memberTicketScope(db, member);
+  }
+
+  /** Out of scope reads as missing rather than forbidden: whether it exists is not theirs to learn. */
+  function outOfScope(res: Response, ticketId: number) {
+    const scope = scopeFor(res);
+    if (!scope || scope.has(Number(ticketId))) return false;
+    res.status(404).json({ error: "not found" });
+    return true;
+  }
 
   /**
    * An @name in something a person wrote becomes something waiting on that person. Only when the workspace has
@@ -305,15 +328,25 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   router.all("/workflows/:name", methodNotAllowed);
   router.all("/workflows/:name/:action", methodNotAllowed);
 
-  router.get("/tickets", (_req, res) =>
+  router.get("/tickets", (_req, res) => {
+    const scope = scopeFor(res);
+    const tickets = listTickets(db);
     res.json({
       statuses: STATUSES,
       types: TICKET_TYPES,
       kinds: KINDS,
-      tickets: listTickets(db),
-    }),
-  );
+      tickets: scope
+        ? tickets.filter((ticket: any) => scope.has(Number(ticket.id)))
+        : tickets,
+    });
+  });
   router.post("/tickets", (req, res) => {
+    // A new ticket has to land inside what they can see, or it would vanish the moment it was made.
+    const scope = scopeFor(res);
+    if (scope && !scope.has(Number(req.body?.parent_id)))
+      return res
+        .status(403)
+        .json({ error: "a new ticket has to belong to one you can see" });
     const result = createTicket(db, {
       ...req.body,
       actor: actorFor(res, req.body.actor),
@@ -322,31 +355,54 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     res.status(201).json(result);
   });
   router.all("/tickets", methodNotAllowed);
-  router.get("/activity", (req, res) =>
+  router.get("/activity", (req, res) => {
+    const scope = scopeFor(res);
+    const activity = listActivity(db, {
+      limit: req.query.limit,
+      before: req.query.before,
+    });
     res.json(
-      listActivity(db, { limit: req.query.limit, before: req.query.before }),
-    ),
-  );
+      scope
+        ? {
+            ...activity,
+            events: (activity.events || []).filter((event: any) =>
+              scope.has(Number(event.ticket_id)),
+            ),
+          }
+        : activity,
+    );
+  });
   router.all("/activity", methodNotAllowed);
   router.get("/search", (req, res) => {
     const query = typeof req.query.q === "string" ? req.query.q : "";
+    const scope = scopeFor(res);
+    const found = smartSearch(db, {
+      _: ["smart-search", query],
+      type: req.query.type,
+      kind: req.query.kind,
+      status: req.query.status,
+      parent_for: req.query.parent_for,
+      limit: req.query.limit,
+    });
     res.json(
-      smartSearch(db, {
-        _: ["smart-search", query],
-        type: req.query.type,
-        kind: req.query.kind,
-        status: req.query.status,
-        parent_for: req.query.parent_for,
-        limit: req.query.limit,
-      }),
+      scope && Array.isArray(found?.results)
+        ? {
+            ...found,
+            results: found.results.filter((item: any) =>
+              scope.has(Number(item.ticket?.id ?? item.ticket_id ?? item.id)),
+            ),
+          }
+        : found,
     );
   });
   router.all("/search", methodNotAllowed);
 
-  router.get("/tickets/:id", (req, res) =>
-    res.json(ticketWithGuidance(db, Number(req.params.id))),
-  );
+  router.get("/tickets/:id", (req, res) => {
+    if (outOfScope(res, Number(req.params.id))) return;
+    res.json(ticketWithGuidance(db, Number(req.params.id)));
+  });
   router.delete("/tickets/:id", (req, res) => {
+    if (outOfScope(res, Number(req.params.id))) return;
     const result = deleteTicket(db, Number(req.params.id), {
       cascade: req.query.cascade === "true",
       actor: actorFor(res),
@@ -356,6 +412,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   });
   router.post("/tickets/:id/:action", (req, res) => {
     const id = Number(req.params.id);
+    if (outOfScope(res, id)) return;
     const { action } = req.params;
     const body = req.body;
     let result;

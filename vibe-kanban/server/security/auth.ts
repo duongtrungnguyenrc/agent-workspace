@@ -218,6 +218,14 @@ export function createAuthService(
       return session;
     },
     authenticateRequest(req: Request) {
+      // Somebody who signed in is who they said they were, wherever they are sitting. Checking this first stops a
+      // guest invited to one ticket from becoming the owner merely by opening the workspace on its own machine.
+      const token = requestToken(req);
+      const session = token ? authenticateToken(token.value) : null;
+      const resolved = session ? resolveMember(session) : null;
+      if (resolved)
+        return { ...resolved, local: false, tokenKind: token!.kind };
+      // Nobody signed in: on a workspace that is not reachable from anywhere else, that is the person at the machine.
       if (!config.lanEnabled && !isShared() && isLoopbackRequest(req))
         return {
           id: "local",
@@ -226,14 +234,17 @@ export function createAuthService(
           role: "owner" as const,
           member: directory ? directory.ownerMember(db) : null,
         };
-      const token = requestToken(req);
-      const session = token ? authenticateToken(token.value) : null;
-      const resolved = session ? resolveMember(session) : null;
-      return resolved
-        ? { ...resolved, local: false, tokenKind: token!.kind }
-        : null;
+      return null;
     },
     authenticateSocket(headers: Record<string, string | string[] | undefined>) {
+      const identified = resolveMember(
+        authenticateToken(
+          cookies(typeof headers.cookie === "string" ? headers.cookie : "")[
+            SESSION_COOKIE
+          ] || "",
+        ),
+      );
+      if (identified) return identified;
       if (!config.lanEnabled && !isShared())
         return {
           id: "local",

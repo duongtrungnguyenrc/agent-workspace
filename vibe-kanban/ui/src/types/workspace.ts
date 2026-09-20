@@ -233,6 +233,8 @@ export interface WorkspaceMember {
   displayName: string;
   role: MemberRole;
   inviteId: string | null;
+  /** Null when they can see the whole workspace; a ticket id when they were invited to one piece of it. */
+  scopeTicketId: number | null;
   color: string;
   createdAt: string;
   lastSeenAt: string;
@@ -289,6 +291,8 @@ export interface WorkspaceInvite {
   uses: number;
   /** Set when the invite was made from a ticket: joining lands there and the ticket is waiting in their inbox. */
   ticketId: number | null;
+  /** "ticket" hands over that ticket and the work under it; "workspace" hands over everything. */
+  scope: "workspace" | "ticket";
   revokedAt: string | null;
   active: boolean;
   /** Present only in the response that created it: the token is never stored, so this is the only chance to copy it. */

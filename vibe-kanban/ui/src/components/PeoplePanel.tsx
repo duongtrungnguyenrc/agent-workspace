@@ -226,6 +226,9 @@ export function PeoplePanel({
                   ? "runs this workspace"
                   : `joined ${formatDate(member.createdAt)}`}
                 {" · "}last seen {formatDate(member.lastSeenAt)}
+                {member.scopeTicketId
+                  ? ` · only ticket #${member.scopeTicketId} and what is under it`
+                  : ""}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">

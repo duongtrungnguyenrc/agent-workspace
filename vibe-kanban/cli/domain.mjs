@@ -907,6 +907,14 @@ function openDb() {
   ensureColumn(db, "gateway_auth_sessions", "member_id", "TEXT");
   // An invite made from a ticket remembers which one, so joining lands there instead of on the board.
   ensureColumn(db, "workspace_invites", "ticket_id", "INTEGER");
+  // An invite can hand over one ticket rather than the whole workspace, and the member it creates remembers which.
+  ensureColumn(
+    db,
+    "workspace_invites",
+    "scope",
+    "TEXT NOT NULL DEFAULT 'workspace'",
+  );
+  ensureColumn(db, "workspace_members", "scope_ticket_id", "INTEGER");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
   return db;
@@ -3340,6 +3348,37 @@ function validateDisplayName(value) {
   return name;
 }
 
+const MEMBER_SCOPES = ["workspace", "ticket"];
+
+/**
+ * A ticket and everything under it. Access to a feature has to mean access to its tasks, or handing someone a piece
+ * of work would hand them nothing they can actually open.
+ */
+function ticketScope(db, rootId) {
+  const root = Number(rootId);
+  if (!Number.isInteger(root) || root < 1) return new Set();
+  const ids = new Set([root]);
+  let frontier = [root];
+  while (frontier.length) {
+    const rows = db
+      .prepare(
+        `SELECT id FROM tickets WHERE parent_id IN (${frontier.map(() => "?").join(",")})`,
+      )
+      .all(...frontier);
+    // The seen check is also what stops a parent cycle from looping forever.
+    frontier = rows.map((row) => Number(row.id)).filter((id) => !ids.has(id));
+    for (const id of frontier) ids.add(id);
+  }
+  return ids;
+}
+
+/** Which tickets a person may see: null when the answer is "all of them". */
+function memberTicketScope(db, member) {
+  const rootId = member?.scopeTicketId;
+  if (!rootId) return null;
+  return ticketScope(db, rootId);
+}
+
 function memberRow(row) {
   if (!row) return null;
   return {
@@ -3347,6 +3386,11 @@ function memberRow(row) {
     displayName: row.display_name,
     role: row.role,
     inviteId: row.invite_id || null,
+    // Null means the whole workspace; a number means that ticket and everything under it.
+    scopeTicketId:
+      row.scope_ticket_id === null || row.scope_ticket_id === undefined
+        ? null
+        : Number(row.scope_ticket_id),
     color: row.color || memberColor(row.id),
     createdAt: row.created_at,
     lastSeenAt: row.last_seen_at,
@@ -3467,6 +3511,8 @@ function inviteRow(row) {
       row.ticket_id === null || row.ticket_id === undefined
         ? null
         : Number(row.ticket_id),
+    // "ticket" hands over that ticket and the work under it; "workspace" hands over everything.
+    scope: row.scope === "ticket" ? "ticket" : "workspace",
     revokedAt: row.revoked_at || null,
     active: !row.revoked_at && !expired && !usedUp,
   };
@@ -3495,6 +3541,9 @@ function createInvite(db, args = {}) {
   )
     fail("max uses must be a whole number between 1 and 1000");
   // An invite can be about one ticket: the person lands on it, and it is waiting for them when they arrive.
+  const scope = String(args.scope || "workspace").trim();
+  if (!MEMBER_SCOPES.includes(scope))
+    fail(`invite scope must be one of ${MEMBER_SCOPES.join(", ")}`);
   const ticketRaw = args.ticket_id ?? args.ticketId;
   let ticketId = null;
   if (
@@ -3507,11 +3556,13 @@ function createInvite(db, args = {}) {
       fail("a ticket id must be a whole number");
     requireTicket(db, ticketId);
   }
+  if (scope === "ticket" && !ticketId)
+    fail("an invite scoped to a ticket needs --ticket <id>");
   const token = randomBytes(32).toString("base64url");
   const id = randomUUID();
   const createdAt = now();
   db.prepare(
-    "INSERT INTO workspace_invites(id, token_hash, label, role, created_at, expires_at, max_uses, ticket_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO workspace_invites(id, token_hash, label, role, created_at, expires_at, max_uses, ticket_id, scope) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     id,
     hashToken(token),
@@ -3521,6 +3572,7 @@ function createInvite(db, args = {}) {
     ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
     maxUses,
     ticketId,
+    scope,
   );
   return {
     ...inviteRow(
@@ -3569,6 +3621,7 @@ function redeemInvite(db, args = {}) {
   const id = randomUUID();
   const at = now();
   let current_ticket = null;
+  let current_scope = "workspace";
   db.exec("BEGIN IMMEDIATE");
   try {
     // Re-read inside the transaction: two people opening the last seat of a link at once must not both get in.
@@ -3577,9 +3630,20 @@ function redeemInvite(db, args = {}) {
     );
     if (!current.active) fail("that invite is not valid");
     current_ticket = current.ticketId;
+    current_scope = current.scope;
     db.prepare(
-      "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    ).run(id, displayName, current.role, current.id, memberColor(id), at, at);
+      "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at, scope_ticket_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      displayName,
+      current.role,
+      current.id,
+      memberColor(id),
+      at,
+      at,
+      // Scoped to the ticket the invite was about, or to nothing at all, which means the whole workspace.
+      current.scope === "ticket" ? current.ticketId : null,
+    );
     db.prepare("UPDATE workspace_invites SET uses = uses + 1 WHERE id = ?").run(
       current.id,
     );
@@ -5211,6 +5275,8 @@ function serve(args) {
     installMarketplaceSkill,
     updateMarketplaceSkill,
     marketplaceProvenance,
+    ticketScope,
+    memberTicketScope,
     useLiteralValues,
     findMentions,
     recordMention,
@@ -5274,6 +5340,8 @@ export {
   listMarketplaces,
   marketplaceProvenance,
   parseMarketplaceUrl,
+  ticketScope,
+  memberTicketScope,
   useLiteralValues,
   findMentions,
   recordMention,

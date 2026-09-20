@@ -42,6 +42,8 @@ export function TicketInvite({
 }) {
   const [open, setOpen] = useState(false);
   const [role, setRole] = useState<"editor" | "viewer">("editor");
+  // Bringing someone into one piece of work should not hand them the rest of the board by default.
+  const [scope, setScope] = useState<"ticket" | "workspace">("ticket");
   const [busy, setBusy] = useState(false);
   const [invite, setInvite] = useState<
     (WorkspaceInvite & { token: string }) | null
@@ -122,10 +124,34 @@ export function TicketInvite({
                     </SelectContent>
                   </Select>
                 </div>
+                <div className="grid gap-1.5">
+                  <Label className="text-xs text-muted-foreground">
+                    What they can see
+                  </Label>
+                  <Select
+                    value={scope}
+                    onValueChange={(value) =>
+                      setScope(value as "ticket" | "workspace")
+                    }
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="ticket">
+                        {ticketCode} and everything under it
+                      </SelectItem>
+                      <SelectItem value="workspace">
+                        The whole workspace
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
                 <p className={mutedTextClass}>
-                  The link is for this ticket, but the role is for the whole
-                  workspace — a viewer can read every ticket, an editor can act
-                  on them. Manage everyone under Settings → People.
+                  {scope === "ticket"
+                    ? `They see ${ticketCode} and the work beneath it, and nothing else on the board — not even that the rest exists.`
+                    : "They see every ticket in this workspace."}{" "}
+                  Manage everyone under Settings → People.
                 </p>
                 <div className="flex justify-end">
                   <Button
@@ -136,6 +162,7 @@ export function TicketInvite({
                       try {
                         const created = await api.createInvite({
                           role,
+                          scope,
                           label: ticketCode,
                           ticket_id: ticketId,
                         });

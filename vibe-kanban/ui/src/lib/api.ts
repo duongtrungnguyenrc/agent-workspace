@@ -137,6 +137,7 @@ export const api = {
     expires?: string;
     max_uses?: number;
     ticket_id?: number;
+    scope?: "workspace" | "ticket";
   }) => post<WorkspaceInvite>("/api/invites", body),
   revokeInvite: (id: string) =>
     post<{ revoked: boolean; id: string }>(

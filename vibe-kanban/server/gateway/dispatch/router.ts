@@ -1,9 +1,20 @@
 import { Router } from "express";
 
-export function createDispatchRouter(service: any) {
+export function createDispatchRouter(
+  service: any,
+  scopeFor?: (res: any) => Set<number> | null,
+) {
   const router = Router();
+  /** Someone invited to one ticket cannot set an agent on another, however they ask. */
+  const outOfScope = (res: any, ticketId: number) => {
+    const scope = scopeFor?.(res);
+    if (!scope || scope.has(Number(ticketId))) return false;
+    res.status(404).json({ error: "not found" });
+    return true;
+  };
   router.post("/tickets/:id/dispatch", async (req, res, next) => {
     try {
+      if (outOfScope(res, Number(req.params.id))) return;
       res
         .status(201)
         .json(await service.dispatch(Number(req.params.id), req.body));
@@ -13,6 +24,7 @@ export function createDispatchRouter(service: any) {
   });
   router.get("/tickets/:id/executions", (req, res, next) => {
     try {
+      if (outOfScope(res, Number(req.params.id))) return;
       res.json(service.executions(Number(req.params.id)));
     } catch (error) {
       next(error);

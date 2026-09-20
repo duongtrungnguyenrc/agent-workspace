@@ -333,10 +333,12 @@ export function CoWorkPanelDrawer({
               <div className="mt-1.5 grid gap-1.5">
                 <CoWorkPlan
                   link={link}
+                  ticketId={ticketId}
                   selfCode={selfCode}
                   selfState={selfState}
                   onError={onError}
                   onChanged={load}
+                  onDivided={() => load()}
                 />
               <div className="flex flex-wrap items-center gap-1">
                 {link.direction === "sent" ? (

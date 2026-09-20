@@ -74,6 +74,74 @@ export const triage = {
  * workflow governs it, and whether it is worth splitting up at all. The orchestrator then plans within that, and
  * the gates a person already approves at are untouched — the decision is agent-first, the approval is not.
  */
+/**
+ * Dividing one piece of work between workspaces that cannot see each other.
+ *
+ * The election decides the shape of the work inside one workspace — which workflow, which skills, which
+ * specialists read and report. This is the other axis: two whole machines, each with its own agent and its own
+ * checkout, and the question of which half is whose.
+ *
+ * It has to be answered by something that can read the ticket, because the whole point of co-work being
+ * agent-first is that the division is not a meeting. What comes back is a proposal: parts are written down, both
+ * sides see them and the reason, and either side can change or drop one. The agent decides, the people watch.
+ */
+export const division = {
+  kind: "work-division",
+  system: REVIEWER,
+  prompt(input: {
+    ticket: any;
+    workspaces: { name: string; code: string; theirs: boolean }[];
+    said: string[];
+  }) {
+    const roster = input.workspaces
+      .map(
+        (item) =>
+          `${item.code} — ${item.name}${item.theirs ? "" : " (this workspace)"}`,
+      )
+      .join("\n");
+    return [
+      "Divide this ticket between the workspaces below. Each is a separate machine with its own agent and its own copy of the repository; neither can see the other's work, so a part must be something one side can finish and describe on its own.",
+      `Title: ${clip(input.ticket.title, 200)}`,
+      `Requirement:\n${clip(input.ticket.raw_requirement, 3_000)}`,
+      `Specification:\n${clip(input.ticket.specification, 6_000)}`,
+      input.ticket.execution_plan
+        ? `Plan:\n${clip(input.ticket.execution_plan, 4_000)}`
+        : "",
+      `Workspaces:\n${roster}`,
+      input.said.length
+        ? `Already said between them:\n${input.said.map((line) => clip(line, 300)).join("\n")}`
+        : "",
+      "",
+      'Answer as {"parts": [{"title": "short, what this side delivers", "ownerCode": "one of the codes above", "focus": "one sentence on the boundary of this part"}], "reason": "one sentence on why this split"}.',
+      "Give every workspace at least one part and at most three each. Parts must not overlap: two agents told to do the same thing will do it twice and then disagree about it.",
+      "Prefer a boundary that is a seam in the code — a module, a layer, a surface — over a boundary that is a phase of work, because the two sides cannot wait on each other.",
+    ]
+      .filter(Boolean)
+      .join("\n");
+  },
+  shape(value: any) {
+    const parts = Array.isArray(value?.parts)
+      ? value.parts
+          .slice(0, 12)
+          .map((item: any) => ({
+            title: clip(item?.title, 200),
+            ownerCode: String(item?.ownerCode || "")
+              .toUpperCase()
+              .replace(/[^A-Z0-9]/g, "")
+              .slice(0, 16),
+            focus: clip(item?.focus, 300),
+          }))
+          .filter((item: any) => item.title && item.ownerCode)
+      : [];
+    if (!parts.length) return null;
+    return {
+      title: `Split into ${parts.length} part${parts.length === 1 ? "" : "s"}`,
+      body: clip(value?.reason || "", 500),
+      payload: { parts, reason: clip(value?.reason || "", 500) },
+    };
+  },
+};
+
 export const election = {
   kind: "work-election",
   system: REVIEWER,

@@ -32,7 +32,12 @@ import { createOperationsService } from "./gateway/operations/service.ts";
 import { createOperationsRouter } from "./gateway/operations/router.ts";
 import { createAssistService } from "./assist/service.ts";
 import { createAssistRouter } from "./assist/router.ts";
-import { election, runDigest, triage } from "./assist/features.ts";
+import {
+  division,
+  election,
+  runDigest,
+  triage,
+} from "./assist/features.ts";
 import { createEmbeddingIndex } from "./assist/embeddings.ts";
 import { logger } from "./logging.ts";
 
@@ -558,6 +563,82 @@ export function startServer(
        * board, and the far side writes its own ticket for the work and does it with its own agent. Letting
        * somebody into this workspace from elsewhere is a remote session, which is a different feature.
        */
+      /**
+       * Dividing the ticket between the workspaces on it.
+       *
+       * The elector decides the shape of the work inside one workspace; this decides which half is whose across
+       * two. An agent reads the ticket and what the two sides have already said, and proposes parts with an owner
+       * each. They are written into the shared plan, pushed to everybody, and the reason is posted into the
+       * conversation — so both sides see the division and why, and either can change or drop a part.
+       *
+       * A proposal, not an instruction. Agent first, and the people watching can overrule it.
+       */
+      divideCowork: async (ticketId: number) => {
+        const links = deps
+          .listCowork(db, { ticketId })
+          .filter((link: any) => link.live);
+        if (!links.length) throw new Error("nobody is co-working this ticket");
+        if (!assist.available())
+          throw new Error(
+            "dividing the work needs a model: configure a provider first",
+          );
+        const ticket = deps.ticketWithGuidance(db, ticketId);
+        const ourCode = deps.workspaceCode(instanceId);
+        const suggestion = await assist.suggest({
+          kind: division.kind,
+          subjectType: "ticket",
+          subjectId: String(ticketId),
+          system: division.system,
+          prompt: division.prompt({
+            ticket,
+            workspaces: [
+              { name: workspaceName(), code: ourCode, theirs: false },
+              ...links.map((link: any) => ({
+                name: link.peerName,
+                code: link.peerCode,
+                theirs: true,
+              })),
+            ],
+            said: links.flatMap((link: any) =>
+              deps
+                .listCoworkMessages(db, { coworkId: link.id })
+                .slice(-10)
+                .map(
+                  (message: any) =>
+                    `${message.origin === "ours" ? workspaceName() : link.peerName}: ${message.body}`,
+                ),
+            ),
+          }),
+          expectJson: true,
+          shape: division.shape,
+        });
+        const decided = (suggestion?.payload as any)?.parts || [];
+        if (!decided.length) throw new Error("the division came back empty");
+
+        // The same list on every link: there is one division of one ticket, however many workspaces are on it.
+        const known = new Set([ourCode, ...links.map((l: any) => l.peerCode)]);
+        for (const link of links) {
+          for (const part of decided)
+            deps.saveCoworkPart(db, {
+              coworkId: link.id,
+              // A part for a workspace nobody here knows is ours to do rather than nobody's.
+              ownerCode: known.has(part.ownerCode) ? part.ownerCode : ourCode,
+              title: part.focus ? `${part.title} — ${part.focus}` : part.title,
+            });
+          await peers.syncPlan(link.id).catch(() => undefined);
+          await peers
+            .say({
+              id: link.id,
+              kind: "part",
+              author: `${workspaceName()}'s agent`,
+              body: `Divided the work: ${decided
+                .map((part: any) => `${part.ownerCode} takes ${part.title}`)
+                .join("; ")}.${suggestion?.body ? ` ${suggestion.body}` : ""}`,
+            })
+            .catch(() => undefined);
+        }
+        return { parts: decided, reason: suggestion?.body || "" };
+      },
       /** The same secret the Invite button sends, for handing over some other way. */
       coworkCode: (ticketId: number) => {
         const opened = deps.openCowork(db, { ticketId });

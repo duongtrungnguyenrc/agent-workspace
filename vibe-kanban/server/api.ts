@@ -24,6 +24,10 @@ type ApiContext = {
   ) => Promise<unknown>;
   /** A co-work code for a ticket, minted for nobody in particular. */
   coworkCode?: (ticketId: number) => { joinCode: string };
+  /** An agent's proposal for which half of the work is whose, written into the shared plan. */
+  divideCowork?: (
+    ticketId: number,
+  ) => Promise<{ parts: unknown[]; reason: string }>;
 };
 
 /**
@@ -185,6 +189,26 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
           .status(503)
           .json({ error: "co-work is not available in this build" });
       res.status(201).json(context.coworkCode(id));
+    } catch (error) {
+      next(error);
+    }
+  });
+  /**
+   * Asking an agent how this ticket should be split between the workspaces on it.
+   *
+   * The elector decides the shape of the work inside one workspace; this decides which half is whose across two.
+   * What comes back is written into the shared plan and said in the conversation, so both sides see the division
+   * and the reason for it — and either can change or drop a part. A proposal, not an instruction.
+   */
+  router.post("/tickets/:id/cowork/divide", async (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (outOfScope(res, id)) return;
+      if (!context.divideCowork)
+        return res
+          .status(503)
+          .json({ error: "co-work is not available in this build" });
+      res.json(await context.divideCowork(id));
     } catch (error) {
       next(error);
     }

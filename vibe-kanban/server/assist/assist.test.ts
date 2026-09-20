@@ -10,6 +10,7 @@ import { createGatewayPersistence } from "../gateway/persistence/service.ts";
 import { createAssistService, readJson } from "./service.ts";
 import {
   diffReview,
+  division,
   planReview,
   questionAnswer,
   runDigest,
@@ -359,4 +360,68 @@ test("the elector is asked about the ticket in front of it, with what this works
   assert.match(prompt, /choosing the shape of the work, not doing it/);
   // The thing most likely to go wrong is over-splitting, so the instruction says so plainly.
   assert.match(prompt, /empty list is the right answer for most tickets/);
+});
+
+test("a division names a part, an owner and a boundary, and refuses anything less", () => {
+  // The model's answer is the one thing here nobody controls, so the shape is where this has to hold.
+  const good = division.shape({
+    parts: [
+      {
+        title: "the retry path",
+        ownerCode: "jf4xywdb",
+        focus: "webhook sender only",
+      },
+      {
+        title: "the empty states",
+        ownerCode: "DDSXLYYH",
+        focus: "the three list views",
+      },
+    ],
+    reason: "Two seams that do not touch.",
+  });
+  assert.equal(good?.payload.parts.length, 2);
+  // A code is a code however it was typed, because it has to match a workspace on the other machine.
+  assert.equal(good?.payload.parts[0].ownerCode, "JF4XYWDB");
+  assert.equal(good?.title, "Split into 2 parts");
+  assert.equal(good?.body, "Two seams that do not touch.");
+
+  // A part with nobody to do it is not a division, and an answer of only those is no answer.
+  assert.equal(
+    division.shape({ parts: [{ title: "something", focus: "somewhere" }] }),
+    null,
+  );
+  assert.equal(division.shape({ parts: [] }), null);
+  assert.equal(division.shape({}), null);
+  assert.equal(division.shape(null), null);
+
+  // Whatever the model returns, the list stays small enough to act on.
+  const many = division.shape({
+    parts: Array.from({ length: 40 }, (_, index) => ({
+      title: `part ${index}`,
+      ownerCode: "AAAA2222",
+    })),
+  });
+  assert.equal(many?.payload.parts.length, 12);
+});
+
+test("the division prompt says who the workspaces are and which one is asking", () => {
+  const prompt = division.prompt({
+    ticket: {
+      title: "Cap the retries",
+      raw_requirement: "",
+      specification: "",
+    },
+    workspaces: [
+      { name: "vk-alice", code: "JF4XYWDB", theirs: false },
+      { name: "vk-bob", code: "DDSXLYYH", theirs: true },
+    ],
+    said: ["vk-bob: I have the parser open already"],
+  });
+  assert.match(prompt, /JF4XYWDB — vk-alice \(this workspace\)/);
+  assert.match(prompt, /DDSXLYYH — vk-bob$/m);
+  // What has already been agreed is part of the question, or the split ignores it.
+  assert.match(prompt, /I have the parser open already/);
+  // The two constraints that make a split workable across machines that cannot see each other.
+  assert.match(prompt, /Parts must not overlap/);
+  assert.match(prompt, /seam in the code/);
 });

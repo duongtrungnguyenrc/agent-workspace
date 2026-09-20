@@ -5,6 +5,7 @@ import {
   KeyRoundIcon,
   PlayIcon,
   RadarIcon,
+  SplitIcon,
   SendIcon,
   UsersIcon,
 } from "lucide-react";
@@ -65,6 +66,7 @@ export function CoWorkDialog({
   const [announcing, setAnnouncing] = useState(false);
   const [handout, setHandout] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [division, setDivision] = useState("");
   const [copied, setCopied] = useState(false);
   const [part, setPart] = useState("");
 
@@ -336,11 +338,39 @@ export function CoWorkDialog({
               </div>
             ))}
             <Button
+              variant="outline"
+              disabled={busy === "divide" || !participants.some((p) => p.live)}
+              onClick={async () => {
+                setBusy("divide");
+                try {
+                  // Which half is whose, decided by an agent reading the ticket and what has been said so far.
+                  const decided = await api.divideCowork(ticketId);
+                  onError(null);
+                  await load();
+                  setDivision(decided.reason || "Divided.");
+                } catch (err) {
+                  onError(
+                    err instanceof Error ? err.message : "Could not divide it",
+                  );
+                } finally {
+                  setBusy(null);
+                }
+              }}
+            >
+              <SplitIcon />
+              {busy === "divide" ? "Deciding…" : "Divide the work"}
+            </Button>
+            {division ? (
+              <p className="m-0 rounded-lg border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+                {division}
+              </p>
+            ) : null}
+            <Button
               disabled={busy === "start"}
               onClick={async () => {
                 setBusy("start");
                 try {
-                  // The elector decides the shape, the orchestrator plans, and each side's agent takes its part.
+                  // Each side then works its own part, with its own agent, on its own machine.
                   await api.dispatchTicket(ticketId, {});
                   onError(null);
                   onOpenChange(false);
@@ -354,12 +384,12 @@ export function CoWorkDialog({
               }}
             >
               <PlayIcon />
-              {busy === "start" ? "Starting…" : "Divide it up and start"}
+              {busy === "start" ? "Starting…" : "Start this side working"}
             </Button>
             <p className={mutedTextClass}>
-              An agent decides how {ticketTitle} should be split, each side is
-              told which part is theirs, and both agents go. You approve the
-              plan, as always.
+              An agent reads {ticketTitle} and proposes which half is whose,
+              writing it into the shared plan both sides hold — you can change
+              or drop a part. Then each side's own agent works its own part.
             </p>
           </section>
         </div>

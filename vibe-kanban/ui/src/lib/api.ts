@@ -100,6 +100,17 @@ export const api = {
     request<TicketCowork[]>(`/api/tickets/${ticketId}/cowork`),
   /** Invitations other workspaces have sent here, whether or not we are paired with them. */
   coworkInvitations: () => request<TicketCowork[]>("/api/cowork"),
+  /**
+   * Asking an agent which half of the work is whose.
+   *
+   * It writes the answer into the shared plan and says why in the conversation, so both sides see the division
+   * rather than being handed it. Either side can then change or drop a part.
+   */
+  divideCowork: (ticketId: number) =>
+    post<{ parts: { title: string; ownerCode: string; focus: string }[]; reason: string }>(
+      `/api/tickets/${ticketId}/cowork/divide`,
+      {},
+    ),
   /** A co-work code for a ticket, to hand over by other means. Shown once; nothing keeps it. */
   coworkCode: (ticketId: number) =>
     post<{ joinCode: string }>(`/api/tickets/${ticketId}/cowork/code`, {}),

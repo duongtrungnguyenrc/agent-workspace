@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { PlusIcon, Trash2Icon } from "lucide-react";
+import { PlusIcon, SplitIcon, Trash2Icon } from "lucide-react";
 import { api } from "../lib/api";
 import { mutedTextClass } from "../lib/styles";
 import type { CoworkPart, TicketCowork } from "../types/workspace";
@@ -54,18 +54,23 @@ function Progress({ value }: { value: number }) {
  */
 export function CoWorkPlan({
   link,
+  ticketId,
   selfCode,
   selfState,
   onError,
   onChanged,
+  onDivided,
 }: {
   link: TicketCowork;
+  ticketId: number;
   /** This workspace's own code, which is what "mine" means in a list both sides hold. */
   selfCode: string;
   /** This side's own ticket, so the two bars measure the same thing rather than nearly the same thing. */
   selfState: { status?: string; progress?: number };
   onError: (message: string) => void;
   onChanged: () => void;
+  /** What the agent said about the split, so the panel can show it once rather than only in the conversation. */
+  onDivided: (reason: string) => void;
 }) {
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
@@ -219,10 +224,25 @@ export function CoWorkPlan({
           <PlusIcon />
         </Button>
       </form>
+      <Button
+        size="sm"
+        variant="outline"
+        className="justify-self-start"
+        disabled={busy === "divide" || !link.live}
+        onClick={() =>
+          act("divide", async () => {
+            // An agent reads the ticket and what has been said, and proposes which half is whose.
+            const decided = await api.divideCowork(ticketId);
+            onDivided(decided.reason);
+          })
+        }
+      >
+        <SplitIcon /> {busy === "divide" ? "Deciding…" : "Divide the work"}
+      </Button>
       <p className={`m-0 ${mutedTextClass}`}>
-        To give {link.peerName} a part, say so in the conversation — parts are
-        taken on by whoever will do them, which is the only side that can
-        honestly say how far along it is.
+        An agent proposes which half is whose and says why in the conversation.
+        Change or drop a part if it has it wrong — and a part you take on
+        yourself is one you can honestly report progress on.
       </p>
     </div>
   );

@@ -355,8 +355,88 @@ export function startServer(
     socket.data.gatewaySession = session;
     next();
   });
+  /**
+   * Who is here and what they are looking at. Presence is deliberately in memory: a restart clears it, which is
+   * correct, because nobody is present across a restart. One entry per person rather than per tab, so someone with
+   * the board and a ticket open in two windows is one person, not two.
+   */
+  const presence = new Map<
+    string,
+    {
+      member: any;
+      view: string;
+      ticketId: number | null;
+      sessionId: string | null;
+      at: number;
+    }
+  >();
+  let presenceFlush: ReturnType<typeof setTimeout> | null = null;
+  const presenceRoster = () => {
+    const byMember = new Map<string, any>();
+    for (const entry of presence.values()) {
+      if (!entry.member) continue;
+      const existing = byMember.get(entry.member.id);
+      if (existing) {
+        existing.connections += 1;
+        // The most recently moved tab is the one worth showing.
+        if (entry.at <= existing.at) continue;
+      }
+      byMember.set(entry.member.id, {
+        id: entry.member.id,
+        displayName: entry.member.displayName,
+        role: entry.member.role,
+        color: entry.member.color,
+        view: entry.view,
+        ticketId: entry.ticketId,
+        sessionId: entry.sessionId,
+        at: entry.at,
+        connections: existing ? existing.connections : 1,
+      });
+    }
+    return [...byMember.values()].sort((a, b) =>
+      a.displayName.localeCompare(b.displayName),
+    );
+  };
+  const announcePresence = () => {
+    // Dragging through tickets should not fan out an event per hover.
+    if (presenceFlush) return;
+    presenceFlush = setTimeout(() => {
+      presenceFlush = null;
+      io?.emit("presence:changed", { members: presenceRoster() });
+    }, 250);
+  };
+
   io.on("connection", (socket) => {
     socket.emit("tickets:ready", { connected: true });
+    const member = socket.data.gatewaySession?.member || null;
+    presence.set(socket.id, {
+      member,
+      view: "board",
+      ticketId: null,
+      sessionId: null,
+      at: Date.now(),
+    });
+    announcePresence();
+    socket.on(
+      "presence:here",
+      (where: { view?: string; ticketId?: number; sessionId?: string }) => {
+        const entry = presence.get(socket.id);
+        if (!entry) return;
+        entry.view = String(where?.view || "board").slice(0, 40);
+        entry.ticketId = Number.isInteger(where?.ticketId)
+          ? Number(where?.ticketId)
+          : null;
+        entry.sessionId = where?.sessionId
+          ? String(where.sessionId).slice(0, 80)
+          : null;
+        entry.at = Date.now();
+        announcePresence();
+      },
+    );
+    socket.on("disconnect", () => {
+      presence.delete(socket.id);
+      announcePresence();
+    });
     socket.on(
       "gateway:catch-up",
       (

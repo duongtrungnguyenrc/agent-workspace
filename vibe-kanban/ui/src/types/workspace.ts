@@ -245,6 +245,20 @@ export interface WorkspaceIdentity {
   lanEnabled: boolean;
 }
 
+/** Someone connected right now. Ephemeral: the server keeps this in memory and a restart clears it. */
+export interface PresentMember {
+  id: string;
+  displayName: string;
+  role: MemberRole;
+  color: string;
+  view: string;
+  ticketId: number | null;
+  sessionId: string | null;
+  at: number;
+  /** How many tabs this person has open. */
+  connections: number;
+}
+
 export interface WorkspaceInvite {
   id: string;
   label: string;

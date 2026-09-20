@@ -50,11 +50,13 @@ import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
 import { JoinPage } from "./components/JoinPage";
+import { PresenceBar } from "./components/PresenceBar";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
 import { useWaitingAgents } from "./hooks/useWaitingAgents";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
+import { usePresence } from "./lib/presence";
 import { formatKind, formatType, ticketCode } from "./lib/format";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -507,6 +509,10 @@ export default function App() {
   const authenticated = Boolean(securityStatus?.authenticated);
   // Until identity has loaded, assume the owner: a single-machine workspace has no members and must not flicker.
   const isOwner = (identity?.role ?? "owner") === "owner";
+  const present = usePresence({
+    view: selectedId ? "ticket" : agentOpen ? "agent" : page,
+    ticketId: selectedId,
+  });
   useSocketTickets(handleSocketChange, handleWorkspaceChange, authenticated);
 
   const announceWaitingAgent = useCallback(
@@ -957,6 +963,7 @@ export default function App() {
             ) : null}
           </nav>
           <div className="ml-auto flex items-center gap-1.5">
+            <PresenceBar members={present} selfId={identity?.member?.id} />
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1142,6 +1149,8 @@ export default function App() {
                 onAction={runAction}
                 onSave={saveTicket}
                 onDelete={deleteTicket}
+                present={present}
+                selfId={identity?.member?.id}
               />
             ) : (
               <DetailSkeleton />

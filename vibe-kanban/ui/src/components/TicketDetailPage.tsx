@@ -38,6 +38,8 @@ import type {
   TicketStatus,
   TicketType,
 } from "../types/kanban";
+import type { PresentMember } from "../types/workspace";
+import { TicketPresence } from "./PresenceBar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -104,6 +106,9 @@ interface TicketDetailPageProps {
     data: Record<string, FormDataEntryValue | string>,
   ) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
+  /** Everyone connected right now, so the header can say who else is on this ticket. */
+  present?: PresentMember[];
+  selfId?: string | null;
 }
 
 const NONE = "__none__";
@@ -164,6 +169,8 @@ export function TicketDetailPage({
   onAction,
   onSave,
   onDelete,
+  present = [],
+  selfId,
 }: TicketDetailPageProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -248,9 +255,14 @@ export function TicketDetailPage({
               </>
             ) : null}
           </nav>
-          <span className={cn(ticketCodeClass, "mt-3 block")}>
-            {ticketCode(ticket)}
-          </span>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className={ticketCodeClass}>{ticketCode(ticket)}</span>
+            <TicketPresence
+              members={present}
+              ticketId={ticket.id}
+              selfId={selfId}
+            />
+          </div>
           <h1 className="my-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
             {ticket.title}
           </h1>

@@ -7,11 +7,9 @@ import {
   SettingsIcon,
   TicketIcon,
   TriangleAlertIcon,
-  UsersIcon,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type { TicketListItem } from "../types/kanban";
-import type { TicketCowork } from "../types/workspace";
 import type {
   GatewayConversation,
   GatewayHistory,
@@ -47,7 +45,6 @@ import {
   consoleRunAction,
   consoleSuggestions,
   consoleTranscript,
-  coworkTranscriptItems,
   consoleUsage,
   resolveConsoleTarget,
   resumableConsoleRun,
@@ -271,80 +268,7 @@ export function AgentConsole({
 
   const active = useMemo(() => activeConsoleRun(history), [history]);
   const resumable = useMemo(() => resumableConsoleRun(history), [history]);
-  /**
-   * The other side of a co-worked ticket, in this window rather than on another tab.
-   *
-   * Co-work is agent-first: two agents on two machines, each with its own providers and its own checkout. What
-   * stops them doing the same work twice is each knowing what the other has established — and that has to be
-   * where the work is happening, which is here.
-   */
-  const [coworkLinks, setCoworkLinks] = useState<TicketCowork[]>([]);
-  const loadCowork = useCallback(async () => {
-    if (!ticketId) {
-      setCoworkLinks([]);
-      return;
-    }
-    try {
-      setCoworkLinks((await api.ticketCowork(ticketId)).filter((l) => l.live));
-    } catch {
-      /* A ticket nobody is co-working simply has none. */
-    }
-  }, [ticketId]);
-
-  useEffect(() => {
-    loadCowork();
-  }, [loadCowork]);
-
-  useEffect(() => {
-    if (!ticketId) return;
-    const handle = acquireSocket();
-    const onCowork = (payload: { ticketId?: number | null }) => {
-      if (!payload?.ticketId || payload.ticketId === ticketId) loadCowork();
-    };
-    handle.socket.on("cowork:message", onCowork);
-    handle.socket.on("cowork:changed", onCowork);
-    return () => {
-      handle.socket.off("cowork:message", onCowork);
-      handle.socket.off("cowork:changed", onCowork);
-      handle.release();
-    };
-  }, [ticketId, loadCowork]);
-
-  /** What the other side is doing, as the agent needs it — the same shape the dispatched path builds. */
-  const coworkSnapshot = () =>
-    coworkLinks.length
-      ? {
-          coWork: {
-            yourPart:
-              coworkLinks.find((link) => link.direction === "received")?.part ||
-              null,
-            with: coworkLinks.map((link) => ({
-              workspace: link.peerName,
-              code: link.peerCode,
-              theirPart: link.direction === "sent" ? link.part : null,
-              status: link.status,
-              answering: link.online,
-              said: (link.messages || []).slice(-20).map((message) => ({
-                from:
-                  message.origin === "ours" ? "this workspace" : link.peerName,
-                kind: message.kind,
-                author: message.author,
-                text: message.body.slice(0, 2000),
-                at: message.createdAt,
-              })),
-            })),
-          },
-        }
-      : {};
-
-  const transcript = useMemo(() => {
-    const own = consoleTranscript(history);
-    if (!coworkLinks.length) return own;
-    // Merged by time, so their agent's turn lands where it happened relative to yours.
-    return [...own, ...coworkTranscriptItems(coworkLinks)].sort((a, b) =>
-      a.at === b.at ? 0 : a.at < b.at ? -1 : 1,
-    );
-  }, [history, coworkLinks]);
+  const transcript = useMemo(() => consoleTranscript(history), [history]);
   const usage = useMemo(() => consoleUsage(history), [history]);
   // A loaded conversation describes itself: show the runtime that ran it, not whatever the picker defaults to.
   const shownRuntimeId = active?.runtimeId || resumable?.runtimeId || runtimeId;
@@ -403,10 +327,9 @@ export function AgentConsole({
               title: ticket.title,
               specification: ticket.specification,
               executionPlan: ticket.execution_plan,
-              source: "agent-console",
-              ...coworkSnapshot(),
+                  source: "agent-console",
             }
-          : { source: "agent-console", ...coworkSnapshot() },
+          : { source: "agent-console" },
       });
       if (target.decision)
         await api.appendGatewayRunEvent(run.id, "route.selected", {
@@ -947,41 +870,6 @@ export function AgentConsole({
           }
         />
         <SessionControlBanner control={control} isOwner={isOwner} />
-        {coworkLinks.length ? (
-          <form
-            className="flex items-center gap-2 border-t bg-sky-500/5 px-3 py-2"
-            onSubmit={async (event) => {
-              event.preventDefault();
-              const form = event.currentTarget;
-              const said = String(
-                new FormData(form).get("cowork") || "",
-              ).trim();
-              if (!said) return;
-              try {
-                // Said to every workspace on this ticket: it is one conversation about one piece of work.
-                await Promise.all(
-                  coworkLinks.map((link) => api.coworkSay(link.id, said)),
-                );
-                form.reset();
-                await loadCowork();
-              } catch (err) {
-                onError(
-                  err instanceof Error ? err.message : "Could not reach them",
-                );
-              }
-            }}
-          >
-            <UsersIcon className="size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
-            <Input
-              name="cowork"
-              className="h-8 border-0 bg-transparent text-xs shadow-none focus-visible:ring-0"
-              placeholder={`Tell ${coworkLinks.map((link) => link.peerName).join(" and ")} something — they see this, and nothing else of this workspace`}
-            />
-            <Button type="submit" size="sm" variant="ghost">
-              Send
-            </Button>
-          </form>
-        ) : null}
         <AgentComposer
           settings={sessionSettings}
           suggestions={suggestions}

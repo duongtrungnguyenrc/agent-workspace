@@ -1,3 +1,4 @@
+import { logger } from "../../logging.ts";
 import { listUpstreamModels, probeAccount, probeProvider } from "./health.ts";
 import { createProviderRepository } from "./repository.ts";
 import {
@@ -37,6 +38,75 @@ export function createProviderRegistry(
       extra: stored.extra || {},
     };
   };
+  /**
+   * The values behind a provider's extra variables, taken out of the vault at the moment of launching.
+   *
+   * A credential that has been deleted is left out rather than passed as an empty string: a runtime given a
+   * blank organisation id fails in a way nobody can read, and a missing variable at least fails as itself.
+   */
+  const extraValues = (extra: Record<string, string>) => {
+    const values: Record<string, string> = {};
+    for (const [variable, credentialId] of Object.entries(extra || {})) {
+      try {
+        values[variable] = vault.resolve(credentialId);
+      } catch {
+        logger.warn("provider variable has no credential", {
+          variable,
+          credentialId,
+        });
+      }
+    }
+    return values;
+  };
+
+  /**
+   * Moving plaintext provider variables into the vault, once.
+   *
+   * These were free text in a JSON column: an organisation id, a routing profile, and — because nothing stopped
+   * it and the name check was only ever a guess — sometimes a key. There is no way to tell afterwards which was
+   * which, so every one of them is sealed. The rewritten row holds a credential id, which is all it ever should
+   * have held, and the plaintext is gone from the database.
+   */
+  const sealPlaintextVariables = () => {
+    const known = credentialMap();
+    for (const provider of repository.listProviders()) {
+      const extra = provider.runtimeEnv?.extra;
+      if (!extra || !Object.keys(extra).length) continue;
+      const sealed: Record<string, string> = {};
+      let changed = false;
+      for (const [variable, value] of Object.entries(extra)) {
+        const text = String(value ?? "");
+        if (known.has(text)) {
+          sealed[variable] = text;
+          continue;
+        }
+        if (!text) continue;
+        sealed[variable] = vault.upsert({
+          label: `${provider.name} · ${variable}`,
+          secret: text,
+        }).id;
+        changed = true;
+      }
+      if (!changed) continue;
+      repository.saveProvider({
+        ...provider,
+        runtimeEnv: { ...provider.runtimeEnv, extra: sealed },
+      });
+      logger.info("provider variables moved into the vault", {
+        provider: provider.id,
+        variables: Object.keys(sealed),
+      });
+    }
+  };
+  try {
+    sealPlaintextVariables();
+  } catch (error) {
+    // A workspace whose vault is locked still has to start; the values stay where they are until it is not.
+    logger.warn("could not seal provider variables yet", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+
   const publicProvider = (provider: any) => {
     const credential = provider.credentialId
       ? credentialMap().get(provider.credentialId)
@@ -88,11 +158,19 @@ export function createProviderRegistry(
         ...input,
         id: id || input.id,
       });
-      if (
-        validated.credentialId &&
-        !credentialMap().has(String(validated.credentialId))
-      )
+      const known = credentialMap();
+      if (validated.credentialId && !known.has(String(validated.credentialId)))
         throw new Error("credential reference not found");
+      // Every extra variable names a credential and nothing else. Checked here rather than in validation
+      // because only this layer knows what the vault holds — and a variable pointing at nothing would launch a
+      // runtime missing the one thing it was configured for.
+      for (const [variable, credentialId] of Object.entries(
+        (validated as any).runtimeEnv?.extra || {},
+      ))
+        if (!known.has(String(credentialId)))
+          throw new Error(
+            `${variable} must name a credential in the vault; values are not stored here`,
+          );
       return publicProvider(repository.saveProvider(validated));
     },
     deleteProvider(id: string) {
@@ -182,16 +260,20 @@ export function createProviderRegistry(
         ...Object.keys(runtimeEnv.extra),
       ];
       const account = runtimeEnv.auth === "account";
+      // Every extra variable's value is a credential, resolved here and never held anywhere else. They all go in
+      // secretEnv because the vault is where they came from: whatever a deployment put there, it put there to
+      // keep, and the logs have no business deciding otherwise.
+      const extras = extraValues(runtimeEnv.extra);
       const invoke = (secret?: string) =>
         action({
           model: model.upstreamId,
           runtimeId,
           allowEnv,
-          secretEnv: [runtimeEnv.authVar],
+          secretEnv: [runtimeEnv.authVar, ...Object.keys(extras)],
           environment: account
-            ? { ...runtimeEnv.extra }
+            ? { ...extras }
             : {
-                ...runtimeEnv.extra,
+                ...extras,
                 [runtimeEnv.baseUrlVar]: provider.baseUrl,
                 ...(secret ? { [runtimeEnv.authVar]: secret } : {}),
               },

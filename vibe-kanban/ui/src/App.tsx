@@ -54,6 +54,7 @@ import { JoinPage } from "./components/JoinPage";
 import { PresenceBar } from "./components/PresenceBar";
 import { MentionBell } from "./components/MentionBell";
 import { CoWorkInbox } from "./components/CoWorkInbox";
+import { CoWorkWindow } from "./components/CoWorkWindow";
 import { RemoteBadge } from "./components/RemoteBadge";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
@@ -94,7 +95,8 @@ type Page =
   | "skills"
   | "workflow"
   | "settings"
-  | "operations";
+  | "operations"
+  | "cowork";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -105,6 +107,7 @@ function pageFromPath(): Page {
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
   if (path === "/operations") return "operations";
+  if (path === "/cowork") return "cowork";
   return "board";
 }
 
@@ -1073,6 +1076,22 @@ export default function App() {
               onLoadMore={loadMoreActivity}
               onBack={backToBoard}
               onOpen={openTicket}
+            />
+          ) : page === "cowork" ? (
+            /*
+             * Its own window on purpose: the conversation between two workspaces and the agent doing the work
+             * are different things at different tempos, and the ordinary agent drawer is for the agent alone.
+             */
+            <CoWorkWindow
+              ticketId={
+                Number(
+                  new URLSearchParams(window.location.search).get("ticket"),
+                ) || 0
+              }
+              onBack={backToBoard}
+              onError={setError}
+              selfId={identity?.member?.id}
+              isOwner={isOwner}
             />
           ) : page === "operations" ? (
             <OperationsPage

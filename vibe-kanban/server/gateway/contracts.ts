@@ -42,6 +42,14 @@ export type ProviderRuntimeEnv = {
   authVar: string;
   wireApi: ProviderWireApi;
   auth: ProviderAuthMode;
+  /**
+   * Extra variables the runtime needs, by name, each holding the id of a vault credential.
+   *
+   * Never a value. A provider's configuration used to carry free text here, which meant anything typed into it —
+   * an organisation id, a routing profile, and in practice sooner or later a key — sat in the database in the
+   * clear. The vault is the one place secrets live, and there is no way to tell, from outside, which of these a
+   * given deployment considers a secret. So all of them go there.
+   */
   extra: Record<string, string>;
 };
 

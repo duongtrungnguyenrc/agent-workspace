@@ -295,6 +295,46 @@ export function startServer(
       mirrorToCoworkers?.(event);
     },
     (run, usage) => operations?.enforceUsage(run, usage),
+    /**
+     * Who else is on this ticket, added to every run whatever started it.
+     *
+     * It is the server's fact, not the caller's: the browser should not be the one asserting that another
+     * workspace is co-working something, and a run started from the CLI or from dispatch would never say so.
+     */
+    (input: any) => {
+      const ticketId = Number(input?.ticketId) || 0;
+      if (!ticketId) return input?.contextSnapshot;
+      const links = deps
+        .listCowork(db, { ticketId })
+        .filter((link: any) => link.live);
+      if (!links.length) return input?.contextSnapshot;
+      return {
+        ...(input?.contextSnapshot || {}),
+        coWork: {
+          yourPart:
+            links.find((link: any) => link.direction === "received")?.part ||
+            null,
+          with: links.map((link: any) => ({
+            workspace: link.peerName,
+            code: link.peerCode,
+            theirPart: link.direction === "sent" ? link.part : null,
+            status: link.status,
+            answering: link.online,
+            said: deps
+              .listCoworkMessages(db, { coworkId: link.id })
+              .slice(-20)
+              .map((message: any) => ({
+                from:
+                  message.origin === "ours" ? "this workspace" : link.peerName,
+                kind: message.kind,
+                author: message.author,
+                text: String(message.body || "").slice(0, 2000),
+                at: message.createdAt,
+              })),
+          })),
+        },
+      };
+    },
   );
   const runtimeManager = createRuntimeManager(gatewayPersistence, {
     withLaunchConfig: (input, action) =>

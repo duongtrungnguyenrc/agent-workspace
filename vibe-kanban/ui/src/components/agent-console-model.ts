@@ -148,6 +148,24 @@ export type TranscriptItem =
       runId: string;
       label: string;
       text: string;
+    }
+  /**
+   * A turn from the other side of a co-worked ticket.
+   *
+   * It sits in this transcript rather than in a panel elsewhere because that is where the work is being done:
+   * their agent finding something is the kind of thing that should change what you ask yours to do next, and it
+   * is no use to you on another tab. It is their workspace's turn, never this one's — nothing here is executed.
+   */
+  | {
+      kind: "cowork";
+      id: string;
+      at: string;
+      runId: null;
+      workspace: string;
+      author: string;
+      body: string;
+      messageKind: string;
+      mine: boolean;
     };
 
 type Ordered = {
@@ -590,6 +608,41 @@ export function consoleSuggestions(
  * True when re-rendering a row would produce the same thing. The transcript is rebuilt from events whenever anything
  * streams, so the rows themselves decide whether the work is worth doing.
  */
+/**
+ * The shared conversation of a co-worked ticket, as rows for the agent window.
+ *
+ * Both halves of it, not only theirs: the window should read as one conversation about one piece of work, and
+ * hiding your own side of it would make their replies answer nothing. Merged by time with everything else, so a
+ * turn from their agent lands where it actually happened relative to yours.
+ */
+export function coworkTranscriptItems(
+  links: Array<{
+    peerName: string;
+    messages?: Array<{
+      id: string;
+      origin: "ours" | "theirs";
+      kind: string;
+      author: string;
+      body: string;
+      createdAt: string;
+    }>;
+  }>,
+): TranscriptItem[] {
+  return links.flatMap((link) =>
+    (link.messages || []).map((message) => ({
+      kind: "cowork" as const,
+      id: `cowork-${message.id}`,
+      at: message.createdAt,
+      runId: null,
+      workspace: link.peerName,
+      author: message.origin === "ours" ? "" : message.author,
+      body: message.body,
+      messageKind: message.kind,
+      mine: message.origin === "ours",
+    })),
+  );
+}
+
 export function sameTranscriptItem(a: TranscriptItem, b: TranscriptItem) {
   if (a === b) return true;
   if (a.kind !== b.kind || a.id !== b.id) return false;
@@ -622,5 +675,7 @@ export function sameTranscriptItem(a: TranscriptItem, b: TranscriptItem) {
     return a.channel === other.channel && a.text === other.text;
   if (a.kind === "error")
     return a.message === other.message && a.code === other.code;
+  // A turn from the other side never changes once it has arrived; the id settles it.
+  if (a.kind === "cowork") return a.body === other.body;
   return a.text === other.text && a.label === other.label;
 }

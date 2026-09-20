@@ -9,6 +9,7 @@ import { approve, createTicket, loadWorkflow, openDb, ticketWithGuidance } from 
 import { createGatewayPersistence } from "../persistence/service.ts";
 import { createOperationsService } from "../operations/service.ts";
 import { createDispatchService } from "./service.ts";
+import { renderDispatchPrompt } from "./context.ts";
 
 function setup(
   options: {
@@ -753,4 +754,41 @@ test("a caller that names its own specialists is left alone", async () => {
   } finally {
     close();
   }
+});
+
+test("an agent on a co-worked ticket is told which part is not its own", () => {
+  const solo = renderDispatchPrompt({ ticket: { id: 1 } }, "Do the thing");
+  assert.equal(
+    solo.includes("co-worked"),
+    false,
+    "a ticket nobody else is on says nothing about co-work",
+  );
+
+  const shared = renderDispatchPrompt(
+    {
+      ticket: { id: 1 },
+      coWork: {
+        yourPart: "the retry path",
+        with: [
+          {
+            workspace: "vk-bob",
+            theirPart: "the empty states",
+            said: [{ from: "vk-bob", text: "backoff is capped at 30s" }],
+          },
+        ],
+      },
+    },
+    "Do the thing",
+  );
+
+  // The division has to be an instruction, not a key in a JSON blob: two agents given the same ticket and no
+  // word about each other do the same work twice and then disagree about it.
+  assert.match(shared, /co-worked on another machine/);
+  assert.match(shared, /vk-bob is taking the empty states/);
+  assert.match(shared, /Your part is the retry path; leave the rest to them/);
+  assert.match(shared, /do not repeat it/);
+  // And what they have already found travels with it.
+  assert.match(shared, /backoff is capped at 30s/);
+  // What it must never suggest is that their workspace is reachable.
+  assert.match(shared, /cannot see or change their workspace/);
 });

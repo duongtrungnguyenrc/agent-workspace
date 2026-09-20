@@ -281,6 +281,8 @@ export interface WorkspaceInvite {
   expiresAt: string | null;
   maxUses: number | null;
   uses: number;
+  /** Set when the invite was made from a ticket: joining lands there and the ticket is waiting in their inbox. */
+  ticketId: number | null;
   revokedAt: string | null;
   active: boolean;
   /** Present only in the response that created it: the token is never stored, so this is the only chance to copy it. */

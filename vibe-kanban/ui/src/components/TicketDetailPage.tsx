@@ -40,6 +40,8 @@ import type {
 } from "../types/kanban";
 import type { PresentMember } from "../types/workspace";
 import { TicketPresence } from "./PresenceBar";
+import { TicketInvite } from "./TicketInvite";
+import { toast } from "sonner";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -109,6 +111,8 @@ interface TicketDetailPageProps {
   /** Everyone connected right now, so the header can say who else is on this ticket. */
   present?: PresentMember[];
   selfId?: string | null;
+  /** Minting access is owner-only, so the invite button is theirs alone. */
+  isOwner?: boolean;
 }
 
 const NONE = "__none__";
@@ -171,6 +175,7 @@ export function TicketDetailPage({
   onDelete,
   present = [],
   selfId,
+  isOwner = true,
 }: TicketDetailPageProps) {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -359,6 +364,12 @@ export function TicketDetailPage({
               </a>
             </Button>
           ) : null}
+          <TicketInvite
+            ticketId={ticket.id}
+            ticketCode={ticketCode(ticket)}
+            isOwner={isOwner}
+            onError={(message) => message && toast.error(message)}
+          />
           <Button variant="outline" onClick={() => setEditOpen(true)}>
             <PencilIcon /> Edit
           </Button>

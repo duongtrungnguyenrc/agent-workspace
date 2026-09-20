@@ -149,9 +149,12 @@ export function createSecurity(deps: SecurityDependencies) {
       userAgent: String(req.headers["user-agent"] || ""),
     });
     if (req.body?.mode === "bearer")
-      return res
-        .status(201)
-        .json({ member, token: session.token, expiresAt: session.expiresAt });
+      return res.status(201).json({
+        member,
+        landing: member.landing || "/",
+        token: session.token,
+        expiresAt: session.expiresAt,
+      });
     res.setHeader(
       "Set-Cookie",
       sessionCookie(
@@ -160,7 +163,11 @@ export function createSecurity(deps: SecurityDependencies) {
         req.secure,
       ),
     );
-    res.status(201).json({ member, expiresAt: session.expiresAt });
+    res.status(201).json({
+      member,
+      landing: member.landing || "/",
+      expiresAt: session.expiresAt,
+    });
   });
 
   protectedRouter.use((req, res, next) => auth.middleware(req, res, next));

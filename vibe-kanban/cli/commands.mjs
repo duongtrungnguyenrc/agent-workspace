@@ -151,7 +151,11 @@ function inviteCommand(db, action, args) {
       return listInvites(db);
     // The token is in the result and nowhere else: it is not stored, and this is the only time it can be read.
     case "create":
-      return createInvite(db, args);
+      // `--ticket 12` reads better on a command line than the field name the domain uses.
+      return createInvite(db, {
+        ...args,
+        ticket_id: args.ticket ?? args.ticket_id,
+      });
     case "revoke":
       return revokeInvite(db, args);
     default:

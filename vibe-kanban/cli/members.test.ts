@@ -11,6 +11,8 @@ process.env.VIBE_KANBAN_DB = join(root, ".vibe-kanban", "test.sqlite");
 mkdirSync(join(root, ".vibe-kanban"), { recursive: true });
 
 const {
+  createTicket,
+  listMentions,
   createInvite,
   listInvites,
   listMembers,
@@ -252,5 +254,54 @@ test("last seen moves when a person is active", () => {
   assert.notEqual(
     memberById(db, member.id).lastSeenAt,
     "2020-01-01T00:00:00.000Z",
+  );
+});
+
+test("an invite can be about a ticket, and joining lands there with it waiting", () => {
+  const ticket = createTicket(db, {
+    title: "Retry policy",
+    type: "task",
+    actor: "user",
+  });
+  const invite = createInvite(db, { role: "editor", ticket_id: ticket.id });
+  assert.equal(invite.ticketId, ticket.id);
+
+  const member = redeemInvite(db, {
+    token: invite.token,
+    displayName: "Invited",
+  });
+  assert.equal(member.role, "editor");
+  assert.equal(member.landing, `/tickets/${ticket.id}`);
+
+  // The ticket is in their inbox, so it is not only where they land but what they were asked about.
+  const inbox = listMentions(db, { memberId: member.id });
+  assert.equal(inbox.length, 1);
+  assert.equal(inbox[0].kind, "handoff");
+  assert.equal(inbox[0].subjectId, String(ticket.id));
+});
+
+test("an invite about nothing in particular still lands on the board", () => {
+  const invite = createInvite(db, { role: "viewer" });
+  assert.equal(invite.ticketId, null);
+  const member = redeemInvite(db, {
+    token: invite.token,
+    displayName: "Browsing",
+  });
+  assert.equal(member.landing, "/");
+  assert.deepEqual(listMentions(db, { memberId: member.id }), []);
+});
+
+test("an invite cannot be about a ticket that does not exist", () => {
+  assert.throws(
+    () => createInvite(db, { role: "editor", ticket_id: 99999 }),
+    /ticket not found/,
+  );
+  assert.throws(
+    () => createInvite(db, { role: "editor", ticket_id: "abc" }),
+    /whole number/,
+  );
+  assert.throws(
+    () => createInvite(db, { role: "editor", ticket_id: 0 }),
+    /whole number/,
   );
 });

@@ -562,6 +562,7 @@ function openDb() {
       expires_at TEXT,
       max_uses INTEGER,
       uses INTEGER NOT NULL DEFAULT 0,
+      ticket_id INTEGER,
       revoked_at TEXT
     );
 
@@ -904,6 +905,8 @@ function openDb() {
   // Which person a browser session belongs to. Null on databases that predate members, and on the owner's own
   // loopback session, which needs no row to be trusted.
   ensureColumn(db, "gateway_auth_sessions", "member_id", "TEXT");
+  // An invite made from a ticket remembers which one, so joining lands there instead of on the board.
+  ensureColumn(db, "workspace_invites", "ticket_id", "INTEGER");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
   return db;
@@ -3460,6 +3463,10 @@ function inviteRow(row) {
     expiresAt: row.expires_at || null,
     maxUses: row.max_uses === null ? null : Number(row.max_uses),
     uses: Number(row.uses),
+    ticketId:
+      row.ticket_id === null || row.ticket_id === undefined
+        ? null
+        : Number(row.ticket_id),
     revokedAt: row.revoked_at || null,
     active: !row.revoked_at && !expired && !usedUp,
   };
@@ -3487,11 +3494,24 @@ function createInvite(db, args = {}) {
     (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 1000)
   )
     fail("max uses must be a whole number between 1 and 1000");
+  // An invite can be about one ticket: the person lands on it, and it is waiting for them when they arrive.
+  const ticketRaw = args.ticket_id ?? args.ticketId;
+  let ticketId = null;
+  if (
+    ticketRaw !== undefined &&
+    ticketRaw !== null &&
+    String(ticketRaw).trim() !== ""
+  ) {
+    ticketId = Number(ticketRaw);
+    if (!Number.isInteger(ticketId) || ticketId < 1)
+      fail("a ticket id must be a whole number");
+    requireTicket(db, ticketId);
+  }
   const token = randomBytes(32).toString("base64url");
   const id = randomUUID();
   const createdAt = now();
   db.prepare(
-    "INSERT INTO workspace_invites(id, token_hash, label, role, created_at, expires_at, max_uses) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO workspace_invites(id, token_hash, label, role, created_at, expires_at, max_uses, ticket_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     id,
     hashToken(token),
@@ -3500,6 +3520,7 @@ function createInvite(db, args = {}) {
     createdAt,
     ttl ? new Date(Date.parse(createdAt) + ttl).toISOString() : null,
     maxUses,
+    ticketId,
   );
   return {
     ...inviteRow(
@@ -3547,6 +3568,7 @@ function redeemInvite(db, args = {}) {
   if (!invite || !invite.active) fail("that invite is not valid");
   const id = randomUUID();
   const at = now();
+  let current_ticket = null;
   db.exec("BEGIN IMMEDIATE");
   try {
     // Re-read inside the transaction: two people opening the last seat of a link at once must not both get in.
@@ -3554,6 +3576,7 @@ function redeemInvite(db, args = {}) {
       db.prepare("SELECT * FROM workspace_invites WHERE id = ?").get(invite.id),
     );
     if (!current.active) fail("that invite is not valid");
+    current_ticket = current.ticketId;
     db.prepare(
       "INSERT INTO workspace_members(id, display_name, role, invite_id, color, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     ).run(id, displayName, current.role, current.id, memberColor(id), at, at);
@@ -3569,7 +3592,22 @@ function redeemInvite(db, args = {}) {
     }
     throw error;
   }
-  return memberById(db, id);
+  const member = memberById(db, id);
+  // An invite made from a ticket is about that ticket: the person lands on it, and it is waiting for them.
+  if (current_ticket !== null) {
+    recordMention(db, {
+      memberId: member.id,
+      kind: "handoff",
+      subjectType: "ticket",
+      subjectId: String(current_ticket),
+      text: args.invitedNote ? String(args.invitedNote) : "",
+      createdBy: "invite",
+    });
+  }
+  return {
+    ...member,
+    landing: current_ticket ? `/tickets/${current_ticket}` : "/",
+  };
 }
 
 /**

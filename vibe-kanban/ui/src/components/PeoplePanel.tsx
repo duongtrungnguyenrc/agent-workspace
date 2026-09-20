@@ -27,7 +27,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Badge } from "./Badge";
-import { QrCode } from "./QrCode";
+import { InviteCard } from "./InviteCard";
 
 const ROLE_TONE: Record<MemberRole, string> = {
   owner: "violet",
@@ -61,82 +61,6 @@ export function MemberChip({
       />
       <span className="truncate">{member.displayName}</span>
     </span>
-  );
-}
-
-/**
- * The link is shown once, so copying it — or pointing a phone at it — is the only thing this card is for. The QR
- * carries the invite, not just the address, so scanning it lands on "what should we call you?" and nothing else.
- */
-function FreshInvite({
-  invite,
-  publicUrl,
-}: {
-  invite: WorkspaceInvite & { token: string };
-  /** The workspace's public address, when it has one: a QR of 127.0.0.1 is no use to a phone. */
-  publicUrl?: string | null;
-}) {
-  const [copied, setCopied] = useState(false);
-  const base = publicUrl || window.location.origin;
-  const url = `${base}/join?t=${encodeURIComponent(invite.token)}`;
-  const reachable =
-    Boolean(publicUrl) || !/^https?:\/\/(127\.|localhost|\[::1\])/.test(base);
-  return (
-    <Card className="gap-2 border-primary/40 bg-primary/5 px-4 py-3">
-      <strong className="flex items-center gap-2 text-sm font-semibold">
-        <LinkIcon className="size-4 text-primary" /> Invite link for{" "}
-        {invite.label || `a ${invite.role}`}
-      </strong>
-      <p className={mutedTextClass}>
-        Copy it now. It is stored only as a hash, so this is the one time it can
-        be read. Anyone who opens it joins as a {invite.role}.
-      </p>
-      <div className="flex flex-col items-center gap-3 sm:flex-row sm:items-start">
-        <div className="shrink-0 rounded-xl border bg-white p-2">
-          <QrCode
-            value={url}
-            size={132}
-            title={`Invite for ${invite.label || invite.role}`}
-          />
-        </div>
-        <div className="grid min-w-0 flex-1 gap-2">
-          <span className="text-xs font-semibold">
-            {reachable
-              ? "Point a phone at this to join."
-              : "This address only works on this machine."}
-          </span>
-          {reachable ? null : (
-            <span className="text-xs text-muted-foreground">
-              Turn on Share this workspace under Network &amp; access, and the
-              QR will carry an address a phone can reach.
-            </span>
-          )}
-        </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <Input
-          readOnly
-          value={url}
-          className="font-mono text-xs"
-          onFocus={(event) => event.currentTarget.select()}
-        />
-        <Button
-          size="sm"
-          variant={copied ? "outline" : "default"}
-          onClick={async () => {
-            try {
-              await navigator.clipboard.writeText(url);
-              setCopied(true);
-              window.setTimeout(() => setCopied(false), 2000);
-            } catch {
-              /* A browser that refuses the clipboard still shows the link above. */
-            }
-          }}
-        >
-          {copied ? <CheckIcon /> : <CopyIcon />} {copied ? "Copied" : "Copy"}
-        </Button>
-      </div>
-    </Card>
   );
 }
 
@@ -277,7 +201,7 @@ export function PeoplePanel({
         </div>
       </form>
 
-      {fresh ? <FreshInvite invite={fresh} publicUrl={publicUrl} /> : null}
+      {fresh ? <InviteCard invite={fresh} publicUrl={publicUrl} /> : null}
 
       <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
         <h3 className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">

@@ -36,9 +36,16 @@ export function JoinPage({ token }: { token: string }) {
             setBusy(true);
             setError(null);
             try {
-              await api.join(token, String(data.get("displayName") || ""));
-              // A full load, so the app starts with the session cookie the join just set.
-              window.location.replace("/");
+              const joined = await api.join(
+                token,
+                String(data.get("displayName") || ""),
+              );
+              // Where to go comes from the invite record, never from the URL: a destination a visitor could set
+              // would be an open redirect. A full load, so the app starts with the session cookie just set.
+              const landing = joined.landing || "/";
+              window.location.replace(
+                /^\/[A-Za-z0-9/_-]*$/.test(landing) ? landing : "/",
+              );
             } catch (err) {
               setError(err instanceof Error ? err.message : "Could not join");
               setBusy(false);

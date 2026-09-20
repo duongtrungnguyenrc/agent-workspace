@@ -125,6 +125,7 @@ export const api = {
     label?: string;
     expires?: string;
     max_uses?: number;
+    ticket_id?: number;
   }) => post<WorkspaceInvite>("/api/invites", body),
   revokeInvite: (id: string) =>
     post<{ revoked: boolean; id: string }>(
@@ -132,10 +133,10 @@ export const api = {
       {},
     ),
   join: (token: string, displayName: string) =>
-    post<{ member: WorkspaceMember; expiresAt: string }>("/api/members/join", {
-      token,
-      displayName,
-    }),
+    post<{ member: WorkspaceMember; landing: string; expiresAt: string }>(
+      "/api/members/join",
+      { token, displayName },
+    ),
   login: (password: string) =>
     post<{ authenticated: boolean; expiresAt?: string }>(
       "/api/security/login",

@@ -1156,6 +1156,7 @@ export default function App() {
                 onDelete={deleteTicket}
                 present={present}
                 selfId={identity?.member?.id}
+                isOwner={isOwner}
               />
             ) : (
               <DetailSkeleton />

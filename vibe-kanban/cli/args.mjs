@@ -50,7 +50,7 @@ Commands:
   marketplace browse [--id <source-id>] [--json]
   marketplace install --entry <path> [--id <source-id>] [--as <skill-name>] [--force]
   marketplace update --name <skill-name>
-  invite create --role <editor|viewer> [--label <text>] [--expires <7d|12h|30m>] [--max-uses <n>]
+  invite create --role <editor|viewer> [--label <text>] [--expires <7d|12h|30m>] [--max-uses <n>] [--ticket <id>]
   invite list [--json]
   invite revoke --id <invite-id>
   members [list] [--all] [--json]

@@ -22,6 +22,12 @@ export function createPeerService(options: {
   /** How this workspace refers to itself when it calls somebody. */
   identity: () => { name: string; url: string | null };
   onChange?: (peers: any[]) => void;
+  /** This workspace's identity code, so the other side can find it again after it moves. */
+  code?: () => string;
+  /** Where the workspace with this code is answering, right now. */
+  resolve?: (code: string) => string | null;
+  onCowork?: (entry: any) => void;
+  onCoworkMessage?: (entry: any, message: unknown) => void;
   fetchImpl?: typeof fetch;
   intervalMs?: number;
 }) {
@@ -61,6 +67,22 @@ export function createPeerService(options: {
     return payload;
   };
 
+  /**
+   * Where a co-worked workspace is, at the moment of asking.
+   *
+   * The code is what it is called; the address is where it last answered. Asking the network first is what makes
+   * an invitation survive their laptop moving desks — the stored address is only a fallback for when nothing on
+   * this network is announcing that code, which is the case across a tunnel.
+   */
+  const ourSecret = (id: string) =>
+    db.prepare("SELECT our_token FROM ticket_cowork WHERE id = ?").get(id)
+      ?.our_token || "";
+
+  const addressOf = (entry: { peerCode?: string; peerUrl?: string }) =>
+    (entry.peerCode ? options.resolve?.(entry.peerCode) : null) ||
+    entry.peerUrl ||
+    null;
+
   return {
     /**
      * Pairing with a workspace that gave us a code. We generate the secret they will use for us and send it with
@@ -84,72 +106,198 @@ export function createPeerService(options: {
     },
 
     /**
-     * Asking a paired workspace to take part of a ticket. Their agent does it on their machine; all that travels is
-     * what the work is.
+     * Asking another workspace to take part of a ticket.
+     *
+     * One path whether they are paired with us or not, because pairing was never what made this legitimate: a
+     * secret is minted for this ticket alone, the invitation carries it, and that secret is the only thing the
+     * other side will ever hold of this workspace. Nothing about the rest of it is reachable with it.
      */
-    async invite(input: {
-      peerUrl: string;
-      ticketId: number;
-      title: string;
-      part: string;
-      /** A link that opens this ticket and nothing else. Co-work is on a ticket, not on a workspace. */
-      invite: string;
-    }) {
-      const secret = db
-        .prepare(
-          "SELECT our_token FROM workspace_peers WHERE url = ? AND revoked_at IS NULL",
-        )
-        .get(deps.peerUrl(input.peerUrl))?.our_token;
-      if (!secret) throw new Error("that workspace is not paired with this one");
-      await call(deps.peerUrl(input.peerUrl), "/api/peers/cowork", secret, {
-        ticketId: input.ticketId,
-        title: input.title,
-        part: input.part,
-        invite: input.invite,
-      });
-      return deps.recordCoworkSent(db, {
-        ticketId: input.ticketId,
-        peerUrl: input.peerUrl,
-        peerName:
-          deps
-            .listPeers(db)
-            .find((peer: any) => peer.url === deps.peerUrl(input.peerUrl))?.name ||
-          "Vibe Kanban",
-        title: input.title,
-        part: input.part,
-        status: "invited",
-      });
-    },
-
-    /**
-     * Asking a workspace we merely found on the network, rather than one we are paired with. It is the same thing
-     * as handing over the code, minus the handing over.
-     */
-    async knock(input: {
+    async ask(input: {
       peerUrl: string;
       peerName: string;
+      peerCode: string;
       ticketId: number;
       title: string;
       part: string;
-      code: string;
     }) {
       const me = options.identity();
-      await call(deps.peerUrl(input.peerUrl), "/api/peers/cowork-request", "", {
-        from: me.name,
-        url: me.url,
-        ticketId: input.ticketId,
-        title: input.title,
-        part: input.part,
-        code: input.code,
-      });
-      return deps.recordCoworkSent(db, {
+      const opened = deps.openCowork(db, {
         ticketId: input.ticketId,
         peerUrl: input.peerUrl,
         peerName: input.peerName,
+        peerCode: input.peerCode,
+        part: input.part,
+      });
+      // What they are given names this workspace and carries the secret for this ticket, and is never stored here.
+      const joinCode = `${options.code?.() || ""}#${opened.secret}`;
+      const paired = deps
+        .listPeers(db)
+        .find((peer: any) => peer.url === deps.peerUrl(input.peerUrl));
+      const body = {
+        from: me.name,
+        url: me.url,
+        code: joinCode,
+        invite: joinCode,
+        ticketId: input.ticketId,
         title: input.title,
         part: input.part,
-        status: "invited",
+      };
+      if (paired) {
+        const secret = db
+          .prepare(
+            "SELECT our_token FROM workspace_peers WHERE url = ? AND revoked_at IS NULL",
+          )
+          .get(deps.peerUrl(input.peerUrl))?.our_token;
+        await call(deps.peerUrl(input.peerUrl), "/api/peers/cowork", secret, body);
+      } else {
+        await call(deps.peerUrl(input.peerUrl), "/api/peers/cowork-request", "", body);
+      }
+      return { ...opened, secret: undefined, joinCode };
+    },
+
+    /**
+     * Taking up an invitation that arrived here.
+     *
+     * Their workspace is asked what the work is; a ticket for it is written **here**, in this workspace's own
+     * numbering, owned by this workspace entirely — its agent, its providers, its branch. Nobody visits anybody:
+     * two independent machines end up holding the same piece of work, each in its own terms.
+     */
+    async accept(id: string) {
+      const entry = deps.coworkById(db, id);
+      if (!entry) throw new Error("that invitation is no longer here");
+      const parsed = deps.parseJoinCode(entry.joinCode);
+      if (!parsed?.token) throw new Error("that invitation carries no secret");
+      const url =
+        (parsed.code ? options.resolve?.(parsed.code) : null) ||
+        parsed.url ||
+        addressOf(entry);
+      if (!url)
+        throw new Error(
+          parsed.code
+            ? `no workspace called ${parsed.code} is announcing itself on this network`
+            : "there is nowhere to answer that invitation",
+        );
+
+      const me = options.identity();
+      const callbackToken = deps.newPeerSecret();
+      const answer = await call(url, "/api/cowork/accept", "", {
+        token: parsed.token,
+        callbackToken,
+        name: me.name,
+        url: me.url,
+        code: options.code?.() || "",
       });
+
+      deps.completeCowork(db, {
+        id: entry.id,
+        status: "accepted",
+        // The invitation's own secret is what we present from here on: they kept its hash when they minted it.
+        ourToken: parsed.token,
+        peerName: answer?.name || entry.peerName,
+        peerCode: answer?.code || entry.peerCode || parsed.code || "",
+        peerUrl: url,
+        remoteTicketId: answer?.ticket?.id || entry.remoteTicketId,
+      });
+      // And the one we just minted is what we will accept from them. Symmetric, like a pairing, and good for
+      // this ticket alone — neither secret opens anything else on either machine.
+      db.prepare(
+        "UPDATE ticket_cowork SET their_token_hash = ? WHERE id = ?",
+      ).run(deps.hashToken(callbackToken), entry.id);
+
+      const mirrored = deps.mirrorCoworkTicket(db, {
+        id: entry.id,
+        ticket: answer?.ticket || { title: entry.title },
+      });
+      if (answer?.part)
+        deps.setCoworkPart(db, {
+          id: entry.id,
+          part: answer.part,
+          status: "accepted",
+        });
+      // They knew what they were sharing; they did not know what we would call it. Now they do, which is what
+      // lets either side say "their number 4" and mean something.
+      await call(url, "/api/cowork/status", parsed.token, {
+        status: "accepted",
+        ticketId: mirrored.ticket.id,
+      }).catch(() => undefined);
+
+      const current = deps.coworkById(db, entry.id);
+      options.onCowork?.(current);
+      return { cowork: current, ticket: mirrored.ticket };
+    },
+
+    /** Saying something into the shared conversation, and putting it in front of them too. */
+    async say(input: {
+      id: string;
+      kind?: string;
+      author?: string;
+      body: string;
+      metadata?: unknown;
+    }) {
+      const entry = deps.coworkById(db, input.id);
+      if (!entry) throw new Error("that co-work link is no longer here");
+      const message = deps.addCoworkMessage(db, {
+        coworkId: entry.id,
+        origin: "ours",
+        kind: input.kind || "note",
+        author: input.author || options.identity().name,
+        body: input.body,
+        metadata: input.metadata,
+      });
+      options.onCoworkMessage?.(entry, message);
+      const url = addressOf(entry);
+      if (url && entry.live)
+        await call(url, "/api/cowork/message", ourSecret(entry.id), {
+          id: message.id,
+          kind: message.kind,
+          author: message.author,
+          body: message.body,
+          metadata: message.metadata,
+          createdAt: message.createdAt,
+        }).catch((error) => {
+          // Their being unreachable does not lose what was said: it is here, and syncs when they are back.
+          logger.info("co-work message not delivered", {
+            id: entry.id,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        });
+      return message;
+    },
+
+    /** Handing over the part of the work this side's orchestration decided is theirs. */
+    async assign(input: { id: string; part: string; status?: string }) {
+      const entry = deps.coworkById(db, input.id);
+      if (!entry) throw new Error("that co-work link is no longer here");
+      const updated = deps.setCoworkPart(db, {
+        id: entry.id,
+        part: input.part,
+        status: input.status || "working",
+      });
+      const url = addressOf(entry);
+      if (url && entry.live)
+        await call(url, "/api/cowork/part", ourSecret(entry.id), {
+          part: updated.part,
+          status: updated.status,
+        });
+      options.onCowork?.(updated);
+      return updated;
+    },
+
+    /** Where this side has got to, told to the other side as well as recorded here. */
+    async report(input: { id: string; status: string }) {
+      const entry = deps.coworkById(db, input.id);
+      if (!entry) throw new Error("that co-work link is no longer here");
+      const updated = deps.setCoworkStatus(db, {
+        id: entry.id,
+        status: input.status,
+      });
+      const url = addressOf(entry);
+      if (url && entry.live)
+        await call(url, "/api/cowork/status", ourSecret(entry.id), {
+          status: updated.status,
+        }).catch(() => undefined);
+      options.onCowork?.(updated);
+      return updated;
     },
 
     /** One round of "are you there?" to everyone we are paired with. */

@@ -975,7 +975,10 @@ export default function App() {
               enabled={Boolean(identity?.member)}
               onOpenTicket={openTicket}
             />
-            <CoWorkInbox enabled={identity?.role === "owner"} />
+            <CoWorkInbox
+              enabled={identity?.role === "owner"}
+              onOpenTicket={openTicket}
+            />
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>

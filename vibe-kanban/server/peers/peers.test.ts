@@ -31,19 +31,10 @@ type Workspace = {
 };
 
 async function workspace(name: string): Promise<Workspace> {
-  // Its own file: two workspaces share nothing but the wire between them.
-  const db = domain.openDb();
-  const path = join(root, `${name}.sqlite`);
-  const { DatabaseSync } = await import("node:sqlite");
-  const own = new DatabaseSync(path);
-  for (const statement of [
-    `CREATE TABLE workspace_peers (id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, our_token TEXT NOT NULL, their_token_hash TEXT NOT NULL, direction TEXT NOT NULL, created_at TEXT NOT NULL, last_ping_at TEXT, last_pong_at TEXT, revoked_at TEXT, UNIQUE(url))`,
-    `CREATE TABLE workspace_peer_invites (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, expires_at TEXT, used_at TEXT, used_by TEXT, revoked_at TEXT)`,
-    `CREATE TABLE workspace_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
-    `CREATE TABLE ticket_cowork (id TEXT PRIMARY KEY, ticket_id INTEGER NOT NULL, peer_url TEXT NOT NULL, peer_name TEXT NOT NULL, direction TEXT NOT NULL, status TEXT NOT NULL, part TEXT NOT NULL DEFAULT '', remote_ticket_id INTEGER, invite_url TEXT NOT NULL DEFAULT '', title TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL, UNIQUE(ticket_id, peer_url, direction))`,
-  ])
-    own.exec(statement);
-  void db;
+  // A real database with the real schema, one per workspace: two workspaces share nothing but the wire between
+  // them, and what is being tested here is exactly how little that wire carries.
+  process.env.VIBE_KANBAN_DB = join(root, `${name}.sqlite`);
+  const own = domain.openDb();
 
   const app = express();
   app.use(express.json());
@@ -52,17 +43,30 @@ async function workspace(name: string): Promise<Workspace> {
   const address = server.address();
   const url = `http://127.0.0.1:${(address as any).port}`;
   const identity = () => ({ name, url });
+  const code = () => domain.workspaceCode(name);
 
-  // A pairing code carries the address this workspace answers on, which it reads from its own settings.
   own
-    .prepare("INSERT INTO workspace_settings(key, value, updated_at) VALUES (?, ?, ?)")
+    .prepare(
+      "INSERT INTO workspace_settings(key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
     .run("workspace_self_url", url, new Date().toISOString());
-  app.use("/api", createPeerRouter({ db: own, deps: domain, identity }));
+
+  app.use(
+    "/api",
+    createPeerRouter({ db: own, deps: domain, identity, code }),
+  );
   app.use((error: any, _req: any, res: any, _next: any) =>
     res.status(400).json({ error: error.message }),
   );
 
-  const peers = createPeerService({ db: own, deps: domain, identity });
+  const peers = createPeerService({
+    db: own,
+    deps: domain,
+    identity,
+    code,
+    // Nothing is announcing itself in a test, so a link falls back to the address it was given.
+    resolve: () => null,
+  });
   return { name, db: own, url, server, peers };
 }
 
@@ -278,56 +282,181 @@ test("pairing again with the same workspace replaces the link rather than doubli
   }
 });
 
-test("an invitation reaches a workspace nobody has paired with", async () => {
+test("an invitation reaches a workspace nobody has paired with, and grants it nothing", async () => {
   const host = await workspace("Asking");
   const guest = await workspace("Asked");
   try {
-    // No pairing, no code pasted anywhere: one side saw the other on the network and pressed a button.
-    const response = await fetch(`${guest.url}/api/peers/cowork-request`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        from: "Asking",
-        url: host.url,
-        ticketId: 7,
-        title: "Cap the webhook retries",
-        part: "the retry path",
-        code: "ABCD2345#a-secret",
-      }),
+    const ticket = domain.createTicket(host.db, {
+      title: "Cap the webhook retries",
+      type: "task",
+      kind: "chore",
     });
-    assert.equal(response.status, 201);
+    // No pairing and no code pasted anywhere: one side saw the other on the network and pressed a button.
+    await host.peers.ask({
+      peerUrl: guest.url,
+      peerName: "Asked",
+      peerCode: domain.workspaceCode("Asked"),
+      ticketId: ticket.id,
+      title: ticket.title,
+      part: "the retry path",
+    });
 
     const waiting = domain.listCowork(guest.db);
     assert.equal(waiting.length, 1);
     assert.equal(waiting[0].direction, "received");
-    assert.equal(waiting[0].peerName, "Asking");
     assert.equal(waiting[0].part, "the retry path");
-    assert.equal(waiting[0].remoteTicketId, 7);
-    // What arrived names a workspace, not a place: that is what survives their laptop moving.
-    assert.equal(waiting[0].inviteUrl, "ABCD2345#a-secret");
+    assert.equal(waiting[0].remoteTicketId, ticket.id);
+    assert.equal(waiting[0].ticketId, null, "nothing has been taken on yet");
+    assert.match(waiting[0].joinCode, /^[A-Z2-9]{8}#/, "a code, not an address");
 
-    // And it granted nothing by arriving — the two are still strangers to each other.
+    // Arriving granted nothing: the two are still strangers, and no ticket has appeared on either board.
     assert.deepEqual(domain.listPeers(guest.db), []);
     assert.deepEqual(domain.listPeers(host.db), []);
+    assert.equal(domain.listTickets(guest.db, {}).length, 0);
   } finally {
     shut(host, guest);
   }
 });
 
-test("an invitation with no workspace behind it is refused", async () => {
-  const guest = await workspace("Careful");
+test("taking an invitation on writes the ticket here, and opens no door there", async () => {
+  const host = await workspace("Theirs");
+  const guest = await workspace("Ours");
   try {
-    for (const body of [{ from: "", code: "ABCD2345#x" }, { from: "A" }]) {
-      const response = await fetch(`${guest.url}/api/peers/cowork-request`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      assert.equal(response.status, 400);
-    }
-    assert.deepEqual(domain.listCowork(guest.db), []);
+    const ticket = domain.createTicket(host.db, {
+      title: "Cap the webhook retries",
+      type: "task",
+      kind: "chore",
+      specification: "Stop retrying after five attempts.",
+    });
+    domain.createTicket(host.db, { title: "Nothing to do with them", type: "task" });
+    await host.peers.ask({
+      peerUrl: guest.url,
+      peerName: "Ours",
+      peerCode: domain.workspaceCode("Ours"),
+      ticketId: ticket.id,
+      title: ticket.title,
+      part: "the retry path",
+    });
+
+    const invitation = domain.listCowork(guest.db)[0];
+    const taken = await guest.peers.accept(invitation.id);
+
+    // The work is now a ticket on THIS machine, in this machine's numbering, owned by it entirely.
+    assert.equal(taken.ticket.title, "Cap the webhook retries");
+    assert.equal(taken.ticket.specification, "Stop retrying after five attempts.");
+    assert.equal(taken.ticket.source_type, "cowork");
+    const ours = domain.listTickets(guest.db, {});
+    assert.equal(ours.length, 1, "one ticket here — not their board");
+    assert.equal(ours[0].id, taken.ticket.id);
+    assert.equal(taken.cowork.ticketId, taken.ticket.id);
+    assert.equal(taken.cowork.status, "accepted");
+    assert.equal(taken.cowork.live, true, "both sides now hold a secret");
+
+    // And on their side the link is live too, still pointing at their own ticket.
+    const theirs = domain.listCowork(host.db)[0];
+    assert.equal(theirs.status, "accepted");
+    assert.equal(theirs.ticketId, ticket.id);
+
+    // Nothing about membership happened: co-work is not a way into a workspace.
+    assert.deepEqual(domain.listMembers(host.db).filter((m: any) => m.role !== "owner"), []);
+    assert.deepEqual(domain.listInvites(host.db).filter((i: any) => i.active), []);
   } finally {
-    shut(guest);
+    shut(host, guest);
+  }
+});
+
+test("what the two sides say reaches the other, and nothing else does", async () => {
+  const host = await workspace("Alice");
+  const guest = await workspace("Bob");
+  try {
+    const ticket = domain.createTicket(host.db, { title: "Share a context", type: "task" });
+    await host.peers.ask({
+      peerUrl: guest.url,
+      peerName: "Bob",
+      peerCode: domain.workspaceCode("Bob"),
+      ticketId: ticket.id,
+      title: ticket.title,
+      part: "",
+    });
+    const theirs = domain.listCowork(guest.db)[0];
+    await guest.peers.accept(theirs.id);
+    const ours = domain.listCowork(host.db)[0];
+
+    await host.peers.say({ id: ours.id, body: "I will take the parser", author: "Alice" });
+    await guest.peers.say({ id: theirs.id, kind: "agent", body: "started working on it", author: "Bob's agent" });
+
+    // Each side sees both halves of the conversation, and knows which half is whose.
+    for (const [db, id, mine] of [
+      [host.db, ours.id, "I will take the parser"],
+      [guest.db, theirs.id, "started working on it"],
+    ] as const) {
+      const said = domain.listCoworkMessages(db, { coworkId: id });
+      assert.equal(said.length, 2);
+      assert.equal(said.filter((m: any) => m.origin === "ours").length, 1);
+      assert.equal(said.filter((m: any) => m.origin === "theirs").length, 1);
+      assert.equal(said.find((m: any) => m.origin === "ours").body, mine);
+    }
+
+    // The work divided, and where each side has got to, travel the same way.
+    await host.peers.assign({ id: ours.id, part: "the empty states" });
+    assert.equal(domain.coworkById(guest.db, theirs.id).part, "the empty states");
+    await guest.peers.report({ id: theirs.id, status: "reviewing" });
+    assert.equal(domain.coworkById(host.db, ours.id).status, "reviewing");
+  } finally {
+    shut(host, guest);
+  }
+});
+
+test("a co-work secret opens that ticket's link and absolutely nothing else", async () => {
+  const host = await workspace("Guarded");
+  const guest = await workspace("Holder");
+  try {
+    const shared = domain.createTicket(host.db, { title: "Shared", type: "task" });
+    const hidden = domain.createTicket(host.db, { title: "Not shared", type: "task" });
+    await host.peers.ask({
+      peerUrl: guest.url,
+      peerName: "Holder",
+      peerCode: domain.workspaceCode("Holder"),
+      ticketId: shared.id,
+      title: shared.title,
+      part: "",
+    });
+    const invitation = domain.listCowork(guest.db)[0];
+    await guest.peers.accept(invitation.id);
+
+    const secret = guest.db
+      .prepare("SELECT our_token FROM ticket_cowork WHERE id = ?")
+      .get(invitation.id).our_token;
+    const ask = (path: string) =>
+      fetch(`${host.url}${path}`, {
+        headers: { authorization: `Bearer ${secret}` },
+      });
+
+    // What it opens: this one ticket, as a message about the work.
+    const allowed = await ask("/api/cowork/ticket");
+    assert.equal(allowed.status, 200);
+    const body = await allowed.json();
+    assert.equal(body.ticket.id, shared.id);
+    assert.equal(body.ticket.title, "Shared");
+
+    // What it does not open: anything else at all. There is no route it reaches.
+    for (const path of [
+      "/api/tickets",
+      `/api/tickets/${hidden.id}`,
+      "/api/members",
+      "/api/peers",
+    ]) {
+      const refused = await ask(path);
+      assert.equal(refused.status, 404, `${path} must not exist to a co-worker`);
+    }
+
+    // And a secret from nowhere opens not even the one link.
+    const stranger = await fetch(`${host.url}/api/cowork/ticket`, {
+      headers: { authorization: "Bearer made-up" },
+    });
+    assert.equal(stranger.status, 401);
+  } finally {
+    shut(host, guest);
   }
 });
 

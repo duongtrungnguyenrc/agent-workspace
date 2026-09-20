@@ -5,6 +5,8 @@ import type {
   TicketDetail,
 } from "../types/kanban";
 import type {
+  CoworkStatus,
+  CoworkMessage,
   AssistSuggestion,
   WorkflowTelemetry,
   CredentialMetadata,
@@ -97,24 +99,47 @@ export const api = {
     request<TicketCowork[]>(`/api/tickets/${ticketId}/cowork`),
   /** Invitations other workspaces have sent here, whether or not we are paired with them. */
   coworkInvitations: () => request<TicketCowork[]>("/api/cowork"),
-  /** A code names a workspace; where it is answering is something this network can be asked, now. */
-  resolveCoworkCode: (code: string) =>
-    post<{ url: string; joinUrl: string }>("/api/cowork/resolve", { code }),
-  setCoworkStatus: (id: string, status: "accepted" | "declined" | "working") =>
+  /** A co-work code for a ticket, to hand over by other means. Shown once; nothing keeps it. */
+  coworkCode: (ticketId: number) =>
+    post<{ joinCode: string }>(`/api/tickets/${ticketId}/cowork/code`, {}),
+  /**
+   * Taking up an invitation. Their workspace is asked what the work is and a ticket for it is written here —
+   * this workspace's own, worked by its own agent. Nobody visits anybody.
+   */
+  acceptCowork: (id: string) =>
+    post<{ cowork: TicketCowork; ticket: { id: number; title: string } }>(
+      `/api/cowork/${encodeURIComponent(id)}/accept`,
+      {},
+    ),
+  /** Saying something into the shared conversation, which puts it in front of the other side too. */
+  coworkSay: (id: string, body: string, kind?: CoworkMessage["kind"]) =>
+    post<CoworkMessage>(`/api/cowork/${encodeURIComponent(id)}/say`, {
+      body,
+      kind,
+    }),
+  /** Handing over the part of the work this side decided is theirs. */
+  coworkAssign: (id: string, part: string, status?: CoworkStatus) =>
+    post<TicketCowork>(`/api/cowork/${encodeURIComponent(id)}/part`, {
+      part,
+      status,
+    }),
+  setCoworkStatus: (id: string, status: CoworkStatus) =>
     post<TicketCowork>(`/api/cowork/${encodeURIComponent(id)}/status`, {
       status,
     }),
-  // What travels is an invite scoped to this ticket, never the workspace — and a code, never an address.
+  // A secret good for this ticket's co-work endpoints — not an invitation into this workspace.
   inviteToCowork: (
     ticketId: number,
     peerUrl: string,
     part?: string,
     peerName?: string,
+    peerCode?: string,
   ) =>
     post<TicketCowork>(`/api/tickets/${ticketId}/cowork/invite`, {
       peerUrl,
       part,
       peerName,
+      peerCode,
     }),
   createPeerInvite: (label?: string) =>
     post<PeerInvite & { token: string }>("/api/peers/invite", { label }),

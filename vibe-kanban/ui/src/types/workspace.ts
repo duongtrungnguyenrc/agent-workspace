@@ -390,20 +390,56 @@ export interface PeerSettings {
 }
 
 /** Another workspace asked to take part of a ticket, or asking us to. */
+/**
+ * A link between this workspace and another about one ticket.
+ *
+ * Neither side can read anything of the other's workspace through it. What crosses is what the two sides
+ * deliberately say about this one piece of work — which is what makes co-work different from letting somebody in.
+ */
 export interface TicketCowork {
   id: string;
-  ticketId: number;
+  /** The ticket on THIS machine. Null on an invitation that has not been taken up yet. */
+  ticketId: number | null;
   peerUrl: string;
   peerName: string;
+  /** What they are called on the network, independent of where they are answering. */
+  peerCode: string;
   direction: "sent" | "received";
-  status: "invited" | "accepted" | "declined" | "working";
+  status: CoworkStatus;
+  /** What this side was asked to take on, once the work was divided. */
   part: string;
+  /** The same ticket as they know it — a different number on their machine. */
   remoteTicketId: number | null;
-  /** The join code — `CODE#secret` — naming the workspace and the one ticket of it this opens. */
-  inviteUrl: string;
+  /** `CODE#secret`, shown only on the side that minted it. */
+  joinCode: string;
   title: string;
+  /** True once both sides hold each other's secret, which is what makes the link usable. */
+  live: boolean;
   createdAt: string;
   updatedAt: string;
+  lastSyncAt: string | null;
+  /** The shared conversation, when it was asked for alongside the link. */
+  messages?: CoworkMessage[];
+}
+
+export type CoworkStatus =
+  | "invited"
+  | "accepted"
+  | "declined"
+  | "working"
+  | "reviewing"
+  | "done";
+
+/** One turn in the shared conversation: somebody talking, an agent's turn, a part handed over, a review back. */
+export interface CoworkMessage {
+  id: string;
+  coworkId: string;
+  origin: "ours" | "theirs";
+  kind: "note" | "agent" | "part" | "review" | "status";
+  author: string;
+  body: string;
+  metadata: Record<string, unknown>;
+  createdAt: string;
 }
 
 export interface SecurityStatus {

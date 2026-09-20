@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   CheckIcon,
   CopyIcon,
-  LinkIcon,
+  KeyRoundIcon,
   PlayIcon,
   RadarIcon,
   SendIcon,
@@ -13,7 +13,6 @@ import { mutedTextClass } from "../lib/styles";
 import type {
   DiscoveredPeer,
   TicketCowork,
-  WorkspaceInvite,
   WorkspacePeer,
 } from "../types/workspace";
 import { Button } from "@/components/ui/button";
@@ -27,42 +26,21 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Badge } from "./Badge";
-import { QrCode } from "./QrCode";
 
-/** Copies a short secret and says so for a moment, because there is nothing else to show for the act. */
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      size="sm"
-      variant={copied ? "outline" : "default"}
-      disabled={!value}
-      aria-label={label}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 2000);
-        } catch {
-          /* It is on screen either way. */
-        }
-      }}
-    >
-      {copied ? <CheckIcon /> : <CopyIcon />}
-    </Button>
-  );
-}
+const TONE: Record<string, "emerald" | "neutral"> = {
+  working: "emerald",
+  done: "emerald",
+};
 
 /**
- * Bringing other workspaces onto one ticket.
+ * Asking other workspaces onto one ticket.
  *
- * Everything here is about this ticket: what travels opens it and the work beneath it, and nothing else of this
- * workspace. Whoever takes it up does so on their own machine with their own agent — this side only says what the
- * work is, and then sets the agents going.
+ * Nothing here lets anybody into this workspace. What an invitation carries is a secret good for this one
+ * ticket's co-work endpoints: whoever takes it up writes their own ticket for the work, on their own machine,
+ * and does it with their own agent and their own providers. What crosses afterwards is what the two sides say
+ * to each other about the work — and only that.
  *
- * What travels is a code rather than an address. An address is where this machine happens to be answering this
- * afternoon; a code is who it is, and the network is asked where that is at the moment somebody acts on it. So an
- * invitation still works after a laptop moves desks, changes network or comes back on a different port.
+ * Letting somebody reach this workspace from elsewhere is a remote session. Different feature, different door.
  */
 export function CoWorkDialog({
   ticketId,
@@ -79,16 +57,14 @@ export function CoWorkDialog({
   onOpenChange: (open: boolean) => void;
   onError: (message: string | null) => void;
 }) {
-  const [invite, setInvite] = useState<
-    (WorkspaceInvite & { token: string }) | null
-  >(null);
   const [nearby, setNearby] = useState<DiscoveredPeer[]>([]);
   const [paired, setPaired] = useState<WorkspacePeer[]>([]);
   const [participants, setParticipants] = useState<TicketCowork[]>([]);
-  const [selfUrl, setSelfUrl] = useState<string | null>(null);
   const [selfCode, setSelfCode] = useState("");
   const [announcing, setAnnouncing] = useState(false);
+  const [handout, setHandout] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const [part, setPart] = useState("");
 
   const load = useCallback(async () => {
@@ -102,40 +78,23 @@ export function CoWorkDialog({
     setParticipants(joined || []);
     setSelfCode(network?.code || "");
     setAnnouncing(Boolean(network?.enabled));
-    setSelfUrl(peers?.self?.url || network?.lanUrl || window.location.origin);
   }, [ticketId]);
 
   useEffect(() => {
     if (!open) return;
-    setInvite(null);
+    setHandout("");
     load();
-    // An invitation is minted as soon as the dialog opens: it is the thing most people came here for.
-    api
-      .createInvite({
-        role: "editor",
-        scope: "ticket",
-        ticket_id: ticketId,
-        label: ticketCode,
-        expires: "7d",
-      })
-      .then((value) => setInvite(value as WorkspaceInvite & { token: string }))
-      .catch((err) =>
-        onError(err instanceof Error ? err.message : "Could not make a code"),
-      );
-  }, [open, ticketId, ticketCode, load, onError]);
+  }, [open, load]);
 
-  const base = selfUrl || window.location.origin;
-  const url = invite ? `${base}/join?t=${encodeURIComponent(invite.token)}` : "";
-  const joinCode = invite && selfCode ? `${selfCode}#${invite.token}` : "";
   const pairedUrls = new Set(paired.map((peer) => peer.url));
-  const invited = new Set(participants.map((item) => item.peerUrl));
+  const asked = new Set(
+    participants.map((item) => item.peerCode || item.peerUrl),
+  );
 
   const send = async (peer: DiscoveredPeer) => {
     setBusy(peer.url);
     try {
-      // Pairing is not a precondition. An unpaired workspace is knocked on directly, and what lands there is the
-      // code — so the person on the other end has something to act on without anyone pasting an address.
-      await api.inviteToCowork(ticketId, peer.url, part, peer.name);
+      await api.inviteToCowork(ticketId, peer.url, part, peer.name, peer.code);
       onError(null);
       await load();
     } catch (err) {
@@ -156,80 +115,15 @@ export function CoWorkDialog({
             <UsersIcon className="size-4 text-primary" /> Co-work on {ticketCode}
           </SheetTitle>
           <SheetDescription>
-            Everything here opens {ticketCode} and the work under it — never the
-            rest of this workspace. Whoever joins works it on their own machine,
-            with their own agent.
+            Whoever takes this on writes their own ticket for it, on their own
+            machine, and works it with their own agent. Nobody gets into this
+            workspace — what crosses is what you say to each other about the
+            work.
           </SheetDescription>
         </SheetHeader>
 
         <div className="grid grid-cols-[minmax(0,1fr)] gap-5 px-4 pb-6">
-          {/* 1 — the code, which is the thing to hand somebody */}
-          <section className="grid gap-3 rounded-xl border p-3">
-            <span className="text-xs font-semibold">
-              Anyone with this code
-            </span>
-            <div className="grid gap-1.5">
-              <Input
-                readOnly
-                value={joinCode || url}
-                className="font-mono text-xs"
-                onFocus={(event) => event.currentTarget.select()}
-              />
-              <div className="flex items-center gap-2">
-                <p className={`m-0 flex-1 ${mutedTextClass}`}>
-                  {joinCode
-                    ? `${selfCode} is this workspace, wherever it moves to. They paste the whole line into their own Vibe Kanban and land on ${ticketCode}.`
-                    : `Send this link. They name themselves and land on ${ticketCode}.`}
-                </p>
-                <CopyButton
-                  value={joinCode || url}
-                  label="Copy the co-work code"
-                />
-              </div>
-            </div>
-
-            {joinCode && !announcing ? (
-              <p className="m-0 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-700 dark:text-amber-400">
-                Nobody can look {selfCode} up while this workspace is not
-                announcing itself on the network. Turn that on in Settings →
-                Access, or send the link below instead.
-              </p>
-            ) : null}
-
-            <div className="flex flex-col items-center gap-3 border-t pt-3 sm:flex-row sm:items-start">
-              <div className="shrink-0 rounded-xl border bg-white p-2">
-                {url ? (
-                  <QrCode
-                    value={url}
-                    size={112}
-                    title={`Co-work on ${ticketCode}`}
-                  />
-                ) : null}
-              </div>
-              <div className="grid min-w-0 flex-1 gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-semibold">
-                  <LinkIcon className="size-3.5 text-muted-foreground" /> Or a
-                  phone, or a browser
-                </span>
-                <p className={`m-0 ${mutedTextClass}`}>
-                  A camera has no way to look a code up, so this is the address
-                  itself — good now, and only while this machine stays where it
-                  is.
-                </p>
-                <div className="flex items-center gap-2">
-                  <Input
-                    readOnly
-                    value={url}
-                    className="font-mono text-[11px]"
-                    onFocus={(event) => event.currentTarget.select()}
-                  />
-                  <CopyButton value={url} label="Copy the link" />
-                </div>
-              </div>
-            </div>
-          </section>
-
-          {/* 2 — what each invited workspace is being asked to look at */}
+          {/* 1 — what each invited workspace is being asked to look at */}
           <div className="grid gap-1.5">
             <Label className="text-xs text-muted-foreground">
               What to ask them to look at (optional)
@@ -241,7 +135,7 @@ export function CoWorkDialog({
             />
           </div>
 
-          {/* 3 — the other workspaces on this network, each one a button away */}
+          {/* 2 — the other workspaces on this network, each one a button away */}
           <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
             <h3 className="m-0 flex items-center gap-1.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               <RadarIcon className="size-3.5" /> On this network ·{" "}
@@ -249,7 +143,7 @@ export function CoWorkDialog({
             </h3>
             {nearby.length ? (
               nearby.map((peer) => {
-                const already = invited.has(peer.url);
+                const already = asked.has(peer.code) || asked.has(peer.url);
                 return (
                   <div
                     className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border px-3 py-2"
@@ -265,7 +159,7 @@ export function CoWorkDialog({
                       </span>
                     </div>
                     {already ? (
-                      <Badge tone="emerald">invited</Badge>
+                      <Badge tone="emerald">asked</Badge>
                     ) : (
                       <Button
                         size="sm"
@@ -282,13 +176,84 @@ export function CoWorkDialog({
               })
             ) : (
               <p className="m-0 rounded-lg border border-dashed px-3 py-3 text-center text-xs text-muted-foreground">
-                No other workspace is announcing itself here. The code above
-                works for anyone regardless.
+                {announcing
+                  ? "No other workspace is announcing itself here yet."
+                  : "This workspace is not announcing itself. Turn that on in Settings → Access, or hand over a code below."}
               </p>
             )}
           </section>
 
-          {/* 4 — who is on it, and setting the agents going */}
+          {/* 3 — a code for somebody not on this network */}
+          <section className="grid gap-2 rounded-xl border p-3">
+            <span className="flex items-center gap-1.5 text-xs font-semibold">
+              <KeyRoundIcon className="size-3.5 text-muted-foreground" /> Or
+              hand over a code
+            </span>
+            {handout ? (
+              <>
+                <div className="flex items-center gap-2">
+                  <Input
+                    readOnly
+                    value={handout}
+                    className="font-mono text-xs"
+                    onFocus={(event) => event.currentTarget.select()}
+                  />
+                  <Button
+                    size="sm"
+                    variant={copied ? "outline" : "default"}
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(handout);
+                        setCopied(true);
+                        window.setTimeout(() => setCopied(false), 2000);
+                      } catch {
+                        /* It is on screen either way. */
+                      }
+                    }}
+                  >
+                    {copied ? <CheckIcon /> : <CopyIcon />}
+                  </Button>
+                </div>
+                <p className={`m-0 ${mutedTextClass}`}>
+                  Shown once — nothing here keeps it. They paste it into their
+                  own Vibe Kanban. {selfCode} names this workspace wherever it
+                  moves to, so it does not go stale the way an address does.
+                </p>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy === "code"}
+                  onClick={async () => {
+                    setBusy("code");
+                    try {
+                      const made = await api.coworkCode(ticketId);
+                      setHandout(made.joinCode);
+                      onError(null);
+                    } catch (err) {
+                      onError(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not make a code",
+                      );
+                    } finally {
+                      setBusy(null);
+                    }
+                  }}
+                >
+                  Make a code
+                </Button>
+                <p className={`m-0 ${mutedTextClass}`}>
+                  For somebody who is not on this network. There is no link and
+                  no page to open: co-work is not somewhere you go.
+                </p>
+              </>
+            )}
+          </section>
+
+          {/* 4 — who is on it, what they have, and setting the agents going */}
           <section className="grid grid-cols-[minmax(0,1fr)] gap-2">
             <h3 className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
               On {ticketCode} · {participants.length}
@@ -302,13 +267,11 @@ export function CoWorkDialog({
                   <strong className="block truncate text-sm font-semibold">
                     {item.peerName}
                   </strong>
-                  {item.part ? (
-                    <span className="block truncate text-[11px] text-muted-foreground">
-                      {item.part}
-                    </span>
-                  ) : null}
+                  <span className="block truncate text-[11px] text-muted-foreground">
+                    {item.part || "no part decided yet"}
+                  </span>
                 </div>
-                <Badge tone={item.status === "working" ? "emerald" : "neutral"}>
+                <Badge tone={TONE[item.status] || "neutral"}>
                   {item.status}
                 </Badge>
               </div>
@@ -318,7 +281,7 @@ export function CoWorkDialog({
               onClick={async () => {
                 setBusy("start");
                 try {
-                  // The elector decides the shape, the orchestrator plans, and the agents go.
+                  // The elector decides the shape, the orchestrator plans, and each side's agent takes its part.
                   await api.dispatchTicket(ticketId, {});
                   onError(null);
                   onOpenChange(false);
@@ -332,11 +295,12 @@ export function CoWorkDialog({
               }}
             >
               <PlayIcon />
-              {busy === "start" ? "Starting…" : "Start working it"}
+              {busy === "start" ? "Starting…" : "Divide it up and start"}
             </Button>
             <p className={mutedTextClass}>
-              An agent decides how {ticketTitle} should be split, plans it, and
-              the work begins. You approve the plan, as always.
+              An agent decides how {ticketTitle} should be split, each side is
+              told which part is theirs, and both agents go. You approve the
+              plan, as always.
             </p>
           </section>
         </div>

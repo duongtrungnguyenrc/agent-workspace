@@ -12,13 +12,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 /**
- * Invitations from other workspaces to come and work on one of their tickets.
+ * Invitations from other workspaces to co-work a ticket.
  *
- * The other side pressed a button; nothing here was pasted. What arrived is a code naming that workspace and one
- * ticket of it — never an address, so this still works after their machine has moved — and the address is looked
- * up on this network at the moment somebody accepts, which is the only moment it is true.
+ * Accepting does not take you anywhere. Their workspace is asked what the work is, a ticket for it is written
+ * **here** — this workspace's own ticket, its own number, its own agent and branch — and the two are linked so
+ * that what each side says about the work reaches the other. Nobody gets into anybody's workspace; that is a
+ * remote session, which is a different thing entirely.
+ *
+ * Where they are is asked of the network at the moment somebody accepts, because the invitation names a
+ * workspace rather than an address, and only the name stays true.
  */
-export function CoWorkInbox({ enabled }: { enabled: boolean }) {
+export function CoWorkInbox({
+  enabled,
+  onOpenTicket,
+}: {
+  enabled: boolean;
+  onOpenTicket: (ticketId: number) => void;
+}) {
   const [invitations, setInvitations] = useState<TicketCowork[]>([]);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -54,11 +64,11 @@ export function CoWorkInbox({ enabled }: { enabled: boolean }) {
     setBusy(entry.id);
     setProblem(null);
     try {
-      // Asked for now, not when it arrived: where that workspace is answering may have changed since.
-      const { joinUrl } = await api.resolveCoworkCode(entry.inviteUrl);
-      await api.setCoworkStatus(entry.id, "accepted").catch(() => undefined);
-      window.open(joinUrl, "_blank", "noopener");
+      // Their side is asked what the work is; the ticket that comes back is written here, and is ours.
+      const { ticket } = await api.acceptCowork(entry.id);
+      setOpen(false);
       await load();
+      onOpenTicket(ticket.id);
     } catch (err) {
       setProblem(
         err instanceof Error ? err.message : "Could not reach that workspace",
@@ -93,8 +103,14 @@ export function CoWorkInbox({ enabled }: { enabled: boolean }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80 p-0">
-        <div className="border-b px-3 py-2 text-xs font-semibold">
-          Asked to co-work · {invitations.length}
+        <div className="border-b px-3 py-2">
+          <span className="text-xs font-semibold">
+            Asked to co-work · {invitations.length}
+          </span>
+          <p className="m-0 mt-0.5 text-[11px] text-muted-foreground">
+            Taking one on writes the ticket in this workspace. You work it with
+            your own agent; they see what you say about it, and nothing else.
+          </p>
         </div>
         {problem ? (
           <p className="m-0 border-b bg-destructive/10 px-3 py-2 text-[11px] text-destructive">
@@ -114,16 +130,30 @@ export function CoWorkInbox({ enabled }: { enabled: boolean }) {
                 </span>
               ) : null}
               <span className="mt-0.5 block text-[11px] text-muted-foreground">
-                {entry.inviteUrl.split("#")[0]} · {formatDate(entry.createdAt)}
+                {entry.peerCode || entry.peerName} · {formatDate(entry.createdAt)}
               </span>
+              {entry.ticketId ? (
+                <div className="mt-1.5 flex items-center gap-1.5">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenTicket(entry.ticketId as number);
+                    }}
+                  >
+                    <ExternalLinkIcon /> Open it here
+                  </Button>
+                </div>
+              ) : (
               <div className="mt-1.5 flex items-center gap-1.5">
                 <Button
                   size="sm"
                   disabled={busy === entry.id}
                   onClick={() => accept(entry)}
                 >
-                  <ExternalLinkIcon />
-                  {busy === entry.id ? "Finding them…" : "Open their ticket"}
+                  <HandshakeIcon />
+                  {busy === entry.id ? "Copying it here…" : "Take it on"}
                 </Button>
                 <Button
                   size="sm"
@@ -140,6 +170,7 @@ export function CoWorkInbox({ enabled }: { enabled: boolean }) {
                   <XIcon /> No
                 </Button>
               </div>
+              )}
             </li>
           ))}
         </ul>

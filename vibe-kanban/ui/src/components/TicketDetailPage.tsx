@@ -42,6 +42,8 @@ import type {
 import type { PresentMember } from "../types/workspace";
 import { TicketPresence } from "./PresenceBar";
 import { CoWorkDialog } from "./CoWorkDialog";
+import { TicketInvite } from "./TicketInvite";
+import { CoWorkPanel } from "./CoWorkPanel";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -367,6 +369,17 @@ export function TicketDetailPage({
               </a>
             </Button>
           ) : null}
+          {/*
+            Two different things, deliberately two buttons. Invite lets a person into THIS workspace, scoped to
+            this ticket — their browser, this machine, this agent: a remote session. Co-work asks another whole
+            workspace to take part of the work on its own machine, with its own agent, and gets into nothing here.
+          */}
+          <TicketInvite
+            ticketId={ticket.id}
+            ticketCode={ticketCode(ticket)}
+            isOwner={isOwner}
+            onError={(message) => message && toast.error(message)}
+          />
           {isOwner ? (
             <Button variant="outline" onClick={() => setCoworkOpen(true)}>
               <UsersIcon /> Co-work
@@ -627,6 +640,10 @@ export function TicketDetailPage({
             </TabsList>
 
             <TabsContent value="overview" className="grid gap-4">
+              <CoWorkPanel
+                ticketId={ticket.id}
+                onError={(message) => message && toast.error(message)}
+              />
               <TicketDuplicates ticketId={ticket.id} onOpen={onOpen} />
               {isTask && localReview !== "pending" ? (
                 <SectionCard

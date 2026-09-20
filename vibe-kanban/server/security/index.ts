@@ -47,6 +47,19 @@ type SecurityDependencies = {
   workspaceCode?: () => string;
   listCowork?: (db: any) => any[];
   setCoworkStatus?: (db: any, args: { id: string; status: string }) => any;
+  acceptCowork?: (id: string) => Promise<any>;
+  coworkSay?: (input: {
+    id: string;
+    kind?: string;
+    author?: string;
+    body: string;
+  }) => Promise<any>;
+  coworkAssign?: (input: {
+    id: string;
+    part: string;
+    status?: string;
+  }) => Promise<any>;
+  coworkReport?: (input: { id: string; status: string }) => Promise<any>;
   /** Puts a tunnel provider into the workspace's own bin, so nobody has to open a terminal for it. */
   installer?: any;
   /** Pairing with another workspace, and how this one refers to itself when it calls. */
@@ -641,35 +654,93 @@ export function createSecurity(deps: SecurityDependencies) {
   );
 
   /**
-   * Turning a code back into somewhere to go.
+   * Taking up an invitation.
    *
-   * Deliberately done now rather than when the invitation arrived: the workspace that sent it may have moved
-   * network, changed port, or been asleep since. The code names the workspace; this network is asked where it is.
+   * Their workspace is asked what the work is, and a ticket for it is written **here** — this workspace's own
+   * ticket, its own number, its own agent and branch. Nobody goes anywhere: two independent machines end up
+   * holding the same piece of work, each entirely in its own terms. Where they are is asked of the network now,
+   * because a code is a name and the address behind it is only true at the moment it is used.
    */
-  protectedRouter.post("/cowork/resolve", requireRole("owner"), (req, res) => {
-    const parsed = deps.parseJoinCode?.(String(req.body?.code || ""));
-    if (!parsed?.token) throw new Error("that is not a co-work code");
-    const url = parsed.url || (parsed.code ? deps.discovery?.resolve(parsed.code) : null);
-    if (!url)
-      throw new Error(
-        parsed.code
-          ? `no workspace called ${parsed.code} is announcing itself on this network`
-          : "that code does not say which workspace it is for",
-      );
-    res.json({
-      url,
-      // Where the person actually lands: the ticket the invitation was for, and nothing else of that workspace.
-      joinUrl: `${String(url).replace(/\/$/, "")}/join?t=${encodeURIComponent(parsed.token)}`,
-    });
-  });
+  protectedRouter.post(
+    "/cowork/:id/accept",
+    requireRole("owner"),
+    async (req, res, next) => {
+      try {
+        if (!deps.acceptCowork)
+          return res
+            .status(503)
+            .json({ error: "co-work is not available in this build" });
+        res.status(201).json(await deps.acceptCowork(String(req.params.id)));
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
 
-  protectedRouter.post("/cowork/:id/status", requireRole("owner"), (req, res) =>
-    res.json(
-      deps.setCoworkStatus!(db, {
-        id: String(req.params.id),
-        status: String(req.body?.status || ""),
-      }),
-    ),
+  /** Saying something into the shared conversation, which puts it in front of the other side too. */
+  protectedRouter.post(
+    "/cowork/:id/say",
+    requireRole("editor"),
+    async (req, res, next) => {
+      try {
+        if (!deps.coworkSay)
+          return res
+            .status(503)
+            .json({ error: "co-work is not available in this build" });
+        res.status(201).json(
+          await deps.coworkSay({
+            id: String(req.params.id),
+            kind: req.body?.kind,
+            author: res.locals.gatewaySession?.member?.displayName,
+            body: String(req.body?.body || ""),
+          }),
+        );
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  /** Handing over the part of the work this side decided is theirs. */
+  protectedRouter.post(
+    "/cowork/:id/part",
+    requireRole("owner"),
+    async (req, res, next) => {
+      try {
+        if (!deps.coworkAssign)
+          return res
+            .status(503)
+            .json({ error: "co-work is not available in this build" });
+        res.json(
+          await deps.coworkAssign({
+            id: String(req.params.id),
+            part: String(req.body?.part || ""),
+            status: req.body?.status,
+          }),
+        );
+      } catch (error) {
+        next(error);
+      }
+    },
+  );
+
+  protectedRouter.post(
+    "/cowork/:id/status",
+    requireRole("editor"),
+    async (req, res, next) => {
+      try {
+        const id = String(req.params.id);
+        const status = String(req.body?.status || "");
+        // Declining is this side's business alone and needs nobody told; everything else is news for them.
+        res.json(
+          status === "declined" || !deps.coworkReport
+            ? deps.setCoworkStatus!(db, { id, status })
+            : await deps.coworkReport({ id, status }),
+        );
+      } catch (error) {
+        next(error);
+      }
+    },
   );
 
   /** Pairing with another workspace is the owner's decision, like every other way in or out. */

@@ -16,7 +16,10 @@ export function createPeerRouter(options: {
   deps: Record<string, any>;
   identity: () => { name: string; url: string | null };
   onChange?: () => void;
-  onCowork?: (entry: unknown) => void;
+  onCowork?: (entry: any) => void;
+  onCoworkMessage?: (entry: any, message: unknown) => void;
+  /** This workspace's identity code, which is how the other side will find it again. */
+  code?: () => string;
   /** An open endpoint needs a limit, since anybody on the network can reach it. */
   knockLimit?: (req: Request, res: Response, next: () => void) => void;
 }) {
@@ -109,6 +112,137 @@ export function createPeerRouter(options: {
     });
     options.onCowork?.(entry);
     res.status(201).json({ received: true });
+  });
+
+  /**
+   * What one workspace tells another about a ticket they are co-working.
+   *
+   * Deliberately small: a title, what the work is, and what this side has been asked to look at. It is a message
+   * about the work, not a window into the workspace — there is no path from here to anything else.
+   */
+  const payloadFor = (ticketId: number | null) => {
+    if (!ticketId) return null;
+    try {
+      const ticket = deps.ticketWithGuidance(db, ticketId);
+      return {
+        id: ticket.id,
+        title: ticket.title,
+        kind: ticket.kind || null,
+        raw_requirement: ticket.raw_requirement || "",
+        specification: ticket.specification || "",
+      };
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * Taking up an invitation, answered by the workspace that sent it.
+   *
+   * They present the secret from the invitation and mint one for us to use back. Neither side gets a session on
+   * the other, now or later: what they hold afterwards is good for this one ticket's endpoints and nothing else.
+   */
+  router.post("/cowork/accept", options.knockLimit || ((_q, _s, next) => next()), (req: Request, res: Response, next) => {
+    try {
+      const entry = deps.acceptCowork(db, {
+        token: req.body?.token,
+        callbackToken: req.body?.callbackToken,
+        name: req.body?.name,
+        url: req.body?.url,
+        code: req.body?.code,
+        remoteTicketId: req.body?.ticketId,
+      });
+      const me = options.identity();
+      options.onCowork?.(entry);
+      res.status(201).json({
+        name: me.name,
+        code: options.code?.() || "",
+        part: entry.part,
+        ticket: payloadFor(entry.ticketId),
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /** Everything below needs the secret that was exchanged, and works on that one row. */
+  const coworking = (req: Request, res: Response) => {
+    const entry = deps.coworkByToken(db, bearer(req));
+    if (!entry) {
+      res.status(401).json({ error: "not co-working" });
+      return null;
+    }
+    return entry;
+  };
+
+  /** Asking again for the work, because their side of it may have moved on since. */
+  router.get("/cowork/ticket", (req: Request, res: Response) => {
+    const entry = coworking(req, res);
+    if (!entry) return;
+    res.json({ part: entry.part, status: entry.status, ticket: payloadFor(entry.ticketId) });
+  });
+
+  /**
+   * A turn in the shared conversation: a person talking, or an agent's turn mirrored across so the other side
+   * sees it as it happens. It is recorded and shown; nothing here is executed.
+   */
+  router.post("/cowork/message", (req: Request, res: Response, next) => {
+    try {
+      const entry = coworking(req, res);
+      if (!entry) return;
+      const message = deps.addCoworkMessage(db, {
+        id: req.body?.id,
+        coworkId: entry.id,
+        origin: "theirs",
+        kind: req.body?.kind,
+        author: req.body?.author || entry.peerName,
+        body: req.body?.body,
+        metadata: req.body?.metadata,
+        createdAt: req.body?.createdAt,
+      });
+      options.onCoworkMessage?.(entry, message);
+      res.status(201).json({ received: true });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /** The work divided: what this side is being asked to take on, decided by the orchestration on theirs. */
+  router.post("/cowork/part", (req: Request, res: Response, next) => {
+    try {
+      const entry = coworking(req, res);
+      if (!entry) return;
+      const updated = deps.setCoworkPart(db, {
+        id: entry.id,
+        part: req.body?.part,
+        status: req.body?.status,
+      });
+      options.onCowork?.(updated);
+      res.json({ part: updated.part, status: updated.status });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /** Where they have got to: working it, wanting it reviewed, done with it. */
+  router.post("/cowork/status", (req: Request, res: Response, next) => {
+    try {
+      const entry = coworking(req, res);
+      if (!entry) return;
+      const updated = deps.setCoworkStatus(db, {
+        id: entry.id,
+        status: req.body?.status,
+      });
+      // What they call it on their machine, which they only know once they have written it.
+      if (Number(req.body?.ticketId))
+        db.prepare(
+          "UPDATE ticket_cowork SET remote_ticket_id = ? WHERE id = ?",
+        ).run(Number(req.body.ticketId), entry.id);
+      options.onCowork?.(deps.coworkById(db, entry.id));
+      res.json({ status: updated.status });
+    } catch (error) {
+      next(error);
+    }
   });
 
   return router;

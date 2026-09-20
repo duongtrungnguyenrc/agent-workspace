@@ -196,7 +196,13 @@ export function startServer(
     db,
     deps,
     identity: selfIdentity,
+    code: () => deps.workspaceCode(instanceId),
+    // Asked at the moment of calling, so a co-work link survives the other machine moving.
+    resolve: (code: string) => discovery.resolve(code),
     onChange: (list) => io?.emit("peers:changed", { peers: list }),
+    onCowork: (entry) => io?.emit("cowork:changed", entry),
+    onCoworkMessage: (entry, message) =>
+      io?.emit("cowork:message", { coworkId: entry.id, ticketId: entry.ticketId, message }),
   });
 
   const security = createSecurity({
@@ -216,6 +222,10 @@ export function startServer(
     workspaceCode: () => deps.workspaceCode(instanceId),
     listCowork: deps.listCowork,
     setCoworkStatus: deps.setCoworkStatus,
+    acceptCowork: (id: string) => peers.accept(id),
+    coworkSay: (input: any) => peers.say(input),
+    coworkAssign: (input: any) => peers.assign(input),
+    coworkReport: (input: any) => peers.report(input),
     workspaceName,
     listeningPort: () => port,
     /**
@@ -262,6 +272,9 @@ export function startServer(
       identity: selfIdentity,
       onChange: () => io?.emit("peers:changed", { peers: deps.listPeers(db) }),
       onCowork: (entry) => io?.emit("cowork:invited", entry),
+      onCoworkMessage: (entry: any, message: unknown) =>
+        io?.emit("cowork:message", { coworkId: entry.id, ticketId: entry.ticketId, message }),
+      code: () => deps.workspaceCode(instanceId),
       // Anybody on the network can reach this one, so it is rate limited like the password is.
       knockLimit: security.knockLimit,
     }),
@@ -272,11 +285,13 @@ export function startServer(
   let dispatch: any;
   let operations: any;
   let triageFailedRun: ((event: any) => void) | null = null;
+  let mirrorToCoworkers: ((event: any) => void) | null = null;
   const gatewayPersistence = createGatewayPersistence(
     db,
     (event) => {
       io?.emit("gateway:event", event);
       triageFailedRun?.(event);
+      mirrorToCoworkers?.(event);
     },
     (run, usage) => operations?.enforceUsage(run, usage),
   );
@@ -374,6 +389,67 @@ export function startServer(
    * triage would loop, and one attempt per run keeps a broken provider from being asked about itself repeatedly.
    */
   const triaged = new Set<string>();
+  /**
+   * Putting this side's agent in front of the other side's people.
+   *
+   * Co-work is two agents on two machines, each configured by whoever owns it, each working its own part against
+   * its own checkout. What makes it collaboration rather than two people working alone is that each can see what
+   * the other's agent is doing — so a run starting and a run finishing, with what it came back with, are mirrored
+   * across every live link on that ticket.
+   *
+   * Only ever outward, and only ever text: nothing arriving from the other side is executed, and nothing about
+   * this workspace beyond this ticket's turns is reachable through it.
+   */
+  mirrorToCoworkers = (event: any) => {
+    const interesting =
+      event?.type === "dispatch.started" ||
+      (event?.type === "run.status" &&
+        ["succeeded", "failed", "cancelled"].includes(event.payload?.status));
+    if (!interesting || !event.runId) return;
+    const run = gatewayPersistence.repository.run(event.runId);
+    if (!run || run.kind !== "agent") return;
+    const conversation = gatewayPersistence.repository.conversation(
+      run.conversationId,
+    );
+    const ticketId = Number(conversation?.ticketId) || 0;
+    if (!ticketId) return;
+    const links = deps
+      .listCowork(db, { ticketId })
+      .filter((link: any) => link.live);
+    if (!links.length) return;
+
+    const said =
+      event.type === "dispatch.started"
+        ? "started working on it"
+        : event.payload?.status === "succeeded"
+          ? lastAssistantWord(run.conversationId) || "finished its run"
+          : `stopped: the run ${event.payload?.status}`;
+    for (const link of links)
+      void peers
+        .say({
+          id: link.id,
+          kind: "agent",
+          author: `${workspaceName()}'s agent`,
+          body: said,
+        })
+        .catch(() => undefined);
+  };
+
+  /** What the agent came back with, short enough to be worth putting in somebody else's window. */
+  const lastAssistantWord = (conversationId: string) => {
+    try {
+      const messages =
+        gatewayPersistence.repository.messages(conversationId, 0, 200) || [];
+      const last = [...messages]
+        .reverse()
+        .find((message: any) => message.role === "assistant");
+      const text = String(last?.content || "").trim();
+      return text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+    } catch {
+      return "";
+    }
+  };
+
   triageFailedRun = (event: any) => {
     if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId))
       return;
@@ -435,47 +511,34 @@ export function startServer(
       notify: () => emitNewEvents("api"),
       notifyWorkspace,
       /**
-       * Asking another workspace to take part of a ticket. The link that travels is scoped to that ticket and the
-       * work beneath it, so co-working one thing never hands over the board.
+       * Asking another workspace to take part of a ticket.
+       *
+       * What travels is a sentence about the work and a secret good for this one ticket's co-work endpoints. It
+       * is not an invitation into this workspace and never was one: nobody gets a session here, nobody sees this
+       * board, and the far side writes its own ticket for the work and does it with its own agent. Letting
+       * somebody into this workspace from elsewhere is a remote session, which is a different feature.
        */
+      /** The same secret the Invite button sends, for handing over some other way. */
+      coworkCode: (ticketId: number) => {
+        const opened = deps.openCowork(db, { ticketId });
+        return { joinCode: `${deps.workspaceCode(instanceId)}#${opened.secret}` };
+      },
       inviteToCowork: async (
         ticketId: number,
-        input: {
-          peerUrl: string;
-          peerName?: string;
-          part: string;
-          role: "editor" | "viewer";
-        },
+        input: { peerUrl: string; peerName?: string; peerCode?: string; part: string },
       ) => {
         const ticket = deps.ticketWithGuidance(db, ticketId);
-        const invite = deps.createInvite(db, {
-          role: input.role,
-          scope: "ticket",
-          ticket_id: ticketId,
-          label: `co-work ${ticket.title}`.slice(0, 120),
-          expires: "7d",
+        const known = discovery
+          .peers()
+          .find((peer: any) => peer.url === deps.peerUrl(input.peerUrl));
+        return peers.ask({
+          peerUrl: input.peerUrl,
+          peerName: input.peerName || known?.name || "Vibe Kanban",
+          peerCode: input.peerCode || known?.code || "",
+          ticketId,
+          title: ticket.title,
+          part: input.part,
         });
-        // A code rather than an address: the invitation survives the other side changing network or port.
-        const joinCode = `${deps.workspaceCode(instanceId)}#${invite.token}`;
-        const paired = deps
-          .listPeers(db)
-          .some((peer: any) => peer.url === deps.peerUrl(input.peerUrl));
-        return paired
-          ? peers.invite({
-              peerUrl: input.peerUrl,
-              ticketId,
-              title: ticket.title,
-              part: input.part,
-              invite: joinCode,
-            })
-          : peers.knock({
-              peerUrl: input.peerUrl,
-              peerName: input.peerName || "Vibe Kanban",
-              ticketId,
-              title: ticket.title,
-              part: input.part,
-              code: joinCode,
-            });
       },
       /** A mention reaches only the person it is about: everyone else has no business seeing it appear. */
       onMention: (memberId: string, mention: unknown) => {

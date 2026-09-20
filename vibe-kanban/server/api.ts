@@ -18,10 +18,12 @@ type ApiContext = {
     input: {
       peerUrl: string;
       peerName?: string;
+      peerCode?: string;
       part: string;
-      role: "editor" | "viewer";
     },
   ) => Promise<unknown>;
+  /** A co-work code for a ticket, minted for nobody in particular. */
+  coworkCode?: (ticketId: number) => { joinCode: string };
 };
 
 /**
@@ -56,6 +58,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     ticketScope,
     memberTicketScope,
     listCowork,
+    coworkForTicket,
     createInvite,
     findMentions,
     recordMention,
@@ -164,7 +167,27 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   router.get("/tickets/:id/cowork", (req, res) => {
     const id = Number(req.params.id);
     if (outOfScope(res, id)) return;
-    res.json(listCowork(db, { ticketId: id }));
+    res.json(coworkForTicket(db, id));
+  });
+  /**
+   * A code to hand over by other means — read out, sent in a message — rather than to a workspace on this network.
+   *
+   * It is the same thing the Invite button sends, minus the sending: a secret good for this ticket's co-work
+   * endpoints and nothing else. There is no address in it and no page to open, because co-work is not somewhere
+   * you go; whoever takes it up does so in their own workspace.
+   */
+  router.post("/tickets/:id/cowork/code", (req, res, next) => {
+    try {
+      const id = Number(req.params.id);
+      if (outOfScope(res, id)) return;
+      if (!context.coworkCode)
+        return res
+          .status(503)
+          .json({ error: "co-work is not available in this build" });
+      res.status(201).json(context.coworkCode(id));
+    } catch (error) {
+      next(error);
+    }
   });
   router.post("/tickets/:id/cowork/invite", async (req, res, next) => {
     try {
@@ -180,8 +203,8 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
           await context.inviteToCowork(id, {
             peerUrl: String(req.body?.peerUrl || ""),
             peerName: String(req.body?.peerName || ""),
+            peerCode: String(req.body?.peerCode || ""),
             part: String(req.body?.part || ""),
-            role: req.body?.role === "viewer" ? "viewer" : "editor",
           }),
         );
     } catch (error) {

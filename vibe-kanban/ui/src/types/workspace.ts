@@ -243,6 +243,12 @@ export interface WorkspaceIdentity {
   member: WorkspaceMember | null;
   role: MemberRole;
   lanEnabled: boolean;
+  /** How this browser reached the workspace. A remote session is its own thing, unrelated to who else is here. */
+  connection?: {
+    via: "local" | "lan" | "public";
+    remote: boolean;
+    host: string | null;
+  };
 }
 
 /** Someone connected right now. Ephemeral: the server keeps this in memory and a restart clears it. */

@@ -11,7 +11,11 @@ import {
   sessionCookie,
 } from "./auth.ts";
 import { listAudit, recordAudit } from "./audit.ts";
-import { readNetworkConfig, resolveServerHost } from "./config.ts";
+import {
+  isLoopbackHost,
+  readNetworkConfig,
+  resolveServerHost,
+} from "./config.ts";
 import { logger } from "../logging.ts";
 import { lanAddresses, lanUrl } from "../discovery/service.ts";
 import { createRateLimit } from "./rate-limit.ts";
@@ -316,14 +320,28 @@ export function createSecurity(deps: SecurityDependencies) {
     res.json(auth.revoke(req.params.id)),
   );
 
-  /** Who you are, which the interface needs before it can decide what to show. */
-  protectedRouter.get("/members/me", (_req, res) =>
+  /**
+   * Who you are and how you got here. Being connected from somewhere else is its own fact, separate from whether
+   * anyone else is in the workspace: one person on a phone across the room is a remote session and not co-work.
+   */
+  protectedRouter.get("/members/me", (req, res) => {
+    const address = String(req.ip || req.socket.remoteAddress || "").replace(
+      /^::ffff:/,
+      "",
+    );
+    const host = String(req.headers.host || "").toLowerCase();
+    const shared = sharedUrl();
+    let via: "local" | "lan" | "public" = "local";
+    if (!isLoopbackHost(address) || (shared && host === new URL(shared).host)) {
+      via = shared && host === new URL(shared).host ? "public" : "lan";
+    }
     res.json({
       member: res.locals.gatewaySession?.member || null,
       role: res.locals.gatewaySession?.role || "owner",
       lanEnabled: config.lanEnabled,
-    }),
-  );
+      connection: { via, remote: via !== "local", host: host || null },
+    });
+  });
   protectedRouter.get("/members", (req, res) =>
     res.json(
       deps.listMembers(db, { includeRevoked: req.query.all === "true" }),

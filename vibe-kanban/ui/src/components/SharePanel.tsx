@@ -210,15 +210,13 @@ export function SharePanel({
                 </SelectTrigger>
                 <SelectContent>
                   {settings.providers.map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      value={item.id}
-                      disabled={!item.installed && item.id !== "manual"}
-                    >
+                    // Picking one that is not here yet is how you get to the offer to install it, so nothing
+                    // is disabled: a list you cannot choose from is a dead end.
+                    <SelectItem key={item.id} value={item.id}>
                       {item.label}
                       {item.installed || item.id === "manual"
                         ? ""
-                        : " · not installed"}
+                        : " · not installed yet"}
                     </SelectItem>
                   ))}
                   <SelectItem value="manual">

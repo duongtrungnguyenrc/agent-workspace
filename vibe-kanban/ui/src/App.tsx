@@ -52,6 +52,7 @@ import { LoginPage } from "./components/LoginPage";
 import { JoinPage } from "./components/JoinPage";
 import { PresenceBar } from "./components/PresenceBar";
 import { MentionBell } from "./components/MentionBell";
+import { RemoteBadge } from "./components/RemoteBadge";
 import { SettingsPage } from "./components/SettingsPage";
 import { OperationsPage } from "./components/OperationsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
@@ -964,6 +965,7 @@ export default function App() {
             ) : null}
           </nav>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            <RemoteBadge identity={identity} />
             <PresenceBar members={present} selfId={identity?.member?.id} />
             <MentionBell
               enabled={Boolean(identity?.member)}

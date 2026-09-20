@@ -6,6 +6,7 @@ import express from "express";
 import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
+import { createRebinder } from "./rebind.ts";
 import { createTunnelService } from "./tunnel/service.ts";
 import { createProviderInstaller } from "./tunnel/install.ts";
 import { createDiscoveryService, lanUrl } from "./discovery/service.ts";
@@ -151,6 +152,9 @@ export function startServer(
     );
   };
 
+  // Built once the server exists, further down; the settings route only ever reaches it later.
+  let rebinder: ReturnType<typeof createRebinder> | null = null;
+
   const security = createSecurity({
     db,
     tunnel,
@@ -163,24 +167,13 @@ export function startServer(
      * nothing until the server was started again, which is a strange thing to ask of a switch — and nothing said so.
      */
     rebind: async (nextHost: string) => {
-      if (hostIsPinned || nextHost === host) return { host, moved: false };
-      await new Promise<void>((resolve) => {
-        // Websockets never end on their own, so a plain close would wait forever.
-        server.closeAllConnections?.();
-        server.close(() => resolve());
-      });
-      await new Promise<void>((resolve, reject) => {
-        const onError = (error: Error) => reject(error);
-        server.once("error", onError);
-        server.listen(port, nextHost, () => {
-          server.off("error", onError);
-          resolve();
-        });
-      });
-      host = nextHost;
+      if (hostIsPinned || nextHost === host || !rebinder)
+        return { host, moved: false };
+      const result = await rebinder.move(host, nextHost);
+      host = result.host;
       logger.info("listening moved", { host, port });
       announceOnNetwork();
-      return { host, moved: true };
+      return result;
     },
     setting: deps.setting,
     setSetting: deps.setSetting,
@@ -412,6 +405,12 @@ export function startServer(
   configureHttp(app, dist);
   app.use(handleHttpError);
   const server = createServer(app);
+  rebinder = createRebinder({
+    server,
+    port,
+    // Dropped on purpose: holding a websocket open would hold the old address with it.
+    disconnectClients: () => io?.disconnectSockets(true),
+  });
   io = new SocketServer(server, {
     cors: {
       origin(origin, callback) {

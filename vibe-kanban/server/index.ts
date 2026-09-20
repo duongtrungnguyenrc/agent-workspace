@@ -168,7 +168,7 @@ export function startServer(
   });
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
-  app.use("/api", createRuntimeRouter(runtimeManager));
+  app.use("/api", createRuntimeRouter(runtimeManager, dispatch?.claims));
   app.use("/api", createRoutingRouter(routing));
   app.use("/api", createDispatchRouter(dispatch));
   app.use("/api", createOperationsRouter(operations));

@@ -31,12 +31,16 @@ export function AgentPanel({
   onWidth,
   onClose,
   onError,
+  selfId,
+  isOwner = true,
 }: {
   open: boolean;
   sessionKey: number;
   width: number;
   onWidth: (width: number) => void;
   onClose: () => void;
+  selfId?: string | null;
+  isOwner?: boolean;
   onError: (message: string) => void;
 }) {
   const [dragging, setDragging] = useState(false);
@@ -111,6 +115,8 @@ export function AgentPanel({
         <AgentConsole
           key={sessionKey}
           onError={onError}
+          selfId={selfId}
+          isOwner={isOwner}
           action={
             <Button
               size="icon"

@@ -1215,6 +1215,8 @@ export default function App() {
           onWidth={setAgentWidth}
           onClose={() => toggleAgent(false)}
           onError={setError}
+          selfId={identity?.member?.id}
+          isOwner={isOwner}
         />
       </div>
       <FloatingPlanStepper

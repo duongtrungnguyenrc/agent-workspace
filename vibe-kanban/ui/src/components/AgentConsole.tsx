@@ -21,6 +21,7 @@ import type {
   GatewayWorkspace,
 } from "../types/gateway";
 import { AgentComposer } from "./AgentComposer";
+import { SessionControlBanner, useSessionControl } from "./SessionControl";
 import { AgentTranscript } from "./AgentTranscript";
 import { ConversationPicker } from "./ConversationPicker";
 import { useWaitingAgents } from "../hooks/useWaitingAgents";
@@ -71,9 +72,14 @@ const RELOAD_ON = new Set([
 export function AgentConsole({
   onError,
   action,
+  selfId,
+  isOwner = true,
 }: {
   onError: (message: string) => void;
   action?: React.ReactNode;
+  /** The signed-in person, so the console knows whether the session in front of them is theirs to steer. */
+  selfId?: string | null;
+  isOwner?: boolean;
 }) {
   const params = new URLSearchParams(window.location.search);
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
@@ -439,6 +445,9 @@ export function AgentConsole({
       setBusy(false);
     }
   };
+
+  // Turn-taking on the live session, so two people cannot talk into the same agent turn.
+  const control = useSessionControl(active?.session?.id || null, selfId);
 
   // Which other conversations are blocked, so the picker says where the work is stuck.
   const { waiting: waitingAgents } = useWaitingAgents(true);
@@ -860,6 +869,7 @@ export function AgentConsole({
             </div>
           }
         />
+        <SessionControlBanner control={control} isOwner={isOwner} />
         <AgentComposer
           settings={sessionSettings}
           suggestions={suggestions}
@@ -869,7 +879,7 @@ export function AgentConsole({
           queued={pending.length}
           running={Boolean(active)}
           busy={busy}
-          canStart={Boolean(runtime?.available)}
+          canStart={Boolean(runtime?.available) && control.canSteer}
           placeholder={
             pending[0]
               ? pending[0].kind === "text"

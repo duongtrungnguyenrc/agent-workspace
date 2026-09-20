@@ -45,6 +45,7 @@ import type {
   GatewayRun,
   GatewayRunEvent,
   GatewayRuntime,
+  SessionHolder,
   GatewayWorkspace,
   ModelInput,
   ProviderInput,
@@ -337,6 +338,30 @@ export const api = {
     post<GatewayAgentSession>(
       `/api/gateway/sessions/${encodeURIComponent(sessionId)}/launch`,
       body,
+    ),
+  sessionControl: (sessionId: string) =>
+    request<{
+      holder: SessionHolder | null;
+      last: SessionHolder | null;
+      idleMs: number | null;
+    }>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/control`),
+  claimSession: (sessionId: string, force = false) =>
+    post<{
+      ok: boolean;
+      holder: SessionHolder | null;
+      takenFrom?: SessionHolder | null;
+    }>(`/api/gateway/sessions/${encodeURIComponent(sessionId)}/claim`, {
+      force,
+    }),
+  heartbeatSession: (sessionId: string) =>
+    post<{ ok: boolean; holder: SessionHolder | null }>(
+      `/api/gateway/sessions/${encodeURIComponent(sessionId)}/heartbeat`,
+      {},
+    ),
+  releaseSession: (sessionId: string) =>
+    post<{ released: boolean }>(
+      `/api/gateway/sessions/${encodeURIComponent(sessionId)}/release`,
+      {},
     ),
   sendGatewayRuntimeInput: (sessionId: string, input: string) =>
     post<{ delivered: true }>(

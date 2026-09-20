@@ -264,3 +264,13 @@ export interface WaitingAgentInput {
   conversationTitle: string;
   ticketId: number | null;
 }
+
+/** Who is steering an agent session. Null when nobody is, which means the next person to speak takes it. */
+export interface SessionHolder {
+  sessionId: string;
+  memberId: string;
+  displayName: string;
+  claimedAt: string;
+  heartbeatAt: string;
+  stale: boolean;
+}

@@ -670,6 +670,17 @@ function openDb() {
       completed_at TEXT
     );
 
+    -- Who is steering an agent session right now. One holder at a time: two people typing into one agent turn
+    -- produces instructions that contradict each other halfway through a tool call. Watching together is the
+    -- common case and needs no row here; steering does.
+    CREATE TABLE IF NOT EXISTS gateway_session_claims (
+      session_id TEXT PRIMARY KEY REFERENCES gateway_agent_sessions(id) ON DELETE CASCADE,
+      member_id TEXT NOT NULL,
+      claimed_at TEXT NOT NULL,
+      heartbeat_at TEXT NOT NULL,
+      released_at TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS gateway_messages (
       id TEXT PRIMARY KEY,
       conversation_id TEXT NOT NULL REFERENCES gateway_conversations(id) ON DELETE CASCADE,

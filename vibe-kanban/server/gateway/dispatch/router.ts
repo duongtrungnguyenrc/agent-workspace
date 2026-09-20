@@ -34,6 +34,7 @@ export function createDispatchRouter(service: any) {
               req.params.id,
               String(req.body.input || ""),
               req.body.requestId,
+              res.locals.gatewaySession?.member || null,
             ),
           );
       } catch (error) {
@@ -41,5 +42,54 @@ export function createDispatchRouter(service: any) {
       }
     });
   }
+  /**
+   * Turn-taking. Held by heartbeating, so a closed tab releases the session on its own rather than locking it until
+   * somebody notices. An owner may take a session outright; anyone else is told who has it.
+   */
+  router.get("/gateway/sessions/:id/control", (req, res, next) => {
+    try {
+      res.json({
+        holder: service.claims?.holder(req.params.id) || null,
+        last: service.claims?.current(req.params.id) || null,
+        idleMs: service.claims?.idleMs ?? null,
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+  for (const action of ["claim", "heartbeat", "release"] as const) {
+    router.post(`/gateway/sessions/:id/${action}`, (req, res, next) => {
+      try {
+        const member = res.locals.gatewaySession?.member || null;
+        if (!service.claims || !member)
+          return res.json({ ok: true, holder: null });
+        if (action === "heartbeat")
+          return res.json({
+            ok: true,
+            holder: service.claims.heartbeat(req.params.id, member.id),
+          });
+        if (action === "release")
+          return res.json({
+            ...service.claims.release(req.params.id, member.id),
+            holder: null,
+          });
+        const result = service.claims.claim(req.params.id, member, {
+          force: Boolean(req.body?.force),
+        });
+        if (!result.ok)
+          return res
+            .status(409)
+            .json({ error: result.reason, holder: result.holder });
+        res.json({
+          ok: true,
+          holder: result.claim,
+          takenFrom: result.takenFrom,
+        });
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
+
   return router;
 }

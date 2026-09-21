@@ -9,6 +9,7 @@ import {
   consoleTimeline,
   consoleTranscript,
   consoleUsage,
+  consoleWorking,
   resolveConsoleTarget,
   resumableConsoleRun,
   sameTranscriptItem,
@@ -608,4 +609,114 @@ test("a row knows when it has nothing new to show, and when it does", () => {
     sameTranscriptItem(answer("hi"), { ...answer("hi"), kind: "user" }),
     false,
   );
+});
+
+const liveSession = (events: any[]) => ({
+  conversation: { id: "c" },
+  messages: [],
+  runs: [
+    {
+      id: "live",
+      status: "running",
+      session: { id: "s" },
+      events: events.map((event, index) => ({
+        runId: "live",
+        sequence: index + 1,
+        createdAt: `2026-01-01T00:00:0${index}Z`,
+        ...event,
+      })),
+    },
+  ],
+});
+
+test("a session that has answered and is holding the conversation open is not working", () => {
+  // A Claude run keeps its input stream open after a turn, so the run never goes terminal on its own.
+  const answered: any = liveSession([
+    {
+      type: "output.delta",
+      payload: { channel: "answer", delta: "here it is" },
+    },
+    { type: "usage.updated", payload: { outputTokens: 5 } },
+    { type: "turn.completed", payload: { status: "completed" } },
+  ]);
+  assert.equal(consoleWorking(answered), false);
+  // The run is still the live one: a follow-up continues it rather than starting a new one.
+  assert.equal(activeConsoleRun(answered)?.id, "live");
+
+  const transcript = consoleTranscript(answered);
+  const answer = transcript.find((item) => item.kind === "assistant") as any;
+  assert.equal(answer.text, "here it is");
+  // No blinking cursor on an answer that finished arriving.
+  assert.equal(answer.streaming, false);
+  // The turn boundary is plumbing, not something to read in the conversation.
+  assert.equal(
+    transcript.some((item) => item.kind === "notice"),
+    false,
+  );
+});
+
+test("an agent mid-answer is working, and says so", () => {
+  const writing: any = liveSession([
+    {
+      type: "output.delta",
+      payload: { channel: "answer", delta: "working on it" },
+    },
+  ]);
+  assert.equal(consoleWorking(writing), true);
+  const answer = consoleTranscript(writing).find(
+    (item) => item.kind === "assistant",
+  ) as any;
+  assert.equal(answer.streaming, true);
+});
+
+test("a follow-up after a finished turn is working again", () => {
+  const again: any = liveSession([
+    { type: "output.delta", payload: { channel: "answer", delta: "first" } },
+    { type: "turn.completed", payload: { status: "completed" } },
+    {
+      type: "tool.activity",
+      payload: { id: "t", name: "Bash", status: "running" },
+    },
+  ]);
+  assert.equal(consoleWorking(again), true);
+});
+
+test("a run that has produced nothing yet is starting up, which counts as working", () => {
+  assert.equal(consoleWorking(liveSession([]) as any), true);
+  assert.equal(
+    consoleWorking(
+      liveSession([
+        { type: "runtime.backend", payload: { backend: "sdk" } },
+      ]) as any,
+    ),
+    true,
+  );
+});
+
+test("a finished run is not working, and there is nothing to stop", () => {
+  const done: any = {
+    conversation: { id: "c" },
+    messages: [],
+    runs: [
+      { id: "done", status: "completed", session: { id: "s" }, events: [] },
+    ],
+  };
+  assert.equal(consoleWorking(done), false);
+  assert.equal(consoleWorking(null), false);
+});
+
+test("a streamed turn boundary lands on the history already on screen", () => {
+  const live: any = liveSession([
+    { type: "output.delta", payload: { channel: "answer", delta: "hi" } },
+  ]);
+  const applied = applyConsoleEvent(live, {
+    runId: "live",
+    sequence: 2,
+    type: "turn.completed",
+    payload: { status: "completed" },
+    createdAt: "2026-01-01T00:00:09Z",
+  } as any);
+  assert.equal(consoleWorking(applied), false);
+  // The session stays open, so the run keeps its status and the console keeps sending to it.
+  assert.equal(applied?.runs[0].status, "running");
 });

@@ -44,6 +44,7 @@ import {
   consoleRunAction,
   consoleSuggestions,
   consoleTranscript,
+  consoleWorking,
   consoleUsage,
   resolveConsoleTarget,
   resumableConsoleRun,
@@ -261,6 +262,8 @@ export function AgentConsole({
   }, [refreshHistory]);
 
   const active = useMemo(() => activeConsoleRun(history), [history]);
+  // A live session is not the same as a busy one: a Claude run stays open for the next message after it has answered.
+  const working = useMemo(() => consoleWorking(history), [history]);
   const resumable = useMemo(() => resumableConsoleRun(history), [history]);
   const transcript = useMemo(() => consoleTranscript(history), [history]);
   const usage = useMemo(() => consoleUsage(history), [history]);
@@ -756,7 +759,7 @@ export function AgentConsole({
             Agent
           </span>
           <span className="ml-auto flex shrink-0 items-center gap-1">
-            {active ? (
+            {active && working ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -809,8 +812,9 @@ export function AgentConsole({
             {connected ? "Live" : "Reconnecting"}
           </Badge>
           {active ? (
-            <Badge tone={waiting ? "amber" : "violet"}>
-              {waiting ? "Waiting for you" : active.status}
+            // A session that has answered and is holding the conversation open reads as ready, not as still running.
+            <Badge tone={waiting ? "amber" : working ? "violet" : "neutral"}>
+              {waiting ? "Waiting for you" : working ? active.status : "Ready"}
             </Badge>
           ) : null}
           <Badge tone="neutral">{shownRuntime?.name || shownRuntimeId}</Badge>

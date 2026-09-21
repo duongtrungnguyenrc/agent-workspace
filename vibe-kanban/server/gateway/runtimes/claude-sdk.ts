@@ -648,6 +648,13 @@ export function createClaudeSdkBackend(
                 return;
               }
               partialTextSeen = false;
+              /**
+               * The turn is over, but the session is not: the input stream stays open so the next message continues
+               * the same conversation rather than starting a new run. Nothing else would say so, and a console with
+               * no way to tell the two apart keeps showing a Stop button and a blinking cursor for an agent that
+               * finished answering.
+               */
+              emit("turn.completed", { status: "completed" });
             }
           }
           settle({ status: stopped ? "cancelled" : "completed" });

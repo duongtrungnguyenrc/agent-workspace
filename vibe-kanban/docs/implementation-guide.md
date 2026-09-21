@@ -170,6 +170,14 @@ A run is not headless: whoever typed the message is at the console, and the gate
 
 The composer renders a question the same way whichever runtime asked it: option labels with their descriptions, multi-select where the question allows it, and a written answer where the runtime accepts one — always for Claude, and for Codex only when the question says so. A question with no options is answered by writing. The reply is recorded in the conversation as a reply, with a sensitive answer masked. `ui/src/components/agent-questions.ts` owns that normalization and the answer shaping.
 
+### Codex And The Host Configuration
+
+A run that selects no model or route is left to the agent's own configuration. For Codex that configuration is `$CODEX_HOME/config.toml` (`~/.codex/config.toml`), which may point every turn at a third-party provider and name the environment variable holding its key. Runtimes are launched with a stripped environment, so that variable used to be dropped while the file asking for it was still obeyed, and Codex failed with `Missing environment variable: <NAME>` — which reads as though the credential vault was ignored, when in fact no provider was ever resolved for the run.
+
+A run that resolves no provider therefore carries exactly the one variable that configuration names, and nothing else from the host environment; the value is registered as sensitive so it is redacted from events and logs. When the variable is not set for the server either, the run records a `runtime.credential` notice naming the variable, the file, and the two ways out, instead of leaving the person with the runtime's bare error. `server/gateway/runtimes/codex-config.ts` reads the file — a deliberately small reader over three keys, where a file it cannot parse leaves the launch exactly as it was.
+
+A resolved provider is still never mixed with the host's. Codex speaks the OpenAI wire protocols, so an anthropic-compatible provider is one it cannot be told about: pairing it with the Codex runtime is refused at launch, naming the pairing, rather than falling through to whatever the host configuration would have billed.
+
 ### Delivery Sequence
 
 Implement gateway work in dependency order: contracts and state machines; credential/network security and provider registry; Codex/Claude runtime plus conversation persistence; proxy and routing; Agent Console; ticket dispatch; then operations, limits, regression, and recovery coverage. Each task remains independently approval-gated in Vibe Kanban.

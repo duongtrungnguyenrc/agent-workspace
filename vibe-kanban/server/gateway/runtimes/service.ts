@@ -1,8 +1,16 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { codexRuntime, claudeRuntime } from "./adapters.ts";
+import {
+  codexAcceptsProvider,
+  codexRuntime,
+  claudeRuntime,
+} from "./adapters.ts";
 import { createCodexAppServerRuntimeBackend } from "./codex-app-server.ts";
 import { createClaudeSdkBackend } from "./claude-sdk.ts";
+import {
+  inheritedCodexCredential,
+  unsetCredentialNotice,
+} from "./codex-config.ts";
 import type {
   RuntimeBackend,
   RuntimeDefinition,
@@ -288,6 +296,8 @@ export function createRuntimeManager(
       text: string,
       workspaceRoot: string,
     ) => { prompt: string; resolved: Array<{ kind: string; id: string }> };
+    /** Injectable so tests decide what Codex's own configuration says, rather than whatever this machine has. */
+    inheritedCredential?: typeof inheritedCodexCredential;
   } = {},
 ) {
   const legacyDefinitions = options.runtimes || [codexRuntime, claudeRuntime];
@@ -444,10 +454,56 @@ export function createRuntimeManager(
             persistence.transitionSession(session.id, "failed");
           return failure;
         };
+        const provider = resolved.provider || input.provider;
+        const routed = Boolean(provider);
+        /**
+         * A provider the runtime cannot be told about is worse than none: the run would quietly fall back to the
+         * host's own configuration and bill whatever that names, or fail for a variable nobody chose. Refusing here
+         * says which pairing is impossible while the person still has the settings open.
+         */
+        if (
+          session.runtimeId === "codex" &&
+          routed &&
+          !codexAcceptsProvider(provider)
+        )
+          throw failLaunch(
+            new Error(
+              `Codex cannot use the ${provider?.protocol || "selected"} provider "${provider?.name || provider?.id}". Pick an OpenAI-compatible model or route for this run, or switch the runtime to Claude.`,
+            ),
+          );
+        /**
+         * A run that resolved no provider is left to the agent's own configuration, and for Codex that configuration
+         * may name a third-party provider and the variable holding its key. Stripping that variable while still
+         * obeying the file that asks for it is how a correctly configured workspace ends up told a variable is
+         * missing, so the fallback carries exactly the one key that configuration names — and says so when it cannot.
+         */
+        const inherited =
+          !routed && session.runtimeId === "codex"
+            ? (options.inheritedCredential || inheritedCodexCredential)()
+            : ({ status: "none" } as const);
+        if (inherited.status === "unset")
+          emit(session, {
+            type: "runtime.credential",
+            payload: { reason: unsetCredentialNotice(inherited.config) },
+          });
+        const carried =
+          inherited.status === "inherited"
+            ? { [inherited.config.envKey]: inherited.value }
+            : {};
         const env = runtimeEnvironment(
-          resolved.environment || input.environment,
-          { allow: resolved.allowEnv, secret: resolved.secretEnv },
+          { ...carried, ...(resolved.environment || input.environment) },
+          {
+            allow: [...(resolved.allowEnv || []), ...Object.keys(carried)],
+            secret: [...(resolved.secretEnv || []), ...Object.keys(carried)],
+          },
         );
+        if (inherited.status === "inherited")
+          emit(session, {
+            type: "runtime.credential",
+            payload: {
+              reason: `No model or route was selected, so this run used Codex's own configuration (${inherited.config.configPath}) and the ${inherited.config.envKey} this machine already has.`,
+            },
+          });
         const preferred = primary.get(session.runtimeId);
         const forceCli =
           session.runtimeId === "codex" &&
@@ -477,7 +533,7 @@ export function createRuntimeManager(
           ...input,
           resumeId,
           model: resolved.model || input.model,
-          provider: resolved.provider || input.provider,
+          provider,
           workspace,
           environment: env,
           killAfterMs: options.killAfterMs || 3000,

@@ -982,3 +982,187 @@ test("a tag that cannot be looked up never costs the message", async () => {
     close();
   }
 });
+
+test("an unrouted Codex run carries the one key its own configuration names, and nothing else", async () => {
+  const { persistence, createSession, close } = setup();
+  const previous = process.env.VK_CODEX_HOST_KEY;
+  const previousOther = process.env.VK_CODEX_OTHER_API_KEY;
+  process.env.VK_CODEX_HOST_KEY = "from-the-host";
+  process.env.VK_CODEX_OTHER_API_KEY = "must-not-leak";
+  const reportingRuntime: any = {
+    ...fixtureRuntime,
+    buildArgs: () => [
+      "-e",
+      // Booleans, not the values: a carried key is registered as sensitive and would come back redacted.
+      `console.log(JSON.stringify({type:'output',text:JSON.stringify({carried:process.env.VK_CODEX_HOST_KEY==='from-the-host',other:Boolean(process.env.VK_CODEX_OTHER_API_KEY)})}))`,
+    ],
+  };
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [reportingRuntime],
+      inheritedCredential: () => ({
+        status: "inherited",
+        config: {
+          configPath: "/home/someone/.codex/config.toml",
+          provider: "router",
+          envKey: "VK_CODEX_HOST_KEY",
+        },
+        value: String(process.env.VK_CODEX_HOST_KEY),
+      }),
+    });
+    const session = createSession();
+    await manager.launch({ sessionId: session.id, prompt: "go" });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    const events = persistence.events(session.runId);
+    const reported = JSON.parse(
+      events.find((event: any) => event.type === "output.delta")?.payload.delta,
+    );
+    assert.equal(reported.carried, true);
+    // Only the variable that configuration names: the rest of the host environment stays out as before.
+    assert.equal(reported.other, false);
+    // The conversation says which credential the run actually used, so the fallback is not silent.
+    assert.ok(
+      events.some(
+        (event: any) =>
+          event.type === "runtime.credential" &&
+          /VK_CODEX_HOST_KEY/.test(event.payload.reason),
+      ),
+    );
+  } finally {
+    if (previous === undefined) delete process.env.VK_CODEX_HOST_KEY;
+    else process.env.VK_CODEX_HOST_KEY = previous;
+    if (previousOther === undefined) delete process.env.VK_CODEX_OTHER_API_KEY;
+    else process.env.VK_CODEX_OTHER_API_KEY = previousOther;
+    close();
+  }
+});
+
+test("a run whose own configuration names a variable this machine lacks says so before it fails", async () => {
+  const { persistence, createSession, close } = setup();
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [fixtureRuntime],
+      inheritedCredential: () => ({
+        status: "unset",
+        config: {
+          configPath: "/home/someone/.codex/config.toml",
+          provider: "router",
+          envKey: "VK_CODEX_ABSENT_KEY",
+        },
+      }),
+    });
+    const session = createSession();
+    await manager.launch({ sessionId: session.id, prompt: "go" });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    const notice = persistence
+      .events(session.runId)
+      .find(
+        (event: any) =>
+          event.type === "runtime.credential" &&
+          /VK_CODEX_ABSENT_KEY/.test(event.payload.reason),
+      );
+    assert.ok(
+      notice,
+      "the run should name the variable rather than leave it to the runtime",
+    );
+    assert.match(notice.payload.reason, /Session settings/);
+  } finally {
+    close();
+  }
+});
+
+test("a routed run resolves its own credential and never reaches for the host's", async () => {
+  const { persistence, createSession, close } = setup();
+  const previous = process.env.VK_CODEX_HOST_KEY;
+  process.env.VK_CODEX_HOST_KEY = "must-not-leak";
+  const reportingRuntime: any = {
+    ...fixtureRuntime,
+    buildArgs: () => [
+      "-e",
+      `console.log(JSON.stringify({type:'output',text:JSON.stringify({host:Boolean(process.env.VK_CODEX_HOST_KEY),routed:process.env.VK_ROUTED_API_KEY==='from-the-vault'})}))`,
+    ],
+  };
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [reportingRuntime],
+      withLaunchConfig: (_input, action) =>
+        action({
+          model: "configured-model",
+          environment: { VK_ROUTED_API_KEY: "from-the-vault" },
+          allowEnv: ["VK_ROUTED_API_KEY"],
+          secretEnv: ["VK_ROUTED_API_KEY"],
+          provider: {
+            id: "router",
+            name: "Router",
+            protocol: "openai-compatible",
+            baseUrl: "https://gateway.example.com/v1",
+            authVar: "VK_ROUTED_API_KEY",
+            wireApi: "responses",
+          },
+        }),
+      inheritedCredential: () => {
+        throw new Error("a routed run must not read the host configuration");
+      },
+    });
+    const session = createSession();
+    await manager.launch({
+      sessionId: session.id,
+      prompt: "go",
+      model: "configured-model",
+    });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    const reported = JSON.parse(
+      persistence
+        .events(session.runId)
+        .find((event: any) => event.type === "output.delta")?.payload.delta,
+    );
+    assert.equal(reported.routed, true);
+    assert.equal(reported.host, false);
+  } finally {
+    if (previous === undefined) delete process.env.VK_CODEX_HOST_KEY;
+    else process.env.VK_CODEX_HOST_KEY = previous;
+    close();
+  }
+});
+
+test("a provider Codex cannot be told about is refused rather than left to the host configuration", async () => {
+  const { persistence, createSession, close } = setup();
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [fixtureRuntime],
+      withLaunchConfig: (_input, action) =>
+        action({
+          model: "claude-sonnet-5",
+          environment: { ANTHROPIC_AUTH_TOKEN: "from-the-vault" },
+          allowEnv: ["ANTHROPIC_AUTH_TOKEN"],
+          secretEnv: ["ANTHROPIC_AUTH_TOKEN"],
+          provider: {
+            id: "anthropic-gateway",
+            name: "Anthropic Gateway",
+            protocol: "anthropic-compatible",
+            baseUrl: "https://gateway.example.com",
+            authVar: "ANTHROPIC_AUTH_TOKEN",
+            wireApi: "responses",
+          },
+        }),
+    });
+    const session = createSession();
+    await assert.rejects(
+      manager.launch({
+        sessionId: session.id,
+        prompt: "go",
+        model: "claude-sonnet-5",
+      }),
+      /Codex cannot use the anthropic-compatible provider/,
+    );
+    // The run says which pairing is impossible, instead of Codex complaining about a variable nobody chose.
+    const failure = persistence
+      .events(session.runId)
+      .find((event: any) => event.type === "run.error");
+    assert.match(failure.payload.message, /Anthropic Gateway/);
+    assert.match(failure.payload.message, /switch the runtime to Claude/);
+    assert.equal(persistence.session(session.id).status, "failed");
+  } finally {
+    close();
+  }
+});

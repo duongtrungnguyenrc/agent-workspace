@@ -13,6 +13,9 @@ import { createGatewayPersistence } from "./gateway/persistence/service.ts";
 import { createGatewayPersistenceRouter } from "./gateway/persistence/router.ts";
 import { createRuntimeManager } from "./gateway/runtimes/service.ts";
 import { createRuntimeRouter } from "./gateway/runtimes/router.ts";
+import { createMentionsRouter } from "./gateway/mentions-router.ts";
+import { createMentionCatalog } from "./gateway/mentions-catalog.ts";
+import { expandMentions } from "./gateway/mentions.ts";
 import { createRoutingService } from "./gateway/routing/service.ts";
 import { createRoutingRouter } from "./gateway/routing/router.ts";
 import { createProxyService } from "./gateway/proxy/service.ts";
@@ -122,6 +125,9 @@ export function startServer(
         : "No provider was applied: the configured providers have no enabled model, so this run used the agent's own configuration.";
     },
     onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId),
+    // A skill or a workflow someone tagged travels with the message instead of being a name the agent has to chase.
+    expandPrompt: (text, workspaceRoot) =>
+      expandMentions(text, createMentionCatalog(deps, { db, workspaceRoot })),
   });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
   operations = createOperationsService(
@@ -159,6 +165,10 @@ export function startServer(
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager));
+  app.use(
+    "/api",
+    createMentionsRouter(deps, { db, persistence: gatewayPersistence }),
+  );
   app.use("/api", createRoutingRouter(routing));
   app.use("/api", createDispatchRouter(dispatch));
   app.use("/api", createOperationsRouter(operations));

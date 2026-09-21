@@ -14,16 +14,27 @@ import { looksLikeDiff } from "./diff-view-model";
 import { DiffView } from "./DiffView";
 import type { GatewayInputRequest } from "../types/gateway";
 import type { ConsoleSuggestion } from "./agent-console-model";
+import {
+  answerSummary,
+  composerQuestions,
+  emptyDraft,
+  OTHER,
+  questionAnswers,
+  questionsAnswered,
+  toggleChoice,
+  type QuestionDraft,
+} from "./agent-questions";
+import {
+  activeMention,
+  applyMention,
+  groupMentions,
+  mentionHint,
+  type ActiveMention,
+  type MentionItem,
+} from "./agent-mentions";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -31,8 +42,6 @@ type Option = string | { label?: string; value?: string };
 
 const DENY = /deny|decline|reject|cancel|no/i;
 const SESSION = /session|always|remember/i;
-// What the caret is sitting in when someone is naming a file: an @ that starts a word, and no whitespace after it.
-const MENTION = /(^|\s)@([^\s@]*)$/;
 const DRAFT_PREFIX = "vibe-kanban:agent-draft:";
 
 function readDraft(key?: string) {
@@ -104,12 +113,9 @@ export function AgentComposer({
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState(() => readDraft(draftKey));
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [mention, setMention] = useState<{
-    term: string;
-    start: number;
-  } | null>(null);
-  const [matches, setMatches] = useState<string[]>([]);
+  const [answers, setAnswers] = useState<Record<string, QuestionDraft>>({});
+  const [mention, setMention] = useState<ActiveMention | null>(null);
+  const [matches, setMatches] = useState<MentionItem[]>([]);
   const [highlight, setHighlight] = useState(0);
   const [attachments, setAttachments] = useState<
     Array<{ path: string; name: string }>
@@ -129,15 +135,8 @@ export function AgentComposer({
     Array.isArray(metadata.options) && metadata.options.length
       ? metadata.options
       : ["allow", "deny"];
-  const questions: Array<{
-    id?: string;
-    header?: string;
-    question?: string;
-    options?: Option[];
-  }> = Array.isArray(metadata.questions) ? metadata.questions : [];
-  const unanswered = questions.some(
-    (question, index) => !answers[question.id || String(index)]?.trim(),
-  );
+  const questions = useMemo(() => composerQuestions(metadata), [metadata]);
+  const unanswered = !questionsAnswered(questions, answers);
 
   useEffect(() => {
     setText(readDraft(draftKey));
@@ -154,18 +153,22 @@ export function AgentComposer({
     return resolved;
   };
 
-  // A mention is only worth a round trip once the caret is actually inside one.
+  // A tag is only worth a round trip once the caret is actually inside one.
   useEffect(() => {
-    if (!mention || !resolveWorkspace) {
+    if (!mention) {
       setMatches([]);
       return;
     }
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const id = await ensureWorkspace();
-        if (!id) return;
-        const found = await api.workspaceFiles(id, mention.term);
+        // Skills, workflows and tickets belong to the repository and answer without one; only files need a workspace.
+        const id = resolveWorkspace ? await ensureWorkspace() : null;
+        const found = await api.mentions(
+          mention.trigger,
+          mention.term,
+          id || undefined,
+        );
         if (!cancelled) {
           setMatches(found);
           setHighlight(0);
@@ -195,11 +198,9 @@ export function AgentComposer({
     : request?.kind === "text"
       ? "Enter answers the agent"
       : running
-        ? "Enter sends to the running agent"
+        ? "Enter sends · / or $ tags a file, skill, workflow or ticket"
         : canStart
-          ? resolveWorkspace
-            ? "Enter starts a run · @ names a file"
-            : "Enter starts a run"
+          ? "Enter starts a run · / or $ tags a file, skill, workflow or ticket"
           : "Pick a runtime in Session settings";
 
   useEffect(() => {
@@ -252,25 +253,19 @@ export function AgentComposer({
 
   const track = (value: string, caret: number) => {
     setText(value);
-    const match = MENTION.exec(value.slice(0, caret));
-    if (!match || !resolveWorkspace) {
-      setMention(null);
-      return;
-    }
-    setMention({ term: match[2], start: caret - match[2].length - 1 });
+    setMention(activeMention(value, caret));
   };
 
-  const applyMention = (path: string) => {
+  const take = (item: MentionItem) => {
     if (!mention) return;
     const caret = box.current?.selectionStart ?? text.length;
-    const next = `${text.slice(0, mention.start)}@${path} ${text.slice(caret)}`;
-    setText(next);
+    const next = applyMention(text, caret, mention, item);
+    setText(next.text);
     setMention(null);
     setMatches([]);
     window.requestAnimationFrame(() => {
-      const position = mention.start + path.length + 2;
       box.current?.focus();
-      box.current?.setSelectionRange(position, position);
+      box.current?.setSelectionRange(next.caret, next.caret);
     });
   };
 
@@ -376,53 +371,95 @@ export function AgentComposer({
           ) : null}
           {request.kind === "questions" ? (
             <div className="grid gap-3">
-              {questions.map((question, index) => {
-                const id = question.id || String(index);
-                const choices = Array.isArray(question.options)
-                  ? question.options
-                  : [];
+              {questions.map((question) => {
+                const draft = answers[question.id] || emptyDraft;
+                const writing =
+                  !question.options.length || draft.picked.includes(OTHER);
+                const set = (next: QuestionDraft) =>
+                  setAnswers((current) => ({
+                    ...current,
+                    [question.id]: next,
+                  }));
                 return (
-                  <label
-                    className="grid gap-1 text-xs text-muted-foreground"
-                    key={id}
-                  >
-                    <span>
-                      {question.header ? `${question.header}: ` : ""}
-                      {question.question || `Question ${index + 1}`}
-                    </span>
-                    {choices.length ? (
-                      <Select
-                        value={answers[id] || ""}
-                        onValueChange={(value) =>
-                          setAnswers((current) => ({ ...current, [id]: value }))
-                        }
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="Choose an answer" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {choices.map((choice) => (
-                            <SelectItem
-                              key={optionValue(choice)}
-                              value={optionLabel(choice)}
+                  <div className="grid gap-1.5" key={question.id}>
+                    <p className="m-0 text-xs text-foreground/85">
+                      {question.header ? (
+                        <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] tracking-wide text-muted-foreground uppercase">
+                          {question.header}
+                        </span>
+                      ) : null}
+                      {question.question}
+                      {question.multiSelect ? (
+                        <span className="ml-1.5 text-[11px] text-muted-foreground">
+                          (choose any)
+                        </span>
+                      ) : null}
+                    </p>
+                    {question.options.length ? (
+                      <div className="grid gap-1">
+                        {question.options.map((option) => {
+                          const chosen = draft.picked.includes(option.label);
+                          return (
+                            <button
+                              key={option.label}
+                              type="button"
+                              aria-pressed={chosen}
+                              disabled={busy}
+                              className={cn(
+                                "grid w-full gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
+                                chosen
+                                  ? "border-primary/60 bg-primary/10"
+                                  : "border-input hover:bg-accent/60",
+                              )}
+                              onClick={() =>
+                                set(toggleChoice(question, draft, option.label))
+                              }
                             >
-                              {optionLabel(choice)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    ) : (
+                              <span className="text-xs font-medium">
+                                {option.label}
+                              </span>
+                              {option.description ? (
+                                <span className="text-[11px] leading-4 text-muted-foreground">
+                                  {option.description}
+                                </span>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                        {question.allowOther ? (
+                          <button
+                            type="button"
+                            aria-pressed={draft.picked.includes(OTHER)}
+                            disabled={busy}
+                            className={cn(
+                              "w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
+                              draft.picked.includes(OTHER)
+                                ? "border-primary/60 bg-primary/10"
+                                : "border-input hover:bg-accent/60",
+                            )}
+                            onClick={() =>
+                              set(toggleChoice(question, draft, OTHER))
+                            }
+                          >
+                            Something else…
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {writing ? (
                       <Input
-                        value={answers[id] || ""}
+                        autoFocus={Boolean(question.options.length)}
+                        type={question.sensitive ? "password" : "text"}
+                        placeholder="Your answer"
+                        aria-label={question.question}
+                        value={draft.other}
+                        disabled={busy}
                         onChange={(event) =>
-                          setAnswers((current) => ({
-                            ...current,
-                            [id]: event.target.value,
-                          }))
+                          set({ ...draft, other: event.target.value })
                         }
                       />
-                    )}
-                  </label>
+                    ) : null}
+                  </div>
                 );
               })}
               <Button
@@ -430,7 +467,10 @@ export function AgentComposer({
                 className="justify-self-start"
                 disabled={busy || unanswered}
                 onClick={() => {
-                  onAnswer({ answers }, "Answered the agent's questions");
+                  onAnswer(
+                    { answers: questionAnswers(questions, answers) },
+                    answerSummary(questions, answers),
+                  );
                   setAnswers({});
                 }}
               >
@@ -451,25 +491,49 @@ export function AgentComposer({
           )}
         >
           {mention && matches.length ? (
-            <div className="absolute bottom-full left-0 z-20 mb-2 max-h-56 w-[min(28rem,100%)] overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg">
-              {matches.map((path, index) => (
-                <button
-                  key={path}
-                  type="button"
-                  className={cn(
-                    "block w-full truncate rounded-lg px-2 py-1 text-left font-mono text-xs",
-                    index === highlight
-                      ? "bg-accent text-accent-foreground"
-                      : "hover:bg-accent/60",
-                  )}
-                  onMouseEnter={() => setHighlight(index)}
-                  onMouseDown={(event) => {
-                    event.preventDefault();
-                    applyMention(path);
-                  }}
-                >
-                  {path}
-                </button>
+            <div
+              role="listbox"
+              aria-label="Tag something in the workspace"
+              className="absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(32rem,100%)] overflow-y-auto rounded-xl border bg-popover p-1 shadow-lg"
+            >
+              <p className="m-0 px-2 py-1 text-[10px] tracking-wide text-muted-foreground uppercase">
+                {mentionHint(mention.trigger)}
+              </p>
+              {groupMentions(matches).map((group) => (
+                <div key={group.kind}>
+                  <p className="m-0 px-2 pt-1 text-[10px] tracking-wide text-muted-foreground/80 uppercase">
+                    {group.kind}
+                  </p>
+                  {group.items.map((item) => {
+                    const index = matches.indexOf(item);
+                    return (
+                      <button
+                        key={`${item.kind}:${item.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={index === highlight}
+                        className={cn(
+                          "flex w-full items-baseline gap-2 rounded-lg px-2 py-1 text-left",
+                          index === highlight
+                            ? "bg-accent text-accent-foreground"
+                            : "hover:bg-accent/60",
+                        )}
+                        onMouseEnter={() => setHighlight(index)}
+                        onMouseDown={(event) => {
+                          event.preventDefault();
+                          take(item);
+                        }}
+                      >
+                        <span className="shrink-0 font-mono text-xs">
+                          {item.label}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                          {item.hint}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
               ))}
             </div>
           ) : null}
@@ -568,7 +632,7 @@ export function AgentComposer({
                 }
                 if (event.key === "Enter" || event.key === "Tab") {
                   event.preventDefault();
-                  applyMention(matches[highlight]);
+                  take(matches[highlight]);
                   return;
                 }
                 if (event.key === "Escape") {

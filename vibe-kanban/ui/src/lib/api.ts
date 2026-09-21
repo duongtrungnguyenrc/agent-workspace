@@ -1,3 +1,4 @@
+import type { MentionItem } from "../components/agent-mentions";
 import type {
   ActivityCollection,
   DeleteResult,
@@ -443,6 +444,13 @@ export const api = {
     post<TicketDetail>(`/api/tickets/${id}/${action}`, body),
   moveTicket: (id: number, status: string) =>
     post<TicketDetail>(`/api/tickets/${id}/move`, { status }),
+
+  /** What a trigger character offers: files from the session's workspace, plus the skills, workflows and tickets of the repository. */
+  mentions: (trigger: string, query: string, workspaceId?: string) => {
+    const search = new URLSearchParams({ trigger, q: query });
+    if (workspaceId) search.set("workspace", workspaceId);
+    return request<MentionItem[]>(`/api/mentions?${search}`);
+  },
 
   workspace: () => request<WorkspaceStatus>("/api/workspace"),
   acknowledgeWorkspace: () => post<WorkspaceStatus>("/api/workspace/ack", {}),

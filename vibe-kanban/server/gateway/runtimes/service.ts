@@ -280,6 +280,14 @@ export function createRuntimeManager(
     ) => Promise<any>;
     onHeartbeat?: (session: any) => void;
     unroutedNotice?: () => string | null;
+    /**
+     * Turns the tags a person wrote into the documents they stand for. It runs here rather than in the browser so
+     * that a message typed in the web UI, the CLI or from a phone all reach the agent carrying the same context.
+     */
+    expandPrompt?: (
+      text: string,
+      workspaceRoot: string,
+    ) => { prompt: string; resolved: Array<{ kind: string; id: string }> };
   } = {},
 ) {
   const legacyDefinitions = options.runtimes || [codexRuntime, claudeRuntime];
@@ -345,6 +353,29 @@ export function createRuntimeManager(
     if (type !== "runtime.terminal")
       persistence.appendEvent(session.runId, type, payload);
   };
+  /**
+   * A message on its way to a runtime, with whatever the person tagged carried alongside it. The conversation keeps
+   * the message as typed; only the copy the agent reads grows, and the run records what the tags turned out to be so
+   * the transcript can say which skill or ticket was pulled in.
+   */
+  const expand = (session: any, workspace: any, text: string) => {
+    if (!options.expandPrompt || !text) return text;
+    try {
+      const { prompt, resolved } = options.expandPrompt(text, workspace.root);
+      if (resolved.length)
+        persistence.appendEvent(session.runId, "context.tagged", {
+          items: resolved.map((item) => ({ kind: item.kind, id: item.id })),
+          reason: resolved
+            .map((item) => `${item.id} (${item.kind})`)
+            .join(", "),
+        });
+      return prompt;
+    } catch {
+      // A tag that cannot be looked up is not a reason to lose the message.
+      return text;
+    }
+  };
+
   const detected = (id: RuntimeBackend["id"]) => {
     const env = runtimeEnvironment();
     const preferred = primary.get(id);
@@ -374,6 +405,8 @@ export function createRuntimeManager(
       const workspace = persistence.workspace(session.workspaceId);
       const fallback = cli.get(session.runtimeId);
       if (!fallback) throw new Error("runtime is not supported");
+      const tagged = expand(session, workspace, input.prompt);
+      if (tagged !== input.prompt) input = { ...input, prompt: tagged };
       // A conversation continues where it left off: the caller may name a thread, and otherwise the session carries one.
       const resumeId = input.resumeId || session.resumeId || undefined;
       const launchWith = async (
@@ -660,7 +693,10 @@ export function createRuntimeManager(
     input(sessionId: string, value: string) {
       const active = running.get(sessionId);
       if (!active) throw new Error("runtime session is not connected");
-      active.handle.input(value);
+      const session = persistence.session(sessionId);
+      active.handle.input(
+        expand(session, persistence.workspace(session.workspaceId), value),
+      );
       return { delivered: true };
     },
     close: async () => {

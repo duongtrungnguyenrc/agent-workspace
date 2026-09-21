@@ -910,3 +910,75 @@ test("an undeclared variable is still dropped, so a provider cannot widen the ru
     close();
   }
 });
+
+test("tags a person wrote reach the runtime expanded, and the run records what they were", async () => {
+  const { persistence, createSession, close } = setup();
+  const seen: Array<{ text: string; root: string }> = [];
+  const prompts: string[] = [];
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [
+        {
+          ...fixtureRuntime,
+          buildArgs(input: any) {
+            prompts.push(input.prompt);
+            return fixtureRuntime.buildArgs(input);
+          },
+        },
+      ],
+      expandPrompt: (text, root) => {
+        seen.push({ text, root });
+        return {
+          prompt: `${text}\n\n# Tagged context\nRun the documentation workflow.`,
+          resolved: [{ kind: "skill", id: "documenter" }],
+        };
+      },
+    });
+    const session = createSession();
+    await manager.launch({
+      sessionId: session.id,
+      prompt: "follow /skill:documenter",
+    });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    assert.equal(seen[0].text, "follow /skill:documenter");
+    assert.ok(seen[0].root);
+    assert.ok(prompts[0].includes("Run the documentation workflow."));
+    // The transcript says which skill was pulled in, so the expansion is not invisible.
+    const tagged = persistence
+      .events(session.runId)
+      .find((event: any) => event.type === "context.tagged");
+    assert.deepEqual(tagged.payload.items, [
+      { kind: "skill", id: "documenter" },
+    ]);
+    assert.equal(tagged.payload.reason, "documenter (skill)");
+  } finally {
+    close();
+  }
+});
+
+test("a tag that cannot be looked up never costs the message", async () => {
+  const { persistence, createSession, close } = setup();
+  const prompts: string[] = [];
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [
+        {
+          ...fixtureRuntime,
+          buildArgs(input: any) {
+            prompts.push(input.prompt);
+            return fixtureRuntime.buildArgs(input);
+          },
+        },
+      ],
+      expandPrompt: () => {
+        throw new Error("the catalog is unavailable");
+      },
+    });
+    const session = createSession();
+    await manager.launch({ sessionId: session.id, prompt: "/skill:missing" });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    assert.equal(prompts[0], "/skill:missing");
+  } finally {
+    close();
+  }
+});

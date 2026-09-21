@@ -82,6 +82,18 @@ const CREDENTIAL_ENV =
   /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS)$/;
 const WRITE_TOOLS = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
 
+/**
+ * A run started from Vibe Kanban is not headless: whoever typed the message is sitting in front of the console, and
+ * the gateway already carries a question back to them and the answer back to the agent. Without being told that, the
+ * agent guesses at decisions that were never its to make, so the standing instruction is that it may simply ask.
+ */
+const ASK_THE_PERSON = [
+  "You are running inside Vibe Kanban's agent console. The person who wrote this message is present and can answer you.",
+  "When a decision is genuinely theirs — an ambiguous requirement, a choice between approaches with real trade-offs, a missing fact you cannot find in the repository — use the AskUserQuestion tool instead of guessing, and keep working on everything that does not depend on the answer.",
+  "Do not ask about things you can settle yourself from the code, the ticket, or a sensible default. One round of questions is better than several.",
+  'The composer expands tags a person writes: /skill:<name> and /workflow:<name> arrive as the document itself, /ticket:<id> as the ticket, and a tagged file as a path to read. Treat anything under "Tagged context" as part of the request.',
+].join("\n");
+
 function safeEnvironment(input: Record<string, string> = {}) {
   const output: Record<string, string> = {};
   for (const key of HOST_ENV) {
@@ -168,6 +180,12 @@ export function claudeSdkOptions(
     persistSession: true,
     permissionMode: mode,
     permissionPrompts: "host",
+    systemPrompt: {
+      type: "preset" as const,
+      preset: "claude_code" as const,
+      append: ASK_THE_PERSON,
+      snapshot: true,
+    },
     canUseTool,
     effort,
     allowDangerouslySkipPermissions: mode === "bypassPermissions",

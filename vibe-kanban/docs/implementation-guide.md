@@ -156,6 +156,20 @@ Runtime adapters live under `server/gateway/runtimes/` and translate Codex JSONL
 
 Codex launches through `codex exec --json` and resumes through `codex exec resume`. Claude Code launches through print-mode bidirectional stream-json and resumes with `--resume`. Runtime detection is read-only (`--version`), fixture-backed tests are the default, and real-runtime execution is operator-initiated so verification never spends provider tokens implicitly.
 
+### Composer Tagging
+
+`@`, `/`, and `$` open a picker in the agent composer. `@` names a file and keeps writing the bare path. `/` and `$` reach everything the workspace owns — files, skills, workflows, and tickets — and write a qualified token (`/skill:documenter`, `$workflow:task-planning`, `$ticket:42`, `/file:server/api.ts`) so a message still says what it pointed at months later.
+
+`GET /api/mentions?trigger=&q=&workspace=` answers the picker. Files come from the named gateway workspace; skills, workflows, and tickets belong to the repository and answer before any workspace exists, so tagging a skill never creates one. `server/gateway/mentions.ts` owns trigger rules, ranking, and expansion; `server/gateway/mentions-catalog.ts` binds them to `listSkills`, `getSkill`, `listWorkflows`, `listTickets`, and the workspace file list, and refuses any path that resolves outside the workspace root.
+
+Expansion happens in the runtime manager, not in the browser, so the same message tagged from the web UI, the CLI, or a phone reaches the agent carrying the same context. The conversation stores the message exactly as typed; only the copy handed to the runtime grows. A tagged skill, workflow, or ticket is appended in full under a `Tagged context` heading, because naming one is how a person says "follow this"; a tagged file is listed as a path, because the agent has file tools and pasting a repository into a prompt costs more than it is worth. Documents are capped per item and in total. A token that resolves to nothing is ordinary text and is left alone, and a catalog failure never costs the message. Each expansion records a `context.tagged` run event naming what was pulled in, so the transcript is not silent about it.
+
+### Agent Questions
+
+A run is not headless: whoever typed the message is at the console, and the gateway already carries a question to them and the answer back. Claude runs are launched with the Claude Code system-prompt preset plus a standing instruction to use `AskUserQuestion` when a decision is genuinely the person's, and to keep working on everything that does not depend on the answer. Codex raises the same thing through `item/tool/requestUserInput`. Both normalize to a `questions` input request.
+
+The composer renders a question the same way whichever runtime asked it: option labels with their descriptions, multi-select where the question allows it, and a written answer where the runtime accepts one — always for Claude, and for Codex only when the question says so. A question with no options is answered by writing. The reply is recorded in the conversation as a reply, with a sensitive answer masked. `ui/src/components/agent-questions.ts` owns that normalization and the answer shaping.
+
 ### Delivery Sequence
 
 Implement gateway work in dependency order: contracts and state machines; credential/network security and provider registry; Codex/Claude runtime plus conversation persistence; proxy and routing; Agent Console; ticket dispatch; then operations, limits, regression, and recovery coverage. Each task remains independently approval-gated in Vibe Kanban.

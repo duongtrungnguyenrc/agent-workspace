@@ -555,3 +555,14 @@ test("Claude SDK detect is token-free and reports loader failure", async () => {
     supportsStructuredEvents: true,
   });
 });
+
+test("the agent is told a person is there to answer it", () => {
+  const deny = async () => ({ behavior: "deny" as const, message: "not used" });
+  const options = claudeSdkOptions(launchInput([]), deny) as any;
+  assert.equal(options.systemPrompt.preset, "claude_code");
+  // Without this the agent guesses at decisions that were never its to make.
+  assert.match(options.systemPrompt.append, /AskUserQuestion/);
+  assert.match(options.systemPrompt.append, /Tagged context/);
+  // Asking has to survive the round trip, so the question tool is never among the tools a run is denied.
+  assert.equal(options.disallowedTools.includes("AskUserQuestion"), false);
+});

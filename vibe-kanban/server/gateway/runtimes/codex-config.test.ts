@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import {
   codexHome,
+  ensureManagedCodexHome,
   inheritedCodexCredential,
   readCodexProviderConfig,
   unsetCredentialNotice,
@@ -134,4 +143,102 @@ env_key = "ROUTER_KEY"
 test("CODEX_HOME wins over the home directory, the way Codex reads it", () => {
   assert.equal(codexHome({ CODEX_HOME: "/somewhere/else" }), "/somewhere/else");
   assert.equal(codexHome({ HOME: "/Users/someone" }), "/Users/someone/.codex");
+});
+
+test("a managed home describes itself and keeps nothing of the host's configuration", () => {
+  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  writeFileSync(
+    join(host, "config.toml"),
+    `model_provider = "my_provider"\n\n[model_providers.my_provider]\nenv_key = "HOST_KEY"\n\n[mcp_servers.playwright]\ncommand = "npx"\n`,
+  );
+  writeFileSync(join(host, "auth.json"), '{"token":"host"}');
+  try {
+    const managed = ensureManagedCodexHome(root, { CODEX_HOME: host });
+    assert.equal(managed, root);
+    const config = readFileSync(join(root, "config.toml"), "utf8");
+    // Nothing the host chose survives: no provider, and no MCP server a sandboxed run never asked for.
+    assert.equal(/model_provider/.test(config), false);
+    assert.equal(/mcp_servers/.test(config), false);
+    assert.match(config, /Written by Vibe Kanban/);
+    assert.match(config, /CODEX_HOME/);
+    // Reading the managed home finds nothing to inherit, which is the point of pointing runs at it.
+    assert.equal(readCodexProviderConfig({ CODEX_HOME: root }), null);
+    assert.deepEqual(inheritedCodexCredential({ CODEX_HOME: root }), {
+      status: "none",
+    });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(host, { recursive: true, force: true });
+  }
+});
+
+test("the sign-in is linked, not copied, so a refreshed token lands where Codex expects it", () => {
+  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  writeFileSync(join(host, "auth.json"), '{"token":"host"}');
+  try {
+    ensureManagedCodexHome(root, { CODEX_HOME: host });
+    assert.equal(lstatSync(join(root, "auth.json")).isSymbolicLink(), true);
+    assert.equal(
+      readFileSync(join(root, "auth.json"), "utf8"),
+      '{"token":"host"}',
+    );
+    // Running again is safe, and never replaces what is already there.
+    ensureManagedCodexHome(root, { CODEX_HOME: host });
+    assert.equal(lstatSync(join(root, "auth.json")).isSymbolicLink(), true);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(host, { recursive: true, force: true });
+  }
+});
+
+test("a sign-in a person put in the managed home themselves is left alone", () => {
+  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  writeFileSync(join(host, "auth.json"), '{"token":"host"}');
+  writeFileSync(join(root, "auth.json"), '{"token":"theirs"}');
+  try {
+    ensureManagedCodexHome(root, { CODEX_HOME: host });
+    assert.equal(lstatSync(join(root, "auth.json")).isSymbolicLink(), false);
+    assert.equal(
+      readFileSync(join(root, "auth.json"), "utf8"),
+      '{"token":"theirs"}',
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(host, { recursive: true, force: true });
+  }
+});
+
+test("a managed home with no sign-in to link is still a usable home", () => {
+  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  try {
+    ensureManagedCodexHome(root, { CODEX_HOME: host });
+    assert.equal(existsSync(join(root, "config.toml")), true);
+    assert.equal(existsSync(join(root, "auth.json")), false);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(host, { recursive: true, force: true });
+  }
+});
+
+test("Codex keeps its own state in the managed home, and a relaunch does not throw it away", () => {
+  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
+  try {
+    ensureManagedCodexHome(root, {});
+    // Codex writes here itself: which directories it trusts is recorded in this file, not by us.
+    const config = join(root, "config.toml");
+    writeFileSync(
+      config,
+      `${readFileSync(config, "utf8")}\n[projects."/work/repo"]\ntrust_level = "trusted"\n`,
+    );
+    ensureManagedCodexHome(root, {});
+    const after = readFileSync(config, "utf8");
+    assert.match(after, /trust_level = "trusted"/);
+    assert.match(after, /Written by Vibe Kanban/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

@@ -8,6 +8,7 @@ import {
 import { createCodexAppServerRuntimeBackend } from "./codex-app-server.ts";
 import { createClaudeSdkBackend } from "./claude-sdk.ts";
 import {
+  ensureManagedCodexHome,
   inheritedCodexCredential,
   unsetCredentialNotice,
 } from "./codex-config.ts";
@@ -76,7 +77,12 @@ function runtimeEnvironment(
       if (CREDENTIAL_ENV.test(key) || secrets.has(key))
         registerSensitiveValue(value);
     }
-  return { ...safe, VIBE_KANBAN_RUNTIME: "1", NO_COLOR: "1" };
+  const built: Record<string, string> = {
+    ...safe,
+    VIBE_KANBAN_RUNTIME: "1",
+    NO_COLOR: "1",
+  };
+  return built;
 }
 
 function cliDetection(
@@ -298,6 +304,11 @@ export function createRuntimeManager(
     ) => { prompt: string; resolved: Array<{ kind: string; id: string }> };
     /** Injectable so tests decide what Codex's own configuration says, rather than whatever this machine has. */
     inheritedCredential?: typeof inheritedCodexCredential;
+    /**
+     * Where the Codex home Vibe Kanban owns lives. Given one, runs stop reading the host's Codex configuration and
+     * are described entirely by the workspace, the provider registry, and the vault.
+     */
+    codexHomeRoot?: string;
   } = {},
 ) {
   const legacyDefinitions = options.runtimes || [codexRuntime, claudeRuntime];
@@ -477,9 +488,22 @@ export function createRuntimeManager(
          * obeying the file that asks for it is how a correctly configured workspace ends up told a variable is
          * missing, so the fallback carries exactly the one key that configuration names — and says so when it cannot.
          */
+        /**
+         * An operator who set CODEX_HOME has said which Codex home to use, so that one is honoured; otherwise the run
+         * gets the one Vibe Kanban owns, and the host's provider, profile and MCP servers stay out of it.
+         */
+        const codexRun = session.runtimeId === "codex";
+        const codexHome =
+          process.env.CODEX_HOME ||
+          (codexRun && options.codexHomeRoot
+            ? ensureManagedCodexHome(options.codexHomeRoot)
+            : "");
         const inherited =
-          !routed && session.runtimeId === "codex"
-            ? (options.inheritedCredential || inheritedCodexCredential)()
+          !routed && codexRun
+            ? (options.inheritedCredential || inheritedCodexCredential)({
+                ...process.env,
+                ...(codexHome ? { CODEX_HOME: codexHome } : {}),
+              })
             : ({ status: "none" } as const);
         if (inherited.status === "unset")
           emit(session, {
@@ -497,6 +521,7 @@ export function createRuntimeManager(
             secret: [...(resolved.secretEnv || []), ...Object.keys(carried)],
           },
         );
+        if (codexHome) env.CODEX_HOME = codexHome;
         if (inherited.status === "inherited")
           emit(session, {
             type: "runtime.credential",

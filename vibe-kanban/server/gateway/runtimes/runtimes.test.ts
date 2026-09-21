@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -1163,6 +1163,87 @@ test("a provider Codex cannot be told about is refused rather than left to the h
     assert.match(failure.payload.message, /switch the runtime to Claude/);
     assert.equal(persistence.session(session.id).status, "failed");
   } finally {
+    close();
+  }
+});
+
+test("a Codex run is pointed at the home Vibe Kanban owns, not the one this machine uses by hand", async () => {
+  const { persistence, createSession, close } = setup();
+  const managedRoot = mkdtempSync(join(tmpdir(), "vk-codex-home-"));
+  const previous = process.env.CODEX_HOME;
+  delete process.env.CODEX_HOME;
+  const reportingRuntime: any = {
+    ...fixtureRuntime,
+    buildArgs: () => [
+      "-e",
+      `console.log(JSON.stringify({type:'output',text:process.env.CODEX_HOME||''}))`,
+    ],
+  };
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [reportingRuntime],
+      codexHomeRoot: managedRoot,
+    });
+    const session = createSession();
+    await manager.launch({ sessionId: session.id, prompt: "go" });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    const reported = persistence
+      .events(session.runId)
+      .find((event: any) => event.type === "output.delta")?.payload.delta;
+    assert.equal(reported, managedRoot);
+    // The home exists and says what it is, so a person who finds it knows why.
+    assert.match(
+      readFileSync(join(managedRoot, "config.toml"), "utf8"),
+      /Written by Vibe Kanban/,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+    rmSync(managedRoot, { recursive: true, force: true });
+    close();
+  }
+});
+
+test("an operator who named a Codex home keeps it, and nothing is created behind their back", async () => {
+  const { persistence, createSession, close } = setup();
+  const managedRoot = join(
+    mkdtempSync(join(tmpdir(), "vk-codex-home-")),
+    "managed",
+  );
+  const chosen = mkdtempSync(join(tmpdir(), "vk-codex-chosen-"));
+  const previous = process.env.CODEX_HOME;
+  process.env.CODEX_HOME = chosen;
+  const reportingRuntime: any = {
+    ...fixtureRuntime,
+    buildArgs: () => [
+      "-e",
+      `console.log(JSON.stringify({type:'output',text:process.env.CODEX_HOME||''}))`,
+    ],
+  };
+  try {
+    const manager = createRuntimeManager(persistence, {
+      runtimes: [reportingRuntime],
+      codexHomeRoot: managedRoot,
+      inheritedCredential: (env: any) => {
+        // The credential lookup reads the home the run will actually use.
+        assert.equal(env.CODEX_HOME, chosen);
+        return { status: "none" };
+      },
+    });
+    const session = createSession();
+    await manager.launch({ sessionId: session.id, prompt: "go" });
+    await waitFor(() => persistence.session(session.id).status === "completed");
+    assert.equal(
+      persistence
+        .events(session.runId)
+        .find((event: any) => event.type === "output.delta")?.payload.delta,
+      chosen,
+    );
+    assert.equal(existsSync(managedRoot), false);
+  } finally {
+    if (previous === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = previous;
+    rmSync(chosen, { recursive: true, force: true });
     close();
   }
 });

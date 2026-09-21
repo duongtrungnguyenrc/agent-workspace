@@ -1,4 +1,11 @@
-import { existsSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -128,4 +135,52 @@ export function unsetCredentialNotice(config: CodexProviderConfig) {
     `That configuration selects the provider "${config.provider}", which reads its key from ${config.envKey}, and ${config.envKey} is not set for the Vibe Kanban server.`,
     "Select a model or route in Session settings to use a provider and credential configured here, or start Vibe Kanban with that variable exported.",
   ].join(" ");
+}
+
+/**
+ * A Codex home Vibe Kanban owns.
+ *
+ * Codex reads `$CODEX_HOME/config.toml` for the provider, the model, the profile, and the MCP servers it should
+ * start. On a developer's machine that file describes how *they* use Codex, and a run launched from here would
+ * silently inherit all of it — a provider nobody selected, and MCP servers nobody asked a sandboxed run to spawn.
+ * Pointing the run at a home of our own makes it reproducible: what the run does is what Vibe Kanban decided, passed
+ * on the command line, and a person's own Codex setup is left alone.
+ *
+ * The sign-in is the exception. `auth.json` is a credential Codex itself issues and refreshes, and nothing here can
+ * reproduce it, so it is linked rather than copied: a run with no configured provider still authenticates as the
+ * person already did with `codex login`, and a refreshed token lands back where Codex expects it.
+ */
+export function ensureManagedCodexHome(
+  root: string,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  mkdirSync(root, { recursive: true });
+  const config = join(root, "config.toml");
+  // Written once. Codex keeps its own state here too — which directories it trusts, for one — and rewriting the file
+  // on every launch would throw that away. What a run does is decided on the command line, not by this file.
+  if (!existsSync(config))
+    writeFileSync(
+      config,
+      [
+        "# Written by Vibe Kanban. Runs are configured from the workspace, the provider registry,",
+        "# and the credential vault, and are passed to Codex on the command line.",
+        "# Nothing is read from the host's Codex home, so a run is the same on every machine.",
+        "# To use your own Codex home instead, start Vibe Kanban with CODEX_HOME set.",
+        "",
+      ].join("\n"),
+    );
+  const link = join(root, "auth.json");
+  const host = join(codexHome(env), "auth.json");
+  // Only ever a link, and only when there is nothing there already: a file someone put here is theirs, not ours.
+  try {
+    if (
+      host !== link &&
+      existsSync(host) &&
+      !lstatSync(link, { throwIfNoEntry: false })
+    )
+      symlinkSync(host, link);
+  } catch {
+    /* a machine that will not link still runs with whatever credential the provider supplies */
+  }
+  return root;
 }

@@ -88,6 +88,16 @@ export function questionAnswers(
   );
 }
 
+/** How far through a question set someone is, so a list long enough to scroll still says how much is left. */
+export function answeredCount(
+  questions: ComposerQuestion[],
+  drafts: Record<string, QuestionDraft>,
+) {
+  return questions.filter((question) =>
+    Boolean(answerValue(question, drafts[question.id])),
+  ).length;
+}
+
 export function questionsAnswered(
   questions: ComposerQuestion[],
   drafts: Record<string, QuestionDraft>,

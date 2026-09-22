@@ -67,9 +67,9 @@ export function applyMention(
 
 /** One line under the box saying what the trigger just opened. */
 export function mentionHint(trigger: string) {
-  return trigger === "@"
-    ? "Naming a file"
-    : "Naming a file, skill, workflow or ticket";
+  if (trigger === "@") return "Naming a file";
+  if (trigger === "$") return "Naming a ticket";
+  return "Naming a file, skill, workflow or ticket";
 }
 
 /** Groups the results by kind while keeping the server's ranking, so the list reads as sections, not a jumble. */

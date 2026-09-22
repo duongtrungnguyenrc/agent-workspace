@@ -204,9 +204,9 @@ export function AgentComposer({
     : request?.kind === "text"
       ? "Enter answers the agent"
       : running
-        ? "Enter sends · / or $ tags a file, skill, workflow or ticket"
+        ? "Enter sends · / tags a file, skill or workflow · $ a ticket"
         : canStart
-          ? "Enter starts a run · / or $ tags a file, skill, workflow or ticket"
+          ? "Enter starts a run · / tags a file, skill or workflow · $ a ticket"
           : "Pick a runtime in Session settings";
 
   const send = (value: string) => {

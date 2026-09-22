@@ -72,11 +72,15 @@ export type MentionSources = {
 export const MENTION_TRIGGERS = ["@", "/", "$"] as const;
 export type MentionTrigger = (typeof MENTION_TRIGGERS)[number];
 
-/** `@` stayed a file picker so nobody's muscle memory breaks; the two new characters reach everything. */
+/**
+ * `@` stayed a file picker so nobody's muscle memory breaks. `/` reaches everything the workspace owns, the way a
+ * command palette does. `$` is tickets alone: a ticket number is the thing people reach for most often and by far the
+ * hardest to search for among file paths, so it gets a character of its own rather than a share of a crowded list.
+ */
 const TRIGGER_KINDS: Record<string, MentionKind[]> = {
   "@": ["file"],
   "/": ["skill", "workflow", "ticket", "file"],
-  $: ["skill", "workflow", "ticket", "file"],
+  $: ["ticket"],
 };
 
 const PREFIXES: Record<string, MentionKind> = {
@@ -204,7 +208,9 @@ export function searchMentions(
   const limit = Math.max(1, Math.min(50, input.limit || 20));
   const { kind: qualified, id } = splitMentionBody(String(input.query || ""));
   const needle = id.trim().toLowerCase();
-  const wanted = qualified ? [qualified] : kinds;
+  // A prefix narrows within what the trigger reaches; it cannot widen it, or the picker would offer what a tag
+  // written from that trigger would then refuse to resolve.
+  const wanted = qualified ? kinds.filter((kind) => kind === qualified) : kinds;
   const scored: Array<{
     item: MentionItem;
     rank: number;

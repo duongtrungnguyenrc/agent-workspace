@@ -73,12 +73,8 @@ test("a trigger decides what can be named", () => {
     "ticket",
     "file",
   ]);
-  assert.deepEqual(mentionKindsFor("$"), [
-    "skill",
-    "workflow",
-    "ticket",
-    "file",
-  ]);
+  // A ticket number is the hardest thing to pick out of a list of file paths, so it has a character to itself.
+  assert.deepEqual(mentionKindsFor("$"), ["ticket"]);
   assert.deepEqual(mentionKindsFor("#"), []);
 });
 
@@ -112,12 +108,28 @@ test("the picker ranks names before paths and offers every kind", () => {
 
 test("a qualified query only offers that kind", () => {
   const found = searchMentions(sources, {
-    trigger: "$",
+    trigger: "/",
     query: "workflow:task",
   });
   assert.deepEqual(
     found.map((item) => item.kind),
     ["workflow"],
+  );
+});
+
+test("the ticket trigger offers tickets and nothing else", () => {
+  // Names that would match a skill, a workflow and a file under `/` reach none of them here.
+  for (const query of ["", "task", "documenter", "ui/src"]) {
+    const found = searchMentions(sources, { trigger: "$", query });
+    assert.ok(
+      found.every((item) => item.kind === "ticket"),
+      `"${query}" offered something that is not a ticket`,
+    );
+  }
+  // Even asked for by name, another kind is not something this trigger reaches.
+  assert.deepEqual(
+    searchMentions(sources, { trigger: "$", query: "skill:documenter" }),
+    [],
   );
 });
 
@@ -229,4 +241,37 @@ test("a file at the root does not have its name printed twice", () => {
   );
   assert.equal(nested.label, "README.md");
   assert.equal(nested.hint, "docs/README.md");
+});
+
+test("a ticket tagged with $ is carried like any other", () => {
+  const { prompt, resolved } = expandMentions(
+    "have a look at $ticket:42 before starting",
+    sources,
+  );
+  assert.deepEqual(
+    resolved.map((item) => `${item.kind}:${item.id}`),
+    ["ticket:42"],
+  );
+  assert.ok(prompt.includes("VK-42 — Add login"));
+  assert.ok(prompt.includes("A person signs in."));
+});
+
+test("$ written before something that is not a ticket stays ordinary text", () => {
+  // `$skill:documenter` resolves to nothing, so it is left exactly as typed rather than quietly becoming a skill.
+  const { prompt, resolved } = expandMentions(
+    "pay $20 and read $skill:documenter",
+    sources,
+  );
+  assert.deepEqual(resolved, []);
+  assert.equal(prompt, "pay $20 and read $skill:documenter");
+});
+
+test("a bare number after $ is the ticket it looks like", () => {
+  const found = searchMentions(sources, { trigger: "$", query: "42" });
+  assert.equal(found[0].insert, "ticket:42");
+  const { resolved } = expandMentions("blocked by $42", sources);
+  assert.deepEqual(
+    resolved.map((item) => `${item.kind}:${item.id}`),
+    ["ticket:42"],
+  );
 });

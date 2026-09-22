@@ -158,7 +158,7 @@ Codex launches through `codex exec --json` and resumes through `codex exec resum
 
 ### Composer Tagging
 
-`@`, `/`, and `$` open a picker in the agent composer. `@` names a file and keeps writing the bare path. `/` and `$` reach everything the workspace owns — files, skills, workflows, and tickets — and write a qualified token (`/skill:documenter`, `$workflow:task-planning`, `$ticket:42`, `/file:server/api.ts`) so a message still says what it pointed at months later.
+`@`, `/`, and `$` open a picker in the agent composer. `@` names a file and keeps writing the bare path. `/` reaches everything the workspace owns — files, skills, workflows, and tickets — the way a command palette does. `$` is tickets alone: a ticket number is what people reach for most often and the hardest to pick out of a list of file paths, so it gets a character of its own. Both write a qualified token (`/skill:documenter`, `/workflow:task-planning`, `$ticket:42`, `/file:server/api.ts`) so a message still says what it pointed at months later.
 
 `GET /api/mentions?trigger=&q=&workspace=` answers the picker. Files come from the named gateway workspace; skills, workflows, and tickets belong to the repository and answer before any workspace exists, so tagging a skill never creates one. `server/gateway/mentions.ts` owns trigger rules, ranking, and expansion; `server/gateway/mentions-catalog.ts` binds them to `listSkills`, `getSkill`, `listWorkflows`, `listTickets`, and the workspace file list, and refuses any path that resolves outside the workspace root.
 

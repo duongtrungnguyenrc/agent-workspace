@@ -28,12 +28,39 @@ const NOTICE_LABELS: Record<string, string> = {
   "run.retry": "Retry",
 };
 
+/**
+ * What the agent doing something looks like in the event stream. A session can be alive and idle — a Claude run keeps
+ * its input stream open so the next message continues the same conversation — so "there is a run" and "the agent is
+ * working" are different questions, and only the second one should put a Stop button on the screen.
+ */
+const TURN_WORK = new Set([
+  "output.delta",
+  "tool.activity",
+  "plan.updated",
+  "workspace.changed",
+  "input.requested",
+]);
+
 export function activeConsoleRun(history: GatewayHistory | null) {
   return history
     ? [...history.runs]
         .reverse()
         .find((run) => run.session && !INACTIVE.has(run.status))
     : undefined;
+}
+
+/**
+ * Whether the agent is mid-turn. A run that has ended a turn and is waiting for the next message is not working, even
+ * though its session is still open; a run that has produced nothing yet is starting up, which is.
+ */
+export function consoleWorking(history: GatewayHistory | null) {
+  const run = activeConsoleRun(history);
+  if (!run) return false;
+  for (const event of [...run.events].sort((a, b) => b.sequence - a.sequence)) {
+    if (event.type === "turn.completed") return false;
+    if (TURN_WORK.has(event.type)) return true;
+  }
+  return true;
 }
 
 export function resumableConsoleRun(history: GatewayHistory | null) {
@@ -375,6 +402,11 @@ export function consoleTranscript(
             code: String(payload.code || ""),
           },
         });
+        continue;
+      }
+      // The end of a turn closes whatever was being written, so a finished answer stops looking like one still arriving.
+      if (event.type === "turn.completed") {
+        interrupt();
         continue;
       }
       if (SILENT_EVENTS.has(event.type)) continue;

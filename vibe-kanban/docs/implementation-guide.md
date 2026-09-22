@@ -170,6 +170,12 @@ A run is not headless: whoever typed the message is at the console, and the gate
 
 The composer renders a question the same way whichever runtime asked it: option labels with their descriptions, multi-select where the question allows it, and a written answer where the runtime accepts one — always for Claude, and for Codex only when the question says so. A question with no options is answered by writing. The reply is recorded in the conversation as a reply, with a sensitive answer masked. `ui/src/components/agent-questions.ts` owns that normalization and the answer shaping.
 
+### Turns And Sessions
+
+A run being alive is not the same as an agent being busy, and the console has to tell them apart. Codex ends its session with the turn, so a finished answer leaves the run terminal. The Claude runtime keeps its input stream open on purpose, so the next message continues the same conversation instead of starting a new run — which means the run stays `running` after the agent has finished answering, and nothing in the event stream said otherwise. The console read that as work in progress and kept a Stop button, a `running` badge, and a blinking cursor on screen for an agent that had already replied.
+
+A completed turn is therefore reported as a `turn.completed` run event, separate from the session's own status. `consoleWorking` in `ui/src/components/agent-console-model.ts` answers "is the agent mid-turn" by scanning back to the most recent turn boundary or sign of work; a run that has produced nothing yet is starting up, which counts as working. The Stop button and the status badge follow that, while the live run itself still decides where a follow-up is sent — so an idle session keeps the conversation rather than beginning a new one. A failed turn settles the session as before and reports no boundary.
+
 ### Codex Runs From A Home Vibe Kanban Owns
 
 Codex reads `$CODEX_HOME/config.toml` for its provider, model, profile, and the MCP servers it should start. On a developer's machine that file describes how they use Codex by hand, and a run launched from here inherited all of it: a provider nobody selected, and MCP servers nobody asked a sandboxed run to spawn. Because runtimes are launched with a stripped environment, a host-configured provider also failed with `Missing environment variable: <NAME>` — which reads as though the credential vault were ignored, when in fact no provider was ever resolved for the run.

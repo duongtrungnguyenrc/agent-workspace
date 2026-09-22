@@ -566,3 +566,64 @@ test("the agent is told a person is there to answer it", () => {
   // Asking has to survive the round trip, so the question tool is never among the tools a run is denied.
   assert.equal(options.disallowedTools.includes("AskUserQuestion"), false);
 });
+
+test("a finished turn says so, because the session stays open for the next message", async () => {
+  const events: Array<{ type: string; payload: any }> = [];
+  const backend = createClaudeSdkBackend({
+    loadSdk: async () => ({
+      query: fakeQuery(async function* () {
+        yield {
+          type: "assistant",
+          message: { content: [{ type: "text", text: "the answer" }] },
+        };
+        yield { type: "result", subtype: "success", result: "ok", usage: {} };
+        // The SDK keeps reading the input stream so a follow-up continues this conversation.
+        await new Promise(() => {});
+      }),
+    }),
+  });
+  const handle = await backend.launch(
+    launchInput(events as any) as unknown as ClaudeSdkLaunch,
+  );
+  await waitFor(() => events.some((event) => event.type === "turn.completed"));
+  const types = events.map((event) => event.type);
+  // The turn boundary lands after the answer, so a console can tell a finished agent from a working one.
+  assert.ok(types.indexOf("turn.completed") > types.indexOf("output.delta"));
+  assert.equal(
+    events.find((event) => event.type === "turn.completed")?.payload.status,
+    "completed",
+  );
+  // The session itself has not ended: nothing terminal was reported.
+  assert.equal(
+    await Promise.race([
+      handle.done.then(() => "settled"),
+      new Promise((resolve) => setTimeout(() => resolve("open"), 50)),
+    ]),
+    "open",
+  );
+  await handle.cancel();
+});
+
+test("a failed turn settles the session rather than reporting a completed turn", async () => {
+  const events: Array<{ type: string; payload: any }> = [];
+  const backend = createClaudeSdkBackend({
+    loadSdk: async () => ({
+      query: fakeQuery(async function* () {
+        yield {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          result: "it broke",
+        };
+      }),
+    }),
+  });
+  const handle = await backend.launch(
+    launchInput(events as any) as unknown as ClaudeSdkLaunch,
+  );
+  assert.equal((await handle.done).status, "failed");
+  assert.equal(
+    events.some((event) => event.type === "turn.completed"),
+    false,
+  );
+});

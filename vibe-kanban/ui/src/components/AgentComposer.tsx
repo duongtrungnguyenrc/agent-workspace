@@ -15,6 +15,7 @@ import { DiffView } from "./DiffView";
 import type { GatewayInputRequest } from "../types/gateway";
 import type { ConsoleSuggestion } from "./agent-console-model";
 import {
+  answeredCount,
   answerSummary,
   composerQuestions,
   emptyDraft,
@@ -136,6 +137,7 @@ export function AgentComposer({
       ? metadata.options
       : ["allow", "deny"];
   const questions = useMemo(() => composerQuestions(metadata), [metadata]);
+  const answered = answeredCount(questions, answers);
   const unanswered = !questionsAnswered(questions, answers);
 
   useEffect(() => {
@@ -304,14 +306,20 @@ export function AgentComposer({
   return (
     <div
       className={cn(
-        "border-t",
+        // Never shrinks: the conversation above it gives up room first, and the panel below caps its own height.
+        "flex shrink-0 flex-col border-t",
         request && request.kind !== "text" ? "bg-amber-500/5" : "",
       )}
     >
       {request ? (
-        <div className="grid gap-2 border-b px-4 py-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <ShieldQuestionIcon className="size-4 text-amber-600" />
+        /**
+         * Bounded and scrolled on purpose. A set of four questions with described options is taller than the panel it
+         * lives in, and without a ceiling it pushed the conversation off the top and the answer box out of the card.
+         * The title and the action stay put; only what the agent asked scrolls.
+         */
+        <div className="flex max-h-[min(60vh,34rem)] min-h-0 flex-col border-b">
+          <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3 pb-2">
+            <ShieldQuestionIcon className="size-4 shrink-0 text-amber-600" />
             <strong className="text-sm">
               {request.kind === "approval"
                 ? "Approval required"
@@ -319,25 +327,137 @@ export function AgentComposer({
                   ? "The agent needs answers"
                   : "The agent is waiting for you"}
             </strong>
+            {questions.length > 1 ? (
+              <Badge tone={unanswered ? "amber" : "emerald"}>
+                {answered} of {questions.length} answered
+              </Badge>
+            ) : null}
             {queued > 1 ? (
               <Badge tone="neutral">{queued - 1} more queued</Badge>
             ) : null}
             {request.sensitive ? <Badge tone="rose">sensitive</Badge> : null}
           </div>
-          <p className="m-0 text-sm leading-6 text-foreground/85 whitespace-pre-wrap break-words">
-            {request.prompt}
-          </p>
-          {command ? (
-            looksLikeDiff(command) ? (
-              <DiffView diff={command} className="max-h-72 overflow-auto" />
-            ) : (
-              <pre className="m-0 max-h-48 overflow-auto rounded-lg border bg-zinc-950 p-3 font-mono text-[11px] leading-5 text-zinc-100 dark:bg-black">
-                {command}
-              </pre>
-            )
-          ) : null}
+
+          <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto px-4 pb-3">
+            <p className="m-0 text-sm leading-6 break-words whitespace-pre-wrap text-foreground/85">
+              {request.prompt}
+            </p>
+            {command ? (
+              looksLikeDiff(command) ? (
+                <DiffView diff={command} className="max-h-72 overflow-auto" />
+              ) : (
+                <pre className="m-0 max-h-48 overflow-auto rounded-lg border bg-zinc-950 p-3 font-mono text-[11px] leading-5 text-zinc-100 dark:bg-black">
+                  {command}
+                </pre>
+              )
+            ) : null}
+            {request.kind === "questions" ? (
+              <div className="grid gap-3">
+                {questions.map((question, index) => {
+                  const draft = answers[question.id] || emptyDraft;
+                  const writing =
+                    !question.options.length || draft.picked.includes(OTHER);
+                  const set = (next: QuestionDraft) =>
+                    setAnswers((current) => ({
+                      ...current,
+                      [question.id]: next,
+                    }));
+                  return (
+                    <div className="grid gap-1.5" key={question.id}>
+                      <p className="m-0 text-xs break-words text-foreground/85">
+                        {questions.length > 1 ? (
+                          <span className="mr-1.5 text-muted-foreground tabular-nums">
+                            {index + 1}.
+                          </span>
+                        ) : null}
+                        {question.header ? (
+                          <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] tracking-wide text-muted-foreground uppercase">
+                            {question.header}
+                          </span>
+                        ) : null}
+                        {question.question}
+                        {question.multiSelect ? (
+                          <span className="ml-1.5 text-[11px] text-muted-foreground">
+                            (choose any)
+                          </span>
+                        ) : null}
+                      </p>
+                      {question.options.length ? (
+                        <div className="grid gap-1">
+                          {question.options.map((option) => {
+                            const chosen = draft.picked.includes(option.label);
+                            return (
+                              <button
+                                key={option.label}
+                                type="button"
+                                aria-pressed={chosen}
+                                disabled={busy}
+                                className={cn(
+                                  "grid w-full gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
+                                  chosen
+                                    ? "border-primary/60 bg-primary/10"
+                                    : "border-input hover:bg-accent/60",
+                                )}
+                                onClick={() =>
+                                  set(
+                                    toggleChoice(question, draft, option.label),
+                                  )
+                                }
+                              >
+                                <span className="text-xs font-medium break-words">
+                                  {option.label}
+                                </span>
+                                {option.description ? (
+                                  <span className="text-[11px] leading-4 break-words text-muted-foreground">
+                                    {option.description}
+                                  </span>
+                                ) : null}
+                              </button>
+                            );
+                          })}
+                          {question.allowOther ? (
+                            <button
+                              type="button"
+                              aria-pressed={draft.picked.includes(OTHER)}
+                              disabled={busy}
+                              className={cn(
+                                "w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
+                                draft.picked.includes(OTHER)
+                                  ? "border-primary/60 bg-primary/10"
+                                  : "border-input hover:bg-accent/60",
+                              )}
+                              onClick={() =>
+                                set(toggleChoice(question, draft, OTHER))
+                              }
+                            >
+                              Something else…
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {writing ? (
+                        <Input
+                          autoFocus={Boolean(question.options.length)}
+                          type={question.sensitive ? "password" : "text"}
+                          placeholder="Your answer"
+                          aria-label={question.question}
+                          value={draft.other}
+                          disabled={busy}
+                          onChange={(event) =>
+                            set({ ...draft, other: event.target.value })
+                          }
+                        />
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+          </div>
+
+          {/* The way out stays on screen however long the question set is. */}
           {request.kind === "approval" ? (
-            <div className="flex flex-wrap gap-2">
+            <div className="flex shrink-0 flex-wrap gap-2 border-t bg-background/80 px-4 py-2.5">
               {options.map((option) => {
                 const value = optionValue(option);
                 const denied = DENY.test(value);
@@ -370,101 +490,9 @@ export function AgentComposer({
             </div>
           ) : null}
           {request.kind === "questions" ? (
-            <div className="grid gap-3">
-              {questions.map((question) => {
-                const draft = answers[question.id] || emptyDraft;
-                const writing =
-                  !question.options.length || draft.picked.includes(OTHER);
-                const set = (next: QuestionDraft) =>
-                  setAnswers((current) => ({
-                    ...current,
-                    [question.id]: next,
-                  }));
-                return (
-                  <div className="grid gap-1.5" key={question.id}>
-                    <p className="m-0 text-xs text-foreground/85">
-                      {question.header ? (
-                        <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] tracking-wide text-muted-foreground uppercase">
-                          {question.header}
-                        </span>
-                      ) : null}
-                      {question.question}
-                      {question.multiSelect ? (
-                        <span className="ml-1.5 text-[11px] text-muted-foreground">
-                          (choose any)
-                        </span>
-                      ) : null}
-                    </p>
-                    {question.options.length ? (
-                      <div className="grid gap-1">
-                        {question.options.map((option) => {
-                          const chosen = draft.picked.includes(option.label);
-                          return (
-                            <button
-                              key={option.label}
-                              type="button"
-                              aria-pressed={chosen}
-                              disabled={busy}
-                              className={cn(
-                                "grid w-full gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
-                                chosen
-                                  ? "border-primary/60 bg-primary/10"
-                                  : "border-input hover:bg-accent/60",
-                              )}
-                              onClick={() =>
-                                set(toggleChoice(question, draft, option.label))
-                              }
-                            >
-                              <span className="text-xs font-medium">
-                                {option.label}
-                              </span>
-                              {option.description ? (
-                                <span className="text-[11px] leading-4 text-muted-foreground">
-                                  {option.description}
-                                </span>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                        {question.allowOther ? (
-                          <button
-                            type="button"
-                            aria-pressed={draft.picked.includes(OTHER)}
-                            disabled={busy}
-                            className={cn(
-                              "w-full rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
-                              draft.picked.includes(OTHER)
-                                ? "border-primary/60 bg-primary/10"
-                                : "border-input hover:bg-accent/60",
-                            )}
-                            onClick={() =>
-                              set(toggleChoice(question, draft, OTHER))
-                            }
-                          >
-                            Something else…
-                          </button>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {writing ? (
-                      <Input
-                        autoFocus={Boolean(question.options.length)}
-                        type={question.sensitive ? "password" : "text"}
-                        placeholder="Your answer"
-                        aria-label={question.question}
-                        value={draft.other}
-                        disabled={busy}
-                        onChange={(event) =>
-                          set({ ...draft, other: event.target.value })
-                        }
-                      />
-                    ) : null}
-                  </div>
-                );
-              })}
+            <div className="flex shrink-0 items-center gap-2 border-t bg-background/80 px-4 py-2.5">
               <Button
                 size="sm"
-                className="justify-self-start"
                 disabled={busy || unanswered}
                 onClick={() => {
                   onAnswer(
@@ -476,6 +504,11 @@ export function AgentComposer({
               >
                 Submit answers
               </Button>
+              {unanswered ? (
+                <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
+                  {questions.length - answered} still to answer
+                </span>
+              ) : null}
             </div>
           ) : null}
         </div>

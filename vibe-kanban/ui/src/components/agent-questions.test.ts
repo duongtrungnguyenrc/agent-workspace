@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  answeredCount,
   answerSummary,
   answerValue,
   composerQuestions,
@@ -110,4 +111,24 @@ test("the transcript records the reply, and never the secret", () => {
     answerSummary([codex[1]], { token: { picked: [], other: "sk-1" } }),
     "Paste the token: ••••••",
   );
+});
+
+test("a long question set says how much of it is done", () => {
+  const set = composerQuestions({
+    questions: [
+      { id: "a", question: "A?", options: ["x", "y"] },
+      { id: "b", question: "B?", options: ["x", "y"] },
+      { id: "c", question: "C?", options: [] },
+    ],
+  });
+  assert.equal(answeredCount(set, {}), 0);
+  assert.equal(
+    answeredCount(set, {
+      a: { picked: ["x"], other: "" },
+      c: { picked: [], other: "written" },
+    }),
+    2,
+  );
+  // Text typed into a question whose choice was never taken does not count as answered.
+  assert.equal(answeredCount(set, { a: { picked: [], other: "stray" } }), 0);
 });

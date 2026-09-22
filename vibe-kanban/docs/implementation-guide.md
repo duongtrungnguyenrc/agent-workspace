@@ -170,6 +170,20 @@ A run is not headless: whoever typed the message is at the console, and the gate
 
 The composer renders a question the same way whichever runtime asked it: option labels with their descriptions, multi-select where the question allows it, and a written answer where the runtime accepts one — always for Claude, and for Codex only when the question says so. A question with no options is answered by writing. The reply is recorded in the conversation as a reply, with a sensitive answer masked. `ui/src/components/agent-questions.ts` owns that normalization and the answer shaping.
 
+### Codex Runs From A Home Vibe Kanban Owns
+
+Codex reads `$CODEX_HOME/config.toml` for its provider, model, profile, and the MCP servers it should start. On a developer's machine that file describes how they use Codex by hand, and a run launched from here inherited all of it: a provider nobody selected, and MCP servers nobody asked a sandboxed run to spawn. Because runtimes are launched with a stripped environment, a host-configured provider also failed with `Missing environment variable: <NAME>` — which reads as though the credential vault were ignored, when in fact no provider was ever resolved for the run.
+
+Codex runs are therefore pointed at a Codex home Vibe Kanban owns, beside its database at `.vibe-kanban/codex/`. It holds a `config.toml` that decides nothing and says why it exists, so what a run does is what the workspace, the provider registry, and the vault decided, passed on the command line. The person's own Codex setup is left untouched. `auth.json` is the exception: it is a credential Codex issues and refreshes and nothing here can reproduce it, so it is symlinked rather than copied — a run with no configured provider still authenticates as `codex login` left it, and a refreshed token lands back where Codex expects it. A file already present in the managed home is never replaced.
+
+An operator who sets `CODEX_HOME` for the server has named the home to use, and it is honoured as-is; nothing is created behind them. That is the supported way to keep a hand-written Codex configuration, and it is the case where the fallback below still applies.
+
+When a run resolves no provider and its Codex home does name one, the run carries exactly the one environment variable that configuration names — nothing else from the host environment, registered as sensitive so it is redacted from events and logs. When the variable is not set for the server either, the run records a `runtime.credential` notice naming the variable, the file, and the ways out, instead of leaving the person with the runtime's bare error. `server/gateway/runtimes/codex-config.ts` owns both the managed home and the reader: a deliberately small reader over three keys, where a file it cannot parse leaves the launch exactly as it was.
+
+A resolved provider is never mixed with the host's. Codex speaks the OpenAI wire protocols, so an anthropic-compatible provider is one it cannot be told about: pairing it with the Codex runtime is refused at launch, naming the pairing, rather than falling through to whatever configuration would otherwise have been billed.
+
+Threads started under a different Codex home cannot be resumed from the managed one. That is already handled: a resume the runtime rejects relaunches on a fresh thread carrying a digest of the conversation, and records why.
+
 ### Delivery Sequence
 
 Implement gateway work in dependency order: contracts and state machines; credential/network security and provider registry; Codex/Claude runtime plus conversation persistence; proxy and routing; Agent Console; ticket dispatch; then operations, limits, regression, and recovery coverage. Each task remains independently approval-gated in Vibe Kanban.

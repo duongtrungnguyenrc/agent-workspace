@@ -87,3 +87,9 @@ test("the hint says what the trigger reaches", () => {
   assert.match(mentionHint("@"), /file/);
   assert.match(mentionHint("/"), /skill/);
 });
+
+test("the ticket trigger says what it opened", () => {
+  assert.match(mentionHint("$"), /ticket/i);
+  assert.doesNotMatch(mentionHint("$"), /skill|workflow/i);
+  assert.match(mentionHint("/"), /skill/);
+});

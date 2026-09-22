@@ -36,6 +36,11 @@ import {
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -125,7 +130,6 @@ export function AgentComposer({
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const settingsPanel = useRef<HTMLDivElement | null>(null);
   const box = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const metadata: Record<string, any> = request?.metadata || {};
@@ -204,31 +208,6 @@ export function AgentComposer({
         : canStart
           ? "Enter starts a run · / or $ tags a file, skill, workflow or ticket"
           : "Pick a runtime in Session settings";
-
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      // Selects render their list in a portal, so a click on an option is not inside the panel.
-      if (
-        settingsPanel.current?.contains(target) ||
-        (target as HTMLElement)?.closest?.(
-          "[data-slot='select-content'], [role='listbox']",
-        )
-      )
-        return;
-      setSettingsOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setSettingsOpen(false);
-    };
-    window.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [settingsOpen]);
 
   const send = (value: string) => {
     if (!value) return;
@@ -715,23 +694,29 @@ export function AgentComposer({
               {hint}
             </span>
             {settings ? (
-              <div className="relative" ref={settingsPanel}>
-                <Button
-                  size="icon"
-                  variant="ghost"
-                  className="size-7 text-muted-foreground"
-                  aria-label="Session settings"
-                  aria-expanded={settingsOpen}
-                  onClick={() => setSettingsOpen((value) => !value)}
+              <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
+                <PopoverTrigger asChild>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    className="size-7 text-muted-foreground"
+                    aria-label="Session settings"
+                  >
+                    <SettingsIcon className="size-4" />
+                  </Button>
+                </PopoverTrigger>
+                {/*
+                 * Portalled, so the panel is not clipped by the card it opens inside, and bounded by the room Radix
+                 * measured rather than by a guess: at panel width the old fixed 24rem was wider than the panel itself.
+                 */}
+                <PopoverContent
+                  side="top"
+                  align="end"
+                  className="max-h-(--radix-popover-content-available-height) w-[min(24rem,calc(100vw-2rem))] overflow-y-auto p-3"
                 >
-                  <SettingsIcon className="size-4" />
-                </Button>
-                {settingsOpen ? (
-                  <div className="absolute right-0 bottom-full z-30 mb-2 max-h-[min(28rem,60vh)] w-[min(24rem,calc(100vw-3rem))] overflow-y-auto rounded-xl border bg-popover p-3 shadow-lg">
-                    {settings}
-                  </div>
-                ) : null}
-              </div>
+                  {settings}
+                </PopoverContent>
+              </Popover>
             ) : null}
             <Button
               size="icon"

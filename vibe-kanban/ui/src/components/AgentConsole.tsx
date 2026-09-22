@@ -24,6 +24,11 @@ import { AgentComposer } from "./AgentComposer";
 import { AgentTranscript } from "./AgentTranscript";
 import { ConversationPicker } from "./ConversationPicker";
 import { useWaitingAgents } from "../hooks/useWaitingAgents";
+import {
+  choiceStillOffered,
+  hiddenModelNotice,
+  modelChoicesFor,
+} from "../lib/runtime-models";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -484,257 +489,293 @@ export function AgentConsole({
     [transcript, pending],
   );
 
-  // A provider with nothing to route to is a dead end: the run falls back to the agent's own configuration.
+  // Only what the selected agent can actually be pointed at: the rest would be silently ignored at launch.
+  const { choices: modelChoices, hidden: hiddenModels } = useMemo(
+    () => modelChoicesFor(runtimeId, registry, policies),
+    [runtimeId, registry, policies],
+  );
+  useEffect(() => {
+    if (!choiceStillOffered(route, modelChoices)) setRoute("");
+  }, [route, modelChoices]);
+
+  // A provider this agent cannot reach is as much of a dead end as no provider: the run uses its own configuration.
   const enabledProvider = registry?.providers.find((item) => item.enabled);
-  const targetCount =
-    policies.filter((item) => item.enabled).length +
-    (registry?.routes.filter((item) => item.enabled).length || 0) +
-    (registry?.models.filter((item) => item.enabled).length || 0);
+  const targetCount = modelChoices.length;
   const unrouted = Boolean(enabledProvider) && targetCount === 0;
 
-  const setting = (label: string, control: React.ReactNode) => (
+  const setting = (label: string, control: React.ReactNode, note?: string) => (
     <div className="grid gap-1.5">
       <Label className="text-xs text-muted-foreground">{label}</Label>
       {control}
+      {note ? (
+        <span className="text-[11px] leading-4 text-muted-foreground">
+          {note}
+        </span>
+      ) : null}
     </div>
   );
 
+  /**
+   * Ten controls in one column is a list to scroll rather than a panel to read. They divide cleanly into what this
+   * conversation is, which agent runs it, and what that agent is allowed to touch.
+   */
+  const group = (title: string, children: React.ReactNode) => (
+    <section className="grid gap-2.5 border-t pt-3">
+      <h4 className="m-0 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
+        {title}
+      </h4>
+      {children}
+    </section>
+  );
+
   const sessionSettings = (
-    <div className="grid gap-3">
+    <div className="grid gap-3.5">
       <p className="m-0 text-[11px] text-muted-foreground">
         These apply to the next run. A running agent keeps the workspace it
         started with.
       </p>
-      {setting(
-        "Conversation",
-        <Select
-          value={conversationId || "new"}
-          onValueChange={(value) => {
-            setConversationId(value === "new" ? "" : value);
-            setHistory(null);
-            setPending([]);
-          }}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="new">New conversation</SelectItem>
-            {conversations.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>,
-      )}
-      {setting(
-        "Ticket",
-        <Select
-          value={ticketId ? String(ticketId) : "none"}
-          onValueChange={(value) => {
-            setTicketId(value === "none" ? 0 : Number(value));
-            setConversationId("");
-            setHistory(null);
-          }}
-          disabled={Boolean(active)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">Standalone session</SelectItem>
-            {tickets.map((item) => (
-              <SelectItem key={item.id} value={String(item.id)}>
-                VK-{item.id} · {item.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>,
-      )}
-      {ticketId ? (
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">
-          <Switch
-            checked={includeTicketContext}
-            onCheckedChange={setIncludeTicketContext}
-            disabled={Boolean(active)}
-          />
-          Attach the ticket's specification and plan to the first message
-        </label>
-      ) : null}
-      {setting(
-        "Runtime",
+      {group(
+        "Session",
         <>
-          <Select
-            value={runtimeId}
-            onValueChange={setRuntimeId}
-            disabled={Boolean(active)}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {runtimes.map((item) => (
-                <SelectItem
-                  key={item.id}
-                  value={item.id}
-                  disabled={!item.available}
-                >
-                  {item.name}
-                  {item.available ? ` · ${item.backend}` : " (unavailable)"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {runtime?.degradedReason ? (
-            <span className="text-xs text-amber-600">
-              {runtime.degradedReason}
-            </span>
+          {setting(
+            "Conversation",
+            <Select
+              value={conversationId || "new"}
+              onValueChange={(value) => {
+                setConversationId(value === "new" ? "" : value);
+                setHistory(null);
+                setPending([]);
+              }}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="new">New conversation</SelectItem>
+                {conversations.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>,
+          )}
+          {setting(
+            "Ticket",
+            <Select
+              value={ticketId ? String(ticketId) : "none"}
+              onValueChange={(value) => {
+                setTicketId(value === "none" ? 0 : Number(value));
+                setConversationId("");
+                setHistory(null);
+              }}
+              disabled={Boolean(active)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">Standalone session</SelectItem>
+                {tickets.map((item) => (
+                  <SelectItem key={item.id} value={String(item.id)}>
+                    VK-{item.id} · {item.title}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>,
+          )}
+          {ticketId ? (
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              <Switch
+                checked={includeTicketContext}
+                onCheckedChange={setIncludeTicketContext}
+                disabled={Boolean(active)}
+              />
+              Attach the ticket's specification and plan to the first message
+            </label>
           ) : null}
         </>,
       )}
-      {setting(
-        "Model or policy",
-        <Select
-          value={route || "default"}
-          onValueChange={(value) => setRoute(value === "default" ? "" : value)}
-          disabled={Boolean(active)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="default">
-              {targetCount
-                ? "Runtime default"
-                : "Runtime default (no provider applied)"}
-            </SelectItem>
-            {policies
-              .filter((item) => item.enabled)
-              .map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  Policy · {item.name}
+      {group(
+        "Agent",
+        <>
+          {setting(
+            "Runtime",
+            <>
+              <Select
+                value={runtimeId}
+                onValueChange={setRuntimeId}
+                disabled={Boolean(active)}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {runtimes.map((item) => (
+                    <SelectItem
+                      key={item.id}
+                      value={item.id}
+                      disabled={!item.available}
+                    >
+                      {item.name}
+                      {item.available ? ` · ${item.backend}` : " (unavailable)"}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {runtime?.degradedReason ? (
+                <span className="text-xs text-amber-600">
+                  {runtime.degradedReason}
+                </span>
+              ) : null}
+            </>,
+          )}
+          {setting(
+            "Model or policy",
+            <Select
+              value={route || "default"}
+              onValueChange={(value) =>
+                setRoute(value === "default" ? "" : value)
+              }
+              disabled={Boolean(active)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">
+                  {targetCount
+                    ? "Runtime default"
+                    : "Runtime default (no provider applied)"}
                 </SelectItem>
-              ))}
-            {registry?.routes
-              .filter((item) => item.enabled)
-              .map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  Route · {item.name}
+                {modelChoices.map((choice) => (
+                  <SelectItem key={choice.id} value={choice.id}>
+                    <span className="flex min-w-0 items-baseline gap-1.5">
+                      <span className="truncate">{choice.label}</span>
+                      {choice.hint ? (
+                        <span className="truncate text-xs text-muted-foreground">
+                          {choice.hint}
+                        </span>
+                      ) : null}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>,
+            hiddenModelNotice(runtimeId, hiddenModels),
+          )}
+          {setting(
+            "Reasoning effort",
+            <Select
+              value={reasoningEffort}
+              onValueChange={(value) =>
+                setReasoningEffort(value as ReasoningEffort)
+              }
+              disabled={Boolean(active)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="low">Low · fastest</SelectItem>
+                <SelectItem value="medium">Medium</SelectItem>
+                <SelectItem value="high">High · deepest</SelectItem>
+              </SelectContent>
+            </Select>,
+          )}
+          {setting(
+            "Web search",
+            <Select
+              value={webSearch ? "on" : "off"}
+              onValueChange={(value) => setWebSearch(value === "on")}
+              disabled={Boolean(active) || networkMode === "restricted"}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="off">Off</SelectItem>
+                <SelectItem value="on">
+                  Allowed
+                  {networkMode === "restricted" ? " (needs network)" : ""}
                 </SelectItem>
-              ))}
-            {registry?.models
-              .filter((item) => item.enabled)
-              .map((item) => (
-                <SelectItem key={item.id} value={item.id}>
-                  Model · {item.displayName}
-                </SelectItem>
-              ))}
-          </SelectContent>
-        </Select>,
+              </SelectContent>
+            </Select>,
+          )}
+        </>,
       )}
-      {setting(
-        "Reasoning effort",
-        <Select
-          value={reasoningEffort}
-          onValueChange={(value) =>
-            setReasoningEffort(value as ReasoningEffort)
-          }
-          disabled={Boolean(active)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="low">Low · fastest</SelectItem>
-            <SelectItem value="medium">Medium</SelectItem>
-            <SelectItem value="high">High · deepest</SelectItem>
-          </SelectContent>
-        </Select>,
-      )}
-      {setting(
-        "Web search",
-        <Select
-          value={webSearch ? "on" : "off"}
-          onValueChange={(value) => setWebSearch(value === "on")}
-          disabled={Boolean(active) || networkMode === "restricted"}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="off">Off</SelectItem>
-            <SelectItem value="on">
-              Allowed{networkMode === "restricted" ? " (needs network)" : ""}
-            </SelectItem>
-          </SelectContent>
-        </Select>,
-      )}
-      {setting(
+      {group(
         "Workspace",
-        <Input
-          value={workspace}
-          onChange={(event) => setWorkspace(event.target.value)}
-          disabled={Boolean(active)}
-          className="font-mono text-xs"
-        />,
+        <>
+          {setting(
+            "Workspace",
+            <Input
+              value={workspace}
+              onChange={(event) => setWorkspace(event.target.value)}
+              disabled={Boolean(active)}
+              className="font-mono text-xs"
+            />,
+          )}
+          {setting(
+            "Workspace access",
+            <Select
+              value={permissionMode}
+              onValueChange={(value) =>
+                setPermissionMode(value as PermissionMode)
+              }
+              disabled={Boolean(active)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="read-only">Read only</SelectItem>
+                <SelectItem value="workspace-write">Workspace write</SelectItem>
+                <SelectItem value="full-workspace">Full workspace</SelectItem>
+              </SelectContent>
+            </Select>,
+          )}
+          {setting(
+            "Network",
+            <Select
+              value={networkMode}
+              onValueChange={(value) => setNetworkMode(value as NetworkMode)}
+              disabled={Boolean(active)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="restricted">Restricted</SelectItem>
+                <SelectItem value="enabled">Enabled</SelectItem>
+              </SelectContent>
+            </Select>,
+          )}
+          {setting(
+            "Approvals",
+            <Select
+              value={approvalMode}
+              onValueChange={(value) => setApprovalMode(value as ApprovalMode)}
+              disabled={Boolean(active)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="untrusted">Ask for everything</SelectItem>
+                <SelectItem value="on-failure">Ask on failure</SelectItem>
+                <SelectItem value="on-request">Ask on request</SelectItem>
+                <SelectItem value="never">Never ask</SelectItem>
+              </SelectContent>
+            </Select>,
+          )}
+          {permissionMode === "full-workspace" ? (
+            <p className="m-0 rounded-lg border border-rose-500/30 bg-rose-500/5 p-2 text-xs text-rose-700 dark:text-rose-300">
+              The agent can read and change everything under {workspace}.
+            </p>
+          ) : null}
+        </>,
       )}
-      {setting(
-        "Workspace access",
-        <Select
-          value={permissionMode}
-          onValueChange={(value) => setPermissionMode(value as PermissionMode)}
-          disabled={Boolean(active)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="read-only">Read only</SelectItem>
-            <SelectItem value="workspace-write">Workspace write</SelectItem>
-            <SelectItem value="full-workspace">Full workspace</SelectItem>
-          </SelectContent>
-        </Select>,
-      )}
-      {setting(
-        "Network",
-        <Select
-          value={networkMode}
-          onValueChange={(value) => setNetworkMode(value as NetworkMode)}
-          disabled={Boolean(active)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="restricted">Restricted</SelectItem>
-            <SelectItem value="enabled">Enabled</SelectItem>
-          </SelectContent>
-        </Select>,
-      )}
-      {setting(
-        "Approvals",
-        <Select
-          value={approvalMode}
-          onValueChange={(value) => setApprovalMode(value as ApprovalMode)}
-          disabled={Boolean(active)}
-        >
-          <SelectTrigger className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="untrusted">Ask for everything</SelectItem>
-            <SelectItem value="on-failure">Ask on failure</SelectItem>
-            <SelectItem value="on-request">Ask on request</SelectItem>
-            <SelectItem value="never">Never ask</SelectItem>
-          </SelectContent>
-        </Select>,
-      )}
-      {permissionMode === "full-workspace" ? (
-        <p className="m-0 rounded-lg border border-rose-500/30 bg-rose-500/5 p-2 text-xs text-rose-700 dark:text-rose-300">
-          The agent can read and change everything under {workspace}.
-        </p>
-      ) : null}
       {ticketId ? (
         <Button
           variant="outline"
@@ -834,8 +875,9 @@ export function AgentConsole({
         <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
           <TriangleAlertIcon className="size-4 shrink-0 text-amber-600" />
           <span>
-            {enabledProvider?.name} has no model yet, so a run here uses the
-            agent's own configuration instead of this provider.
+            {hiddenModels
+              ? `No model here can be used by ${shownRuntime?.name || shownRuntimeId}, so a run uses the agent's own configuration instead.`
+              : `${enabledProvider?.name} has no model yet, so a run here uses the agent's own configuration instead of this provider.`}
           </span>
           <a
             className="font-medium underline underline-offset-2"

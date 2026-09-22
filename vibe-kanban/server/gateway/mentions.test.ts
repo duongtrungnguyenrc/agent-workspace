@@ -177,3 +177,56 @@ test("a prefix on its own already narrows the picker, before anything is typed a
   );
   assert.deepEqual(splitMentionBody("ticket:"), { kind: "ticket", id: "" });
 });
+
+test("a word that is also a directory name does not bury the files actually called that", () => {
+  // What the file source returns, already ranked the way a file picker ranks: names first, paths last.
+  const ranked = [
+    "AGENTS.md",
+    "ui/src/components/AgentComposer.tsx",
+    "ui/src/components/AgentConsole.tsx",
+    ".agents/skills/clarifier/SKILL.md",
+    ".agents/workflows/clarification.md",
+  ];
+  const found = searchMentions(
+    { files: () => ranked },
+    { trigger: "@", query: "agent" },
+  );
+  // Ranking again on the whole path used to put every file under `.agents/` above AgentComposer.tsx.
+  assert.deepEqual(
+    found.map((item) => item.id),
+    ranked,
+  );
+});
+
+test("the named things come first, and each kind stays together", () => {
+  // "a" matches something of every kind in the fixture, which is what makes the ordering visible.
+  const found = searchMentions(sources, { trigger: "/", query: "a" });
+  const kinds = found.map((item) => item.kind);
+  assert.deepEqual(
+    [...new Set(kinds)],
+    ["skill", "workflow", "ticket", "file"],
+  );
+  assert.deepEqual(
+    kinds,
+    [...kinds].sort(
+      (a, b) =>
+        ["skill", "workflow", "ticket", "file"].indexOf(a) -
+        ["skill", "workflow", "ticket", "file"].indexOf(b),
+    ),
+  );
+});
+
+test("a file at the root does not have its name printed twice", () => {
+  const [root] = searchMentions(
+    { files: () => ["README.md"] },
+    { trigger: "@", query: "readme" },
+  );
+  assert.equal(root.label, "README.md");
+  assert.equal(root.hint, "");
+  const [nested] = searchMentions(
+    { files: () => ["docs/README.md"] },
+    { trigger: "@", query: "readme" },
+  );
+  assert.equal(nested.label, "README.md");
+  assert.equal(nested.hint, "docs/README.md");
+});

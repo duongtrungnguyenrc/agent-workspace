@@ -179,11 +179,13 @@ function ticketItem(ticket: {
 }
 
 function fileItem(path: string, trigger: string): MentionItem {
+  const name = path.split("/").pop() || path;
   return {
     kind: "file",
     id: path,
-    label: path.split("/").pop() || path,
-    hint: path,
+    label: name,
+    // A file at the root would otherwise have its own name printed twice.
+    hint: path === name ? "" : path,
     // `@` writes the bare path it always wrote; the universal triggers say what the thing is.
     insert: trigger === "@" ? path : `file:${path}`,
   };
@@ -203,10 +205,16 @@ export function searchMentions(
   const { kind: qualified, id } = splitMentionBody(String(input.query || ""));
   const needle = id.trim().toLowerCase();
   const wanted = qualified ? [qualified] : kinds;
-  const scored: Array<{ item: MentionItem; rank: number; order: number }> = [];
-  const push = (item: MentionItem, value: number, order: number) => {
+  const scored: Array<{
+    item: MentionItem;
+    rank: number;
+    order: number;
+    /** Keeps the order a source returned, for the one that already ranked its own results. */
+    index: number;
+  }> = [];
+  const push = (item: MentionItem, value: number, order: number, index = 0) => {
     if (value < 0) return;
-    scored.push({ item, rank: value, order });
+    scored.push({ item, rank: value, order, index });
   };
 
   if (wanted.includes("skill"))
@@ -240,15 +248,23 @@ export function searchMentions(
       );
     }
   }
+  /**
+   * Files arrive already ranked the way a file picker should rank — the name that matches first, the path that merely
+   * contains the word last — so that order is kept rather than recomputed. Ranking them again on the whole path put
+   * every file under `.agents/` above `AgentComposer.tsx` for the word "agent", which is not what anyone typing it
+   * meant. They still sort after the named things, which are fewer and more likely to be what was wanted.
+   */
   if (wanted.includes("file"))
-    for (const path of sources.files?.(needle, limit) || [])
-      push(fileItem(path, input.trigger), rank(path, needle), 3);
+    (sources.files?.(needle, limit) || []).forEach((path, index) =>
+      push(fileItem(path, input.trigger), 0, 3, index),
+    );
 
   return scored
     .sort(
       (a, b) =>
-        a.rank - b.rank ||
         a.order - b.order ||
+        a.rank - b.rank ||
+        a.index - b.index ||
         a.item.id.length - b.item.id.length ||
         a.item.id.localeCompare(b.item.id),
     )

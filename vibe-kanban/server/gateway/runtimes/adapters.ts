@@ -50,13 +50,21 @@ export function codexBehaviourArgs(workspace: {
   ];
 }
 
+/**
+ * Whether Codex can be pointed at this provider at all. It speaks the OpenAI wire protocols, so an
+ * anthropic-compatible endpoint is not something it can be configured to use — and a provider it cannot be told
+ * about would leave the host's own configuration deciding the run instead.
+ */
+export function codexAcceptsProvider(provider?: RuntimeProvider) {
+  return Boolean(
+    provider &&
+    provider.baseUrl &&
+    provider.protocol !== "anthropic-compatible",
+  );
+}
+
 export function codexProviderArgs(provider?: RuntimeProvider) {
-  if (
-    !provider ||
-    !provider.baseUrl ||
-    provider.protocol === "anthropic-compatible"
-  )
-    return [];
+  if (!codexAcceptsProvider(provider) || !provider) return [];
   const key = provider.id.replace(/[^a-zA-Z0-9_-]/g, "_") || "provider";
   const args = ["--config", `model_provider=${JSON.stringify(key)}`];
   const set = (field: string, value: string) =>

@@ -23,6 +23,7 @@ const NOTICE_LABELS: Record<string, string> = {
   "runtime.resume": "Session",
   "runtime.context": "Context",
   "context.tagged": "Tagged",
+  "runtime.credential": "Credential",
   "run.triage": "Diagnosis",
   "run.retry": "Retry",
 };

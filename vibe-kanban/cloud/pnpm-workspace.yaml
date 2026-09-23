@@ -1,0 +1,9 @@
+packages:
+  - packages/*
+  - apps/*
+
+allowBuilds:
+  esbuild: true
+  '@parcel/watcher': true
+  '@scarf/scarf': false
+  unrs-resolver: false

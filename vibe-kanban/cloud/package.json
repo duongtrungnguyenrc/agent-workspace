@@ -1,0 +1,23 @@
+{
+  "name": "vibe-kanban-cloud",
+  "private": true,
+  "description": "Cloud control plane and Electron local connector for Vibe Kanban",
+  "packageManager": "pnpm@11.0.9",
+  "scripts": {
+    "build": "pnpm --filter @vibe-kanban-cloud/contracts run build && pnpm --filter cloud-api run build && pnpm --filter web run build",
+    "check": "pnpm -r run check",
+    "test": "pnpm -r run test",
+    "format": "prettier --write \"packages/**/*.{ts,tsx,json}\" \"apps/**/src/**/*.{ts,tsx,json}\"",
+    "api:dev": "pnpm --filter cloud-api run start:dev",
+    "web:dev": "pnpm --filter web run dev",
+    "connector:dev": "pnpm --filter electron-connector run dev",
+    "verify": "node scripts/verify-end-to-end.mjs",
+    "keygen": "node scripts/generate-signing-key.mjs"
+  },
+  "devDependencies": {
+    "prettier": "^3.4.2",
+    "typescript": "^5.7.3",
+    "@vibe-kanban-cloud/contracts": "workspace:*",
+    "socket.io-client": "^4.8.3"
+  }
+}

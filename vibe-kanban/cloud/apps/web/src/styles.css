@@ -1,0 +1,30 @@
+@import 'tailwindcss';
+
+@theme {
+  --color-surface: oklch(99% 0.002 260);
+  --color-panel: oklch(100% 0 0);
+  --color-line: oklch(92% 0.004 260);
+  --color-ink: oklch(21% 0.012 260);
+  --color-muted: oklch(52% 0.012 260);
+  --color-accent: oklch(52% 0.17 265);
+}
+
+@layer base {
+  :root {
+    color-scheme: light dark;
+  }
+
+  body {
+    @apply bg-[var(--color-surface)] text-[var(--color-ink)] antialiased;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-surface: oklch(17% 0.008 260);
+      --color-panel: oklch(21% 0.01 260);
+      --color-line: oklch(29% 0.012 260);
+      --color-ink: oklch(96% 0.004 260);
+      --color-muted: oklch(66% 0.012 260);
+    }
+  }
+}

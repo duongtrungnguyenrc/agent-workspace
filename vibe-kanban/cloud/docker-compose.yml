@@ -1,0 +1,24 @@
+# Postgres for local development of the cloud control plane.
+#
+# Deliberately not a full stack: the API, the console, and the connector all run from source so they can be
+# rebuilt and debugged directly. This file exists only so that "you need a database" is one command.
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: vibe-kanban-cloud-postgres
+    environment:
+      POSTGRES_DB: vibe_kanban_cloud
+      POSTGRES_USER: vibe_kanban_cloud
+      POSTGRES_PASSWORD: vibe_kanban_cloud
+    ports:
+      - '5432:5432'
+    volumes:
+      - vibe-kanban-cloud-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U vibe_kanban_cloud -d vibe_kanban_cloud']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  vibe-kanban-cloud-pgdata:

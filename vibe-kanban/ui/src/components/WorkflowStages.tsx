@@ -19,7 +19,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Badge } from "./Badge";
 import { StageSkillPicker } from "./StageSkillPicker";
-import { gateLabel, gateTone, nodeTargets, uniqueKey } from "./WorkflowGraph";
+import {
+  gateLabel,
+  gateTone,
+  nodeTargets,
+  uniqueKey,
+} from "./workflow-graph-model";
 import { addNodeAfter, removeNode, renameNode } from "./WorkflowInspector";
 
 /** Same breadth-first order the Markdown document uses, so the list reads like the file. */

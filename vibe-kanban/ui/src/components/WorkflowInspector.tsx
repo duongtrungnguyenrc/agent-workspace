@@ -21,7 +21,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Markdown } from "../lib/markdown";
 import { mutedTextClass } from "../lib/styles";
 import { StageSkillPicker } from "./StageSkillPicker";
-import { gateLabel, uniqueKey } from "./WorkflowGraph";
+import { gateLabel, uniqueKey } from "./workflow-graph-model";
 
 const GATE_HINTS: Record<StageGate, string> = {
   none: "The agent continues to the next stage on its own.",

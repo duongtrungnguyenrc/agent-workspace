@@ -7,6 +7,7 @@ import type {
 } from "../types/kanban";
 import type {
   AssistSuggestion,
+  TicketDraft,
   WorkflowTelemetry,
   CredentialMetadata,
   InstructionCollection,
@@ -366,6 +367,9 @@ export const api = {
       `/api/gateway/executions/${encodeURIComponent(id)}/${action}`,
       body,
     ),
+  /** A ticket drafted from a sentence. Nothing is created: the answer fills in the composer. */
+  draftTicket: (body: { request: string; types: string[]; kinds: string[] }) =>
+    post<TicketDraft>("/api/assist/ticket-draft", body),
   assistSuggestions: (
     subjectType: string,
     subjectId: string | number,

@@ -13,6 +13,9 @@ import type {
  * own.
  */
 
+/** What a block dragged out of the palette carries, so the canvas knows a drop is one of ours. */
+export const BLOCK_MIME = "application/vibe-kanban-block";
+
 export const NODE_W = 250;
 export const NODE_H = 118;
 export const COL_GAP = 300;

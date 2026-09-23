@@ -38,6 +38,11 @@ import { AgentReloadBanner } from "./components/AgentReloadBanner";
 import { Filters, type BoardView } from "./components/Filters";
 import { AgentPanel, readPanelWidth } from "./components/AgentPanel";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
+import {
+  monitorProgress,
+  refreshMonitored,
+  stopMonitoring,
+} from "./lib/progress-monitors";
 import { HierarchyPage } from "./components/HierarchyPage";
 import { InstructionsPage } from "./components/InstructionsPage";
 import { KanbanBoard } from "./components/KanbanBoard";
@@ -223,10 +228,11 @@ export default function App() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   // A monitor that was closed stays closed for that ticket, rather than reappearing on its next progress line.
-  const dismissedProgress = useRef<number | null>(null);
-  const [monitoredTicket, setMonitoredTicket] = useState<TicketDetail | null>(
-    null,
-  );
+  const dismissedProgress = useRef<Set<number>>(new Set());
+  // Agents run in parallel, so this is every ticket being watched, most recently active first.
+  const [monitoredTickets, setMonitoredTickets] = useState<TicketDetail[]>([]);
+  // Read by the socket handler, which must not be rebuilt every time a step lands.
+  const monitoredIds = useRef<Set<number>>(new Set());
   // A note handed to the console from elsewhere, kept across the remount that opening the drawer causes.
   const [agentNote, setAgentNote] = useState<{
     text: string;
@@ -244,6 +250,10 @@ export default function App() {
   useEffect(() => {
     agentOpenRef.current = agentOpen;
   }, [agentOpen]);
+
+  useEffect(() => {
+    monitoredIds.current = new Set(monitoredTickets.map((item) => item.id));
+  }, [monitoredTickets]);
 
   const refreshTickets = useCallback(async () => {
     try {
@@ -455,17 +465,25 @@ export default function App() {
       if (
         event.type === "ticket.progress_logged" &&
         event.payload.step_status &&
-        dismissedProgress.current !== event.ticket_id
+        !dismissedProgress.current.has(event.ticket_id)
       ) {
         api
           .ticket(event.ticket_id)
-          .then(setMonitoredTicket)
+          .then((ticket) =>
+            setMonitoredTickets((current) => monitorProgress(current, ticket)),
+          )
           .catch(() => undefined);
-      } else if (monitoredTicket?.id === event.ticket_id) {
+      } else if (monitoredIds.current.has(event.ticket_id)) {
         api
           .ticket(event.ticket_id)
-          .then(setMonitoredTicket)
-          .catch(() => setMonitoredTicket(null));
+          .then((ticket) =>
+            setMonitoredTickets((current) => refreshMonitored(current, ticket)),
+          )
+          .catch(() =>
+            setMonitoredTickets((current) =>
+              stopMonitoring(current, event.ticket_id),
+            ),
+          );
       }
       if (
         event.type === "ticket.deleted" &&
@@ -480,7 +498,7 @@ export default function App() {
         setWorkspaceVersion((value) => value + 1);
       scheduleRefresh();
     },
-    [backToBoard, monitoredTicket?.id, openTicket, scheduleRefresh],
+    [backToBoard, openTicket, scheduleRefresh],
   );
 
   const handleWorkspaceChange = useCallback(
@@ -1190,15 +1208,15 @@ export default function App() {
         />
       </div>
       <FloatingPlanStepper
-        ticket={monitoredTicket}
+        tickets={monitoredTickets}
         gutter={agentOpen ? agentWidth : 0}
         onOpen={(id) => {
-          dismissedProgress.current = null;
+          dismissedProgress.current.delete(id);
           openTicket(id);
         }}
-        onClose={() => {
-          dismissedProgress.current = monitoredTicket?.id ?? null;
-          setMonitoredTicket(null);
+        onClose={(id) => {
+          dismissedProgress.current.add(id);
+          setMonitoredTickets((current) => stopMonitoring(current, id));
         }}
       />
       <TicketComposer

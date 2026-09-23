@@ -96,6 +96,7 @@ export function AgentComposer({
   settings,
   resolveWorkspace,
   draftKey,
+  insert,
   onAnswer,
   onSend,
 }: {
@@ -112,6 +113,11 @@ export function AgentComposer({
   resolveWorkspace?: () => Promise<string | null>;
   /** Keeps what was typed but not sent, per conversation. */
   draftKey?: string;
+  /**
+   * Text handed to the box from elsewhere — a note written on a ticket, say. The nonce is what makes it land: the
+   * same text sent twice is two deliveries, and re-rendering for any other reason is none.
+   */
+  insert?: { text: string; at: number } | null;
   onAnswer: (
     response: string | Record<string, unknown>,
     display: string,
@@ -148,6 +154,23 @@ export function AgentComposer({
     setText(readDraft(draftKey));
     setAttachments([]);
   }, [draftKey]);
+
+  // Arrives in the box rather than being sent: it lands in the middle of a conversation the person can see.
+  useEffect(() => {
+    if (!insert?.text) return;
+    setText((current) =>
+      current.trim()
+        ? `${current.replace(/\s+$/, "")}\n\n${insert.text}`
+        : insert.text,
+    );
+    window.requestAnimationFrame(() => {
+      const element = box.current;
+      if (!element) return;
+      element.focus();
+      element.setSelectionRange(element.value.length, element.value.length);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insert?.at]);
   useEffect(() => {
     writeDraft(draftKey, text);
   }, [draftKey, text]);

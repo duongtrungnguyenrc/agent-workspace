@@ -11,7 +11,11 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
-import { agentDrawerHref, openAgentDrawer } from "../lib/agent-drawer";
+import {
+  agentDrawerHref,
+  openAgentDrawer,
+  sendToAgentConsole,
+} from "../lib/agent-drawer";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
 import {
   formatDate,
@@ -653,6 +657,20 @@ export function TicketDetailPage({
                         onChange={(event) => setReviewNote(event.target.value)}
                       />
                       <div className="flex flex-wrap justify-end gap-2">
+                        {/* Review notes are the thing an agent most often needs read out to it while it is still running. */}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={!reviewNote.trim()}
+                          onClick={() =>
+                            sendToAgentConsole({
+                              text: `Local review on ${ticketCode(ticket)} — ${ticket.title}:\n\n${reviewNote.trim()}`,
+                              ticketId: ticket.id,
+                            })
+                          }
+                        >
+                          <BotIcon /> Send to the agent
+                        </Button>
                         <Button type="submit" variant="outline">
                           Request changes
                         </Button>
@@ -766,7 +784,21 @@ export function TicketDetailPage({
                       placeholder="Leave feedback for the agent before approving this task"
                       onChange={(event) => setComment(event.target.value)}
                     />
-                    <div className="flex justify-end">
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {/* The agent reading this ticket is usually the audience, and it is reading in the console. */}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!comment.trim()}
+                        onClick={() =>
+                          sendToAgentConsole({
+                            text: `On ${ticketCode(ticket)} — ${ticket.title}:\n\n${comment.trim()}`,
+                            ticketId: ticket.id,
+                          })
+                        }
+                      >
+                        <BotIcon /> Send to the agent
+                      </Button>
                       <Button
                         type="submit"
                         variant="secondary"

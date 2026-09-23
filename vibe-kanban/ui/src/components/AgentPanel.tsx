@@ -28,12 +28,15 @@ export function AgentPanel({
   open,
   sessionKey,
   width,
+  note,
   onWidth,
   onClose,
   onError,
 }: {
   open: boolean;
   sessionKey: number;
+  /** A note handed over from elsewhere in the app, for the composer to pick up. */
+  note?: { text: string; at: number } | null;
   width: number;
   onWidth: (width: number) => void;
   onClose: () => void;
@@ -110,6 +113,7 @@ export function AgentPanel({
       <div className="flex min-h-0 flex-1 flex-col p-3">
         <AgentConsole
           key={sessionKey}
+          note={note}
           onError={onError}
           action={
             <Button

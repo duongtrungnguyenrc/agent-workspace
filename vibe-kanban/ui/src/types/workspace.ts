@@ -308,3 +308,14 @@ export interface WorkflowTelemetry {
   withOpenQuestions: number;
   workflows: Array<{ name: string; tickets: number }>;
 }
+
+/** A ticket the workspace drafted from a sentence, for the composer to fill itself in with. */
+export interface TicketDraft {
+  title: string;
+  type: string;
+  kind: string;
+  raw_requirement: string;
+  specification: string;
+  execution_plan: string;
+  modelId: string;
+}

@@ -6,6 +6,7 @@ import {
   relatedFiles,
   runDigest,
   ticketDiff,
+  ticketDraft,
   triage,
   workflowReview,
 } from "./features.ts";
@@ -76,6 +77,40 @@ export function createAssistRouter(
           shape: triage.shape,
         }),
       );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  /**
+   * A ticket drafted from a sentence, handed straight back rather than stored. Nothing is created here: the answer
+   * fills in the composer and a person decides what to submit.
+   */
+  router.post("/assist/ticket-draft", async (req, res, next) => {
+    try {
+      const request = String(req.body.request || "").trim();
+      if (!request)
+        return res
+          .status(400)
+          .json({ error: "say what the ticket should be about" });
+      const context = {
+        types: (req.body.types as string[]) || ["group", "feature", "task"],
+        kinds: (req.body.kinds as string[]) || [],
+      };
+      const answer = await assist.ask({
+        kind: ticketDraft.kind,
+        subjectType: "composer",
+        subjectId: "new",
+        system: ticketDraft.system,
+        prompt: ticketDraft.prompt(request, context),
+        expectJson: true,
+      });
+      const draft = ticketDraft.shape(answer.json, context);
+      if (!draft)
+        return res.status(502).json({
+          error: "the model did not answer in the shape a ticket needs",
+        });
+      res.json({ ...draft, modelId: answer.modelId });
     } catch (error) {
       next(error);
     }
@@ -177,12 +212,10 @@ export function createAssistRouter(
         since: Number(req.body.since) || 90,
       });
       if (!telemetry.tickets)
-        return res
-          .status(400)
-          .json({
-            error:
-              "no tickets in this window, so there is nothing to learn from yet",
-          });
+        return res.status(400).json({
+          error:
+            "no tickets in this window, so there is nothing to learn from yet",
+        });
       res.status(201).json(
         await assist.suggest({
           kind: workflowReview.kind,

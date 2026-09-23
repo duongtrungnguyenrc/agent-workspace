@@ -304,3 +304,59 @@ export const workflowReview = {
     };
   },
 };
+
+const TICKET_WRITER =
+  "You are a business analyst writing a ticket for a small engineering team. Turn the request into something a developer can pick up without asking what was meant. Never invent scope, systems or acceptance the request does not imply. Answer in JSON only.";
+
+/**
+ * A ticket drafted from a sentence.
+ *
+ * The composer asks for a title, a type, a requirement, a specification and — for a task — a checklist, which is a lot
+ * of blank boxes to face when what you have is "the export times out on big accounts". This fills them in from that
+ * sentence and hands the result back to the form rather than creating anything: what gets created is still whatever a
+ * person decided to submit, edits and all.
+ */
+export const ticketDraft = {
+  kind: "ticket-draft",
+  system: TICKET_WRITER,
+  prompt(request: string, context: { types: string[]; kinds: string[] }) {
+    return [
+      "Draft a ticket from this request.",
+      `Request:\n${clip(request, 6_000)}`,
+      "",
+      `"type" is one of ${context.types.join(", ")}: a group is an area of product, a feature is something a user can do, a task is one piece of implementation.`,
+      `"kind" is one of ${context.kinds.join(", ")} and describes a task only; leave it empty otherwise.`,
+      "",
+      'Answer as {"title": "verb + noun, at most 80 characters", "type": "...", "kind": "...", "raw_requirement": "the request in the asker\'s own terms", "specification": "markdown with Context, Requirements, Acceptance Criteria", "execution_plan": "markdown checklist of top-level `- [ ] step` lines, tasks only"}.',
+      "Write the specification as the sections named above and nothing else. Keep every claim traceable to the request; where it is silent, say so rather than deciding.",
+    ].join("\n");
+  },
+  shape(
+    value: any,
+    context: { types: string[]; kinds: string[] },
+  ): {
+    title: string;
+    type: string;
+    kind: string;
+    raw_requirement: string;
+    specification: string;
+    execution_plan: string;
+  } | null {
+    if (!value || typeof value !== "object") return null;
+    const title = clip(value.title, 200).trim();
+    if (!title) return null;
+    const type = context.types.includes(value.type) ? value.type : "task";
+    const kind =
+      type === "task" && context.kinds.includes(value.kind) ? value.kind : "";
+    return {
+      title,
+      type,
+      kind,
+      raw_requirement: clip(value.raw_requirement, 8_000).trim(),
+      specification: clip(value.specification, 20_000).trim(),
+      // A checklist belongs to a task; anything else gets one it cannot use.
+      execution_plan:
+        type === "task" ? clip(value.execution_plan, 20_000).trim() : "",
+    };
+  },
+};

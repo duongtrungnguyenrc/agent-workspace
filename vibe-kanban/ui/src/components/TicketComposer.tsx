@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { PlusIcon } from "lucide-react";
+import { LoaderCircleIcon, PlusIcon, SparklesIcon } from "lucide-react";
+import { api } from "../lib/api";
 import type { TicketKind, TicketListItem, TicketType } from "../types/kanban";
 import { formatKind, formatType, ticketCode } from "../lib/format";
 import { Button } from "@/components/ui/button";
@@ -79,7 +80,68 @@ export function TicketComposer({
   const [parentId, setParentId] = useState(NONE);
   const [kind, setKind] = useState(NONE);
   const [busy, setBusy] = useState(false);
+  const [request, setRequest] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState("");
+  /**
+   * The fields a draft writes into are held here rather than left to the DOM: the execution plan only exists while the
+   * type is a task, so writing into it as the type changed wrote into a field that had not been rendered yet.
+   */
+  const [drafted, setDrafted] = useState({
+    title: "",
+    raw_requirement: "",
+    specification: "",
+    execution_plan: "",
+  });
   const parents = eligibleParents(type, tickets);
+
+  const field = (name: keyof typeof drafted) => ({
+    value: drafted[name],
+    onChange: (
+      event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
+    ) => setDrafted((current) => ({ ...current, [name]: event.target.value })),
+  });
+
+  /**
+   * Fills the form in from a sentence. It writes into the fields rather than creating anything, so what gets created
+   * is still whatever was reviewed and submitted — edits, deletions and all.
+   */
+  const draft = async () => {
+    const said = request.trim();
+    if (!said || drafting) return;
+    setDrafting(true);
+    setDraftError("");
+    try {
+      const draft = await api.draftTicket({
+        request: said,
+        types,
+        kinds,
+      });
+      if (types.includes(draft.type as TicketType)) {
+        setType(draft.type as TicketType);
+        setParentId(NONE);
+      }
+      setKind(
+        draft.kind && kinds.includes(draft.kind as TicketKind)
+          ? draft.kind
+          : NONE,
+      );
+      setDrafted({
+        title: draft.title,
+        raw_requirement: draft.raw_requirement || said,
+        specification: draft.specification,
+        execution_plan: draft.execution_plan,
+      });
+    } catch (error) {
+      setDraftError(
+        error instanceof Error
+          ? error.message
+          : "the workspace could not draft this one",
+      );
+    } finally {
+      setDrafting(false);
+    }
+  };
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -94,12 +156,56 @@ export function TicketComposer({
             execution plans use top-level checklist items.
           </SheetDescription>
         </SheetHeader>
+        <div className="grid gap-2 px-4 pb-4">
+          <Field label="Describe it and let the workspace draft the rest">
+            <div className="grid gap-2">
+              <Textarea
+                rows={2}
+                value={request}
+                placeholder="The CSV export times out for accounts with more than 50k rows"
+                disabled={drafting || busy}
+                onChange={(event) => setRequest(event.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    (event.metaKey || event.ctrlKey) &&
+                    event.key === "Enter"
+                  ) {
+                    event.preventDefault();
+                    void draft();
+                  }
+                }}
+              />
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={!request.trim() || drafting || busy}
+                  onClick={() => void draft()}
+                >
+                  {drafting ? (
+                    <LoaderCircleIcon className="animate-spin" />
+                  ) : (
+                    <SparklesIcon />
+                  )}
+                  {drafting ? "Drafting…" : "Draft the ticket"}
+                </Button>
+                <span className="min-w-0 flex-1 text-[11px] text-muted-foreground">
+                  {draftError ||
+                    "It fills the fields below in. Nothing is created until you submit."}
+                </span>
+              </div>
+            </div>
+          </Field>
+        </div>
         <form
           className="grid gap-4 px-4 pb-4"
           onSubmit={async (event) => {
             event.preventDefault();
-            const form = event.currentTarget;
-            const data = Object.fromEntries(new FormData(form).entries());
+            const formElement = event.currentTarget;
+            const data = Object.fromEntries(
+              new FormData(formElement).entries(),
+            );
             data.type = type;
             if (parentId !== NONE) data.parent_id = parentId;
             else delete data.parent_id;
@@ -108,10 +214,18 @@ export function TicketComposer({
             setBusy(true);
             try {
               await onCreate(data);
-              form.reset();
+              formElement.reset();
               setType("group");
               setParentId(NONE);
               setKind(NONE);
+              setRequest("");
+              setDraftError("");
+              setDrafted({
+                title: "",
+                raw_requirement: "",
+                specification: "",
+                execution_plan: "",
+              });
             } finally {
               setBusy(false);
             }
@@ -123,6 +237,7 @@ export function TicketComposer({
               required
               autoFocus
               placeholder="Verb + noun, e.g. Approve Order"
+              {...field("title")}
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -189,6 +304,7 @@ export function TicketComposer({
               name="raw_requirement"
               rows={3}
               placeholder="Paste the original request or note"
+              {...field("raw_requirement")}
             />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
@@ -214,7 +330,12 @@ export function TicketComposer({
             />
           </Field>
           <Field label="Specification">
-            <Textarea name="specification" rows={8} placeholder="Markdown" />
+            <Textarea
+              name="specification"
+              rows={8}
+              placeholder="Markdown"
+              {...field("specification")}
+            />
           </Field>
           {type === "task" ? (
             <Field label="Execution plan">
@@ -222,6 +343,7 @@ export function TicketComposer({
                 name="execution_plan"
                 rows={8}
                 className="font-mono text-xs"
+                {...field("execution_plan")}
                 placeholder={
                   "# Execution Plan\n\n- [ ] Inspect affected scope\n- [ ] Implement change\n- [ ] Verify behavior"
                 }

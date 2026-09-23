@@ -14,7 +14,12 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
-import { AGENT_DRAWER_EVENT } from "./lib/agent-drawer";
+import {
+  AGENT_DRAWER_EVENT,
+  AGENT_SEND_EVENT,
+  agentDrawerHref,
+  type AgentSendDetail,
+} from "./lib/agent-drawer";
 import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
 import type { WaitingAgentInput } from "./types/gateway";
 import type {
@@ -222,6 +227,12 @@ export default function App() {
   const [monitoredTicket, setMonitoredTicket] = useState<TicketDetail | null>(
     null,
   );
+  // A note handed to the console from elsewhere, kept across the remount that opening the drawer causes.
+  const [agentNote, setAgentNote] = useState<{
+    text: string;
+    at: number;
+  } | null>(null);
+  const agentOpenRef = useRef(false);
   const refreshTimer = useRef<number | null>(null);
   const selectedIdRef = useRef(selectedId);
   const activityLoadingRef = useRef(false);
@@ -229,6 +240,10 @@ export default function App() {
   useEffect(() => {
     selectedIdRef.current = selectedId;
   }, [selectedId]);
+
+  useEffect(() => {
+    agentOpenRef.current = agentOpen;
+  }, [agentOpen]);
 
   const refreshTickets = useCallback(async () => {
     try {
@@ -608,6 +623,22 @@ export default function App() {
       );
     window.addEventListener(AGENT_DRAWER_EVENT, onOpenAgent);
     return () => window.removeEventListener(AGENT_DRAWER_EVENT, onOpenAgent);
+  }, [openAgentAt]);
+
+  /**
+   * A note written on a ticket, handed to the console. It is held here rather than dispatched at the console, because
+   * opening the drawer remounts it and an event sent in that moment would arrive before anything was listening.
+   */
+  useEffect(() => {
+    const onSend = (event: Event) => {
+      const detail = (event as CustomEvent<AgentSendDetail>).detail;
+      if (!detail?.text?.trim()) return;
+      setAgentNote({ text: detail.text.trim(), at: Date.now() });
+      if (!agentOpenRef.current)
+        openAgentAt(agentDrawerHref(detail.ticketId ?? null));
+    };
+    window.addEventListener(AGENT_SEND_EVENT, onSend);
+    return () => window.removeEventListener(AGENT_SEND_EVENT, onSend);
   }, [openAgentAt]);
 
   useEffect(() => {
@@ -1149,6 +1180,7 @@ export default function App() {
         </main>
 
         <AgentPanel
+          note={agentNote}
           open={agentOpen}
           sessionKey={agentKey}
           width={agentWidth}

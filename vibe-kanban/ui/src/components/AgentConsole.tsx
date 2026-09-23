@@ -77,9 +77,12 @@ const RELOAD_ON = new Set([
 export function AgentConsole({
   onError,
   action,
+  note,
 }: {
   onError: (message: string) => void;
   action?: React.ReactNode;
+  /** A note handed over from elsewhere in the app, such as a comment written on a ticket. */
+  note?: { text: string; at: number } | null;
 }) {
   const params = new URLSearchParams(window.location.search);
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
@@ -911,6 +914,7 @@ export function AgentConsole({
           suggestions={suggestions}
           resolveWorkspace={resolveWorkspace}
           draftKey={conversationId || (ticketId ? `ticket-${ticketId}` : "new")}
+          insert={note}
           request={pending[0]}
           queued={pending.length}
           running={Boolean(active)}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangleIcon,
   ArrowLeftIcon,
@@ -17,6 +17,7 @@ import type {
   Workflow,
   WorkflowCollection,
   WorkflowInput,
+  WorkflowNodeInput,
 } from "../types/workspace";
 import {
   AlertDialog,
@@ -53,6 +54,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { Badge } from "./Badge";
+import { WorkflowBlocks } from "./WorkflowBlocks";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { WorkflowInspector } from "./WorkflowInspector";
 import { WorkflowStages } from "./WorkflowStages";
@@ -173,6 +175,10 @@ export function WorkflowPage({
   const [draft, setDraft] = useState<WorkflowInput | null>(null);
   const [baseline, setBaseline] = useState<WorkflowInput | null>(null);
   const [selectedNode, setSelectedNode] = useState<string | null>(null);
+  // How the palette beside the canvas drops a block into the middle of it.
+  const addBlock = useRef<((type: WorkflowNodeInput["type"]) => void) | null>(
+    null,
+  );
   const [tab, setTab] = useState("graph");
   const [saving, setSaving] = useState(false);
   const [stale, setStale] = useState(false);
@@ -316,8 +322,8 @@ export function WorkflowPage({
             Each workflow is a Markdown document under{" "}
             <code className="font-mono text-xs">{collection.root}</code> that
             agents read with{" "}
-            <code className="font-mono text-xs">pnpm vk workflow</code>. A
-            skill runs the workflow it names in its frontmatter.
+            <code className="font-mono text-xs">pnpm vk workflow</code>. A skill
+            runs the workflow it names in its frontmatter.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Badge tone="violet" className="font-mono">
@@ -470,9 +476,7 @@ export function WorkflowPage({
           <p className={mutedTextClass}>
             Only changes you make here interrupt a running task. Each agent is
             warned on its next command for the task and told to run{" "}
-            <code className="font-mono text-xs">
-              pnpm vk reload &lt;id&gt;
-            </code>
+            <code className="font-mono text-xs">pnpm vk reload &lt;id&gt;</code>
             .
           </p>
           <ul className="m-0 grid list-none gap-1 p-0">
@@ -532,17 +536,21 @@ export function WorkflowPage({
             selected={selectedNode}
             onSelect={setSelectedNode}
             onChange={setDraft}
+            addRef={addBlock}
           />
-          <WorkflowInspector
-            workflow={draft}
-            node={selected}
-            endKey={endKey}
-            gateOptions={workflow.gate_options}
-            skills={skills}
-            workflowNames={workflowNames}
-            onChange={setDraft}
-            onSelect={setSelectedNode}
-          />
+          <div className="grid content-start gap-3">
+            <WorkflowBlocks onAdd={(type) => addBlock.current?.(type)} />
+            <WorkflowInspector
+              workflow={draft}
+              node={selected}
+              endKey={endKey}
+              gateOptions={workflow.gate_options}
+              skills={skills}
+              workflowNames={workflowNames}
+              onChange={setDraft}
+              onSelect={setSelectedNode}
+            />
+          </div>
         </TabsContent>
 
         <TabsContent value="stages" className="grid gap-4">

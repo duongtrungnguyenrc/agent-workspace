@@ -1,15 +1,29 @@
 #!/usr/bin/env node
+import { readFileSync } from "node:fs";
 import { parseArgs, usage } from "./args.mjs";
 import { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand } from "./commands.mjs";
 import { openDb, serve, warnWorkspaceDrift } from "./domain.mjs";
 import { VibeKanbanError } from "./errors.mjs";
 import { print } from "./output.mjs";
+import { validateWorkflowJson } from "../sdd/application/validate-workflow.ts";
+import { workflowValidationInterfaces } from "../sdd/interfaces/workflow-validation.ts";
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
   if (command === "serve") return serve(args);
+  if (command === "sdd-workflow-schema") {
+    print(workflowValidationInterfaces(), true);
+    return;
+  }
+  if (command === "sdd-validate-workflow") {
+    if (!id || args._.length !== 2) usage(2);
+    const result = validateWorkflowJson(readFileSync(id, "utf8"));
+    print(result, true);
+    if (!result.valid) process.exitCode = 2;
+    return;
+  }
 
   const db = openDb();
   const result = runCommand(db, command, id, args);

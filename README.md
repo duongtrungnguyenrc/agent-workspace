@@ -352,3 +352,7 @@ Then open VS Code or reload current windows, enable auto tasks, and begin creati
 ## Notes
 
 This workspace is a template/foundation for AI-assisted software development. Depending on the project, you can extend it with additional rules, skills, task flows, or repository-specific configuration.
+
+## Local SDD Engine baseline
+
+Use `pnpm sdd init --root /path/to/workspace` to create a starter configuration, then use `pnpm sdd validate-config --root /path/to/workspace` to check it. See the [SDD baseline guide](vibe-kanban/docs/sdd-baseline.md) for local credentials, workflow commands, verification, and SQLite migration rehearsal.

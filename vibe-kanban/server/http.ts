@@ -10,6 +10,7 @@ const SPA_ROUTES = [
   "/activity",
   "/agent",
   "/operations",
+  "/sdd/reviews",
   "/instructions",
   "/workflows",
   "/skills",

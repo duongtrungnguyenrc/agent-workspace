@@ -26,6 +26,10 @@ import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { startServer } from "../server/index.ts";
+import { legacyApprovalValidation } from "../sdd/application/legacy-ticket-approval.ts";
+import { persistLegacyApproval } from "../sdd/persistence/legacy-ticket-approval.ts";
+import { applySddMigrations } from "../sdd/persistence/migrations.ts";
+import { writeTransaction } from "../sdd/persistence/transaction.ts";
 import { fail } from "./errors.mjs";
 
 const STATUSES = [
@@ -403,16 +407,29 @@ function dbPath() {
   return resolve(process.env.VIBE_KANBAN_DB || defaultDbPath);
 }
 
-function openDb() {
-  const path = dbPath();
+function openDb(path = dbPath()) {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   // The local server keeps a long-lived connection while agents run CLI commands against the same file.
   // WAL lets readers and one writer overlap, and busy_timeout makes both sides wait instead of failing with "database is locked".
-  db.exec("PRAGMA busy_timeout = 5000");
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec("PRAGMA synchronous = NORMAL");
-  db.exec("PRAGMA foreign_keys = ON");
+  try {
+    db.exec("PRAGMA busy_timeout = 5000");
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec("PRAGMA synchronous = NORMAL");
+    db.exec("PRAGMA foreign_keys = ON");
+    writeTransaction(db, () => {
+      initializeSchema(db);
+      applySddMigrations(db);
+    });
+    return db;
+  } catch (error) {
+    // Closing the connection rolls back any unfinished startup migration.
+    db.close();
+    throw error;
+  }
+}
+
+function initializeSchema(db) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -837,7 +854,6 @@ function openDb() {
   ensureColumn(db, "gateway_inputs", "metadata", "TEXT NOT NULL DEFAULT '{}'");
   migrateLegacyTypes(db);
   backfillPlanSteps(db);
-  return db;
 }
 
 // Older databases used US / use_case / uat_feedback / qc_feedback ticket types.
@@ -1673,6 +1689,10 @@ function deleteTicket(db, id, args = {}) {
 }
 
 function updateTicket(db, id, args) {
+  return writeTransaction(db, () => updateTicketRecord(db, id, args));
+}
+
+function updateTicketRecord(db, id, args) {
   const ticket = requireTicket(db, id);
   const fields = {};
   for (const key of [
@@ -2217,34 +2237,17 @@ function moveTicket(db, id, to, args = {}) {
 }
 
 function approve(db, id, actor = "user", args = {}) {
-  const ticket = requireTicket(db, id);
-  if (ticket.type !== "task")
-    fail("only task tickets can be approved for implementation");
-  if (!ticket.execution_plan.trim())
-    fail("cannot approve ticket without an execution plan");
-  if (!ticket.plan_steps.length)
-    fail(
-      "execution plan must contain at least one Markdown checklist step (- [ ])",
-    );
-  const latestPlan = db
-    .prepare(
-      "SELECT id FROM ticket_revisions WHERE ticket_id = ? AND kind = 'execution_plan' ORDER BY id DESC LIMIT 1",
-    )
-    .get(Number(id));
-  db.prepare(
-    "UPDATE tickets SET user_reviewed = 1, approved_revision_id = ?, updated_at = ? WHERE id = ?",
-  ).run(latestPlan?.id || null, now(), Number(id));
-  recordEvent(
-    db,
-    Number(id),
-    "ticket.approved",
-    {
-      approved_revision_id: latestPlan?.id || null,
-      description: eventDescription(args),
-    },
-    actor,
-  );
-  return requireTicket(db, id);
+  return writeTransaction(db, () => {
+    const ticket = requireTicket(db, id);
+    const validation = legacyApprovalValidation({
+      type: ticket.type,
+      executionPlan: ticket.execution_plan,
+      planStepCount: ticket.plan_steps.length,
+    });
+    if (validation) fail(validation);
+    persistLegacyApproval(db, Number(id), actor, eventDescription(args), now());
+    return requireTicket(db, id);
+  });
 }
 
 function start(db, id, args = {}) {

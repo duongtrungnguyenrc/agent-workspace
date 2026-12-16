@@ -1,6 +1,6 @@
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
-import express from "express";
+import express, { type ErrorRequestHandler } from "express";
 import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
 import { configureHttp, handleHttpError } from "./http.ts";
@@ -29,6 +29,29 @@ import { createAssistRouter } from "./assist/router.ts";
 import { runDigest, triage } from "./assist/features.ts";
 import { createEmbeddingIndex } from "./assist/embeddings.ts";
 import { logger } from "./logging.ts";
+import { invalidWorkflow } from "../sdd/application/validate-workflow.ts";
+import { createLocalSddRouter } from "./local-sdd.ts";
+import { localProjectApi } from "../sdd/contracts/local-api.ts";
+import { workflowValidationPath } from "../sdd/interfaces/workflow-validation.ts";
+
+const workflowBodyError: ErrorRequestHandler = (error, req, res, next) => {
+  if (req.path !== `/api${workflowValidationPath}` || req.method !== "POST") {
+    return next(error);
+  }
+  if (error.type === "entity.parse.failed") {
+    return res
+      .status(400)
+      .json(invalidWorkflow("Workflow definition must be valid JSON"));
+  }
+  if (error.type === "entity.too.large") {
+    return res
+      .status(413)
+      .json(
+        invalidWorkflow("Workflow definition exceeds the request body limit"),
+      );
+  }
+  next(error);
+};
 
 export function startServer(
   args: Record<string, any>,
@@ -84,8 +107,17 @@ export function startServer(
   };
 
   const app = express();
+  app.use(
+    localProjectApi,
+    createLocalSddRouter(
+      db,
+      join(dirname(databasePath), "sdd-artifacts"),
+      deps.workspaceRoot,
+    ),
+  );
   // The previous HTTP layer parsed every request body as JSON regardless of Content-Type.
   app.use(express.json({ limit: "1mb", type: "*/*" }));
+  app.use(workflowBodyError);
   app.use((req, _res, next) => {
     if (req.body === undefined) req.body = {};
     next();
@@ -97,6 +129,15 @@ export function startServer(
   });
   app.use("/api", security.publicRouter);
   app.use("/api", security.protectedRouter);
+  app.get("/api/health", (_req, res) => {
+    res.set("Cache-Control", "no-store");
+    try {
+      db.prepare("SELECT id FROM tickets LIMIT 1").get();
+      res.json({ status: "ready" });
+    } catch {
+      res.status(503).json({ status: "unavailable" });
+    }
+  });
   const providerRegistry = createProviderRegistry(db, security.vault);
   let dispatch: any;
   let operations: any;
@@ -245,33 +286,67 @@ export function startServer(
        * in the conversation it is already in. When nothing is listening, a review answer starts the next run instead,
        * and anything else is left in the ticket where the agent reads it at its next step.
        */
-      onInteraction: (ticketId: number, interaction: { kind: string; status?: string; note: string }) => {
-        const said = {
-          approve: "The execution plan was approved. Carry on with it.",
-          comment: "A reviewer left a comment on the ticket.",
-          "question-answered": "A question you asked on the ticket has been answered.",
-          cancel: "This ticket was cancelled. Stop work and leave the branch as it is.",
-          "local-review": interaction.status === "confirmed"
-            ? "Local review is confirmed. Record the commits, open the pull request, and take the ticket to its next state."
-            : "Local review asked for changes before this work can be committed.",
-        }[interaction.kind] || "The ticket changed.";
-        const message = [said, interaction.note.trim()].filter(Boolean).join("\n\n");
+      onInteraction: (
+        ticketId: number,
+        interaction: { kind: string; status?: string; note: string },
+      ) => {
+        const said =
+          {
+            approve: "The execution plan was approved. Carry on with it.",
+            comment: "A reviewer left a comment on the ticket.",
+            "question-answered":
+              "A question you asked on the ticket has been answered.",
+            cancel:
+              "This ticket was cancelled. Stop work and leave the branch as it is.",
+            "local-review":
+              interaction.status === "confirmed"
+                ? "Local review is confirmed. Record the commits, open the pull request, and take the ticket to its next state."
+                : "Local review asked for changes before this work can be committed.",
+          }[interaction.kind] || "The ticket changed.";
+        const message = [said, interaction.note.trim()]
+          .filter(Boolean)
+          .join("\n\n");
         try {
           const { delivered } = dispatch.notifyTicket(ticketId, message);
           if (delivered) {
-            logger.info("told the agent what changed on the ticket", { ticketId, kind: interaction.kind, delivered });
+            logger.info("told the agent what changed on the ticket", {
+              ticketId,
+              kind: interaction.kind,
+              delivered,
+            });
             return;
           }
         } catch (error) {
-          logger.warn("could not reach the agent session for this ticket", { ticketId, error: error instanceof Error ? error.message : String(error) });
+          logger.warn("could not reach the agent session for this ticket", {
+            ticketId,
+            error: error instanceof Error ? error.message : String(error),
+          });
         }
         if (interaction.kind !== "local-review" || !interaction.status) return;
-        void (interaction.status === "confirmed" ? dispatch.reviewConfirmed(ticketId, interaction.note) : dispatch.changesRequested(ticketId, interaction.note))
+        void (
+          interaction.status === "confirmed"
+            ? dispatch.reviewConfirmed(ticketId, interaction.note)
+            : dispatch.changesRequested(ticketId, interaction.note)
+        )
           .then((lease: any) => {
-            if (lease) logger.info("continued the agent after local review", { ticketId, status: interaction.status, leaseId: lease.primary?.id });
-            else logger.info("local review answered with no agent session to continue", { ticketId, status: interaction.status });
+            if (lease)
+              logger.info("continued the agent after local review", {
+                ticketId,
+                status: interaction.status,
+                leaseId: lease.primary?.id,
+              });
+            else
+              logger.info(
+                "local review answered with no agent session to continue",
+                { ticketId, status: interaction.status },
+              );
           })
-          .catch((error: unknown) => logger.error("could not continue the agent after local review", { ticketId, error: error instanceof Error ? error.message : String(error) }));
+          .catch((error: unknown) =>
+            logger.error("could not continue the agent after local review", {
+              ticketId,
+              error: error instanceof Error ? error.message : String(error),
+            }),
+          );
       },
     }),
   );

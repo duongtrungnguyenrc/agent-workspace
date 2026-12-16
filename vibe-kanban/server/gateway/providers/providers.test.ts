@@ -123,39 +123,82 @@ test("provider deletion cascades models and aliases", () => {
 test("a provider can use the sign-in this machine already has instead of a key", async () => {
   const { registry } = seedRegistry();
   registry.saveProvider({
-    id: "claude-account", name: "Claude account", protocol: "anthropic-compatible",
-    baseUrl: "https://api.anthropic.com", timeoutMs: 5_000, enabled: true,
+    id: "claude-account",
+    name: "Claude account",
+    protocol: "anthropic-compatible",
+    baseUrl: "https://api.anthropic.com",
+    timeoutMs: 5_000,
+    enabled: true,
     runtimeEnv: { auth: "account" },
   });
-  registry.saveModel({ id: "account-sonnet", providerId: "claude-account", upstreamId: "claude-sonnet-4-5", displayName: "Sonnet", capabilities, enabled: true });
+  registry.saveModel({
+    id: "account-sonnet",
+    providerId: "claude-account",
+    upstreamId: "claude-sonnet-4-5",
+    displayName: "Sonnet",
+    capabilities,
+    enabled: true,
+  });
   assert.equal(registry.provider("claude-account").runtimeEnv.auth, "account");
 
   // Nothing is injected: the runtime already knows who it is, and no credential is asked for.
-  const seen = await registry.withRuntimeConfig("account-sonnet", "claude-code", (config: any) => config);
+  const seen = await registry.withRuntimeConfig(
+    "account-sonnet",
+    "claude-code",
+    (config: any) => config,
+  );
   assert.deepEqual(seen.environment, {});
-  assert.equal(seen.provider.authVar, "", "no variable is named, because no secret is handed over");
+  assert.equal(
+    seen.provider.authVar,
+    "",
+    "no variable is named, because no secret is handed over",
+  );
 
   // Only an Anthropic-compatible provider has such a sign-in to borrow.
   assert.throws(
-    () => registry.saveProvider({ id: "openai-account", name: "Bad", protocol: "openai-compatible", baseUrl: "https://api.openai.com/v1", timeoutMs: 5_000, runtimeEnv: { auth: "account" } }),
+    () =>
+      registry.saveProvider({
+        id: "openai-account",
+        name: "Bad",
+        protocol: "openai-compatible",
+        baseUrl: "https://api.openai.com/v1",
+        timeoutMs: 5_000,
+        runtimeEnv: { auth: "account" },
+      }),
     /sign-in this machine already has/,
   );
 });
 
 test("an account provider is healthy when the runtime is signed in, and says what to do when it is not", () => {
-  const signedIn = probeAccount({}, (() => ({ status: 0, stdout: JSON.stringify({ loggedIn: true, email: "someone@example.test", authMethod: "claude.ai" }) })) as any);
+  const signedIn = probeAccount({}, (() => ({
+    status: 0,
+    stdout: JSON.stringify({
+      loggedIn: true,
+      email: "someone@example.test",
+      authMethod: "claude.ai",
+    }),
+  })) as any);
   assert.equal(signedIn.status, "healthy");
   assert.equal(signedIn.account, "someone@example.test");
 
-  const signedOut = probeAccount({}, (() => ({ status: 0, stdout: JSON.stringify({ loggedIn: false }) })) as any);
+  const signedOut = probeAccount({}, (() => ({
+    status: 0,
+    stdout: JSON.stringify({ loggedIn: false }),
+  })) as any);
   assert.equal(signedOut.status, "unavailable");
   assert.match(signedOut.error, /claude auth login/);
 
-  const missing = probeAccount({}, (() => ({ status: 127, error: new Error("not found") })) as any);
+  const missing = probeAccount({}, (() => ({
+    status: 127,
+    error: new Error("not found"),
+  })) as any);
   assert.equal(missing.status, "unavailable");
   assert.match(missing.error, /not installed/);
 
-  const noise = probeAccount({}, (() => ({ status: 0, stdout: "not json" })) as any);
+  const noise = probeAccount({}, (() => ({
+    status: 0,
+    stdout: "not json",
+  })) as any);
   assert.equal(noise.status, "degraded");
 });
 

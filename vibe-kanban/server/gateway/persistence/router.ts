@@ -19,14 +19,12 @@ export function createGatewayPersistenceRouter(service: any) {
     res.json(service.history(req.params.id, Number(req.query.after) || 0)),
   );
   router.post("/gateway/conversations/:id/messages", (req, res) =>
-    res
-      .status(201)
-      .json(
-        service.repository.appendMessage({
-          ...req.body,
-          conversationId: req.params.id,
-        }),
-      ),
+    res.status(201).json(
+      service.repository.appendMessage({
+        ...req.body,
+        conversationId: req.params.id,
+      }),
+    ),
   );
   router.post("/gateway/workspaces", (req, res) =>
     res.status(201).json(service.selectWorkspace(req.body)),

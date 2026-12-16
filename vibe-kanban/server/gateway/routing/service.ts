@@ -74,18 +74,16 @@ export function createRoutingService(db: any, registry: any, runtimes: any) {
         outcome: outcomes[model.id],
       };
     });
-    const runtimeValues = runtimes
-      .list()
-      .map((runtime: any) => ({
-        runtimeId: runtime.id,
-        enabled: true,
-        healthy: runtime.available,
-        available: runtime.available,
-        active: active.get(runtime.id) || 0,
-        capabilities: { tools: true, streaming: true },
-        estimatedCostUsd: context.estimatedCosts?.[runtime.id] || 0,
-        outcome: outcomes[runtime.id],
-      }));
+    const runtimeValues = runtimes.list().map((runtime: any) => ({
+      runtimeId: runtime.id,
+      enabled: true,
+      healthy: runtime.available,
+      available: runtime.available,
+      active: active.get(runtime.id) || 0,
+      capabilities: { tools: true, streaming: true },
+      estimatedCostUsd: context.estimatedCosts?.[runtime.id] || 0,
+      outcome: outcomes[runtime.id],
+    }));
     return context.targetKind === "model"
       ? models
       : context.targetKind === "runtime"

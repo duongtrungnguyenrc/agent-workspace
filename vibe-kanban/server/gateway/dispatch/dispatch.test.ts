@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+// prettier-ignore
 // @ts-expect-error production domain is JavaScript without declarations
 import { approve, createTicket, loadWorkflow, openDb, ticketWithGuidance } from "../../../cli/domain.mjs";
 import { createGatewayPersistence } from "../persistence/service.ts";
@@ -169,7 +170,10 @@ test("dispatch is idempotent, bounded, attributable, and preserves ticket gates"
 test("review feedback puts the agent back to work in the session that did the work", async () => {
   const { persistence, service, taskId, close } = setup();
   try {
-    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const first = await service.dispatch(taskId, {
+      workspace: { root: process.cwd() },
+      prompt: "Build it",
+    });
     const primary = first.primary!;
     await service.pump();
     const firstRun = persistence.run(primary.runId);
@@ -177,59 +181,119 @@ test("review feedback puts the agent back to work in the session that did the wo
     persistence.transitionSession(session.id, "completed");
     await service.pump();
 
-    const lease = await service.changesRequested(taskId, "The CSV writer drops the header row.");
-    assert.ok(lease, "a ticket that was implemented by an agent is picked back up");
+    const lease = await service.changesRequested(
+      taskId,
+      "The CSV writer drops the header row.",
+    );
+    assert.ok(
+      lease,
+      "a ticket that was implemented by an agent is picked back up",
+    );
     const next = persistence.run(lease!.primary!.runId);
-    assert.equal(next.conversationId, firstRun.conversationId, "the same conversation, so the agent keeps its own thread");
+    assert.equal(
+      next.conversationId,
+      firstRun.conversationId,
+      "the same conversation, so the agent keeps its own thread",
+    );
     assert.notEqual(next.id, firstRun.id);
     assert.match(next.contextSnapshot.dispatch.request, /drops the header row/);
-    assert.match(next.contextSnapshot.dispatch.request, /request local review again/);
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /request local review again/,
+    );
     // The new session inherits the thread the previous run left behind.
-    assert.equal(persistence.repository.sessionForRun(next.id)!.workspaceId, session.workspaceId);
+    assert.equal(
+      persistence.repository.sessionForRun(next.id)!.workspaceId,
+      session.workspaceId,
+    );
 
     // While that work is running there is nothing to re-trigger, and a ticket no agent touched is left alone.
     assert.equal(await service.changesRequested(taskId, "again"), null);
-  } finally { close(); }
+  } finally {
+    close();
+  }
 });
 
 test("what a person decides on a ticket reaches the agent that is working on it", async () => {
   const delivered: Array<{ sessionId: string; value: string }> = [];
-  const { persistence, service, taskId, close } = setup({ onInput: (sessionId: string, value: string) => delivered.push({ sessionId, value }) });
+  const { persistence, service, taskId, close } = setup({
+    onInput: (sessionId: string, value: string) =>
+      delivered.push({ sessionId, value }),
+  });
   try {
-    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const first = await service.dispatch(taskId, {
+      workspace: { root: process.cwd() },
+      prompt: "Build it",
+    });
     await service.pump();
     const session = persistence.repository.sessionForRun(first.primary!.runId)!;
 
-    assert.deepEqual(service.notifyTicket(taskId, "A question you asked has been answered."), { delivered: 1 });
+    assert.deepEqual(
+      service.notifyTicket(taskId, "A question you asked has been answered."),
+      { delivered: 1 },
+    );
     assert.equal(delivered[0].sessionId, session.id);
     assert.match(delivered[0].value, /has been answered/);
     // It is recorded on the run as well, so the conversation shows what the agent was told.
-    assert.equal(persistence.events(first.primary!.runId).some((event: any) => event.type === "input.delivered"), true);
+    assert.equal(
+      persistence
+        .events(first.primary!.runId)
+        .some((event: any) => event.type === "input.delivered"),
+      true,
+    );
 
     // Once the agent has finished there is nobody to tell, and the caller is told that.
     persistence.transitionSession(session.id, "completed");
     await service.pump();
-    assert.deepEqual(service.notifyTicket(taskId, "Anything"), { delivered: 0 });
-  } finally { close(); }
+    assert.deepEqual(service.notifyTicket(taskId, "Anything"), {
+      delivered: 0,
+    });
+  } finally {
+    close();
+  }
 });
 
 test("confirming review carries the ticket on in the same session", async () => {
   const { persistence, service, taskId, close } = setup();
   try {
-    const first = await service.dispatch(taskId, { workspace: { root: process.cwd() }, prompt: "Build it" });
+    const first = await service.dispatch(taskId, {
+      workspace: { root: process.cwd() },
+      prompt: "Build it",
+    });
     const primary = first.primary!;
     await service.pump();
     const firstRun = persistence.run(primary.runId);
-    persistence.transitionSession(persistence.repository.sessionForRun(primary.runId)!.id, "completed");
+    persistence.transitionSession(
+      persistence.repository.sessionForRun(primary.runId)!.id,
+      "completed",
+    );
     await service.pump();
 
-    const lease = await service.reviewConfirmed(taskId, "Looks right, ship it.");
+    const lease = await service.reviewConfirmed(
+      taskId,
+      "Looks right, ship it.",
+    );
     const next = persistence.run(lease!.primary!.runId);
-    assert.equal(next.conversationId, firstRun.conversationId, "the agent keeps the thread it did the work in");
-    assert.match(next.contextSnapshot.dispatch.request, /gate that was blocking this work is open/);
-    assert.match(next.contextSnapshot.dispatch.request, /Looks right, ship it\./);
-    assert.match(next.contextSnapshot.dispatch.request, /Do not redo work that is already done/);
-  } finally { close(); }
+    assert.equal(
+      next.conversationId,
+      firstRun.conversationId,
+      "the agent keeps the thread it did the work in",
+    );
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /gate that was blocking this work is open/,
+    );
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /Looks right, ship it\./,
+    );
+    assert.match(
+      next.contextSnapshot.dispatch.request,
+      /Do not redo work that is already done/,
+    );
+  } finally {
+    close();
+  }
 });
 
 test("a ticket no agent has implemented is left alone when review asks for changes", async () => {
@@ -237,7 +301,9 @@ test("a ticket no agent has implemented is left alone when review asks for chang
   try {
     assert.equal(await service.changesRequested(taskId, "please fix"), null);
     assert.equal(await service.reviewConfirmed(taskId, "looks good"), null);
-  } finally { close(); }
+  } finally {
+    close();
+  }
 });
 
 test("interrupted executions become resumable without creating a duplicate run", async () => {

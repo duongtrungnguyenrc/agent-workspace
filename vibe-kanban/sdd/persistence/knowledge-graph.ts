@@ -1,0 +1,147 @@
+import type { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
+import { graphRequest, knowledgeRelationship } from "../contracts/knowledge.ts";
+import { id } from "../contracts/v0.ts";
+import {
+  entitySourcesAreVisible,
+  sourceIsVisible,
+} from "./knowledge-visibility.ts";
+import { readTransaction } from "./transaction.ts";
+
+type Link = z.infer<typeof knowledgeRelationship>;
+
+export function createKnowledgeGraph(db: DatabaseSync) {
+  const root = db.prepare(
+    `SELECT 1 FROM sdd_knowledge_entity_revisions e
+    WHERE e.project_id = $project AND e.entity_id = $start
+      AND e.revision = (
+        SELECT MAX(newer.revision) FROM sdd_knowledge_entity_revisions newer
+        WHERE newer.project_id = e.project_id AND newer.entity_id = e.entity_id
+      )
+      AND ${entitySourcesAreVisible("e", "$scopes")}`,
+  );
+  const edges = db.prepare(`
+    SELECT a.document FROM sdd_knowledge_assertions a
+    WHERE a.project_id = $project AND a.subject_id = $subject AND a.kind = 'relationship'
+      AND a.predicate IN (SELECT value FROM json_each($predicates))
+      AND a.lifecycle = 'active'
+      AND json_extract(a.document, '$.freshness') = 'current'
+      AND (json_extract(a.document, '$.epistemicStatus') = 'confirmed'
+        OR json_extract(a.document, '$.epistemicStatus') = 'derived'
+        OR ($includeInferred = 1 AND json_extract(a.document, '$.epistemicStatus') = 'inferred'))
+      AND (json_extract(a.document, '$.validFrom') IS NULL
+        OR julianday(json_extract(a.document, '$.validFrom')) <= julianday($time))
+      AND (json_extract(a.document, '$.validUntil') IS NULL
+        OR julianday(json_extract(a.document, '$.validUntil')) > julianday($time))
+      AND NOT EXISTS (
+        SELECT 1 FROM json_each(a.document, '$.scope') required
+        WHERE required.value NOT IN (SELECT value FROM json_each($scopes))
+      )
+      AND a.revision = (
+        SELECT MAX(b.revision) FROM sdd_knowledge_assertions b
+        WHERE b.project_id = a.project_id AND b.assertion_id = a.assertion_id
+      )
+      AND a.subject_revision = (
+        SELECT MAX(e.revision) FROM sdd_knowledge_entity_revisions e
+        WHERE e.project_id = a.project_id AND e.entity_id = a.subject_id
+      )
+      AND a.object_revision = (
+        SELECT MAX(e.revision) FROM sdd_knowledge_entity_revisions e
+        WHERE e.project_id = a.project_id AND e.entity_id = a.object_id
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM sdd_knowledge_citations c
+        JOIN sdd_source_snapshots s ON s.project_id = c.project_id
+          AND s.source_id = c.source_id AND s.revision = c.source_revision
+          AND s.content_hash = c.source_hash
+        WHERE c.project_id = a.project_id AND c.assertion_id = a.assertion_id
+          AND c.assertion_revision = a.revision
+          AND NOT (${sourceIsVisible("s", "$scopes")})
+      )
+      AND EXISTS (
+        SELECT 1 FROM sdd_knowledge_entity_revisions object
+        WHERE object.project_id = a.project_id AND object.entity_id = a.object_id
+          AND object.revision = a.object_revision
+          AND ${entitySourcesAreVisible("object", "$scopes")}
+      )
+    ORDER BY a.predicate, a.object_id, a.assertion_id
+    LIMIT $limit
+  `);
+
+  function traverse(project: string, request: z.output<typeof graphRequest>) {
+    const predicates = JSON.stringify(request.predicates);
+    const scopes = JSON.stringify(request.scopes);
+    const time = request.asOf ?? new Date().toISOString();
+
+    const matches: Array<{ relationship: Link; path: Link["ref"][] }> = [];
+    if (
+      !root.get({ $project: project, $start: request.start, $scopes: scopes })
+    )
+      return { matches, truncated: false };
+    const visited = new Set([request.start]);
+    const queue: Array<{ entityId: string; path: Link["ref"][] }> = [
+      { entityId: request.start, path: [] },
+    ];
+
+    for (const { entityId, path } of queue) {
+      if (path.length >= request.depth) continue;
+      const candidates = edges.iterate({
+        $project: project,
+        $subject: entityId,
+        $predicates: predicates,
+        $includeInferred: Number(request.includeInferred),
+        $time: time,
+        $scopes: scopes,
+        $limit: request.limit - matches.length + 1,
+      });
+      for (const { document } of candidates) {
+        if (matches.length === request.limit)
+          return { matches, truncated: true };
+        const relationship = knowledgeRelationship.parse(
+          JSON.parse(String(document)),
+        );
+        const next = [...path, relationship.ref];
+        matches.push({ relationship, path: next });
+        if (!visited.has(relationship.object.id)) {
+          visited.add(relationship.object.id);
+          queue.push({ entityId: relationship.object.id, path: next });
+        }
+      }
+    }
+    return { matches, truncated: false };
+  }
+  function traverseSnapshot(
+    projectId: string,
+    input: z.input<typeof graphRequest>,
+  ) {
+    const project = id.parse(projectId);
+    const parsed = graphRequest.parse(input);
+    const request = {
+      ...parsed,
+      asOf: parsed.asOf ?? new Date().toISOString(),
+    };
+    const trusted = traverse(project, { ...request, includeInferred: false });
+    if (!request.includeInferred || trusted.truncated) return trusted;
+    const expanded = traverse(project, request);
+    const seen = new Set(
+      trusted.matches.map(({ relationship }) => relationship.ref.id),
+    );
+    const combined = [
+      ...trusted.matches,
+      ...expanded.matches.filter(
+        ({ relationship }) => !seen.has(relationship.ref.id),
+      ),
+    ];
+    return {
+      matches: combined.slice(0, request.limit),
+      truncated: expanded.truncated || combined.length > request.limit,
+    };
+  }
+
+  return {
+    traverseSnapshot,
+    traverse(projectId: string, input: z.input<typeof graphRequest>) {
+      return readTransaction(db, () => traverseSnapshot(projectId, input));
+    },
+  };
+}

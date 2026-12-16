@@ -644,7 +644,7 @@ test("the agent settings a run carries reach Codex on the command line", () => {
     (value, index) => args[index - 1] === "--config",
   );
   assert.ok(overrides.includes('model_reasoning_effort="high"'));
-  assert.ok(overrides.includes("tools.web_search=true"));
+  assert.ok(overrides.includes('web_search="live"'));
 
   // Searching the web needs the network, and an unset effort falls back to the middle.
   const restricted = codexBehaviourArgs({
@@ -652,7 +652,7 @@ test("the agent settings a run carries reach Codex on the command line", () => {
     webSearch: true,
     networkMode: "restricted",
   });
-  assert.ok(restricted.includes("tools.web_search=false"));
+  assert.ok(restricted.includes('web_search="disabled"'));
   assert.ok(codexBehaviourArgs({}).includes('model_reasoning_effort="medium"'));
   assert.ok(
     codexBehaviourArgs({ reasoningEffort: "extreme" as any }).includes(

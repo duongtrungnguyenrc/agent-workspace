@@ -155,11 +155,16 @@ export function createDispatchService(options: {
         modelId: target.modelId,
         policyId: input.policyId,
       }) || {};
-    const continuing = role === "primary" && input.conversationId ? persistence.repository.conversation(input.conversationId) : null;
-    const conversation = continuing || persistence.createConversation({
-      title: `VK-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
-      ticketId: input.ticketId,
-    });
+    const continuing =
+      role === "primary" && input.conversationId
+        ? persistence.repository.conversation(input.conversationId)
+        : null;
+    const conversation =
+      continuing ||
+      persistence.createConversation({
+        title: `VK-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
+        ticketId: input.ticketId,
+      });
     try {
       const run = persistence.startRun({
         conversationId: conversation.id,
@@ -414,13 +419,21 @@ export function createDispatchService(options: {
         .forTicket(ticketId)
         .filter((lease: any) => ["leased", "running"].includes(lease.state))
         .map((lease: any) => persistence.repository.sessionForRun(lease.runId))
-        .filter((session: any) => session && ["running", "waiting_for_input"].includes(session.status));
+        .filter(
+          (session: any) =>
+            session &&
+            ["running", "waiting_for_input"].includes(session.status),
+        );
       if (!live.length) return { delivered: 0 };
       let delivered = 0;
       for (const session of live) {
         try {
           runtimes.input(session.id, message);
-          persistence.appendEvent(persistence.repository.session(session.id).runId, "input.delivered", { source: "ticket", message: message.slice(0, 2_000) });
+          persistence.appendEvent(
+            persistence.repository.session(session.id).runId,
+            "input.delivered",
+            { source: "ticket", message: message.slice(0, 2_000) },
+          );
           delivered += 1;
         } catch {
           // A session that is between runs cannot be told anything; the caller decides what to do about that.
@@ -438,7 +451,9 @@ export function createDispatchService(options: {
       const leases = repository
         .forTicket(ticketId)
         .filter((lease: any) => lease.role === "primary")
-        .sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        .sort((a: any, b: any) =>
+          String(b.createdAt).localeCompare(String(a.createdAt)),
+        );
       const last = leases[0];
       if (!last) return null;
       if (["pending", "leased", "running"].includes(last.state)) return null;
@@ -458,19 +473,29 @@ export function createDispatchService(options: {
       });
     },
     async changesRequested(ticketId: number, note: string) {
-      return this.continueAfterReview(ticketId, [
-        "Local review asked for changes before this work can be committed.",
-        note.trim() ? `What was asked for:\n${note.trim()}` : "No note was left, so read the ticket for what is missing.",
-        "Make the changes on the same branch, verify them, then request local review again.",
-      ].join("\n\n"));
+      return this.continueAfterReview(
+        ticketId,
+        [
+          "Local review asked for changes before this work can be committed.",
+          note.trim()
+            ? `What was asked for:\n${note.trim()}`
+            : "No note was left, so read the ticket for what is missing.",
+          "Make the changes on the same branch, verify them, then request local review again.",
+        ].join("\n\n"),
+      );
     },
     /** Confirmation opens the gate the workflow was waiting on, so the agent carries the ticket to its end. */
     async reviewConfirmed(ticketId: number, note: string) {
-      return this.continueAfterReview(ticketId, [
-        "Local review is confirmed, so the gate that was blocking this work is open.",
-        note.trim() ? `The reviewer said:\n${note.trim()}` : "",
-        "Continue the workflow from where it stopped: record the commits, open the pull request, and take the ticket to its next state. Do not redo work that is already done.",
-      ].filter(Boolean).join("\n\n"));
+      return this.continueAfterReview(
+        ticketId,
+        [
+          "Local review is confirmed, so the gate that was blocking this work is open.",
+          note.trim() ? `The reviewer said:\n${note.trim()}` : "",
+          "Continue the workflow from where it stopped: record the commits, open the pull request, and take the ticket to its next state. Do not redo work that is already done.",
+        ]
+          .filter(Boolean)
+          .join("\n\n"),
+      );
     },
     async dispatch(ticketId: number, input: any) {
       const installed =
@@ -570,14 +595,12 @@ export function createDispatchService(options: {
       await pump();
       return {
         primary: repository.get(primary.id),
-        executions: repository
-          .forTicket(ticketId)
-          .map((lease: any) => ({
-            ...lease,
-            conversationId: persistence.run(lease.runId).conversationId,
-            sessionId:
-              persistence.repository.sessionForRun(lease.runId)?.id || null,
-          })),
+        executions: repository.forTicket(ticketId).map((lease: any) => ({
+          ...lease,
+          conversationId: persistence.run(lease.runId).conversationId,
+          sessionId:
+            persistence.repository.sessionForRun(lease.runId)?.id || null,
+        })),
         idempotent: Boolean(previous),
       };
     },
@@ -586,14 +609,12 @@ export function createDispatchService(options: {
       if (ticket.type !== "task")
         throw new Error("only task tickets have executions");
       repository.reconcileRuns();
-      return repository
-        .forTicket(ticketId)
-        .map((lease: any) => ({
-          ...lease,
-          conversationId: persistence.run(lease.runId).conversationId,
-          sessionId:
-            persistence.repository.sessionForRun(lease.runId)?.id || null,
-        }));
+      return repository.forTicket(ticketId).map((lease: any) => ({
+        ...lease,
+        conversationId: persistence.run(lease.runId).conversationId,
+        sessionId:
+          persistence.repository.sessionForRun(lease.runId)?.id || null,
+      }));
     },
     async cancel(id: string) {
       const lease = repository.get(id);

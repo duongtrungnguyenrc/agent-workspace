@@ -163,6 +163,12 @@ test("the app server is launched against the provider the run was routed to", as
     overrides.includes("sandbox_workspace_write.network_access=false"),
     "the sandbox override is kept alongside the provider",
   );
+  assert.ok(overrides.includes('web_search="disabled"'));
+  assert.ok(
+    overrides.includes(
+      "shell_environment_policy.ignore_default_excludes=false",
+    ),
+  );
 });
 
 test("performs the JSONL handshake, starts a thread and turn, and normalizes events", async () => {
@@ -187,61 +193,51 @@ test("performs the JSONL handshake, starts a thread and turn, and normalizes eve
   assert.equal(runtime.child().messages[2].params.sandbox, "workspace-write");
   assert.equal(active.canFallback(), false);
 
-  runtime
-    .child()
-    .send({
-      method: "item/agentMessage/delta",
-      params: {
-        threadId: "thread-1",
-        turnId: "turn-1",
-        itemId: "message-1",
-        delta: "hello",
+  runtime.child().send({
+    method: "item/agentMessage/delta",
+    params: {
+      threadId: "thread-1",
+      turnId: "turn-1",
+      itemId: "message-1",
+      delta: "hello",
+    },
+  });
+  runtime.child().send({
+    method: "item/started",
+    params: {
+      turnId: "turn-1",
+      item: {
+        id: "cmd-1",
+        type: "commandExecution",
+        command: "pnpm test",
+        status: "inProgress",
       },
-    });
-  runtime
-    .child()
-    .send({
-      method: "item/started",
-      params: {
-        turnId: "turn-1",
-        item: {
-          id: "cmd-1",
-          type: "commandExecution",
-          command: "pnpm test",
-          status: "inProgress",
-        },
+    },
+  });
+  runtime.child().send({
+    method: "item/completed",
+    params: {
+      turnId: "turn-1",
+      item: {
+        id: "patch-1",
+        type: "fileChange",
+        status: "completed",
+        changes: [{ path: "src/a.ts", kind: "update" }],
       },
-    });
-  runtime
-    .child()
-    .send({
-      method: "item/completed",
-      params: {
-        turnId: "turn-1",
-        item: {
-          id: "patch-1",
-          type: "fileChange",
-          status: "completed",
-          changes: [{ path: "src/a.ts", kind: "update" }],
-        },
+    },
+  });
+  runtime.child().send({
+    method: "thread/tokenUsage/updated",
+    params: {
+      tokenUsage: {
+        last: { inputTokens: 10, cachedInputTokens: 4, outputTokens: 3 },
       },
-    });
-  runtime
-    .child()
-    .send({
-      method: "thread/tokenUsage/updated",
-      params: {
-        tokenUsage: {
-          last: { inputTokens: 10, cachedInputTokens: 4, outputTokens: 3 },
-        },
-      },
-    });
-  runtime
-    .child()
-    .send({
-      method: "turn/completed",
-      params: { turn: { id: "turn-1", status: "completed" } },
-    });
+    },
+  });
+  runtime.child().send({
+    method: "turn/completed",
+    params: { turn: { id: "turn-1", status: "completed" } },
+  });
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(
@@ -276,17 +272,15 @@ test("correlates approvals and structured user input responses", async () => {
   });
   const active = await backend.launch(launchInput);
 
-  runtime
-    .child()
-    .send({
-      id: 90,
-      method: "item/commandExecution/requestApproval",
-      params: {
-        itemId: "cmd-1",
-        command: "git status",
-        reason: "Inspect changes",
-      },
-    });
+  runtime.child().send({
+    id: 90,
+    method: "item/commandExecution/requestApproval",
+    params: {
+      itemId: "cmd-1",
+      command: "git status",
+      reason: "Inspect changes",
+    },
+  });
   runtime.child().send({
     id: 91,
     method: "item/tool/requestUserInput",
@@ -311,16 +305,14 @@ test("correlates approvals and structured user input responses", async () => {
       ],
     },
   });
-  runtime
-    .child()
-    .send({
-      id: 93,
-      method: "item/permissions/requestApproval",
-      params: {
-        reason: "Allow network",
-        permissions: { network: { enabled: true } },
-      },
-    });
+  runtime.child().send({
+    id: 93,
+    method: "item/permissions/requestApproval",
+    params: {
+      reason: "Allow network",
+      permissions: { network: { enabled: true } },
+    },
+  });
   await new Promise((resolve) => setImmediate(resolve));
 
   assert.equal(requests[0].kind, "command-approval");
@@ -540,13 +532,11 @@ test("shared runtime backend adapter exposes lifecycle and input events", async 
       events.push(event);
     },
   });
-  runtime
-    .child()
-    .send({
-      id: 92,
-      method: "item/fileChange/requestApproval",
-      params: { reason: "Apply patch" },
-    });
+  runtime.child().send({
+    id: 92,
+    method: "item/fileChange/requestApproval",
+    params: { reason: "Apply patch" },
+  });
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(backend.id, "codex");
   assert.equal(backend.backend, "app-server");

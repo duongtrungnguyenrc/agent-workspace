@@ -9,7 +9,15 @@
     "vk:build": "pnpm --filter vibe-kanban run build",
     "vk:check": "pnpm --filter vibe-kanban run check",
     "workspace:update": "node scripts/update-workspace.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "vk:backup": "node scripts/backup-vibe-kanban.mjs",
+    "vk:restore": "node scripts/restore-vibe-kanban.mjs",
+    "sdd:test:contracts": "node --experimental-strip-types --test vibe-kanban/sdd/contracts/*.test.ts vibe-kanban/sdd/persistence/*.test.ts vibe-kanban/sdd/filesystem/*.test.ts",
+    "sdd:test:local": "node --test vibe-kanban/scripts/local-smoke.test.mjs",
+    "sdd:test:evaluation": "node --experimental-strip-types --test vibe-kanban/sdd/evaluation/*.test.ts",
+    "sdd:benchmark-retrieval": "node vibe-kanban/sdd/evaluation/run-retrieval.mjs",
+    "sdd:evaluate": "node vibe-kanban/sdd/evaluation/report.mjs",
+    "sdd": "node --no-warnings=ExperimentalWarning vibe-kanban/sdd/cli.mjs"
   },
   "devDependencies": {
     "prettier": "3.9.8"

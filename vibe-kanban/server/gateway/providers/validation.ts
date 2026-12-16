@@ -111,10 +111,17 @@ export function validateRuntimeEnv(
     throw new Error(
       "a provider may set at most 12 extra environment variables",
     );
-  const auth = String(input.auth ?? defaults.auth ?? "credential").trim() as ProviderAuthMode;
-  if (!AUTH_MODES.includes(auth)) throw new Error(`runtime authentication must be one of ${AUTH_MODES.join(", ")}`);
+  const auth = String(
+    input.auth ?? defaults.auth ?? "credential",
+  ).trim() as ProviderAuthMode;
+  if (!AUTH_MODES.includes(auth))
+    throw new Error(
+      `runtime authentication must be one of ${AUTH_MODES.join(", ")}`,
+    );
   if (auth === "account" && protocol !== "anthropic-compatible") {
-    throw new Error("only an anthropic-compatible provider can use the sign-in this machine already has");
+    throw new Error(
+      "only an anthropic-compatible provider can use the sign-in this machine already has",
+    );
   }
   return { baseUrlVar, authVar, wireApi, auth, extra };
 }

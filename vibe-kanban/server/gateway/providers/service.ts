@@ -257,7 +257,12 @@ export function createProviderRegistry(
       const provider = requireProvider(id);
       // A provider that borrows this machine's sign-in is checked by asking the runtime, not by calling an endpoint.
       if (runtimeEnvOf(provider).auth === "account") {
-        return publicProvider(repository.saveHealth(id, probeAccount(provider, options.accountProbe)));
+        return publicProvider(
+          repository.saveHealth(
+            id,
+            probeAccount(provider, options.accountProbe),
+          ),
+        );
       }
       const run = (secret: string | null) =>
         probeProvider(provider, secret, options.fetcher);

@@ -46,7 +46,10 @@ export function codexBehaviourArgs(workspace: {
     "--config",
     `model_reasoning_effort=${JSON.stringify(effort)}`,
     "--config",
-    `tools.web_search=${search}`,
+    `web_search=${JSON.stringify(search ? "live" : "disabled")}`,
+    "--config",
+    // Apply Codex's credential-name exclusions without replacing operator filters.
+    "shell_environment_policy.ignore_default_excludes=false",
   ];
 }
 

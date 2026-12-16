@@ -1,0 +1,74 @@
+import { z } from "zod";
+import { id, revisionRef } from "./v0.ts";
+
+export const repositoryPath = z
+  .string()
+  .max(240)
+  .refine(
+    (value) =>
+      value === "." ||
+      value
+        .split("/")
+        .every(
+          (part) =>
+            /^[A-Za-z0-9_.-]+$/.test(part) && part !== "." && part !== "..",
+        ),
+    "Use a repository-relative path",
+  );
+
+const enforcement = z.enum(["block", "warn", "off"]);
+
+export const verificationCheck = z.discriminatedUnion("kind", [
+  z.strictObject({
+    id,
+    kind: z.literal("path"),
+    enforcement,
+    forbiddenPaths: z
+      .array(repositoryPath.refine((path) => path !== "."))
+      .min(1)
+      .max(100),
+  }),
+  z.strictObject({
+    id,
+    kind: z.literal("command"),
+    enforcement,
+    program: id,
+    args: z
+      .array(
+        z
+          .string()
+          .max(1024)
+          .refine((arg) => !arg.includes("\0")),
+      )
+      .max(40),
+    cwd: repositoryPath,
+    timeoutMs: z.int().min(10).max(120_000),
+  }),
+]);
+
+const finding = z.strictObject({
+  path: repositoryPath.optional(),
+  line: z.int().positive().optional(),
+  message: z.string().trim().min(1).max(1_000),
+  remediation: z.string().trim().min(1).max(1_000).optional(),
+});
+
+export const verificationCommandReport = z.strictObject({
+  passed: z.boolean(),
+  findings: z.array(finding).max(100),
+});
+
+export const verificationFinding = finding.extend({
+  check: id,
+  severity: z.enum(["block", "warn"]),
+});
+
+export const verificationCheckResult = z.strictObject({
+  id,
+  enforcement,
+  outcome: z.enum(["passed", "failed", "inconclusive", "skipped"]),
+  diagnostic: id.optional(),
+  findings: z.array(verificationFinding).max(100),
+  verification: revisionRef,
+  rules: z.array(revisionRef).max(100),
+});

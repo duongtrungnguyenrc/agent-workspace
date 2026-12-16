@@ -51,6 +51,8 @@ Commands:
   marketplace update --name <skill-name>
   workflows [--json]
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
+  sdd-validate-workflow <definition.json>
+  sdd-workflow-schema
   reload <ticket-id> [--json] [--quiet]
   seed [--json]
   serve [--host 127.0.0.1] [--port 8765]

@@ -41,6 +41,16 @@ bundle(resolve(projectRoot, "cli", "index.mjs"), cliOutput, [
   "--packages=external",
 ]);
 bundle(
+  resolve(projectRoot, "sdd", "cli.mjs"),
+  resolve(releaseRoot, "cli", "sdd.mjs"),
+  ["--packages=external"],
+);
+bundle(
+  resolve(projectRoot, "sdd", "mcp.mjs"),
+  resolve(releaseRoot, "cli", "sdd-mcp.mjs"),
+  ["--packages=external"],
+);
+bundle(
   resolve(projectRoot, "..", "scripts", "update-workspace.mjs"),
   updaterOutput,
 );
@@ -72,7 +82,11 @@ const releasePackage = {
   private: true,
   type: "module",
   engines: { node: ">=22.5" },
-  bin: { "vibe-kanban": "cli/vibe-kanban.mjs" },
+  bin: {
+    "vibe-kanban": "cli/vibe-kanban.mjs",
+    sdd: "cli/sdd.mjs",
+    "sdd-mcp": "cli/sdd-mcp.mjs",
+  },
   scripts: {
     start: "node --no-warnings=ExperimentalWarning cli/vibe-kanban.mjs serve",
     vk: "node --no-warnings=ExperimentalWarning cli/vibe-kanban.mjs",

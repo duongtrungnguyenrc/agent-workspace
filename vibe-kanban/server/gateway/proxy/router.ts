@@ -26,13 +26,11 @@ export function createProxyRouter(service: any) {
       const id = `chatcmpl-${Date.now()}`;
       const created = Math.floor(Date.now() / 1000);
       if (req.body.stream !== false) {
-        res
-          .status(200)
-          .set({
-            "content-type": "text/event-stream",
-            "cache-control": "no-cache",
-            connection: "keep-alive",
-          });
+        res.status(200).set({
+          "content-type": "text/event-stream",
+          "cache-control": "no-cache",
+          connection: "keep-alive",
+        });
         for await (const event of service.execute(
           req.body,
           controller.signal,

@@ -1,4 +1,6 @@
 import { Router, type Request, type Response } from "express";
+import { validateWorkflow } from "../sdd/application/validate-workflow.ts";
+import { workflowValidationPath } from "../sdd/interfaces/workflow-validation.ts";
 
 type Dependencies = Record<string, any>;
 type ApiContext = {
@@ -72,6 +74,11 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   const { db, notify, notifyWorkspace } = context;
   const options = context;
   const router = Router();
+  router.post(workflowValidationPath, (req, res) => {
+    const result = validateWorkflow(req.body);
+    res.status(result.valid ? 200 : 400).json(result);
+  });
+  router.all(workflowValidationPath, methodNotAllowed);
   router.param("name", (req, res, next, value) => {
     if (!/^[a-z0-9-]+$/.test(value))
       return res.status(404).json({ error: "not found" });

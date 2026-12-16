@@ -1,0 +1,74 @@
+name: SDD baseline
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec prettier --check scripts/backup-vibe-kanban.mjs vibe-kanban/cli/database-baseline.test.ts vibe-kanban/scripts/local-smoke.test.mjs vibe-kanban/sdd
+      - run: pnpm vk:check
+
+  test:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suite: gateway
+            command: pnpm --filter vibe-kanban test:gateway
+          - suite: contracts
+            command: pnpm sdd:test:contracts
+          - suite: evaluation
+            command: pnpm sdd:test:evaluation
+          - suite: local
+            command: pnpm sdd:test:local
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - if: matrix.suite == 'local'
+        run: pnpm vk:build
+      - name: Run tests and write JUnit report
+        id: tests
+        env:
+          NODE_OPTIONS: >-
+            --test-reporter=spec --test-reporter-destination=stdout
+            --test-reporter=junit
+            --test-reporter-destination=${{ runner.temp }}/sdd-${{ matrix.suite }}.xml
+        run: ${{ matrix.command }}
+      - name: Publish test results
+        if: ${{ !cancelled() && steps.tests.conclusion != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: sdd-${{ matrix.suite }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sdd-${{ matrix.suite }}.xml
+          if-no-files-found: error
+
+  verify:
+    if: ${{ always() }}
+    needs: [static, test]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every baseline check to pass
+        env:
+          STATIC_RESULT: ${{ needs.static.result }}
+          TEST_RESULT: ${{ needs.test.result }}
+        run: test "$STATIC_RESULT" = success && test "$TEST_RESULT" = success

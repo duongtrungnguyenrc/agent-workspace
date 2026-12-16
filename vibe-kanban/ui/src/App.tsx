@@ -1,10 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertCircleIcon,
   BlocksIcon,
   BotIcon,
   GaugeIcon,
   HistoryIcon,
+  ClipboardCheckIcon,
   KanbanSquareIcon,
   PlusIcon,
   RotateCwIcon,
@@ -70,6 +79,12 @@ import {
 } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
+const SddReviewPage = lazy(() =>
+  import("./components/SddReviewPage").then(({ SddReviewPage }) => ({
+    default: SddReviewPage,
+  })),
+);
+
 const ACTIVITY_PAGE_SIZE = 50;
 const REFRESH_DEBOUNCE_MS = 150;
 
@@ -92,7 +107,8 @@ type Page =
   | "skills"
   | "workflow"
   | "settings"
-  | "operations";
+  | "operations"
+  | "sddReview";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -102,6 +118,7 @@ function pageFromPath(): Page {
     return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
+  if (path === "/sdd/reviews") return "sddReview";
   if (path === "/operations") return "operations";
   return "board";
 }
@@ -360,6 +377,13 @@ export default function App() {
     },
     [openAgentAt],
   );
+
+  const openSddReview = useCallback(() => {
+    setPage("sddReview");
+    setSelectedId(null);
+    setDetail(null);
+    window.history.pushState({}, "", "/sdd/reviews");
+  }, []);
 
   const openOperations = useCallback(() => {
     setPage("operations");
@@ -890,7 +914,7 @@ export default function App() {
       <header className="sticky top-0 z-30 h-[var(--app-bar-height)] border-b bg-background/80 backdrop-blur supports-[backdrop-filter]:bg-background/60">
         <div className="mx-auto flex max-w-[1800px] items-center gap-2 px-4 py-2.5 sm:px-6">
           <button
-            className="flex min-w-0 items-center gap-2.5 rounded-md text-left"
+            className="flex min-w-0 shrink-0 items-center gap-2.5 rounded-md text-left"
             type="button"
             onClick={backToBoard}
           >
@@ -907,7 +931,7 @@ export default function App() {
             </span>
           </button>
           <nav
-            className="ml-2 flex items-center gap-1 sm:ml-3"
+            className="ml-2 flex min-w-0 items-center gap-1 overflow-x-auto p-1 sm:ml-3"
             aria-label="Pages"
           >
             <Button
@@ -958,6 +982,16 @@ export default function App() {
             <Button
               variant="ghost"
               size="sm"
+              aria-label="SDD Review"
+              className={navClass(page === "sddReview")}
+              onClick={openSddReview}
+            >
+              <ClipboardCheckIcon />{" "}
+              <span className="max-xl:hidden">SDD Review</span>
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               aria-label="Operations"
               className={navClass(page === "operations")}
               onClick={openOperations}
@@ -974,7 +1008,7 @@ export default function App() {
               <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
             </Button>
           </nav>
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {agentReady ? (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -1070,6 +1104,10 @@ export default function App() {
               onBack={backToBoard}
               onOpen={openTicket}
             />
+          ) : page === "sddReview" ? (
+            <Suspense fallback={<DetailSkeleton />}>
+              <SddReviewPage />
+            </Suspense>
           ) : page === "operations" ? (
             <OperationsPage
               onBack={backToBoard}

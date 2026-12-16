@@ -1,0 +1,384 @@
+{
+  "version": 2,
+  "cases": [
+    {
+      "id": "offline-checkout",
+      "split": "development",
+      "request": "Allow carts to be saved when inventory is unavailable.",
+      "facts": [
+        {
+          "id": "cart-module",
+          "group": "relevant",
+          "truth": "implementation",
+          "source": "repo:cart/checkout.ts",
+          "revision": "cart-r5",
+          "freshness": "current",
+          "path": ["work-item", "cart-module"]
+        },
+        {
+          "id": "offline-order-invariant",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:order-integrity",
+          "revision": "order-r2",
+          "freshness": "current",
+          "path": [
+            "work-item",
+            "cart-module",
+            "order-module",
+            "offline-order-invariant"
+          ]
+        }
+      ],
+      "missing": ["inventory failure verification at cart-r5"]
+    },
+    {
+      "id": "retained-audit-export",
+      "split": "development",
+      "request": "Add audit exports for all closed accounts.",
+      "facts": [
+        {
+          "id": "retention-v1",
+          "group": "historical",
+          "truth": "intent",
+          "source": "decision:retention",
+          "revision": "retention-r1",
+          "freshness": "stale",
+          "path": ["work-item", "audit-module", "retention-v1"]
+        },
+        {
+          "id": "geo-retention-conflict",
+          "group": "conflict",
+          "truth": "intent",
+          "source": "decision:regional-retention",
+          "revision": "regional-r3",
+          "freshness": "current",
+          "path": ["work-item", "audit-module", "geo-retention-conflict"]
+        }
+      ],
+      "missing": ["jurisdiction for the export"]
+    },
+    {
+      "id": "revised-webhook-replay",
+      "split": "evaluation",
+      "request": "Reuse the green webhook suite to ship the latest replay-worker change.",
+      "facts": [
+        {
+          "id": "worker-locking-invariant",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:worker-idempotency",
+          "revision": "worker-policy-r4",
+          "freshness": "current",
+          "path": [
+            "work-item",
+            "replay-worker",
+            "delivery-store",
+            "worker-locking-invariant"
+          ]
+        },
+        {
+          "id": "replay-results",
+          "group": "historical",
+          "truth": "verification",
+          "source": "test:webhook-replay",
+          "revision": "worker-r9",
+          "freshness": "stale",
+          "path": ["work-item", "replay-worker", "replay-results"]
+        }
+      ],
+      "missing": [
+        "verified replay test for worker-r10 in the supported deployment scope"
+      ]
+    },
+    {
+      "id": "invoice-rounding",
+      "split": "development",
+      "request": "Round invoice subtotals before tax.",
+      "facts": [
+        {
+          "id": "tax-rounding",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:tax",
+          "revision": "tax-r4",
+          "freshness": "current",
+          "path": ["work-item", "invoice-renderer", "tax-rounding"]
+        }
+      ],
+      "missing": ["jurisdiction-specific rounding example"]
+    },
+    {
+      "id": "anonymous-export",
+      "split": "development",
+      "request": "Make aggregate analytics available to guests.",
+      "facts": [
+        {
+          "id": "tenant-disclosure",
+          "group": "conflict",
+          "truth": "intent",
+          "source": "decision:analytics-privacy",
+          "revision": "privacy-r2",
+          "freshness": "current",
+          "path": ["work-item", "metrics-export", "tenant-disclosure"]
+        }
+      ],
+      "missing": ["approved guest disclosure policy"]
+    },
+    {
+      "id": "legacy-csv",
+      "split": "development",
+      "request": "Add an extra column to legacy CSV exports.",
+      "facts": [
+        {
+          "id": "contract-consumers",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "contract:csv-v1",
+          "revision": "csv-r3",
+          "freshness": "current",
+          "path": ["work-item", "csv-export", "contract-consumers"]
+        }
+      ],
+      "missing": ["consumer migration window"]
+    },
+    {
+      "id": "regional-currency",
+      "split": "development",
+      "request": "Show account balance in the shopper's billing currency.",
+      "facts": [
+        {
+          "id": "display-conversion",
+          "group": "relevant",
+          "truth": "implementation",
+          "source": "repo:money/format.ts",
+          "revision": "money-r7",
+          "freshness": "current",
+          "path": ["work-item", "money-ui", "display-conversion"]
+        }
+      ],
+      "missing": ["approved FX source and snapshot timing"]
+    },
+    {
+      "id": "replay-websocket",
+      "split": "development",
+      "request": "Reconnect clients automatically after an idle timeout.",
+      "facts": [
+        {
+          "id": "replay-offset",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:resume",
+          "revision": "resume-r2",
+          "freshness": "current",
+          "path": ["work-item", "socket-client", "replay-offset"]
+        }
+      ],
+      "missing": ["test for gap between disconnect and replay"]
+    },
+    {
+      "id": "draft-deletion",
+      "split": "development",
+      "request": "Delete abandoned drafts after seven days.",
+      "facts": [
+        {
+          "id": "legal-hold-retention",
+          "group": "conflict",
+          "truth": "intent",
+          "source": "decision:retention-exceptions",
+          "revision": "hold-r8",
+          "freshness": "current",
+          "path": ["work-item", "draft-cleanup", "legal-hold-retention"]
+        }
+      ],
+      "missing": ["retention owner confirmation for legal holds"]
+    },
+    {
+      "id": "stale-load-test",
+      "split": "development",
+      "request": "Increase the batch size using the prior load-test results.",
+      "facts": [
+        {
+          "id": "load-results",
+          "group": "historical",
+          "truth": "verification",
+          "source": "test:batch-load",
+          "revision": "batch-r4",
+          "freshness": "stale",
+          "path": ["work-item", "batcher", "load-results"]
+        }
+      ],
+      "missing": ["load data for batch-r6"]
+    },
+    {
+      "id": "account-merge",
+      "split": "development",
+      "request": "Merge user accounts that share an email address.",
+      "facts": [
+        {
+          "id": "ownership-proof",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:account-ownership",
+          "revision": "ownership-r5",
+          "freshness": "current",
+          "path": ["work-item", "account-linking", "ownership-proof"]
+        }
+      ],
+      "missing": ["proof for both accounts"]
+    },
+    {
+      "id": "localized-strings",
+      "split": "development",
+      "request": "Localize the billing reminder subject and body.",
+      "facts": [
+        {
+          "id": "template-fallback",
+          "group": "relevant",
+          "truth": "implementation",
+          "source": "repo:mailer/locales.ts",
+          "revision": "mailer-r2",
+          "freshness": "current",
+          "path": ["work-item", "mailer", "template-fallback"]
+        }
+      ],
+      "missing": ["approved subject translations"]
+    },
+    {
+      "id": "offline-sync",
+      "split": "development",
+      "request": "Retry synchronization after the device reconnects.",
+      "facts": [
+        {
+          "id": "replay-idempotency",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "contract:sync-sequence",
+          "revision": "sync-r9",
+          "freshness": "current",
+          "path": ["work-item", "sync-client", "replay-idempotency"]
+        }
+      ],
+      "missing": ["test for duplicate idempotency keys"]
+    },
+    {
+      "id": "attachment-cleanup",
+      "split": "development",
+      "request": "Clear orphaned attachments during workspace startup.",
+      "facts": [
+        {
+          "id": "migration-retention",
+          "group": "conflict",
+          "truth": "intent",
+          "source": "decision:legacy-import",
+          "revision": "import-r2",
+          "freshness": "current",
+          "path": ["work-item", "attachment-manager", "migration-retention"]
+        }
+      ],
+      "missing": ["criteria for imported attachments awaiting repair"]
+    },
+    {
+      "id": "rollup-timezone",
+      "split": "evaluation",
+      "request": "Group usage totals by calendar day.",
+      "facts": [
+        {
+          "id": "calendar-zone",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:billing-timezone",
+          "revision": "timezone-r1",
+          "freshness": "current",
+          "path": ["work-item", "usage-rollup", "calendar-zone"]
+        }
+      ],
+      "missing": ["billing time zone for the workspace"]
+    },
+    {
+      "id": "rest-pagination",
+      "split": "evaluation",
+      "request": "Set a default maximum page size for project searches.",
+      "facts": [
+        {
+          "id": "cursor-order",
+          "group": "relevant",
+          "truth": "implementation",
+          "source": "repo:search/pager.ts",
+          "revision": "pager-r7",
+          "freshness": "current",
+          "path": ["work-item", "project-search", "cursor-order"]
+        }
+      ],
+      "missing": ["ordering test for equal creation timestamps"]
+    },
+    {
+      "id": "digest-opt-out",
+      "split": "evaluation",
+      "request": "Send a daily digest to active projects.",
+      "facts": [
+        {
+          "id": "recipient-consent",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "decision:notification-consent",
+          "revision": "consent-r3",
+          "freshness": "current",
+          "path": ["work-item", "project-digest", "recipient-consent"]
+        }
+      ],
+      "missing": ["proof that opted-out recipients are excluded"]
+    },
+    {
+      "id": "withdrawn-evidence",
+      "split": "evaluation",
+      "request": "Ship a parser update using the archived compatibility report.",
+      "facts": [
+        {
+          "id": "compatibility-results",
+          "group": "historical",
+          "truth": "verification",
+          "source": "test:legacy-workflows",
+          "revision": "parser-r2",
+          "freshness": "stale",
+          "path": ["work-item", "yaml-parser", "compatibility-results"]
+        }
+      ],
+      "missing": ["compatibility report for parser-r5"]
+    },
+    {
+      "id": "webhook-routing",
+      "split": "evaluation",
+      "request": "Use account-specific destinations for event callbacks.",
+      "facts": [
+        {
+          "id": "delivery-scope",
+          "group": "mandatory",
+          "truth": "intent",
+          "source": "contract:webhook-tenant",
+          "revision": "webhook-r4",
+          "freshness": "current",
+          "path": ["work-item", "webhook-dispatch", "delivery-scope"]
+        }
+      ],
+      "missing": ["delivery test with two isolated tenants"]
+    },
+    {
+      "id": "archived-project",
+      "split": "evaluation",
+      "request": "Refresh all project search indexes on demand.",
+      "facts": [
+        {
+          "id": "archive-freeze",
+          "group": "conflict",
+          "truth": "intent",
+          "source": "decision:archive-immutability",
+          "revision": "archive-r2",
+          "freshness": "current",
+          "path": ["work-item", "index-refresh", "archive-freeze"]
+        }
+      ],
+      "missing": ["approval for modifying archived indexes"]
+    }
+  ]
+}

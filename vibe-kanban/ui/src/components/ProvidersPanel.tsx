@@ -312,9 +312,9 @@ export function ProvidersPanel({
                   </span>
                   <span className="mt-1 block truncate font-mono text-[11px] text-muted-foreground">
                     {item.runtimeEnv?.auth === "account"
-                    ? "Claude account on this machine"
-                    : `${item.runtimeEnv?.baseUrlVar} · ${item.runtimeEnv?.authVar}`}{" "}
-                  · {item.runtimeEnv?.wireApi || "chat"} API
+                      ? "Claude account on this machine"
+                      : `${item.runtimeEnv?.baseUrlVar} · ${item.runtimeEnv?.authVar}`}{" "}
+                    · {item.runtimeEnv?.wireApi || "chat"} API
                     {item.credentialRef
                       ? ` · ${item.credentialRef.label}`
                       : " · no credential"}
@@ -468,17 +468,29 @@ export function ProvidersPanel({
           </div>
           <div className="grid content-start gap-1.5">
             <Label className="text-xs text-muted-foreground">API surface</Label>
-            <Select value={provider.wireApi} onValueChange={(value) => setProvider({ ...provider, wireApi: value as ProviderWireApi })}>
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+            <Select
+              value={provider.wireApi}
+              onValueChange={(value) =>
+                setProvider({ ...provider, wireApi: value as ProviderWireApi })
+              }
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
                 <SelectItem value="responses">Responses</SelectItem>
                 <SelectItem value="chat">Chat completions</SelectItem>
               </SelectContent>
             </Select>
-            <span className="text-[11px] text-muted-foreground">What the endpoint serves. Codex is launched against this surface directly.</span>
+            <span className="text-[11px] text-muted-foreground">
+              What the endpoint serves. Codex is launched against this surface
+              directly.
+            </span>
           </div>
           <div className="grid content-start gap-1.5">
-            <Label className="text-xs text-muted-foreground">Authentication</Label>
+            <Label className="text-xs text-muted-foreground">
+              Authentication
+            </Label>
             <Select
               value={provider.auth}
               onValueChange={(value) =>
@@ -486,16 +498,28 @@ export function ProvidersPanel({
                   ...current,
                   auth: value as ProviderAuthMode,
                   // A Claude account only exists on the Anthropic protocol, and it needs no stored key.
-                  protocol: value === "account" ? "anthropic-compatible" : current.protocol,
-                  baseUrl: value === "account" && !current.baseUrl.trim() ? "https://api.anthropic.com" : current.baseUrl,
+                  protocol:
+                    value === "account"
+                      ? "anthropic-compatible"
+                      : current.protocol,
+                  baseUrl:
+                    value === "account" && !current.baseUrl.trim()
+                      ? "https://api.anthropic.com"
+                      : current.baseUrl,
                   credentialId: value === "account" ? "" : current.credentialId,
                 }))
               }
             >
-              <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
               <SelectContent>
-                <SelectItem value="credential">API key from the vault</SelectItem>
-                <SelectItem value="account">Claude account on this machine</SelectItem>
+                <SelectItem value="credential">
+                  API key from the vault
+                </SelectItem>
+                <SelectItem value="account">
+                  Claude account on this machine
+                </SelectItem>
               </SelectContent>
             </Select>
             <span className="text-[11px] text-muted-foreground">
@@ -505,116 +529,148 @@ export function ProvidersPanel({
             </span>
           </div>
           {provider.auth === "account" ? null : (
-          <div className="grid content-start gap-1.5">
-            <Label className="text-xs text-muted-foreground">Credential</Label>
-            {adding ? (
-              <div className="grid gap-2 rounded-lg border bg-muted/20 p-2">
-                <Input
-                  value={secret.label}
-                  placeholder="Label, such as Router key"
-                  className="h-8 text-xs"
-                  onChange={(event) =>
-                    setSecret({ ...secret, label: event.target.value })
-                  }
-                />
-                <Input
-                  value={secret.value}
-                  type="password"
-                  autoComplete="off"
-                  placeholder="Paste the key"
-                  className="h-8 text-xs"
-                  onChange={(event) =>
-                    setSecret({ ...secret, value: event.target.value })
-                  }
-                />
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={
-                      busy === "credential" ||
-                      !secret.label.trim() ||
-                      !secret.value.trim()
+            <div className="grid content-start gap-1.5">
+              <Label className="text-xs text-muted-foreground">
+                Credential
+              </Label>
+              {adding ? (
+                <div className="grid gap-2 rounded-lg border bg-muted/20 p-2">
+                  <Input
+                    value={secret.label}
+                    placeholder="Label, such as Router key"
+                    className="h-8 text-xs"
+                    onChange={(event) =>
+                      setSecret({ ...secret, label: event.target.value })
                     }
-                    onClick={addCredential}
+                  />
+                  <Input
+                    value={secret.value}
+                    type="password"
+                    autoComplete="off"
+                    placeholder="Paste the key"
+                    className="h-8 text-xs"
+                    onChange={(event) =>
+                      setSecret({ ...secret, value: event.target.value })
+                    }
+                  />
+                  <div className="flex gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={
+                        busy === "credential" ||
+                        !secret.label.trim() ||
+                        !secret.value.trim()
+                      }
+                      onClick={addCredential}
+                    >
+                      {busy === "credential" ? (
+                        <LoaderCircleIcon className="animate-spin" />
+                      ) : (
+                        <KeyRoundIcon />
+                      )}{" "}
+                      Store it
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setAdding(false);
+                        setSecret({ label: "", value: "" });
+                      }}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                  <span className="text-[11px] text-muted-foreground">
+                    Encrypted here and never shown again, the same vault the
+                    Credentials tab manages.
+                  </span>
+                </div>
+              ) : (
+                <div className="flex gap-2">
+                  <Select
+                    value={provider.credentialId || "__none__"}
+                    onValueChange={(value) =>
+                      setProvider({
+                        ...provider,
+                        credentialId: value === "__none__" ? "" : value,
+                      })
+                    }
                   >
-                    {busy === "credential" ? (
-                      <LoaderCircleIcon className="animate-spin" />
-                    ) : (
-                      <KeyRoundIcon />
-                    )}{" "}
-                    Store it
-                  </Button>
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">No credential</SelectItem>
+                      {credentials.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <Button
                     type="button"
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => {
-                      setAdding(false);
-                      setSecret({ label: "", value: "" });
-                    }}
+                    size="icon"
+                    variant="outline"
+                    aria-label="Add a credential"
+                    onClick={() => setAdding(true)}
                   >
-                    Cancel
+                    <PlusIcon />
                   </Button>
                 </div>
-                <span className="text-[11px] text-muted-foreground">
-                  Encrypted here and never shown again, the same vault the
-                  Credentials tab manages.
-                </span>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <Select
-                  value={provider.credentialId || "__none__"}
-                  onValueChange={(value) =>
-                    setProvider({
-                      ...provider,
-                      credentialId: value === "__none__" ? "" : value,
-                    })
-                  }
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="__none__">No credential</SelectItem>
-                    {credentials.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Button
-                  type="button"
-                  size="icon"
-                  variant="outline"
-                  aria-label="Add a credential"
-                  onClick={() => setAdding(true)}
-                >
-                  <PlusIcon />
-                </Button>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
           )}
         </div>
 
         <details className="rounded-lg border bg-muted/10 px-3 py-2">
-          <summary className="cursor-pointer text-xs font-medium">How the agent runtime reaches this provider</summary>
+          <summary className="cursor-pointer text-xs font-medium">
+            How the agent runtime reaches this provider
+          </summary>
           <p className="mt-2 text-[11px] text-muted-foreground">
-            The runtime is launched with the endpoint in <code className="font-mono">{provider.baseUrlVar}</code> and the credential in{" "}
-            <code className="font-mono">{provider.authVar}</code>, which is what this protocol expects. A proxy that needs different names can be given them through the API.
+            The runtime is launched with the endpoint in{" "}
+            <code className="font-mono">{provider.baseUrlVar}</code> and the
+            credential in <code className="font-mono">{provider.authVar}</code>,
+            which is what this protocol expects. A proxy that needs different
+            names can be given them through the API.
           </p>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="grid content-start gap-1.5">
-              <Label className="text-xs text-muted-foreground">Timeout (ms)</Label>
-              <Input type="number" min={1000} max={300000} value={provider.timeoutMs} onChange={(event) => setProvider({ ...provider, timeoutMs: Number(event.target.value) })} />
+              <Label className="text-xs text-muted-foreground">
+                Timeout (ms)
+              </Label>
+              <Input
+                type="number"
+                min={1000}
+                max={300000}
+                value={provider.timeoutMs}
+                onChange={(event) =>
+                  setProvider({
+                    ...provider,
+                    timeoutMs: Number(event.target.value),
+                  })
+                }
+              />
             </div>
             <div className="grid content-start gap-1.5 sm:col-span-2">
-              <Label className="text-xs text-muted-foreground">Extra variables</Label>
-              <Input value={provider.extra} placeholder="ROUTER_PROFILE=team" className="font-mono text-xs" onChange={(event) => setProvider({ ...provider, extra: event.target.value })} />
-              <span className="text-[11px] text-muted-foreground">One NAME=value per line. Anything that looks like a key is refused, because secrets belong in the vault.</span>
+              <Label className="text-xs text-muted-foreground">
+                Extra variables
+              </Label>
+              <Input
+                value={provider.extra}
+                placeholder="ROUTER_PROFILE=team"
+                className="font-mono text-xs"
+                onChange={(event) =>
+                  setProvider({ ...provider, extra: event.target.value })
+                }
+              />
+              <span className="text-[11px] text-muted-foreground">
+                One NAME=value per line. Anything that looks like a key is
+                refused, because secrets belong in the vault.
+              </span>
             </div>
           </div>
         </details>

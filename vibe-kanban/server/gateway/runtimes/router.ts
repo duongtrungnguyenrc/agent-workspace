@@ -8,16 +8,14 @@ export function createRuntimeRouter(manager: any) {
   );
   router.post("/gateway/sessions/:id/launch", async (req, res, next) => {
     try {
-      res
-        .status(201)
-        .json(
-          await manager.launch({
-            sessionId: req.params.id,
-            prompt: String(req.body.prompt || ""),
-            model: req.body.model,
-            resumeId: req.body.resumeId,
-          }),
-        );
+      res.status(201).json(
+        await manager.launch({
+          sessionId: req.params.id,
+          prompt: String(req.body.prompt || ""),
+          model: req.body.model,
+          resumeId: req.body.resumeId,
+        }),
+      );
     } catch (error) {
       next(error);
     }

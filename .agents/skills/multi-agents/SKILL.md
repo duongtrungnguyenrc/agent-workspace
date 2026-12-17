@@ -1,9 +1,9 @@
 ---
-name: dispatching-parallel-agents
-description: Use when facing 2+ independent tasks that can be worked on without shared state or sequential dependencies
+name: multi-agents
+description: Use when facing over 2 independent tasks that can be worked in parallel without shared state or sequential dependencies
 ---
 
-# Dispatching Parallel Agents
+# Multiple Parallel Agents
 
 ## Overview
 
@@ -35,10 +35,9 @@ digraph when_to_use {
 
 **Use when:**
 
-- 3+ test files failing with different root causes
-- Multiple subsystems broken independently
+- Executing multiple independent investigations without shared state
 - Each problem can be understood without context from others
-- No shared state between investigations
+- Multiple subsystems broken independently
 
 **Don't use when:**
 
@@ -131,13 +130,6 @@ Return: Summary of what you found and what you fixed.
 
 **❌ Vague output:** "Fix it" - you don't know what changed
 **✅ Specific:** "Return summary of root cause and changes"
-
-## When NOT to Use
-
-**Related failures:** Fixing one might fix others - investigate together first
-**Need full context:** Understanding requires seeing entire system
-**Exploratory debugging:** You don't know what's broken yet
-**Shared state:** Agents would interfere (editing same files, using same resources)
 
 ## Real Example from Session
 

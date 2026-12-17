@@ -37,13 +37,10 @@ function repository(workspaceRoot: string, repositoryPath: string) {
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-  if (
-    realpathSync(
-      git("rev-parse", "--show-toplevel")
-        .toString()
-        .replace(/\r?\n$/, ""),
-    ) !== directory
-  ) {
+  const gitRoot = git("rev-parse", "--show-toplevel")
+    .toString()
+    .replace(/\r?\n$/, "");
+  if (relative(realpathSync.native(directory), realpathSync.native(gitRoot)) !== "") {
     throw new Error("Configured directory is not the Git worktree root");
   }
   return git;
@@ -68,8 +65,10 @@ function matchingWorktree(git: ReturnType<typeof repository>, target: string, br
   // With -z the blank record delimiter is an empty field, even for paths containing spaces.
   const records = git("worktree", "list", "--porcelain", "-z").toString().split("\0\0");
   return records.some((record) => {
-    const fields = record.split("\0");
-    return fields[0] === `worktree ${target}` && fields.includes(`branch refs/heads/${branch}`);
+    const [location, ...fields] = record.split("\0");
+    if (!location.startsWith("worktree ") || !fields.includes(`branch refs/heads/${branch}`)) return false;
+    const path = location.slice("worktree ".length);
+    return isAbsolute(path) && relative(target, path) === "";
   });
 }
 

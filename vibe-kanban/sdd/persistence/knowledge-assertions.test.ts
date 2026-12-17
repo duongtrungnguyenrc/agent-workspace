@@ -227,6 +227,58 @@ test("graph traversal is deterministic, bounded, and excludes restricted or stal
   assert.deepEqual(snapshots.getSnapshot(project, source.ref), source);
 });
 
+test("entity source pins must resolve to exact revisions in the same project", (t) => {
+  const { db, entities, source } = fixture();
+  t.after(() => db.close());
+  const input = {
+    schemaVersion: 0,
+    id: "source-backed",
+    name: "Source-backed Work Item",
+    kind: "work_item",
+  } as const;
+  assert.throws(
+    () => entities.create("project-2", { ...input, sources: [source.ref] }),
+    /source revision is unavailable/,
+  );
+  assert.throws(
+    () => entities.create(project, { ...input, sources: [{ ...source.ref, revision: 2 }] }),
+    /source revision is unavailable/,
+  );
+  const created = entities.create(project, { ...input, sources: [source.ref] });
+  const updated = entities.revise(project, created.ref, { name: "Renamed Work Item" });
+  assert.deepEqual(updated?.sources, [source.ref]);
+});
+
+test("work item ancestry uses typed, revision-pinned child_of relationships", (t) => {
+  const { db, entities, assertions, assertion } = fixture();
+  t.after(() => db.close());
+  const graph = createKnowledgeGraph(db);
+  const add = (id: string) => entities.create(project, { schemaVersion: 0, id, name: id, kind: "work_item" });
+  const child = add("legacy-child");
+  const parent = add("legacy-parent");
+  const root = add("legacy-root");
+  const link = (id: string, subject: typeof child.ref, object: typeof child.ref) =>
+    assertions.saveRelationship(project, human, id, {
+      ...assertion,
+      subject,
+      object,
+      predicate: "child_of",
+      origin: "source_derived",
+    });
+  const first = link("child-parent", child.ref, parent.ref);
+  const second = link("parent-root", parent.ref, root.ref);
+  const result = graph.traverse(project, {
+    start: child.ref.id,
+    predicates: ["child_of"],
+    scopes: ["engineering"],
+  });
+  assert.deepEqual(
+    result.matches.map(({ path }) => path),
+    [[first.ref], [first.ref, second.ref]],
+  );
+  assert.throws(() => link("root-child", root.ref, child.ref), /cycle/);
+});
+
 test("retrieval applies project, revision, citation and evidence scopes before ranking", (t) => {
   const { db, source, snapshots, entities, assertions, module, assertion } = fixture();
   t.after(() => db.close());

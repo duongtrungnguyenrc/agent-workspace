@@ -17,7 +17,7 @@ test("verification runs fixed arguments in a confined cwd with a minimal environ
   const workspace = mkdtempSync(join(tmpdir(), "sdd-verifiers-"));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   mkdirSync(join(workspace, "repo"));
-  symlinkSync(tmpdir(), join(workspace, "repo", "escape"), "dir");
+  symlinkSync(tmpdir(), join(workspace, "repo", "escape"), process.platform === "win32" ? "junction" : "dir");
   const programs = new Map([["node", process.execPath]]);
   const checks = await executeVerificationChecks(
     workspace,

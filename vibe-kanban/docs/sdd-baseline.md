@@ -54,16 +54,23 @@ A temporary checkout with an empty pnpm store passed frozen installation, type c
 
 The SDD baseline workflow runs Gateway regression, SDD contract, offline evaluation, and local smoke as separate jobs. Each test job writes JUnit results associated with the commit and run attempt. The aggregate `verify` check requires static verification and every test job to pass.
 
-| Acceptance area                            | Job        | Fixtures and checks                                                                                                                             |
-| ------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Legacy data and SQLite migration           | Gateway    | `database-baseline.test.ts` exercises a copied legacy WAL database, interrupted migrations, foreign keys, and approval invalidation.            |
-| Exact workflow, approval, and context pins | Contracts  | `workflow-runs.test.ts` exercises review, trusted verification, restart, lease recovery, stale inputs, and repeated approval requests.          |
-| Connector provenance and access            | Contracts  | `jira-source.test.ts` and `source-imports.test.ts` exercise fake MCP responses, the real vault and SQLite store, and concurrent source refresh. |
-| Claims, traversal, and conflict detection  | Contracts  | `knowledge-assertions.test.ts` exercises scope, freshness, graph paths, evidence, and confirmed claim comparisons.                              |
-| Context quality                            | Evaluation | `retrieval-benchmark.test.ts` and `score.test.ts` replay the synthetic corpus against SQLite and check split isolation and citation scoring.    |
-| CLI, HTTP, and built Kanban                | Local      | `local-smoke.test.mjs` starts the built application against a private temporary SQLite workspace and exercises the authenticated entry points.  |
+| Acceptance area                            | Job                | Fixtures and checks                                                                                                                                                        |
+| ------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Legacy data and SQLite migration           | Gateway            | `database-baseline.test.ts` exercises a synthetic legacy WAL database, interrupted migrations, foreign keys, and approval invalidation.                                    |
+| Workspace snapshot and artifact recovery   | Gateway, Contracts | `database-baseline.test.ts` rejects corrupt blobs and cleans up failed restores. `workflow-runs.test.ts` checks restored run state, artifact bytes, and verifier evidence. |
+| Exact workflow, approval, and context pins | Contracts          | `workflow-runs.test.ts` exercises review, trusted verification, restart, lease recovery, stale inputs, and repeated approval requests.                                     |
+| Connector provenance and access            | Contracts          | `jira-source.test.ts` and `source-imports.test.ts` exercise fake MCP responses, the real vault and SQLite store, and concurrent source refresh.                            |
+| Claims, traversal, and conflict detection  | Contracts          | `knowledge-assertions.test.ts` exercises scope, freshness, graph paths, evidence, and confirmed claim comparisons.                                                         |
+| Context quality                            | Evaluation         | `retrieval-benchmark.test.ts` and `score.test.ts` replay the synthetic corpus against SQLite and check split isolation and citation scoring.                               |
+| CLI, HTTP, and built Kanban                | Local              | `local-smoke.test.mjs` starts the built application against a private temporary SQLite workspace and exercises the authenticated entry points.                             |
 
 Use the commit and run attempt to associate a failure with its exact test report, then reproduce the named suite locally. Track any proposed quarantine of an acceptance-critical test with an owner, expiry, and approved risk decision. Hosted workflow verification, full P0 traceability, and independent real-harness evidence remain open.
+
+The local Windows workflow checks passed for ticket-to-delivery across restart,
+lease recovery, pinned workflow definitions, review promotion, source ingest,
+verifier evidence after restore, and workspace backup through the CLI. These
+checks use temporary synthetic workspaces. A recovery rehearsal against a
+copied pre-SDD database remains open.
 
 ## Versioned SDD contracts
 

@@ -300,7 +300,9 @@ function changedPaths(toolName: string, input: Record<string, any>) {
 }
 
 export function createClaudeSdkBackend(options: { loadSdk?: () => Promise<ClaudeSdkModule> } = {}) {
-  const loadSdk = options.loadSdk || (async () => import("@anthropic-ai/claude-agent-sdk") as Promise<ClaudeSdkModule>);
+  // The SDK is supplied by the host when Claude SDK mode is enabled.
+  const sdkPackage = "@anthropic-ai/claude-agent-sdk";
+  const loadSdk = options.loadSdk || (() => import(sdkPackage) as Promise<ClaudeSdkModule>);
   return {
     id: "claude-code" as const,
     name: "Claude Agent",

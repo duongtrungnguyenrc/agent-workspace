@@ -3,12 +3,14 @@ import { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
 import { knowledgeEntity, knowledgeSearchInput } from "../contracts/knowledge.ts";
 import { id, revisionRef } from "../contracts/v0.ts";
+import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
 import { entitySourcesAreVisible } from "./knowledge-visibility.ts";
 import { writeTransaction } from "./transaction.ts";
 
 const entityInput = knowledgeEntity.omit({ ref: true }).extend({ id });
 const reviseEntityInput = knowledgeEntity.pick({ name: true });
 export function createKnowledgeEntityStore(db: DatabaseSync) {
+  const provenance = createKnowledgeProvenanceStore(db);
   const createIdentity = db.prepare(`
     INSERT INTO sdd_knowledge_entities (project_id, entity_id, kind) VALUES (?, ?, ?)
   `);
@@ -72,6 +74,9 @@ export function createKnowledgeEntityStore(db: DatabaseSync) {
   function createInSnapshot(projectId: string, input: z.input<typeof entityInput>) {
     const { id: entityId, ...fields } = entityInput.parse(input);
     const project = id.parse(projectId);
+    if (fields.sources?.some((ref) => !provenance.getSnapshot(project, ref))) {
+      throw new Error("Knowledge entity source revision is unavailable in this project");
+    }
     createIdentity.run(project, entityId, fields.kind);
     return save(project, { id: entityId, revision: 1 }, fields);
   }

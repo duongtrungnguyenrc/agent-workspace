@@ -1699,18 +1699,25 @@ test("evidence requires the current verifier, exact inputs, and intact bytes aft
   await backup(f.db, restoredPath);
   cpSync(original, restoredBlobs, { recursive: true });
   const restored = new DatabaseSync(restoredPath);
-  t.after(() => restored.close());
-  const replica = createArtifacts(restored, createArtifactBlobs(restoredBlobs));
-  assert.deepEqual(replica.read(review, projectId, artifact.ref).bytes, bytes);
-  assert.deepEqual(replica.verifyEvidence(review, projectId, expected), item);
-  writeFileSync(join(restoredBlobs, artifact.ref.contentHash), "tampered");
-  assert.throws(() => replica.verifyEvidence(review, projectId, expected), /hash does not match/);
+  try {
+    const replica = createArtifacts(restored, createArtifactBlobs(restoredBlobs));
+    assert.deepEqual(replica.read(review, projectId, artifact.ref).bytes, bytes);
+    assert.deepEqual(replica.verifyEvidence(review, projectId, expected), item);
+    writeFileSync(join(restoredBlobs, artifact.ref.contentHash), "tampered");
+    assert.throws(() => replica.verifyEvidence(review, projectId, expected), /hash does not match/);
+  } finally {
+    restored.close();
+  }
 });
 
 test("stdio MCP scopes the catalog and delegates one automatic checkpoint", async (t) => {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
   const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
   const { fileURLToPath } = await import("node:url");
+  const clients: InstanceType<typeof Client>[] = [];
+  t.after(async () => {
+    await Promise.all(clients.map((client) => client.close()));
+  });
   const f = fixture(t);
   f.tick(Date.now() - f.clock().getTime());
   const run = f.runtime.start(dev, f.begin);
@@ -1735,7 +1742,7 @@ test("stdio MCP scopes the catalog and delegates one automatic checkpoint", asyn
       env: { SDD_MCP_TOKEN: issued.token },
       stderr: "pipe",
     });
-    t.after(() => client.close());
+    clients.push(client);
     await client.connect(transport);
     return client;
   }
@@ -1792,6 +1799,15 @@ test(
     const { fileURLToPath } = await import("node:url");
     const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
     const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+    const client = new Client({ name: "fixture-http", version: "1" });
+    let stopServer: (() => Promise<void>) | undefined;
+    t.after(async () => {
+      try {
+        await client.close();
+      } finally {
+        await stopServer?.();
+      }
+    });
     const f = fixture(t);
     f.tick(Date.now() - f.clock().getTime());
     const run = f.runtime.start(dev, f.begin);
@@ -1816,10 +1832,10 @@ test(
       },
     );
     const closed = once(child, "close");
-    t.after(async () => {
+    stopServer = async () => {
       child.kill();
       await closed;
-    });
+    };
     const endpoint = await new Promise<URL>((resolve, reject) => {
       let output = "";
       child.stderr.on("data", (chunk) => {
@@ -1862,8 +1878,6 @@ test(
       413,
     );
 
-    const client = new Client({ name: "fixture-http", version: "1" });
-    t.after(() => client.close());
     await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers } }));
     assert.deepEqual((await client.listTools()).tools.map(({ name }) => name).sort(), [
       "workflow_current",

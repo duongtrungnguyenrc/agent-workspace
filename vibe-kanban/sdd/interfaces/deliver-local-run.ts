@@ -2,10 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { recordAudit } from "../../server/security/audit.ts";
 import { hashJson } from "../application/content-hash.ts";
-import {
-  localDeliveryInput,
-  localDeliveryRecord,
-} from "../contracts/artifacts.ts";
+import { localDeliveryInput, localDeliveryRecord } from "../contracts/artifacts.ts";
 import { id } from "../contracts/v0.ts";
 import { createArtifactBlobs } from "../filesystem/artifact-blobs.ts";
 import { createArtifacts } from "../persistence/artifacts.ts";
@@ -30,15 +27,11 @@ export async function deliverLocalRun(
   const input = localDeliveryInput.parse(options);
   const project = session.projectId;
   const location = db.location();
-  if (!location)
-    throw new Error("Local delivery requires a persistent workspace");
+  if (!location) throw new Error("Local delivery requires a persistent workspace");
   const humans = createLocalHumanCredentials(db);
   const authority = createLocalProjectAuthority(db);
   const machines = createMachineCredentials(db);
-  const artifacts = createArtifacts(
-    db,
-    createArtifactBlobs(join(dirname(location), "sdd-artifacts")),
-  );
+  const artifacts = createArtifacts(db, createArtifactBlobs(join(dirname(location), "sdd-artifacts")));
   const workflow = createWorkflowRuns(db, undefined, artifacts);
   const priorRecord = db.prepare(`
     SELECT event.payload FROM sdd_workflow_events event
@@ -48,22 +41,14 @@ export async function deliverLocalRun(
   `);
   function authenticate() {
     const actor = humans.authenticate(session.token);
-    if (
-      !actor ||
-      actor.projectId !== project ||
-      !authority.authorize(actor.id, project, "delivery.approve")
-    )
-      throw new Error(
-        "Local Git delivery requires a current delivery approver session",
-      );
+    if (!actor || actor.projectId !== project || !authority.authorize(actor.id, project, "delivery.approve"))
+      throw new Error("Local Git delivery requires a current delivery approver session");
     return actor;
   }
   function recorded(actorId: string) {
     const row = priorRecord.get(project, runId);
     if (!row) return undefined;
-    const result = localDeliveryRecord.parse(
-      JSON.parse(String(row.payload)).localDelivery,
-    );
+    const result = localDeliveryRecord.parse(JSON.parse(String(row.payload)).localDelivery);
     const { binding, verificationEvidence } = result.delivery;
     if (
       binding.repository !== input.repository ||
@@ -72,13 +57,8 @@ export async function deliverLocalRun(
     )
       throw new Error("The run has already recorded different delivery inputs");
     const stored = artifacts.read(actorId, project, result.artifact);
-    if (
-      hashJson(JSON.parse(Buffer.from(stored.bytes).toString("utf8"))) !==
-      hashJson(result.delivery)
-    )
-      throw new Error(
-        "Recorded Git delivery artifact does not match the audit event",
-      );
+    if (hashJson(JSON.parse(Buffer.from(stored.bytes).toString("utf8"))) !== hashJson(result.delivery))
+      throw new Error("Recorded Git delivery artifact does not match the audit event");
     return result;
   }
 
@@ -86,11 +66,7 @@ export async function deliverLocalRun(
     const actor = authenticate();
     const previous = recorded(actor.id);
     if (previous) return { previous };
-    const { proof, evidenceId } = workflow.deliveryTarget(
-      actor.id,
-      project,
-      runId,
-    );
+    const { proof, evidenceId } = workflow.deliveryTarget(actor.id, project, runId);
     if (
       proof.repository !== input.repository ||
       proof.commit !== input.commit ||
@@ -98,16 +74,11 @@ export async function deliverLocalRun(
       !proof.executable ||
       !proof.baseCommit
     )
-      throw new Error(
-        "Requested delivery does not match the approved verification receipt",
-      );
+      throw new Error("Requested delivery does not match the approved verification receipt");
     const actorId = `${project}:local-deliverer`;
-    const existing = db
-      .prepare("SELECT kind FROM sdd_local_actors WHERE id = ?")
-      .get(actorId);
+    const existing = db.prepare("SELECT kind FROM sdd_local_actors WHERE id = ?").get(actorId);
     if (!existing) authority.createActor({ id: actorId, kind: "runner" });
-    else if (existing.kind !== "runner")
-      throw new Error("Local delivery runner identity is unavailable");
+    else if (existing.kind !== "runner") throw new Error("Local delivery runner identity is unavailable");
     const credential = machines.issue({
       actorId,
       projectId: project,
@@ -138,13 +109,7 @@ export async function deliverLocalRun(
       new Map([
         [
           "deliver-approved-work",
-          localDeliveryExecutor(
-            workspace,
-            principal,
-            artifacts,
-            createProjectConfigStore(db).get,
-            input,
-          ),
+          localDeliveryExecutor(workspace, principal, artifacts, createProjectConfigStore(db).get, input),
         ],
       ]),
       undefined,

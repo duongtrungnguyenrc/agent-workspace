@@ -54,9 +54,7 @@ export function AgentReloadBanner({
     <Card
       className={cn(
         "mb-4 gap-2 border-l-[3px] px-4 py-3",
-        restart
-          ? "border-l-orange-500 bg-orange-500/5"
-          : "border-l-sky-500 bg-sky-500/5",
+        restart ? "border-l-orange-500 bg-orange-500/5" : "border-l-sky-500 bg-sky-500/5",
       )}
       role="status"
     >
@@ -65,21 +63,12 @@ export function AgentReloadBanner({
           <RefreshCwIcon
             className={cn(
               "size-4",
-              restart
-                ? "text-orange-600 dark:text-orange-400"
-                : "text-sky-600 dark:text-sky-400",
+              restart ? "text-orange-600 dark:text-orange-400" : "text-sky-600 dark:text-sky-400",
             )}
           />
-          {restart
-            ? "Reload your agent to pick up the new skill list"
-            : "Workspace changed since your agent started"}
+          {restart ? "Reload your agent to pick up the new skill list" : "Workspace changed since your agent started"}
         </p>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label="Dismiss"
-          onClick={acknowledge}
-        >
+        <Button variant="ghost" size="icon-xs" aria-label="Dismiss" onClick={acknowledge}>
           <XIcon />
         </Button>
       </div>
@@ -95,11 +84,7 @@ export function AgentReloadBanner({
           </button>
         ))}
         {workflows.map((name) => (
-          <button
-            key={`workflow-${name}`}
-            type="button"
-            onClick={onOpenWorkflows}
-          >
+          <button key={`workflow-${name}`} type="button" onClick={onOpenWorkflows}>
             <Badge tone="violet">workflow {name}</Badge>
           </button>
         ))}
@@ -107,17 +92,9 @@ export function AgentReloadBanner({
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">
           A task that is already running picks the change up with{" "}
-          <code className="font-mono text-[11px]">
-            pnpm vk reload &lt;task-id&gt;
-          </code>
-          .
+          <code className="font-mono text-[11px]">pnpm vk reload &lt;task-id&gt;</code>.
         </span>
-        <Button
-          variant="outline"
-          size="xs"
-          className="ml-auto"
-          onClick={acknowledge}
-        >
+        <Button variant="outline" size="xs" className="ml-auto" onClick={acknowledge}>
           I reloaded the agent
         </Button>
       </div>

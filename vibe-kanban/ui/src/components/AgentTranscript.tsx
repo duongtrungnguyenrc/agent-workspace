@@ -65,14 +65,7 @@ function Step({
         disabled={!expandable}
         onClick={() => setOpen((value) => !value)}
       >
-        <span
-          className={cn(
-            "shrink-0",
-            ICON_COLOR[tone] || "text-muted-foreground",
-          )}
-        >
-          {icon}
-        </span>
+        <span className={cn("shrink-0", ICON_COLOR[tone] || "text-muted-foreground")}>{icon}</span>
         <span className="min-w-0 flex-1 truncate">{title}</span>
         {detail && !open ? (
           <span className="hidden min-w-0 max-w-[45%] truncate font-mono text-[11px] text-muted-foreground sm:block">
@@ -81,10 +74,7 @@ function Step({
         ) : null}
         {expandable ? (
           <ChevronRightIcon
-            className={cn(
-              "size-3.5 shrink-0 text-muted-foreground transition-transform",
-              open && "rotate-90",
-            )}
+            className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")}
           />
         ) : null}
       </button>
@@ -105,20 +95,12 @@ function Step({
  * Renders a run the way an editor extension does: your turn, the answer as it is written, and each tool call as one
  * line that settles into its result. Terminal output and routing notices stay collapsed so the conversation reads.
  */
-export function AgentTranscript({
-  items,
-  empty,
-}: {
-  items: TranscriptItem[];
-  empty: React.ReactNode;
-}) {
+export function AgentTranscript({ items, empty }: { items: TranscriptItem[]; empty: React.ReactNode }) {
   const scroller = useRef<HTMLDivElement | null>(null);
   const pinned = useRef(true);
   // Only the tail moves while an answer streams, so that is all the scroller needs to watch.
   const last = items[items.length - 1];
-  const tail = last
-    ? `${last.id}:${"text" in last ? last.text.length : "status" in last ? last.status : ""}`
-    : "";
+  const tail = last ? `${last.id}:${"text" in last ? last.text.length : "status" in last ? last.status : ""}` : "";
 
   // Rows differ wildly in height, from one line to a whole diff, so each one is measured as it mounts.
   const virtualizer = useVirtualizer({
@@ -153,14 +135,10 @@ export function AgentTranscript({
       aria-live="polite"
       onScroll={(event) => {
         const element = event.currentTarget;
-        pinned.current =
-          element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+        pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
       }}
     >
-      <div
-        className="relative w-full"
-        style={{ height: virtualizer.getTotalSize() }}
-      >
+      <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {rows.map((row) => (
           <div
             key={row.key}
@@ -230,9 +208,7 @@ const TranscriptRow = memo(
                 title={
                   <span className="flex items-center gap-2">
                     <span className="font-medium">{item.name}</span>
-                    <Badge tone={TOOL_TONE[item.status] || "neutral"}>
-                      {item.status}
-                    </Badge>
+                    <Badge tone={TOOL_TONE[item.status] || "neutral"}>{item.status}</Badge>
                   </span>
                 }
                 detail={item.summary}
@@ -297,9 +273,7 @@ const TranscriptRow = memo(
                   )
                 }
                 title={
-                  <span className="text-muted-foreground">
-                    {item.streaming ? "Thinking…" : "Thought for a moment"}
-                  </span>
+                  <span className="text-muted-foreground">{item.streaming ? "Thinking…" : "Thought for a moment"}</span>
                 }
               >
                 <p className="m-0 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground italic">
@@ -309,9 +283,7 @@ const TranscriptRow = memo(
             );
           }
           if (item.kind === "plan") {
-            const done = item.steps.filter(
-              (step) => step.status === "completed",
-            ).length;
+            const done = item.steps.filter((step) => step.status === "completed").length;
             return (
               <Step
                 key={item.id}
@@ -329,14 +301,10 @@ const TranscriptRow = memo(
               >
                 <ol className="m-0 grid list-none gap-1 p-0">
                   {item.steps.map((step, index) => (
-                    <li
-                      key={`${step.text}-${index}`}
-                      className="flex items-start gap-2 text-xs"
-                    >
+                    <li key={`${step.text}-${index}`} className="flex items-start gap-2 text-xs">
                       {step.status === "completed" ? (
                         <CheckIcon className="mt-0.5 size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                      ) : step.status === "in_progress" ||
-                        step.status === "running" ? (
+                      ) : step.status === "in_progress" || step.status === "running" ? (
                         <CircleDotIcon className="mt-0.5 size-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
                       ) : (
                         <CircleDashedIcon className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
@@ -344,8 +312,7 @@ const TranscriptRow = memo(
                       <span
                         className={cn(
                           "min-w-0 break-words",
-                          step.status === "completed" &&
-                            "text-muted-foreground line-through",
+                          step.status === "completed" && "text-muted-foreground line-through",
                         )}
                       >
                         {step.text}
@@ -364,27 +331,16 @@ const TranscriptRow = memo(
               >
                 <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
                 <div className="min-w-0">
-                  <p className="m-0 font-medium text-destructive">
-                    {item.message}
-                  </p>
-                  {item.code ? (
-                    <span className="text-xs text-muted-foreground">
-                      {item.code}
-                    </span>
-                  ) : null}
+                  <p className="m-0 font-medium text-destructive">{item.message}</p>
+                  {item.code ? <span className="text-xs text-muted-foreground">{item.code}</span> : null}
                 </div>
               </div>
             );
           }
           return (
-            <p
-              className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground"
-              key={item.id}
-            >
+            <p className="m-0 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground" key={item.id}>
               <Badge tone="neutral">{item.label}</Badge>
-              {item.text ? (
-                <span className="min-w-0 truncate">{item.text}</span>
-              ) : null}
+              {item.text ? <span className="min-w-0 truncate">{item.text}</span> : null}
             </p>
           );
         })()}

@@ -74,18 +74,12 @@ test("a learned policy prefers what has actually finished here, and still tries 
     ],
   });
   assert.equal(chosen.selected.modelId, "steady");
-  assert.match(
-    chosen.reason,
-    /learned policy selected model:steady from 10 recorded runs \(100% finished\)/,
-  );
+  assert.match(chosen.reason, /learned policy selected model:steady from 10 recorded runs \(100% finished\)/);
 
   // A target with almost no history still beats one that is proven bad, so a new model gets a chance.
   const exploring = evaluateRouting({
     policy,
-    candidates: [
-      candidate("flaky", { outcome: outcome(10, 9) }),
-      candidate("new", { outcome: outcome(1, 0) }),
-    ],
+    candidates: [candidate("flaky", { outcome: outcome(10, 9) }), candidate("new", { outcome: outcome(1, 0) })],
   });
   assert.equal(exploring.selected.modelId, "new");
 
@@ -154,9 +148,7 @@ test("policy CRUD validates targets and previews provider and runtime candidates
   const db = openDb();
   const registry = {
     list: () => ({
-      providers: [
-        { id: "provider-a", enabled: true, health: { status: "healthy" } },
-      ],
+      providers: [{ id: "provider-a", enabled: true, health: { status: "healthy" } }],
       models: [
         {
           id: "a",
@@ -181,14 +173,8 @@ test("policy CRUD validates targets and previews provider and runtime candidates
       enabled: true,
     });
     assert.ok(policy);
-    assert.equal(
-      service.save({ name: "Updated" }, policy.id)?.strategy,
-      "fallback",
-    );
-    assert.equal(
-      service.preview({ policyId: policy.id }).selected.modelId,
-      "a",
-    );
+    assert.equal(service.save({ name: "Updated" }, policy.id)?.strategy, "fallback");
+    assert.equal(service.preview({ policyId: policy.id }).selected.modelId, "a");
     assert.throws(
       () =>
         service.save({
@@ -199,10 +185,7 @@ test("policy CRUD validates targets and previews provider and runtime candidates
       /unknown model/,
     );
     assert.equal(service.remove(policy.id).deleted, true);
-    assert.throws(
-      () => service.save({ name: "Missing" }, policy.id),
-      /not found/,
-    );
+    assert.throws(() => service.save({ name: "Missing" }, policy.id), /not found/);
   } finally {
     db.close();
     if (previous === undefined) delete process.env.VIBE_KANBAN_DB;

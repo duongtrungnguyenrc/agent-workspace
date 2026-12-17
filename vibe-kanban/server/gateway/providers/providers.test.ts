@@ -4,11 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createProviderRegistry } from "./service.ts";
 import { createProviderRepository } from "./repository.ts";
 import { probeAccount } from "./health.ts";
-import {
-  validateCapabilities,
-  validatePricing,
-  validateProviderInput,
-} from "./validation.ts";
+import { validateCapabilities, validatePricing, validateProviderInput } from "./validation.ts";
 
 function database() {
   const db = new DatabaseSync(":memory:");
@@ -35,8 +31,7 @@ function vault(secret = "sk-provider-secret-123456") {
         updatedAt: "2026-01-01",
       },
     ],
-    withCredential: async (_id: string, action: (value: string) => unknown) =>
-      action(secret),
+    withCredential: async (_id: string, action: (value: string) => unknown) => action(secret),
   };
 }
 
@@ -57,9 +52,7 @@ const pricing = {
 
 function seedRegistry(fetcher?: typeof fetch) {
   const db = database();
-  db.prepare("INSERT INTO gateway_credentials(id) VALUES (?)").run(
-    "provider-key",
-  );
+  db.prepare("INSERT INTO gateway_credentials(id) VALUES (?)").run("provider-key");
   const registry = createProviderRegistry(db, vault(), { fetcher });
   registry.saveProvider({
     id: "openai",
@@ -142,17 +135,9 @@ test("a provider can use the sign-in this machine already has instead of a key",
   assert.equal(registry.provider("claude-account").runtimeEnv.auth, "account");
 
   // Nothing is injected: the runtime already knows who it is, and no credential is asked for.
-  const seen = await registry.withRuntimeConfig(
-    "account-sonnet",
-    "claude-code",
-    (config: any) => config,
-  );
+  const seen = await registry.withRuntimeConfig("account-sonnet", "claude-code", (config: any) => config);
   assert.deepEqual(seen.environment, {});
-  assert.equal(
-    seen.provider.authVar,
-    "",
-    "no variable is named, because no secret is handed over",
-  );
+  assert.equal(seen.provider.authVar, "", "no variable is named, because no secret is handed over");
 
   // Only an Anthropic-compatible provider has such a sign-in to borrow.
   assert.throws(
@@ -205,9 +190,7 @@ test("an account provider is healthy when the runtime is signed in, and says wha
 test("the model list comes from the provider, marked with what is already imported", async () => {
   let authorization = "";
   const fakeFetch: typeof fetch = async (_url, init) => {
-    authorization = String(
-      (init?.headers as Record<string, string>).authorization || "",
-    );
+    authorization = String((init?.headers as Record<string, string>).authorization || "");
     return new Response(
       JSON.stringify({
         data: [
@@ -237,13 +220,8 @@ test("the model list comes from the provider, marked with what is already import
     "the credential is injected for the listing, as it is for a probe",
   );
 
-  const failing = seedRegistry(
-    async () => new Response("nope", { status: 500 }),
-  );
-  await assert.rejects(
-    () => failing.registry.upstreamModels("openai"),
-    /HTTP 500/,
-  );
+  const failing = seedRegistry(async () => new Response("nope", { status: 500 }));
+  await assert.rejects(() => failing.registry.upstreamModels("openai"), /HTTP 500/);
 });
 
 test("validation rejects unsafe endpoints and inconsistent model metadata", () => {
@@ -258,23 +236,15 @@ test("validation rejects unsafe endpoints and inconsistent model metadata", () =
       }),
     /cannot contain credentials/,
   );
-  assert.throws(
-    () => validateCapabilities({ ...capabilities, maxOutputTokens: 200_000 }),
-    /no larger/,
-  );
-  assert.throws(
-    () => validatePricing({ ...pricing, inputPerMillion: -1 }),
-    /non-negative/,
-  );
+  assert.throws(() => validateCapabilities({ ...capabilities, maxOutputTokens: 200_000 }), /no larger/);
+  assert.throws(() => validatePricing({ ...pricing, inputPerMillion: -1 }), /non-negative/);
 });
 
 test("health probes inject secrets transiently and persist only redacted status", async () => {
   let authorization = "";
   let redirect = "";
   const fakeFetch: typeof fetch = async (_url, init) => {
-    authorization = String(
-      (init?.headers as Record<string, string>).authorization || "",
-    );
+    authorization = String((init?.headers as Record<string, string>).authorization || "");
     redirect = String(init?.redirect || "");
     return new Response(JSON.stringify({ data: [] }), {
       status: 200,
@@ -287,14 +257,11 @@ test("health probes inject secrets transiently and persist only redacted status"
   assert.equal(redirect, "error");
   assert.equal(provider.health.status, "healthy");
   assert.equal(JSON.stringify(provider).includes("sk-provider-secret"), false);
-  const stored = db
-    .prepare("SELECT health_error FROM gateway_providers WHERE id = 'openai'")
-    .get() as { health_error: string };
+  const stored = db.prepare("SELECT health_error FROM gateway_providers WHERE id = 'openai'").get() as {
+    health_error: string;
+  };
   assert.equal(stored.health_error, "");
-  registry.saveProvider(
-    { baseUrl: "https://replacement.example.test/v1" },
-    "openai",
-  );
+  registry.saveProvider({ baseUrl: "https://replacement.example.test/v1" }, "openai");
   assert.equal(registry.provider("openai").health.status, "unknown");
 });
 
@@ -306,37 +273,24 @@ test("health failures redact recognizable secrets from persisted errors", async 
   const provider = await registry.health("openai");
   assert.equal(provider.health.status, "unavailable");
   assert.match(provider.health.error, /\[REDACTED\]/);
-  const stored = db
-    .prepare("SELECT health_error FROM gateway_providers WHERE id = 'openai'")
-    .get() as { health_error: string };
+  const stored = db.prepare("SELECT health_error FROM gateway_providers WHERE id = 'openai'").get() as {
+    health_error: string;
+  };
   assert.equal(stored.health_error.includes("sk-provider-secret"), false);
 });
 
 test("runtime configuration resolves upstream models and credentials only inside the callback", async () => {
   const { registry } = seedRegistry();
   let captured: any;
-  const result = await registry.withRuntimeConfig(
-    "fast",
-    "codex",
-    (config: any) => {
-      captured = config;
-      return "launched";
-    },
-  );
+  const result = await registry.withRuntimeConfig("fast", "codex", (config: any) => {
+    captured = config;
+    return "launched";
+  });
   assert.equal(result, "launched");
   assert.equal(captured.model, "gpt-coding-1");
-  assert.equal(
-    captured.environment.OPENAI_BASE_URL,
-    "https://api.example.test/v1",
-  );
-  assert.equal(
-    captured.environment.OPENAI_API_KEY,
-    "sk-provider-secret-123456",
-  );
-  assert.equal(
-    JSON.stringify(registry.list()).includes("sk-provider-secret"),
-    false,
-  );
+  assert.equal(captured.environment.OPENAI_BASE_URL, "https://api.example.test/v1");
+  assert.equal(captured.environment.OPENAI_API_KEY, "sk-provider-secret-123456");
+  assert.equal(JSON.stringify(registry.list()).includes("sk-provider-secret"), false);
 });
 
 test("a provider declares how it reaches an agent runtime, defaulting to what each protocol expects", () => {
@@ -463,11 +417,7 @@ test("runtime configuration hands the declared variables and their allow list to
     enabled: true,
   });
 
-  const seen = await registry.withRuntimeConfig(
-    "router-sonnet",
-    "claude-code",
-    (config: any) => config,
-  );
+  const seen = await registry.withRuntimeConfig("router-sonnet", "claude-code", (config: any) => config);
   assert.equal(seen.model, "anthropic/claude-sonnet");
   // A runtime that selects its endpoint from a config file is told which provider the route resolved to.
   assert.deepEqual(seen.provider, {
@@ -483,18 +433,10 @@ test("runtime configuration hands the declared variables and their allow list to
     ROUTER_BASE_URL: "https://router.test/v1",
     ROUTER_API_KEY: "sk-provider-secret-123456",
   });
-  assert.deepEqual(seen.allowEnv, [
-    "ROUTER_BASE_URL",
-    "ROUTER_API_KEY",
-    "ROUTER_PROFILE",
-  ]);
+  assert.deepEqual(seen.allowEnv, ["ROUTER_BASE_URL", "ROUTER_API_KEY", "ROUTER_PROFILE"]);
   assert.deepEqual(seen.secretEnv, ["ROUTER_API_KEY"]);
 
-  const anthropic = await registry.withRuntimeConfig(
-    "gpt-coding",
-    "claude-code",
-    (config: any) => config,
-  );
+  const anthropic = await registry.withRuntimeConfig("gpt-coding", "claude-code", (config: any) => config);
   assert.deepEqual(anthropic.environment, {
     OPENAI_BASE_URL: "https://api.example.test/v1",
     OPENAI_API_KEY: "sk-provider-secret-123456",

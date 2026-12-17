@@ -52,7 +52,7 @@ test("the real SDD CLI initializes local SQLite and verifies the same bundle fro
   assert.deepEqual(JSON.parse(run(root, "validate-config").stdout), ready);
 });
 
-test("malformed, oversized, aliased, and symlinked YAML fail with safe diagnostics", (t) => {
+test("malformed, oversized, and aliased YAML fail with safe diagnostics", (t) => {
   const root = scratch();
   t.after(() => rmSync(root, { recursive: true, force: true }));
   initProject(root, { id: "config", name: "Config" }, () => {});
@@ -79,34 +79,47 @@ test("malformed, oversized, aliased, and symlinked YAML fail with safe diagnosti
   const miss = parse(original);
   miss.repositories[0].technologyProfile = "missing-profile";
   writeFileSync(manifest, stringify(miss));
-  assert.deepEqual(loadProjectConfig(root).diagnostics[0].path, [
-    "repositories",
-    0,
-    "technologyProfile",
-  ]);
+  assert.deepEqual(loadProjectConfig(root).diagnostics[0].path, ["repositories", 0, "technologyProfile"]);
+});
 
-  writeFileSync(manifest, original);
-  const workflow = join(directory, "workflows", "ticket-to-delivery.yaml");
+test("configuration rejects a linked workspace directory", (t) => {
+  const root = scratch();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  initProject(root, { id: "config", name: "Config" }, () => {});
+  const directory = join(root, ".sdd");
+  const target = join(root, "config-target");
+  renameSync(directory, target);
+  symlinkSync(target, directory, process.platform === "win32" ? "junction" : "dir");
+  assert.match(loadProjectConfig(root).diagnostics[0].message, /non-symlinked/);
+});
+
+test("configuration rejects a symlinked workflow file", (t) => {
+  const root = scratch();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  initProject(root, { id: "config", name: "Config" }, () => {});
+  const workflow = join(root, ".sdd", "workflows", "ticket-to-delivery.yaml");
   const outside = join(root, "alternative.yaml");
   renameSync(workflow, outside);
-  symlinkSync(outside, workflow);
+  try {
+    symlinkSync(outside, workflow, "file");
+  } catch (error) {
+    if (process.platform === "win32" && (error as NodeJS.ErrnoException).code === "EPERM") {
+      t.skip("Windows account lacks permission to create file symlinks");
+      return;
+    }
+    throw error;
+  }
   assert.match(loadProjectConfig(root).diagnostics[0].message, /non-symlinked/);
 });
 
 test("workflow compiler checks effect approval paths and bounded CEL flags", (t) => {
   const root = scratch();
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { bundle } = initProject(
-    root,
-    { id: "config", name: "Config" },
-    () => {},
-  );
+  const { bundle } = initProject(root, { id: "config", name: "Config" }, () => {});
   assert.ok(bundle);
   const definition = structuredClone(bundle.workflows[0].definition);
   assert.ok(compileWorkflow("example.yaml", definition).compiled);
-  const condition = compileWorkflowCondition(
-    "approvalAccepted && !changesRequested",
-  );
+  const condition = compileWorkflowCondition("approvalAccepted && !changesRequested");
   const flags = {
     approvalAccepted: true,
     changesRequested: false,
@@ -127,10 +140,6 @@ test("workflow compiler checks effect approval paths and bounded CEL flags", (t)
   assert.ok(gate);
   gate.transitions[1].to = "execute";
   const bypass = compileWorkflow("example.yaml", definition);
-  assert.ok(
-    bypass.diagnostics.some(({ message }) =>
-      message.includes("human approval"),
-    ),
-  );
+  assert.ok(bypass.diagnostics.some(({ message }) => message.includes("human approval")));
   assert.equal(bypass.compiled, undefined);
 });

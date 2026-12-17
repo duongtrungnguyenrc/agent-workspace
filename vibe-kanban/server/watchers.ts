@@ -65,9 +65,7 @@ export function watchWorkspaceFiles({
           for (const kind of kinds) emitWorkspace(kind, "fs");
         }, 300);
       });
-      watcher.on("error", (error) =>
-        console.error(`[vibe-kanban] workspace watch failed: ${error.message}`),
-      );
+      watcher.on("error", (error) => console.error(`[vibe-kanban] workspace watch failed: ${error.message}`));
     } catch (error) {
       console.error(
         `[vibe-kanban] cannot watch ${agentsDir}: ${error instanceof Error ? error.message : String(error)}`,
@@ -78,35 +76,31 @@ export function watchWorkspaceFiles({
   try {
     let instructionTimer: ReturnType<typeof setTimeout> | null = null;
     const pendingInstructions = new Map<string, true>();
-    instructionWatcher = watch(
-      workspaceRoot,
-      { recursive: false },
-      (_event, filename) => {
-        const file = String(filename || "");
-        const name = Object.entries(
-          instructionFiles as Record<string, { file: string }>,
-        ).find(([, config]) => config.file === file)?.[0];
-        if (!name) return;
-        pendingInstructions.set(name, true);
-        if (instructionTimer) clearTimeout(instructionTimer);
-        instructionTimer = setTimeout(() => {
-          instructionTimer = null;
-          let changed = false;
-          for (const instructionName of pendingInstructions.keys()) {
-            const id = `instruction:${instructionName}`;
-            const until = suppressed.get(id);
-            if (until && until > Date.now()) {
-              suppressed.delete(id);
-              continue;
-            }
+    instructionWatcher = watch(workspaceRoot, { recursive: false }, (_event, filename) => {
+      const file = String(filename || "");
+      const name = Object.entries(instructionFiles as Record<string, { file: string }>).find(
+        ([, config]) => config.file === file,
+      )?.[0];
+      if (!name) return;
+      pendingInstructions.set(name, true);
+      if (instructionTimer) clearTimeout(instructionTimer);
+      instructionTimer = setTimeout(() => {
+        instructionTimer = null;
+        let changed = false;
+        for (const instructionName of pendingInstructions.keys()) {
+          const id = `instruction:${instructionName}`;
+          const until = suppressed.get(id);
+          if (until && until > Date.now()) {
             suppressed.delete(id);
-            changed = true;
+            continue;
           }
-          pendingInstructions.clear();
-          if (changed) emitWorkspace("instructions", "fs");
-        }, 300);
-      },
-    );
+          suppressed.delete(id);
+          changed = true;
+        }
+        pendingInstructions.clear();
+        if (changed) emitWorkspace("instructions", "fs");
+      }, 300);
+    });
     instructionWatcher.on("error", (error) =>
       console.error(`[vibe-kanban] instruction watch failed: ${error.message}`),
     );

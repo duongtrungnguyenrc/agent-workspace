@@ -1,13 +1,7 @@
 import type { TicketDetail } from "../types/kanban";
 import type { GatewayHistory, GatewayRunEvent } from "../types/gateway";
 
-const INACTIVE = new Set([
-  "completed",
-  "failed",
-  "cancelled",
-  "interrupted",
-  "orphaned",
-]);
+const INACTIVE = new Set(["completed", "failed", "cancelled", "interrupted", "orphaned"]);
 // The composer renders these, and the notice strip would only repeat itself.
 const SILENT_EVENTS = new Set([
   "input.requested",
@@ -33,20 +27,10 @@ const NOTICE_LABELS: Record<string, string> = {
  * its input stream open so the next message continues the same conversation — so "there is a run" and "the agent is
  * working" are different questions, and only the second one should put a Stop button on the screen.
  */
-const TURN_WORK = new Set([
-  "output.delta",
-  "tool.activity",
-  "plan.updated",
-  "workspace.changed",
-  "input.requested",
-]);
+const TURN_WORK = new Set(["output.delta", "tool.activity", "plan.updated", "workspace.changed", "input.requested"]);
 
 export function activeConsoleRun(history: GatewayHistory | null) {
-  return history
-    ? [...history.runs]
-        .reverse()
-        .find((run) => run.session && !INACTIVE.has(run.status))
-    : undefined;
+  return history ? [...history.runs].reverse().find((run) => run.session && !INACTIVE.has(run.status)) : undefined;
 }
 
 /**
@@ -64,9 +48,7 @@ export function consoleWorking(history: GatewayHistory | null) {
 }
 
 export function resumableConsoleRun(history: GatewayHistory | null) {
-  return history
-    ? [...history.runs].reverse().find((run) => run.session)
-    : undefined;
+  return history ? [...history.runs].reverse().find((run) => run.session) : undefined;
 }
 
 export function consoleRunAction(status: string) {
@@ -75,18 +57,12 @@ export function consoleRunAction(status: string) {
   return null;
 }
 
-export function buildTicketAgentPrompt(
-  ticket: TicketDetail | null,
-  prompt: string,
-  includeContext: boolean,
-) {
+export function buildTicketAgentPrompt(ticket: TicketDetail | null, prompt: string, includeContext: boolean) {
   if (!ticket || !includeContext) return prompt;
   return [
     `Work on VK-${ticket.id}: ${ticket.title}`,
     ticket.specification ? `Specification:\n${ticket.specification}` : "",
-    ticket.execution_plan
-      ? `Approved execution plan:\n${ticket.execution_plan}`
-      : "",
+    ticket.execution_plan ? `Approved execution plan:\n${ticket.execution_plan}` : "",
     ticket.open_questions ? `Open questions:\n${ticket.open_questions}` : "",
     `User request:\n${prompt}`,
   ]
@@ -190,9 +166,7 @@ function text(value: unknown): string {
   if (value === undefined || value === null) return "";
   return typeof value === "string"
     ? value
-    : String(
-        (value as any).message || (value as any).text || JSON.stringify(value),
-      );
+    : String((value as any).message || (value as any).text || JSON.stringify(value));
 }
 
 /**
@@ -200,14 +174,10 @@ function text(value: unknown): string {
  * line that changes status, and terminal output stays out of the way until asked for. A block closes when another kind
  * of activity interrupts it, so text and tool calls stay in the order the agent produced them.
  */
-export function consoleTranscript(
-  history: GatewayHistory | null,
-): TranscriptItem[] {
+export function consoleTranscript(history: GatewayHistory | null): TranscriptItem[] {
   if (!history) return [];
   const ordered: Ordered[] = history.messages
-    .filter(
-      (message) => message.role === "user" || message.role === "assistant",
-    )
+    .filter((message) => message.role === "user" || message.role === "assistant")
     .map((message, index) => ({
       at: message.createdAt,
       run: -1,
@@ -252,9 +222,7 @@ export function consoleTranscript(
       thinking = null;
     };
 
-    for (const event of [...run.events].sort(
-      (a, b) => a.sequence - b.sequence,
-    )) {
+    for (const event of [...run.events].sort((a, b) => a.sequence - b.sequence)) {
       const base = {
         at: event.createdAt,
         run: runIndex,
@@ -371,11 +339,7 @@ export function consoleTranscript(
       }
       if (event.type === "workspace.changed") {
         interrupt();
-        const paths = (
-          Array.isArray(payload.paths) ? payload.paths : [payload.path]
-        )
-          .filter(Boolean)
-          .map(String);
+        const paths = (Array.isArray(payload.paths) ? payload.paths : [payload.path]).filter(Boolean).map(String);
         if (paths.length)
           push({
             ...base,
@@ -443,10 +407,7 @@ export function consoleTranscript(
   });
 
   return ordered
-    .sort(
-      (a, b) =>
-        a.at.localeCompare(b.at) || a.run - b.run || a.sequence - b.sequence,
-    )
+    .sort((a, b) => a.at.localeCompare(b.at) || a.run - b.run || a.sequence - b.sequence)
     .map((entry) => entry.item);
 }
 
@@ -472,41 +433,29 @@ export function consoleUsage(history: GatewayHistory | null) {
  * Applies a streamed event to the history already on screen. Returns null when the event belongs to a run this client
  * has never seen, which is the one case that still needs a full reload.
  */
-export function applyConsoleEvent(
-  history: GatewayHistory | null,
-  event: GatewayRunEvent,
-): GatewayHistory | null {
+export function applyConsoleEvent(history: GatewayHistory | null, event: GatewayRunEvent): GatewayHistory | null {
   if (!history) return null;
   const index = history.runs.findIndex((run) => run.id === event.runId);
   if (index < 0) return null;
   const run = history.runs[index];
-  if (run.events.some((existing) => existing.sequence === event.sequence))
-    return history;
+  if (run.events.some((existing) => existing.sequence === event.sequence)) return history;
   const runs = [...history.runs];
   // A run that says it finished has finished. Without this the stored status stayed at whatever the last full reload
   // saw, so a completed agent kept a Stop button and a blinking cursor until something else forced a refresh.
   const reported = ["run.status", "runtime.terminal"].includes(event.type)
     ? String((event.payload as any)?.status || "")
     : "";
-  const status =
-    reported && (INACTIVE.has(reported) || reported === "running")
-      ? reported
-      : run.status;
+  const status = reported && (INACTIVE.has(reported) || reported === "running") ? reported : run.status;
   runs[index] = {
     ...run,
     status,
-    session:
-      run.session && reported && INACTIVE.has(reported)
-        ? { ...run.session, status: reported }
-        : run.session,
+    session: run.session && reported && INACTIVE.has(reported) ? { ...run.session, status: reported } : run.session,
     events: [...run.events, event],
   };
   return { ...history, runs };
 }
 
-export async function resolveConsoleTarget<
-  T extends { selected: { runtimeId?: string; modelId?: string } },
->(
+export async function resolveConsoleTarget<T extends { selected: { runtimeId?: string; modelId?: string } }>(
   runtimeId: string,
   selection: {
     id: string;
@@ -564,23 +513,15 @@ export function consoleSuggestions(
   request?: { kind: string; metadata?: Record<string, any> } | null,
 ): ConsoleSuggestion[] {
   const order = (values: ConsoleSuggestion[]) =>
-    [
-      ...values.filter((value) => value.recommended),
-      ...values.filter((value) => !value.recommended),
-    ].slice(0, 8);
+    [...values.filter((value) => value.recommended), ...values.filter((value) => !value.recommended)].slice(0, 8);
 
   if (request) {
     // An approval and a question set carry their own controls, so a second row of choices would only compete with them.
     if (request.kind === "approval" || request.kind === "questions") return [];
-    const options = Array.isArray(request.metadata?.options)
-      ? request.metadata?.options
-      : [];
+    const options = Array.isArray(request.metadata?.options) ? request.metadata?.options : [];
     const mapped = options
       .map((option: any, index: number) => {
-        const raw =
-          typeof option === "string"
-            ? option
-            : String(option?.label || option?.value || "");
+        const raw = typeof option === "string" ? option : String(option?.label || option?.value || "");
         if (!raw.trim()) return null;
         const cleaned = cleanOption(raw);
         return {
@@ -628,33 +569,20 @@ export function sameTranscriptItem(a: TranscriptItem, b: TranscriptItem) {
   if (a === b) return true;
   if (a.kind !== b.kind || a.id !== b.id) return false;
   const other = b as any;
-  if (a.kind === "assistant" || a.kind === "reasoning")
-    return a.text === other.text && a.streaming === other.streaming;
+  if (a.kind === "assistant" || a.kind === "reasoning") return a.text === other.text && a.streaming === other.streaming;
   if (a.kind === "user") return a.text === other.text;
   if (a.kind === "tool")
     return (
-      a.status === other.status &&
-      a.summary === other.summary &&
-      a.detail === other.detail &&
-      a.patch === other.patch
+      a.status === other.status && a.summary === other.summary && a.detail === other.detail && a.patch === other.patch
     );
   if (a.kind === "plan")
     return (
       a.steps.length === other.steps.length &&
-      a.steps.every(
-        (step, index) =>
-          step.text === other.steps[index].text &&
-          step.status === other.steps[index].status,
-      )
+      a.steps.every((step, index) => step.text === other.steps[index].text && step.status === other.steps[index].status)
     );
   if (a.kind === "files")
-    return (
-      a.paths.length === other.paths.length &&
-      a.paths.every((path, index) => path === other.paths[index])
-    );
-  if (a.kind === "output")
-    return a.channel === other.channel && a.text === other.text;
-  if (a.kind === "error")
-    return a.message === other.message && a.code === other.code;
+    return a.paths.length === other.paths.length && a.paths.every((path, index) => path === other.paths[index]);
+  if (a.kind === "output") return a.channel === other.channel && a.text === other.text;
+  if (a.kind === "error") return a.message === other.message && a.code === other.code;
   return a.text === other.text && a.label === other.label;
 }

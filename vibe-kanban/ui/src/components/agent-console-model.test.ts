@@ -56,10 +56,7 @@ test("console model finds active and resumable runs and orders persisted message
 test("resumable run ignores newer proxy runs without sessions", () => {
   const value = {
     ...history,
-    runs: [
-      ...history.runs,
-      { id: "proxy", status: "completed", session: null, events: [] },
-    ],
+    runs: [...history.runs, { id: "proxy", status: "completed", session: null, events: [] }],
   };
   assert.equal(resumableConsoleRun(value)?.id, "live");
 });
@@ -77,45 +74,29 @@ test("ticket context is explicit and can be disabled", () => {
     execution_plan: "- [x] Build",
     open_questions: "",
   };
-  assert.match(
-    buildTicketAgentPrompt(ticket, "Continue", true),
-    /VK-10: Console[\s\S]*Use the UI[\s\S]*Continue/,
-  );
+  assert.match(buildTicketAgentPrompt(ticket, "Continue", true), /VK-10: Console[\s\S]*Use the UI[\s\S]*Continue/);
   assert.equal(buildTicketAgentPrompt(ticket, "Continue", false), "Continue");
 });
 test("console target distinguishes models, aliases, and policies", async () => {
   assert.deepEqual(
-    await resolveConsoleTarget(
-      "codex",
-      { id: "model-a", kind: "model" },
-      async () => ({ selected: {} }),
-    ),
+    await resolveConsoleTarget("codex", { id: "model-a", kind: "model" }, async () => ({ selected: {} })),
     { runtimeId: "codex", modelId: "model-a", routeId: undefined },
   );
   assert.deepEqual(
-    await resolveConsoleTarget(
-      "codex",
-      { id: "alias-a", kind: "route", modelId: "model-a" },
-      async () => ({ selected: {} }),
-    ),
+    await resolveConsoleTarget("codex", { id: "alias-a", kind: "route", modelId: "model-a" }, async () => ({
+      selected: {},
+    })),
     { runtimeId: "codex", modelId: "model-a", routeId: "alias-a" },
   );
   const decision = {
     selected: { runtimeId: "claude-code", modelId: "model-b" },
   };
-  assert.deepEqual(
-    await resolveConsoleTarget(
-      "codex",
-      { id: "auto", kind: "policy" },
-      async () => decision,
-    ),
-    {
-      runtimeId: "claude-code",
-      modelId: "model-b",
-      policyId: "auto",
-      decision,
-    },
-  );
+  assert.deepEqual(await resolveConsoleTarget("codex", { id: "auto", kind: "policy" }, async () => decision), {
+    runtimeId: "claude-code",
+    modelId: "model-b",
+    policyId: "auto",
+    decision,
+  });
 });
 
 const transcriptHistory: any = {
@@ -241,9 +222,7 @@ test("stderr is kept for a failed run, where it is the only explanation there is
     ...transcriptHistory,
     runs: [{ ...transcriptHistory.runs[0], status: "failed" }],
   };
-  const output = consoleTranscript(failed).find(
-    (item: any) => item.kind === "output",
-  ) as any;
+  const output = consoleTranscript(failed).find((item: any) => item.kind === "output") as any;
   assert.equal(output?.channel, "stderr");
   assert.equal(output?.text, "warning: unused import");
 });
@@ -287,9 +266,7 @@ test("the same session announced twice is one line in the conversation", () => {
       },
     ],
   };
-  const notices = consoleTranscript(repeated).filter(
-    (item: any) => item.kind === "notice",
-  ) as any[];
+  const notices = consoleTranscript(repeated).filter((item: any) => item.kind === "notice") as any[];
   assert.deepEqual(
     notices.map((item) => `${item.label}:${item.text}`),
     ["Session:thread-1", "Runtime:app-server", "Session:thread-2"],
@@ -321,10 +298,7 @@ test("a question with numbered choices becomes something to click, recommendatio
   );
 
   // A plan or a summary is not a menu, and neither is a single choice or an answer still being written.
-  assert.deepEqual(
-    asked("Here is what I changed.\n\n1. Renamed the toolbar\n2. Added a test"),
-    [],
-  );
+  assert.deepEqual(asked("Here is what I changed.\n\n1. Renamed the toolbar\n2. Added a test"), []);
   assert.deepEqual(asked("Shall I continue?\n\n1. Yes"), []);
   assert.deepEqual(
     consoleSuggestions([
@@ -360,10 +334,7 @@ test("a structured request offers its own options, and an approval keeps its own
     },
   };
   assert.deepEqual(
-    consoleSuggestions(items, request as any).map((item) => [
-      item.value,
-      item.recommended,
-    ]),
+    consoleSuggestions(items, request as any).map((item) => [item.value, item.recommended]),
     [
       ["Stop here", true],
       ["Keep going", false],
@@ -378,9 +349,7 @@ test("a structured request offers its own options, and an approval keeps its own
   );
   // A text request without options still falls back to what the agent listed.
   assert.deepEqual(
-    consoleSuggestions(items, { kind: "text", metadata: {} } as any).map(
-      (item) => item.value,
-    ),
+    consoleSuggestions(items, { kind: "text", metadata: {} } as any).map((item) => item.value),
     ["A", "B"],
   );
 });
@@ -407,15 +376,8 @@ test("streamed events apply in place, ignore duplicates, and ask for a reload on
   const applied = applyConsoleEvent(transcriptHistory, event)!;
   assert.equal(applied.runs[0].events.length, 11);
   assert.equal(applyConsoleEvent(applied, event), applied);
-  assert.equal(
-    applyConsoleEvent(transcriptHistory, { ...event, runId: "other" }),
-    null,
-  );
-  assert.equal(
-    consoleTranscript(applied).filter((item) => item.kind === "assistant")
-      .length,
-    2,
-  );
+  assert.equal(applyConsoleEvent(transcriptHistory, { ...event, runId: "other" }), null);
+  assert.equal(consoleTranscript(applied).filter((item) => item.kind === "assistant").length, 2);
 });
 
 test("a run that reports it finished stops looking live, so the stop button and the cursor go away", () => {
@@ -441,11 +403,7 @@ test("a run that reports it finished stops looking live, so the stop button and 
   } as any)!;
   assert.equal(finished.runs[0].status, "completed");
   assert.equal(finished.runs[0].session?.status, "completed");
-  assert.equal(
-    activeConsoleRun(finished),
-    undefined,
-    "nothing is still running, so there is nothing to stop",
-  );
+  assert.equal(activeConsoleRun(finished), undefined, "nothing is still running, so there is nothing to stop");
   assert.equal(
     consoleTranscript(finished).some((item: any) => item.streaming),
     false,
@@ -517,9 +475,7 @@ test("a diagnosis of a failed run reads as a diagnosis, not as a raw event", () 
       },
     ],
   };
-  const notice = consoleTranscript(diagnosed).find(
-    (item: any) => item.kind === "notice",
-  ) as any;
+  const notice = consoleTranscript(diagnosed).find((item: any) => item.kind === "notice") as any;
   assert.equal(notice.label, "Diagnosis");
   assert.equal(notice.text, "the thread was gone · start a fresh session");
 });
@@ -539,11 +495,7 @@ test("a row knows when it has nothing new to show, and when it does", () => {
     true,
     "the same answer rebuilt from events is still the same answer",
   );
-  assert.equal(
-    sameTranscriptItem(answer("hi"), answer("hi there")),
-    false,
-    "a growing answer has to re-render",
-  );
+  assert.equal(sameTranscriptItem(answer("hi"), answer("hi there")), false, "a growing answer has to re-render");
   assert.equal(
     sameTranscriptItem(answer("hi", true), answer("hi", false)),
     false,
@@ -581,34 +533,13 @@ test("a row knows when it has nothing new to show, and when it does", () => {
         status,
       })),
     }) as any;
-  assert.equal(
-    sameTranscriptItem(
-      plan(["completed", "pending"]),
-      plan(["completed", "pending"]),
-    ),
-    true,
-  );
-  assert.equal(
-    sameTranscriptItem(
-      plan(["completed", "pending"]),
-      plan(["completed", "completed"]),
-    ),
-    false,
-  );
-  assert.equal(
-    sameTranscriptItem(plan(["completed"]), plan(["completed", "pending"])),
-    false,
-  );
+  assert.equal(sameTranscriptItem(plan(["completed", "pending"]), plan(["completed", "pending"])), true);
+  assert.equal(sameTranscriptItem(plan(["completed", "pending"]), plan(["completed", "completed"])), false);
+  assert.equal(sameTranscriptItem(plan(["completed"]), plan(["completed", "pending"])), false);
 
   // Different rows are never the same row, whatever they contain.
-  assert.equal(
-    sameTranscriptItem(answer("hi"), { ...answer("hi"), id: "a2" }),
-    false,
-  );
-  assert.equal(
-    sameTranscriptItem(answer("hi"), { ...answer("hi"), kind: "user" }),
-    false,
-  );
+  assert.equal(sameTranscriptItem(answer("hi"), { ...answer("hi"), id: "a2" }), false);
+  assert.equal(sameTranscriptItem(answer("hi"), { ...answer("hi"), kind: "user" }), false);
 });
 
 const liveSession = (events: any[]) => ({
@@ -663,9 +594,7 @@ test("an agent mid-answer is working, and says so", () => {
     },
   ]);
   assert.equal(consoleWorking(writing), true);
-  const answer = consoleTranscript(writing).find(
-    (item) => item.kind === "assistant",
-  ) as any;
+  const answer = consoleTranscript(writing).find((item) => item.kind === "assistant") as any;
   assert.equal(answer.streaming, true);
 });
 
@@ -683,32 +612,21 @@ test("a follow-up after a finished turn is working again", () => {
 
 test("a run that has produced nothing yet is starting up, which counts as working", () => {
   assert.equal(consoleWorking(liveSession([]) as any), true);
-  assert.equal(
-    consoleWorking(
-      liveSession([
-        { type: "runtime.backend", payload: { backend: "sdk" } },
-      ]) as any,
-    ),
-    true,
-  );
+  assert.equal(consoleWorking(liveSession([{ type: "runtime.backend", payload: { backend: "sdk" } }]) as any), true);
 });
 
 test("a finished run is not working, and there is nothing to stop", () => {
   const done: any = {
     conversation: { id: "c" },
     messages: [],
-    runs: [
-      { id: "done", status: "completed", session: { id: "s" }, events: [] },
-    ],
+    runs: [{ id: "done", status: "completed", session: { id: "s" }, events: [] }],
   };
   assert.equal(consoleWorking(done), false);
   assert.equal(consoleWorking(null), false);
 });
 
 test("a streamed turn boundary lands on the history already on screen", () => {
-  const live: any = liveSession([
-    { type: "output.delta", payload: { channel: "answer", delta: "hi" } },
-  ]);
+  const live: any = liveSession([{ type: "output.delta", payload: { channel: "answer", delta: "hi" } }]);
   const applied = applyConsoleEvent(live, {
     runId: "live",
     sequence: 2,

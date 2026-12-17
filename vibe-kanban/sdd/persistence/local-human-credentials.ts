@@ -36,9 +36,7 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
     WHERE id = ? AND project_id = ? AND actor_id = ? AND revoked_at IS NULL
   `);
 
-  const existingActor = db.prepare(
-    "SELECT 1 FROM sdd_local_actors WHERE id = ?",
-  );
+  const existingActor = db.prepare("SELECT 1 FROM sdd_local_actors WHERE id = ?");
   const revokeMember = db.prepare(`
     UPDATE sdd_local_human_credentials SET revoked_at = ?
     WHERE project_id = ? AND actor_id = ? AND revoked_at IS NULL AND expires_at > ?
@@ -64,18 +62,12 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
       actor.projectId !== session.projectId ||
       !authority.authorize(actor.id, actor.projectId, "identity.manage")
     ) {
-      throw new Error(
-        "Member session management requires a current project administrator session",
-      );
+      throw new Error("Member session management requires a current project administrator session");
     }
     return actor;
   }
 
-  function issue(
-    projectId: string,
-    actorId: string,
-    publish: (token: string) => void,
-  ) {
+  function issue(projectId: string, actorId: string, publish: (token: string) => void) {
     const token = `sddh_${randomBytes(32).toString("base64url")}`;
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     insert.run(randomUUID(), projectId, actorId, digest(token), expiresAt);
@@ -102,11 +94,7 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
             policy: pending,
           });
           authority.createActor({ id: owner, kind: "human" });
-          for (const role of [
-            "project_admin",
-            "developer",
-            "approver",
-          ] as const) {
+          for (const role of ["project_admin", "developer", "approver"] as const) {
             authority.grantRole(owner, project, role);
           }
         }
@@ -116,12 +104,7 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
         return issue(project, owner, publish);
       });
     },
-    provisionMember(
-      session: Session,
-      handle: string,
-      requestedRole: string,
-      publish: (token: string) => void,
-    ) {
+    provisionMember(session: Session, handle: string, requestedRole: string, publish: (token: string) => void) {
       const member = memberHandle.parse(handle);
       const role = memberRole.parse(requestedRole);
       return writeTransaction(db, () => {
@@ -131,9 +114,7 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
         if (existingActor.get(actorId)) {
           const roles = authority.roles(actorId, projectId);
           if (roles.length !== 1 || roles[0] !== role)
-            throw new Error(
-              "Existing member must be active and have the requested role",
-            );
+            throw new Error("Existing member must be active and have the requested role");
         } else {
           authority.createActor({ id: actorId, kind: "human" });
           authority.grantRole(actorId, projectId, role);
@@ -160,9 +141,7 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
         const projectId = operator.projectId;
         const actorId = `${projectId}:member:${member}`;
         const now = new Date().toISOString();
-        const revokedSessions = Number(
-          revokeMember.run(now, projectId, actorId, now).changes,
-        );
+        const revokedSessions = Number(revokeMember.run(now, projectId, actorId, now).changes);
         recordAudit(db, {
           action: "sdd.identity.member_sessions_revoked",
           status: "succeeded",
@@ -174,10 +153,7 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
     },
     authenticate,
     revoke(credentialId: string, projectId: string, actorId: string) {
-      return (
-        revoke.run(new Date().toISOString(), credentialId, projectId, actorId)
-          .changes === 1
-      );
+      return revoke.run(new Date().toISOString(), credentialId, projectId, actorId).changes === 1;
     },
   };
 }

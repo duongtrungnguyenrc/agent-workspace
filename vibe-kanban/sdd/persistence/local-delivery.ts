@@ -2,15 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { redactSensitiveValue } from "../../server/gateway/security.ts";
 import type { WorkflowExecutor } from "../application/workflow-worker.ts";
-import {
-  localGitDelivery,
-  type localDeliveryInput,
-} from "../contracts/artifacts.ts";
+import { localGitDelivery, type localDeliveryInput } from "../contracts/artifacts.ts";
 import type { ProjectConfigBundle } from "../contracts/project-config.ts";
-import {
-  readGitBranch,
-  verifyGitDelivery,
-} from "../filesystem/git-delivery.ts";
+import { readGitBranch, verifyGitDelivery } from "../filesystem/git-delivery.ts";
 import type { createArtifacts } from "./artifacts.ts";
 import type { machinePrincipal } from "./machine-credentials.ts";
 
@@ -18,18 +12,14 @@ export function localDeliveryExecutor(
   workspace: string,
   principal: z.output<typeof machinePrincipal>,
   artifacts: ReturnType<typeof createArtifacts>,
-  getConfig: (
-    ref: ProjectConfigBundle["ref"],
-  ) => ProjectConfigBundle | undefined,
+  getConfig: (ref: ProjectConfigBundle["ref"]) => ProjectConfigBundle | undefined,
   input: z.output<typeof localDeliveryInput>,
 ): WorkflowExecutor {
   return {
     mode: "effect",
     execute(work, signal) {
       const config = getConfig(work.run.configuration);
-      const repository = config?.manifest.repositories.find(
-        ({ id }) => id === input.repository,
-      );
+      const repository = config?.manifest.repositories.find(({ id }) => id === input.repository);
       const effect = work.effect;
       const binding = effect?.verificationBinding;
       if (
@@ -42,12 +32,8 @@ export function localDeliveryExecutor(
         binding.repository !== input.repository ||
         effect.verificationEvidence !== input.verificationEvidence
       )
-        throw new Error(
-          "Delivery does not match the requested verification receipt",
-        );
-      const prepared = effect.worktrees?.find(
-        (plan) => plan.repository === repository.id,
-      );
+        throw new Error("Delivery does not match the requested verification receipt");
+      const prepared = effect.worktrees?.find((plan) => plan.repository === repository.id);
       const root = prepared ? prepared.path : workspace;
       const path = prepared ? "." : repository.path;
       const branch = readGitBranch(root, path);
@@ -61,9 +47,7 @@ export function localDeliveryExecutor(
         (branch && redactSensitiveValue(branch) !== branch) ||
         paths.some((changed) => redactSensitiveValue(changed) !== changed)
       )
-        throw new Error(
-          "The delivery branch or changed paths cannot be recorded",
-        );
+        throw new Error("The delivery branch or changed paths cannot be recorded");
       signal.throwIfAborted();
       const delivery = localGitDelivery.parse({
         schemaVersion: 0,

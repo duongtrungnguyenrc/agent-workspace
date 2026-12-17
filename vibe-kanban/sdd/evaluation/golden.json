@@ -22,12 +22,7 @@
           "source": "decision:order-integrity",
           "revision": "order-r2",
           "freshness": "current",
-          "path": [
-            "work-item",
-            "cart-module",
-            "order-module",
-            "offline-order-invariant"
-          ]
+          "path": ["work-item", "cart-module", "order-module", "offline-order-invariant"]
         }
       ],
       "missing": ["inventory failure verification at cart-r5"]
@@ -70,12 +65,7 @@
           "source": "decision:worker-idempotency",
           "revision": "worker-policy-r4",
           "freshness": "current",
-          "path": [
-            "work-item",
-            "replay-worker",
-            "delivery-store",
-            "worker-locking-invariant"
-          ]
+          "path": ["work-item", "replay-worker", "delivery-store", "worker-locking-invariant"]
         },
         {
           "id": "replay-results",
@@ -87,9 +77,7 @@
           "path": ["work-item", "replay-worker", "replay-results"]
         }
       ],
-      "missing": [
-        "verified replay test for worker-r10 in the supported deployment scope"
-      ]
+      "missing": ["verified replay test for worker-r10 in the supported deployment scope"]
     },
     {
       "id": "invoice-rounding",

@@ -1,8 +1,5 @@
 import { randomUUID } from "node:crypto";
-import {
-  assertTransition,
-  canTransitionExecutionLease,
-} from "../state-machines.ts";
+import { assertTransition, canTransitionExecutionLease } from "../state-machines.ts";
 
 const now = () => new Date().toISOString();
 
@@ -29,26 +26,15 @@ function leaseRow(row: any) {
 }
 
 export function createDispatchRepository(db: any) {
-  const get = (id: string) =>
-    leaseRow(
-      db.prepare("SELECT * FROM gateway_execution_leases WHERE id=?").get(id),
-    );
+  const get = (id: string) => leaseRow(db.prepare("SELECT * FROM gateway_execution_leases WHERE id=?").get(id));
   return {
     get,
     byKey(key: string) {
-      return leaseRow(
-        db
-          .prepare(
-            "SELECT * FROM gateway_execution_leases WHERE idempotency_key=?",
-          )
-          .get(key),
-      );
+      return leaseRow(db.prepare("SELECT * FROM gateway_execution_leases WHERE idempotency_key=?").get(key));
     },
     forTicket(ticketId: number) {
       return db
-        .prepare(
-          "SELECT * FROM gateway_execution_leases WHERE ticket_id=? ORDER BY created_at",
-        )
+        .prepare("SELECT * FROM gateway_execution_leases WHERE ticket_id=? ORDER BY created_at")
         .all(ticketId)
         .map(leaseRow);
     },
@@ -77,24 +63,11 @@ export function createDispatchRepository(db: any) {
       const current = get(id);
       if (!current) throw new Error("execution lease not found");
       if (current.state === state) return current;
-      assertTransition(
-        "execution lease",
-        current.state,
-        state,
-        canTransitionExecutionLease as any,
-      );
+      assertTransition("execution lease", current.state, state, canTransitionExecutionLease as any);
       const at = now();
       db.prepare(
         "UPDATE gateway_execution_leases SET state=?,leased_by=COALESCE(?,leased_by),lease_expires_at=?,updated_at=?,completed_at=CASE WHEN ? IN ('completed','failed','cancelled') THEN ? ELSE completed_at END WHERE id=?",
-      ).run(
-        state,
-        extra.leasedBy || null,
-        extra.leaseExpiresAt || null,
-        at,
-        state,
-        at,
-        id,
-      );
+      ).run(state, extra.leasedBy || null, extra.leaseExpiresAt || null, at, state, at, id);
       return get(id);
     },
     claim(limit: number, workerId: string, leaseMs: number) {
@@ -107,9 +80,7 @@ export function createDispatchRepository(db: any) {
             Number(
               (
                 db
-                  .prepare(
-                    "SELECT COUNT(*) AS count FROM gateway_execution_leases WHERE state IN ('leased','running')",
-                  )
+                  .prepare("SELECT COUNT(*) AS count FROM gateway_execution_leases WHERE state IN ('leased','running')")
                   .get() as any
               ).count,
             ),
@@ -154,10 +125,8 @@ export function createDispatchRepository(db: any) {
         )
         .all() as any[];
       for (const row of rows) {
-        if (["completed", "failed", "cancelled"].includes(row.status))
-          this.transition(row.id, row.status);
-        else if (["interrupted", "orphaned"].includes(row.status))
-          this.transition(row.id, "expired");
+        if (["completed", "failed", "cancelled"].includes(row.status)) this.transition(row.id, row.status);
+        else if (["interrupted", "orphaned"].includes(row.status)) this.transition(row.id, "expired");
       }
     },
     expire() {
@@ -188,9 +157,11 @@ export function createDispatchRepository(db: any) {
       ).run(expires, at, runId);
     },
     reparentDependents(fromId: string, toId: string) {
-      db.prepare(
-        "UPDATE gateway_execution_leases SET parent_lease_id=?,updated_at=? WHERE parent_lease_id=?",
-      ).run(toId, now(), fromId);
+      db.prepare("UPDATE gateway_execution_leases SET parent_lease_id=?,updated_at=? WHERE parent_lease_id=?").run(
+        toId,
+        now(),
+        fromId,
+      );
     },
     retryState(runId: string) {
       return db

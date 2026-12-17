@@ -39,15 +39,9 @@ function Monitor({
   return (
     <section className="overflow-hidden rounded-xl border bg-card/95 text-card-foreground shadow-2xl shadow-black/15 backdrop-blur">
       <div className="flex items-start gap-1 p-2 pl-3">
-        <button
-          className="min-w-0 flex-1 text-left"
-          type="button"
-          onClick={() => onOpen(ticket.id)}
-        >
+        <button className="min-w-0 flex-1 text-left" type="button" onClick={() => onOpen(ticket.id)}>
           <span className={ticketCodeClass}>{ticketCode(ticket)}</span>
-          <strong className="block truncate text-sm font-semibold">
-            {ticket.title}
-          </strong>
+          <strong className="block truncate text-sm font-semibold">{ticket.title}</strong>
           <span className="text-xs text-muted-foreground">
             {completed}/{steps.length} steps completed
             {expanded ? "" : ` · ${percent}%`}
@@ -57,9 +51,7 @@ function Monitor({
           variant="ghost"
           size="icon-sm"
           aria-label={
-            expanded
-              ? `Collapse progress for ${ticketCode(ticket)}`
-              : `Expand progress for ${ticketCode(ticket)}`
+            expanded ? `Collapse progress for ${ticketCode(ticket)}` : `Expand progress for ${ticketCode(ticket)}`
           }
           aria-expanded={expanded}
           onClick={onToggle}
@@ -117,8 +109,7 @@ export function FloatingPlanStepper({
   const [opened, setOpened] = useState<number | null | undefined>(undefined);
 
   const newest = tickets[0]?.id ?? null;
-  const expandedId =
-    opened === undefined ? (readCollapsed() ? null : newest) : opened;
+  const expandedId = opened === undefined ? (readCollapsed() ? null : newest) : opened;
 
   useEffect(() => {
     if (opened === undefined) return;
@@ -143,9 +134,7 @@ export function FloatingPlanStepper({
           key={ticket.id}
           ticket={ticket}
           expanded={expandedId === ticket.id}
-          onToggle={() =>
-            setOpened(expandedId === ticket.id ? null : ticket.id)
-          }
+          onToggle={() => setOpened(expandedId === ticket.id ? null : ticket.id)}
           onOpen={onOpen}
           onClose={onClose}
         />

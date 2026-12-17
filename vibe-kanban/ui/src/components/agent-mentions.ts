@@ -34,10 +34,7 @@ export const KIND_LABELS: Record<MentionKind, string> = {
 };
 
 /** What the picker is being asked for right now, or nothing when the caret is in ordinary prose. */
-export function activeMention(
-  text: string,
-  caret: number,
-): ActiveMention | null {
+export function activeMention(text: string, caret: number): ActiveMention | null {
   const match = ACTIVE.exec(text.slice(0, Math.max(0, caret)));
   if (!match) return null;
   const term = match[3];
@@ -49,12 +46,7 @@ export function activeMention(
  * because the message is a durable record: a month later it should still say what was pointed at, and the server
  * resolves the same token back to the same thing without guessing.
  */
-export function applyMention(
-  text: string,
-  caret: number,
-  mention: ActiveMention,
-  item: MentionItem,
-) {
+export function applyMention(text: string, caret: number, mention: ActiveMention, item: MentionItem) {
   const token = `${mention.trigger}${item.insert}`;
   const rest = text.slice(Math.max(caret, mention.start));
   // A tag is followed by one space, so the next word starts cleanly — unless the line already has one there.

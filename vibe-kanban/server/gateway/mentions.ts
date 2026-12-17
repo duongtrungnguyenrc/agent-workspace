@@ -138,11 +138,7 @@ export function splitMentionBody(body: string): {
   return { kind: null, id: cleaned };
 }
 
-function skillItem(skill: {
-  name: string;
-  title?: string;
-  description?: string;
-}): MentionItem {
+function skillItem(skill: { name: string; title?: string; description?: string }): MentionItem {
   return {
     kind: "skill",
     id: skill.name,
@@ -152,11 +148,7 @@ function skillItem(skill: {
   };
 }
 
-function workflowItem(workflow: {
-  name: string;
-  title?: string;
-  description?: string;
-}): MentionItem {
+function workflowItem(workflow: { name: string; title?: string; description?: string }): MentionItem {
   return {
     kind: "workflow",
     id: workflow.name,
@@ -166,18 +158,12 @@ function workflowItem(workflow: {
   };
 }
 
-function ticketItem(ticket: {
-  id: number;
-  title: string;
-  type?: string;
-  status?: string;
-}): MentionItem {
+function ticketItem(ticket: { id: number; title: string; type?: string; status?: string }): MentionItem {
   return {
     kind: "ticket",
     id: String(ticket.id),
     label: `VK-${ticket.id}`,
-    hint:
-      ticket.title || [ticket.type, ticket.status].filter(Boolean).join(" · "),
+    hint: ticket.title || [ticket.type, ticket.status].filter(Boolean).join(" · "),
     insert: `ticket:${ticket.id}`,
   };
 }
@@ -227,31 +213,21 @@ export function searchMentions(
     for (const skill of sources.skills?.() || [])
       push(
         skillItem(skill),
-        Math.max(
-          rank(skill.name, needle),
-          needle ? rank(String(skill.title || ""), needle) : -1,
-        ),
+        Math.max(rank(skill.name, needle), needle ? rank(String(skill.title || ""), needle) : -1),
         0,
       );
   if (wanted.includes("workflow"))
     for (const workflow of sources.workflows?.() || [])
       push(
         workflowItem(workflow),
-        Math.max(
-          rank(workflow.name, needle),
-          needle ? rank(String(workflow.title || ""), needle) : -1,
-        ),
+        Math.max(rank(workflow.name, needle), needle ? rank(String(workflow.title || ""), needle) : -1),
         1,
       );
   if (wanted.includes("ticket")) {
     const number = ticketNumber(needle);
     for (const ticket of sources.tickets?.() || []) {
       const byNumber = number !== null && ticket.id === number ? 0 : -1;
-      push(
-        ticketItem(ticket),
-        Math.max(byNumber, rank(ticket.title || "", needle)),
-        2,
-      );
+      push(ticketItem(ticket), Math.max(byNumber, rank(ticket.title || "", needle)), 2);
     }
   }
   /**
@@ -261,9 +237,7 @@ export function searchMentions(
    * meant. They still sort after the named things, which are fewer and more likely to be what was wanted.
    */
   if (wanted.includes("file"))
-    (sources.files?.(needle, limit) || []).forEach((path, index) =>
-      push(fileItem(path, input.trigger), 0, 3, index),
-    );
+    (sources.files?.(needle, limit) || []).forEach((path, index) => push(fileItem(path, input.trigger), 0, 3, index));
 
   return scored
     .sort(
@@ -280,11 +254,7 @@ export function searchMentions(
 
 type Resolved = MentionItem & { raw: string };
 
-function resolveOne(
-  sources: MentionSources,
-  trigger: string,
-  body: string,
-): MentionItem | null {
+function resolveOne(sources: MentionSources, trigger: string, body: string): MentionItem | null {
   const kinds = mentionKindsFor(trigger);
   const { kind, id } = splitMentionBody(body);
   if (!id) return null;
@@ -304,17 +274,13 @@ function resolveOne(
       const ticket = number === null ? null : sources.ticket?.(number);
       if (ticket) return ticketItem(ticket);
     }
-    if (candidate === "file" && sources.fileExists?.(id))
-      return fileItem(id, trigger);
+    if (candidate === "file" && sources.fileExists?.(id)) return fileItem(id, trigger);
   }
   return null;
 }
 
 /** Every tag in a message that names something real. A token that resolves to nothing is ordinary text. */
-export function scanMentions(
-  text: string,
-  sources: MentionSources,
-): Resolved[] {
+export function scanMentions(text: string, sources: MentionSources): Resolved[] {
   const found: Resolved[] = [];
   const seen = new Set<string>();
   for (const match of String(text || "").matchAll(TOKEN)) {
@@ -332,9 +298,7 @@ export function scanMentions(
 
 function clamp(value: string, limit: number) {
   const text = String(value || "");
-  return text.length > limit
-    ? `${text.slice(0, limit)}\n…(truncated, read the file for the rest)`
-    : text;
+  return text.length > limit ? `${text.slice(0, limit)}\n…(truncated, read the file for the rest)` : text;
 }
 
 function section(item: Resolved, sources: MentionSources) {
@@ -357,10 +321,7 @@ function section(item: Resolved, sources: MentionSources) {
       `## Workflow: ${workflow.name}${workflow.title ? ` — ${workflow.title}` : ""}`,
       workflow.path ? `Source: ${workflow.path}` : "",
       "",
-      clamp(
-        workflow.content || workflow.description || "",
-        SKILL_DOCUMENT_LIMIT,
-      ),
+      clamp(workflow.content || workflow.description || "", SKILL_DOCUMENT_LIMIT),
     ]
       .filter(Boolean)
       .join("\n");
@@ -371,15 +332,9 @@ function section(item: Resolved, sources: MentionSources) {
     return [
       `## Ticket VK-${ticket.id} — ${ticket.title}`,
       [ticket.type, ticket.status].filter(Boolean).join(" · "),
-      ticket.specification
-        ? `\nSpecification:\n${clamp(ticket.specification, TICKET_FIELD_LIMIT)}`
-        : "",
-      ticket.execution_plan
-        ? `\nExecution plan:\n${clamp(ticket.execution_plan, TICKET_FIELD_LIMIT)}`
-        : "",
-      ticket.open_questions
-        ? `\nOpen questions:\n${clamp(ticket.open_questions, TICKET_FIELD_LIMIT)}`
-        : "",
+      ticket.specification ? `\nSpecification:\n${clamp(ticket.specification, TICKET_FIELD_LIMIT)}` : "",
+      ticket.execution_plan ? `\nExecution plan:\n${clamp(ticket.execution_plan, TICKET_FIELD_LIMIT)}` : "",
+      ticket.open_questions ? `\nOpen questions:\n${clamp(ticket.open_questions, TICKET_FIELD_LIMIT)}` : "",
     ]
       .filter(Boolean)
       .join("\n");
@@ -392,10 +347,7 @@ function section(item: Resolved, sources: MentionSources) {
  * is how a person says "follow this". A tagged file is only listed: the agent has file tools, and pasting a repository
  * into the prompt would cost more than it is worth.
  */
-export function expandMentions(
-  text: string,
-  sources: MentionSources,
-): { prompt: string; resolved: MentionItem[] } {
+export function expandMentions(text: string, sources: MentionSources): { prompt: string; resolved: MentionItem[] } {
   const items = scanMentions(text, sources);
   if (!items.length) return { prompt: text, resolved: [] };
   const blocks: string[] = [];

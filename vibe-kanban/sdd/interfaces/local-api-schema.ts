@@ -16,15 +16,12 @@ export function localApiSchema() {
   const paths: Record<string, Record<string, unknown>> = {};
   for (const [operationId, route] of Object.entries(localRoutes)) {
     const path = localProjectApi + route.path.replace(/:([A-Za-z]+)/g, "{$1}");
-    const parameters: Array<Record<string, unknown>> = Array.from(
-      route.path.matchAll(/:([A-Za-z]+)/g),
-      ([, name]) => ({
-        name,
-        in: "path",
-        required: true,
-        schema: z.toJSONSchema(id),
-      }),
-    );
+    const parameters: Array<Record<string, unknown>> = Array.from(route.path.matchAll(/:([A-Za-z]+)/g), ([, name]) => ({
+      name,
+      in: "path",
+      required: true,
+      schema: z.toJSONSchema(id),
+    }));
     if (operationId === "inspectRun" || operationId === "inspectPolicyAudit") {
       parameters.push({
         name: "after",

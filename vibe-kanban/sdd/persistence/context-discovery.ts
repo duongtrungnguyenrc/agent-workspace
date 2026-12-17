@@ -13,18 +13,11 @@ import { visibleClaim } from "./knowledge-visibility.ts";
 import { redactSensitiveValue } from "../../server/gateway/security.ts";
 
 type Ref = z.infer<typeof revisionRef>;
-type Discovery = Omit<
-  z.infer<typeof contextBundle>,
-  "ref" | "reanalysisInputs"
->;
+type Discovery = Omit<z.infer<typeof contextBundle>, "ref" | "reanalysisInputs">;
 const budget = 64 * 1024;
 
 function same(first: Ref, second: Ref) {
-  return (
-    first.id === second.id &&
-    first.revision === second.revision &&
-    first.contentHash === second.contentHash
-  );
+  return first.id === second.id && first.revision === second.revision && first.contentHash === second.contentHash;
 }
 
 export function createContextDiscovery(db: DatabaseSync) {
@@ -69,20 +62,12 @@ export function createContextDiscovery(db: DatabaseSync) {
     workItem: Ref,
     configuration: Ref,
     asOf = new Date().toISOString(),
-    restrictedLocator = (locator: string) =>
-      redactSensitiveValue(locator) !== locator,
+    restrictedLocator = (locator: string) => redactSensitiveValue(locator) !== locator,
   ): Discovery {
     const config = configurations.get(configuration);
     const item = entities.get(projectId, workItem.id);
-    if (
-      !config ||
-      config.ref.id !== projectId ||
-      item?.kind !== "work_item" ||
-      !same(item.ref, workItem)
-    ) {
-      throw new Error(
-        "Context discovery requires the pinned project configuration and current Work Item",
-      );
+    if (!config || config.ref.id !== projectId || item?.kind !== "work_item" || !same(item.ref, workItem)) {
+      throw new Error("Context discovery requires the pinned project configuration and current Work Item");
     }
     const { maxDepth, maxResults, includeInferred } = config.manifest.retrieval;
     const { matches, truncated } = graph.traverseSnapshot(projectId, {
@@ -91,15 +76,7 @@ export function createContextDiscovery(db: DatabaseSync) {
       depth: maxDepth,
       limit: maxResults,
       includeInferred,
-      predicates: [
-        "constrained_by",
-        "depends_on",
-        "touches",
-        "implements",
-        "derived_from",
-        "relates_to",
-        "child_of",
-      ],
+      predicates: ["constrained_by", "depends_on", "touches", "implements", "derived_from", "relates_to", "child_of"],
     });
     const bundle: Discovery = {
       schemaVersion: 0,
@@ -112,21 +89,14 @@ export function createContextDiscovery(db: DatabaseSync) {
       potentialConflicts: [],
       missing: [],
     };
-    if (
-      item.sources?.some((ref) => !provenance.isCurrentVisible(projectId, ref))
-    ) {
+    if (item.sources?.some((ref) => !provenance.isCurrentVisible(projectId, ref))) {
       bundle.missing.push("A pinned Work Item source is stale or restricted");
     }
     const seen = new Set<string>();
-    const paths = new Map<
-      string,
-      Discovery["mandatory"][number]["relationshipPath"]
-    >([[workItem.id, []]]);
+    const paths = new Map<string, Discovery["mandatory"][number]["relationshipPath"]>([[workItem.id, []]]);
     const inferred = new Set(
       matches
-        .filter(
-          ({ relationship }) => relationship.epistemicStatus === "inferred",
-        )
+        .filter(({ relationship }) => relationship.epistemicStatus === "inferred")
         .map(({ relationship }) => relationship.ref.id),
     );
     const sorted = matches
@@ -144,14 +114,10 @@ export function createContextDiscovery(db: DatabaseSync) {
             : "mandatory";
         return { relationship, path, reason, group } as const;
       })
-      .sort(
-        (a, b) =>
-          Number(b.group === "mandatory") - Number(a.group === "mandatory"),
-      );
+      .sort((a, b) => Number(b.group === "mandatory") - Number(a.group === "mandatory"));
 
     for (const { relationship, path, group } of sorted) {
-      if (group !== "suggestions" && !paths.has(relationship.object.id))
-        paths.set(relationship.object.id, path);
+      if (group !== "suggestions" && !paths.has(relationship.object.id)) paths.set(relationship.object.id, path);
     }
     const targetKinds = {
       repositories: [] as string[],
@@ -160,8 +126,7 @@ export function createContextDiscovery(db: DatabaseSync) {
     const decisionIds: string[] = [];
     for (const target of paths.keys()) {
       const entity = entities.get(projectId, target);
-      if (entity?.kind === "repository")
-        targetKinds.repositories.push(entity.ref.id);
+      if (entity?.kind === "repository") targetKinds.repositories.push(entity.ref.id);
       if (entity?.kind === "module") targetKinds.modules.push(entity.ref.id);
       if (entity?.kind === "decision") decisionIds.push(entity.ref.id);
     }
@@ -171,9 +136,7 @@ export function createContextDiscovery(db: DatabaseSync) {
         ...targetKinds,
       });
       if (Buffer.byteLength(JSON.stringify(matrix)) > budget / 2) {
-        bundle.missing.push(
-          "The invariant matrix exceeds the context byte budget",
-        );
+        bundle.missing.push("The invariant matrix exceeds the context byte budget");
       } else {
         bundle.invariantMatrix = matrix;
       }
@@ -183,15 +146,11 @@ export function createContextDiscovery(db: DatabaseSync) {
         if (
           entity?.kind !== "invariant" ||
           !same(entity.ref, entry.knowledge) ||
-          entity.sources?.some(
-            (ref) => !provenance.isCurrentVisible(projectId, ref),
-          )
+          entity.sources?.some((ref) => !provenance.isCurrentVisible(projectId, ref))
         ) {
           delete entry.knowledge;
           if (entry.applicability !== "not_applicable")
-            bundle.missing.push(
-              "A configured invariant points to unavailable knowledge",
-            );
+            bundle.missing.push("A configured invariant points to unavailable knowledge");
         }
       }
     }
@@ -204,9 +163,7 @@ export function createContextDiscovery(db: DatabaseSync) {
         bytes > remaining ||
         conflict.citations.some(({ locator }) => restrictedLocator(locator))
       ) {
-        bundle.missing.push(
-          "Conflict evidence is restricted or exceeds the retrieval bounds",
-        );
+        bundle.missing.push("Conflict evidence is restricted or exceeds the retrieval bounds");
         break;
       }
       remaining -= bytes;
@@ -235,9 +192,7 @@ export function createContextDiscovery(db: DatabaseSync) {
         decisionsCaptured === maxResults ||
         entry.citations.some(({ locator }) => restrictedLocator(locator))
       ) {
-        bundle.missing.push(
-          "A required decision is stale, restricted, or outside the retrieval bounds",
-        );
+        bundle.missing.push("A required decision is stale, restricted, or outside the retrieval bounds");
         break;
       }
       bundle.mandatory.push(entry);
@@ -248,10 +203,7 @@ export function createContextDiscovery(db: DatabaseSync) {
       if (seen.has(relationship.ref.id)) continue;
       const citations = relationship.provenance;
       if (citations.some(({ locator }) => restrictedLocator(locator))) {
-        if (
-          group === "mandatory" &&
-          !bundle.missing.includes("Required context has a restricted citation")
-        ) {
+        if (group === "mandatory" && !bundle.missing.includes("Required context has a restricted citation")) {
           bundle.missing.push("Required context has a restricted citation");
         }
         continue;
@@ -274,27 +226,20 @@ export function createContextDiscovery(db: DatabaseSync) {
       remaining -= bytes;
     }
 
-    if (truncated)
-      bundle.missing.push(
-        "Graph retrieval reached the configured result limit",
-      );
+    if (truncated) bundle.missing.push("Graph retrieval reached the configured result limit");
     if (
       constraints
         .all(projectId, JSON.stringify([...paths.keys()]), asOf, asOf)
         .some(({ assertion_id }) => !seen.has(String(assertion_id)))
     ) {
-      bundle.missing.push(
-        "Required project context is stale, restricted, or outside the retrieval bounds",
-      );
+      bundle.missing.push("Required project context is stale, restricted, or outside the retrieval bounds");
     }
     return bundle;
   }
   return {
     inSnapshot,
     compile(projectId: string, workItem: Ref, configuration: Ref) {
-      return readTransaction(db, () =>
-        inSnapshot(projectId, workItem, configuration),
-      );
+      return readTransaction(db, () => inSnapshot(projectId, workItem, configuration));
     },
   };
 }

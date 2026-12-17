@@ -1,14 +1,6 @@
 import { policyAudit, workflowPolicyPreview } from "./policy.ts";
-import {
-  inspectedSource,
-  manualSourceInput,
-  sourceImportResult,
-} from "./sources.ts";
-import {
-  artifactRecord,
-  evidenceRecord,
-  inspectEvidenceInput,
-} from "./artifacts.ts";
+import { inspectedSource, manualSourceInput, sourceImportResult } from "./sources.ts";
+import { artifactRecord, evidenceRecord, inspectEvidenceInput } from "./artifacts.ts";
 import { z } from "zod";
 import {
   agentTicket,
@@ -94,23 +86,13 @@ export const historicalContext = z.strictObject({
   uncapturedInputs: z.array(z.string()),
 });
 export const localReviewQuery = z.strictObject({
-  offset: z
-    .string()
-    .regex(/^\d+$/)
-    .transform(Number)
-    .pipe(z.int().nonnegative().max(10_000))
-    .optional(),
+  offset: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative().max(10_000)).optional(),
 });
 export const localChangeQuery = localReviewQuery.extend({
   filter: sourceChangeFilter.default("all"),
 });
 export const localTimelineQuery = z.strictObject({
-  after: z
-    .string()
-    .regex(/^\d+$/)
-    .transform(Number)
-    .pipe(z.int().nonnegative())
-    .optional(),
+  after: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().nonnegative()).optional(),
 });
 
 const referenceResult = z.strictObject({ reference: revisionRef });
@@ -199,13 +181,7 @@ export const runEvidence = evidenceRecord.extend({
       z.object({
         invariant: revisionRef,
         severity: z.enum(["required", "advisory"]),
-        state: z.enum([
-          "passed",
-          "failed",
-          "unknown",
-          "waived",
-          "not_applicable",
-        ]),
+        state: z.enum(["passed", "failed", "unknown", "waived", "not_applicable"]),
         evidenceId: id.optional(),
         waiver: waiverSummary.optional(),
       }),

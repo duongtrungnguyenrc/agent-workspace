@@ -23,12 +23,7 @@ import {
   type Outputs,
   type WorkflowStep,
 } from "../application/workflow-runtime.ts";
-import {
-  agentTicket,
-  id,
-  revisionRef,
-  workflowKnowledgeTool,
-} from "../contracts/v0.ts";
+import { agentTicket, id, revisionRef, workflowKnowledgeTool } from "../contracts/v0.ts";
 import {
   runtimeOutputs,
   startWorkflowInput,
@@ -39,10 +34,7 @@ import {
 } from "../contracts/workflow-runtime.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createLocalProjectAuthority } from "./local-project-authority.ts";
-import {
-  createMachineCredentials,
-  machinePrincipal,
-} from "./machine-credentials.ts";
+import { createMachineCredentials, machinePrincipal } from "./machine-credentials.ts";
 import { createProjectConfigStore } from "./project-config.ts";
 import { readTransaction, writeTransaction } from "./transaction.ts";
 import { createWorkflowReadiness } from "./workflow-readiness.ts";
@@ -59,16 +51,12 @@ type Run = z.infer<typeof workflowRunView>;
 
 const defaults = { timeoutMs: 300_000 };
 const initialState = (step: WorkflowStep): State =>
-  step.terminal ??
-  (step.control?.kind === "human_review" ? "waiting_human" : "queued");
+  step.terminal ?? (step.control?.kind === "human_review" ? "waiting_human" : "queued");
 
 export function createWorkflowRuns(
   db: DatabaseSync,
   time = () => new Date(),
-  receipts?: Pick<
-    ReturnType<typeof createArtifacts>,
-    "verificationResult" | "deliveryProof" | "deliveryResult"
-  >,
+  receipts?: Pick<ReturnType<typeof createArtifacts>, "verificationResult" | "deliveryProof" | "deliveryResult">,
   repositoryHead?: (path: string, prepared?: GitWorktree) => string,
 ) {
   const authority = createLocalProjectAuthority(db);
@@ -234,41 +222,22 @@ export function createWorkflowRuns(
   function controller(
     actorId: string,
     projectId: string,
-    action:
-      | "workflow.start"
-      | "ticket.approve"
-      | "delivery.approve"
-      | "project.read"
-      | "invariant.waive",
+    action: "workflow.start" | "ticket.approve" | "delivery.approve" | "project.read" | "invariant.waive",
   ) {
-    const permission = authority.authorize(
-      id.parse(actorId),
-      projectId,
-      action,
-    );
-    if (!permission)
-      throw new Error("Actor is not authorized for this workflow operation");
+    const permission = authority.authorize(id.parse(actorId), projectId, action);
+    if (!permission) throw new Error("Actor is not authorized for this workflow operation");
     return permission;
   }
 
   function worker(input: Machine, projectId: string) {
     const actor = machinePrincipal.parse(input);
-    if (
-      actor.kind !== "runner" ||
-      !credentials.canAct(actor, projectId, "workflow.execute")
-    ) {
+    if (actor.kind !== "runner" || !credentials.canAct(actor, projectId, "workflow.execute")) {
       throw new Error("A project-scoped runner credential is required");
     }
     return actor;
   }
 
-  function requireLease(
-    snapshot: Run,
-    row: Record<string, unknown>,
-    actor: Machine,
-    leaseId: string,
-    now: string,
-  ) {
+  function requireLease(snapshot: Run, row: Record<string, unknown>, actor: Machine, leaseId: string, now: string) {
     if (
       snapshot.state !== "running" ||
       row.lease_id !== leaseId ||
@@ -297,31 +266,17 @@ export function createWorkflowRuns(
         requiresRepositoryCheck: false,
       };
     const manifest = configurations.get(run.configuration)?.manifest;
-    const capability = manifest?.policy.capabilities.find(
-      ({ id }) => id === control.capability,
-    );
+    const capability = manifest?.policy.capabilities.find(({ id }) => id === control.capability);
     const approval =
-      contextReady && requested === control.capability
-        ? readiness.effect(run, control.requiresApproval)
-        : undefined;
+      contextReady && requested === control.capability ? readiness.effect(run, control.requiresApproval) : undefined;
     const evidenceId =
-      capability?.kind === "deliver" && approval
-        ? lastVerification.get(run.id)?.evidence_id
-        : undefined;
+      capability?.kind === "deliver" && approval ? lastVerification.get(run.id)?.evidence_id : undefined;
     const proof =
       typeof evidenceId === "string" && approval
-        ? receipts?.deliveryProof(
-            run.projectId,
-            run.id,
-            evidenceId,
-            approval.bundle,
-          )
+        ? receipts?.deliveryProof(run.projectId, run.id, evidenceId, approval.bundle)
         : undefined;
     const binding =
-      proof &&
-      approval &&
-      (!proof.executable ||
-        hashJson(proof.executable) === hashJson(approval.executable))
+      proof && approval && (!proof.executable || hashJson(proof.executable) === hashJson(approval.executable))
         ? proof
         : undefined;
     let decision = evaluateManagedEffect({
@@ -332,14 +287,8 @@ export function createWorkflowRuns(
       ready: !!approval,
       verifiedRepository: binding?.repository,
     });
-    const gitBaselines =
-      capability?.kind === "execute"
-        ? approval?.gitBaselines
-        : new Map<string, string>();
-    const prepared =
-      capability?.kind === "execute"
-        ? gitWorktrees.list(run.projectId, run.id)
-        : [];
+    const gitBaselines = capability?.kind === "execute" ? approval?.gitBaselines : new Map<string, string>();
+    const prepared = capability?.kind === "execute" ? gitWorktrees.list(run.projectId, run.id) : [];
     if (decision.outcome === "allow" && checkLiveHead) {
       if (
         !gitBaselines ||
@@ -347,16 +296,13 @@ export function createWorkflowRuns(
           (plan) =>
             gitBaselines.get(plan.repository) !== plan.baseCommit ||
             hashJson(plan.context) !== hashJson(approval?.bundle ?? null) ||
-            hashJson(plan.executable) !==
-              hashJson(approval?.executable ?? null),
+            hashJson(plan.executable) !== hashJson(approval?.executable ?? null),
         )
       )
         decision = policyDecision("deny", "repository_head_unavailable");
       for (const [repository, expected] of gitBaselines ?? []) {
         if (decision.outcome === "deny") break;
-        const path = manifest?.repositories.find(
-          ({ id }) => id === repository,
-        )?.path;
+        const path = manifest?.repositories.find(({ id }) => id === repository)?.path;
         try {
           const head =
             path &&
@@ -365,10 +311,7 @@ export function createWorkflowRuns(
               prepared.find((plan) => plan.repository === repository),
             );
           if (head === expected) continue;
-          decision = policyDecision(
-            "deny",
-            head ? "repository_head_changed" : "repository_head_unavailable",
-          );
+          decision = policyDecision("deny", head ? "repository_head_changed" : "repository_head_unavailable");
         } catch {
           decision = policyDecision("deny", "repository_head_unavailable");
         }
@@ -378,8 +321,7 @@ export function createWorkflowRuns(
     return {
       decision,
       requiresRepositoryCheck:
-        capability?.kind === "execute" &&
-        (!gitBaselines || gitBaselines.size > 0 || prepared.length > 0),
+        capability?.kind === "execute" && (!gitBaselines || gitBaselines.size > 0 || prepared.length > 0),
       ...(decision.outcome === "allow" &&
         approval && {
           authorization: {
@@ -397,22 +339,8 @@ export function createWorkflowRuns(
     };
   }
 
-  function event(
-    run: Run,
-    type: string,
-    actorId: string | null,
-    payload: object,
-    now: string,
-  ) {
-    append.run(
-      run.id,
-      run.ordinal,
-      run.version,
-      type,
-      actorId,
-      JSON.stringify(payload),
-      now,
-    );
+  function event(run: Run, type: string, actorId: string | null, payload: object, now: string) {
+    append.run(run.id, run.ordinal, run.version, type, actorId, JSON.stringify(payload), now);
   }
 
   function transition(
@@ -425,14 +353,7 @@ export function createWorkflowRuns(
     payload: object,
     now: string,
   ) {
-    const write = advance.run(
-      state,
-      ordinal,
-      JSON.stringify(flags),
-      now,
-      before.id,
-      before.version,
-    );
+    const write = advance.run(state, ordinal, JSON.stringify(flags), now, before.id, before.version);
     if (write.changes !== 1) throw new Error("Workflow checkpoint has changed");
     const { snapshot } = decode(before.id);
     event(snapshot, type, actorId, payload, now);
@@ -451,17 +372,7 @@ export function createWorkflowRuns(
   ) {
     const next = nextWorkflowStep(current, flags);
     stepTo.run("succeeded", JSON.stringify(outputs), now, run.id, run.ordinal);
-    if (next.terminal)
-      return transition(
-        run,
-        "succeeded",
-        run.ordinal,
-        flags,
-        type,
-        actorId,
-        payload,
-        now,
-      );
+    if (next.terminal) return transition(run, "succeeded", run.ordinal, flags, type, actorId, payload, now);
     if (!next.step) {
       return transition(
         run,
@@ -489,71 +400,33 @@ export function createWorkflowRuns(
     );
   }
 
-  function fail(
-    run: Run,
-    current: WorkflowStep,
-    flags: Flags,
-    actorId: string | null,
-    reason: string,
-    now: string,
-  ) {
+  function fail(run: Run, current: WorkflowStep, flags: Flags, actorId: string | null, reason: string, now: string) {
     const retry =
       reason !== "repository_head_changed" &&
       reason !== "repository_head_unavailable" &&
       reason !== "repository_head_check_missing" &&
       canRetryStep(current, run.attempt);
-    const state: State = retry
-      ? "queued"
-      : current.control?.kind === "effect"
-        ? "held"
-        : "failed";
-    const available = retry
-      ? new Date(Date.parse(now) + (current.retry?.delayMs ?? 0)).toISOString()
-      : now;
+    const state: State = retry ? "queued" : current.control?.kind === "effect" ? "held" : "failed";
+    const available = retry ? new Date(Date.parse(now) + (current.retry?.delayMs ?? 0)).toISOString() : now;
     stepTo.run(state, null, available, run.id, run.ordinal);
-    return transition(
-      run,
-      state,
-      run.ordinal,
-      flags,
-      "step.failed",
-      actorId,
-      { reason, retry },
-      now,
-    );
+    return transition(run, state, run.ordinal, flags, "step.failed", actorId, { reason, retry }, now);
   }
 
-  function once(
-    run: Run,
-    actorId: string,
-    requestId: string,
-    hash: string,
-    action: () => Run,
-  ) {
+  function once(run: Run, actorId: string, requestId: string, hash: string, action: () => Run) {
     const previous = commandResult.get(run.id, actorId, requestId);
     if (previous) {
-      if (previous.request_hash !== hash)
-        throw new Error("Workflow request key was reused with different input");
+      if (previous.request_hash !== hash) throw new Error("Workflow request key was reused with different input");
       return workflowRunView.parse(JSON.parse(String(previous.response)));
     }
     const result = action();
-    rememberCommand.run(
-      run.id,
-      actorId,
-      requestId,
-      hash,
-      JSON.stringify(result),
-    );
+    rememberCommand.run(run.id, actorId, requestId, hash, JSON.stringify(result));
     return result;
   }
 
   function reviewPermissions(run: Run, gate: WorkflowStep) {
     const capabilities = new Set(
       definition(run).steps.flatMap((step) =>
-        step.control?.kind === "effect" &&
-        step.control.requiresApproval === gate.id
-          ? [step.control.capability]
-          : [],
+        step.control?.kind === "effect" && step.control.requiresApproval === gate.id ? [step.control.capability] : [],
       ),
     );
     return {
@@ -561,16 +434,11 @@ export function createWorkflowRuns(
       delivery:
         configurations
           .get(run.configuration)
-          ?.manifest.policy.capabilities.some(
-            (item) => item.kind === "deliver" && capabilities.has(item.id),
-          ) ?? false,
+          ?.manifest.policy.capabilities.some((item) => item.kind === "deliver" && capabilities.has(item.id)) ?? false,
     };
   }
 
-  function workflowStage(
-    run: Run,
-    step: WorkflowStep,
-  ): z.output<typeof boardStage> {
+  function workflowStage(run: Run, step: WorkflowStep): z.output<typeof boardStage> {
     switch (run.state) {
       case "succeeded":
         return "done";
@@ -583,8 +451,7 @@ export function createWorkflowRuns(
     }
     if (
       step.action === "verify-workspace" ||
-      (step.control?.kind === "human_review" &&
-        reviewPermissions(run, step).delivery)
+      (step.control?.kind === "human_review" && reviewPermissions(run, step).delivery)
     )
       return "review_delivery";
     if (step.control?.kind === "effect") {
@@ -596,12 +463,7 @@ export function createWorkflowRuns(
       return run.state === "queued" ? "ready" : "executing";
     }
     if (run.state === "waiting_human") return "needs_approval";
-    if (
-      run.state === "queued" &&
-      run.ordinal === 1 &&
-      run.attempt === 0 &&
-      step.action === "parse-intent"
-    )
+    if (run.state === "queued" && run.ordinal === 1 && run.attempt === 0 && step.action === "parse-intent")
       return "inbox";
     return "analyzing";
   }
@@ -610,9 +472,7 @@ export function createWorkflowRuns(
     if (gate.control?.kind !== "human_review") return undefined;
     const { assignee, deadlineMs } = gate.control;
     if (!assignee && !deadlineMs) return undefined;
-    const deadline = deadlineMs
-      ? new Date(Date.parse(startedAt) + deadlineMs).toISOString()
-      : undefined;
+    const deadline = deadlineMs ? new Date(Date.parse(startedAt) + deadlineMs).toISOString() : undefined;
     return {
       assignee,
       deadline,
@@ -627,27 +487,15 @@ export function createWorkflowRuns(
 
   function verificationApproval(run: Run) {
     const approval = priorApproval.get(run.id, run.ordinal);
-    const executable =
-      approval &&
-      revisionRef.parse(JSON.parse(String(approval.executable_ref)));
-    const context =
-      approval &&
-      executable &&
-      readiness.verification(run, String(approval.session_id), executable);
+    const executable = approval && revisionRef.parse(JSON.parse(String(approval.executable_ref)));
+    const context = approval && executable && readiness.verification(run, String(approval.session_id), executable);
     if (!context || !executable)
-      throw new Error(
-        "Verification requires the current Context Session and approved ExecutableTicket",
-      );
+      throw new Error("Verification requires the current Context Session and approved ExecutableTicket");
     return { context, executable };
   }
 
-  function itemSourcesArePublic(
-    projectId: string,
-    item: NonNullable<ReturnType<typeof entities.getRevision>>,
-  ) {
-    return (item.sources ?? []).every((ref) =>
-      provenance.isPublicHistory(projectId, ref),
-    );
+  function itemSourcesArePublic(projectId: string, item: NonNullable<ReturnType<typeof entities.getRevision>>) {
+    return (item.sources ?? []).every((ref) => provenance.isPublicHistory(projectId, ref));
   }
 
   function visibleDraft(run: Run, draft: z.output<typeof agentTicket>) {
@@ -656,25 +504,17 @@ export function createWorkflowRuns(
       hashJson(draft.workItem) === hashJson(run.workItem) &&
       !!item &&
       itemSourcesArePublic(run.projectId, item) &&
-      draft.citations.every(({ snapshot }) =>
-        provenance.isCurrentVisible(run.projectId, snapshot),
-      )
+      draft.citations.every(({ snapshot }) => provenance.isCurrentVisible(run.projectId, snapshot))
     );
   }
 
-  function machineRun(
-    input: Machine,
-    projectId: string,
-    runId: string,
-    leaseId?: string,
-  ) {
+  function machineRun(input: Machine, projectId: string, runId: string, leaseId?: string) {
     const actor = machinePrincipal.parse(input);
     if (!credentials.canAct(actor, projectId, "project.read")) {
       throw new Error("Workflow query is unauthorized");
     }
     const { snapshot, row } = decode(id.parse(runId));
-    if (snapshot.projectId !== projectId)
-      throw new Error("Workflow run is unavailable");
+    if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
     const step = workflowStep(definition(snapshot), snapshot.step);
     const hasLease =
       !!leaseId &&
@@ -686,9 +526,7 @@ export function createWorkflowRuns(
       row.lease_credential === actor.credentialId &&
       String(row.lease_until) > time().toISOString();
     const canSubmit =
-      hasLease &&
-      step.control?.kind !== "effect" &&
-      !["discover-context", "verify-workspace"].includes(step.action);
+      hasLease && step.control?.kind !== "effect" && !["discover-context", "verify-workspace"].includes(step.action);
     return {
       ...snapshot,
       canSubmit,
@@ -700,42 +538,23 @@ export function createWorkflowRuns(
     start(actorId: string, input: z.input<typeof startWorkflowInput>) {
       const request = startWorkflowInput.parse(input);
       return writeTransaction(db, () => {
-        const permission = controller(
-          actorId,
-          request.projectId,
-          "workflow.start",
-        );
+        const permission = controller(actorId, request.projectId, "workflow.start");
         const hash = hashJson(request);
-        const existing = startedByRequest.get(
-          request.projectId,
-          actorId,
-          request.requestId,
-        );
+        const existing = startedByRequest.get(request.projectId, actorId, request.requestId);
         if (existing) {
-          if (existing.request_hash !== hash)
-            throw new Error(
-              "Workflow request key was reused with different input",
-            );
+          if (existing.request_hash !== hash) throw new Error("Workflow request key was reused with different input");
           return decode(String(existing.id)).snapshot;
         }
         const active = configurations.get(permission.configuration);
         const pinned =
-          active?.ref.id === request.projectId &&
-          active.workflows.find(({ ref }) => ref.id === request.workflowId);
-        const workItem = entities.getRevision(
-          request.projectId,
-          request.workItem,
-        );
+          active?.ref.id === request.projectId && active.workflows.find(({ ref }) => ref.id === request.workflowId);
+        const workItem = entities.getRevision(request.projectId, request.workItem);
         if (!pinned || workItem?.kind !== "work_item") {
-          throw new Error(
-            "An active workflow and exact Work Item revision are required",
-          );
+          throw new Error("An active workflow and exact Work Item revision are required");
         }
         const runId = randomUUID();
         const now = time().toISOString();
-        const state = initialState(
-          workflowStep(pinned.definition, pinned.definition.start),
-        );
+        const state = initialState(workflowStep(pinned.definition, pinned.definition.start));
         insertRun.run(
           runId,
           request.projectId,
@@ -758,12 +577,7 @@ export function createWorkflowRuns(
         return snapshot;
       });
     },
-    inspect(
-      actorId: string,
-      runId: string,
-      afterSequence = 0,
-      projectId?: string,
-    ) {
+    inspect(actorId: string, runId: string, afterSequence = 0, projectId?: string) {
       return readTransaction(db, () => {
         const { snapshot } = decode(id.parse(runId));
         if (projectId !== undefined && snapshot.projectId !== projectId) {
@@ -772,17 +586,15 @@ export function createWorkflowRuns(
         controller(actorId, snapshot.projectId, "project.read");
         return {
           run: snapshot,
-          events: events
-            .all(runId, z.int().nonnegative().parse(afterSequence))
-            .map((entry) => ({
-              sequence: Number(entry.sequence),
-              ordinal: Number(entry.ordinal),
-              version: Number(entry.version),
-              type: String(entry.type),
-              actorId: entry.actor_id === null ? null : String(entry.actor_id),
-              occurredAt: String(entry.occurred_at),
-              payload: JSON.parse(String(entry.payload)),
-            })),
+          events: events.all(runId, z.int().nonnegative().parse(afterSequence)).map((entry) => ({
+            sequence: Number(entry.sequence),
+            ordinal: Number(entry.ordinal),
+            version: Number(entry.version),
+            type: String(entry.type),
+            actorId: entry.actor_id === null ? null : String(entry.actor_id),
+            occurredAt: String(entry.occurred_at),
+            payload: JSON.parse(String(entry.payload)),
+          })),
         };
       });
     },
@@ -792,8 +604,7 @@ export function createWorkflowRuns(
         const rows = recentRuns.all(projectId, offset);
         const incoming = unstartedItems.all(projectId, offset);
         return {
-          hasMore:
-            (rows.length > 100 || incoming.length > 100) && offset < 10_000,
+          hasMore: (rows.length > 100 || incoming.length > 100) && offset < 10_000,
           unstarted: incoming.slice(0, 100).map(({ document }) => {
             const item = knowledgeEntity.parse(JSON.parse(String(document)));
             return {
@@ -810,14 +621,8 @@ export function createWorkflowRuns(
             return {
               run,
               stage: workflowStage(run, gate),
-              assignment:
-                run.state === "waiting_human"
-                  ? reviewAssignment(gate, String(row.available_at))
-                  : undefined,
-              title:
-                item && itemSourcesArePublic(projectId, item)
-                  ? item.name
-                  : run.workItem.id,
+              assignment: run.state === "waiting_human" ? reviewAssignment(gate, String(row.available_at)) : undefined,
+              title: item && itemSourcesArePublic(projectId, item) ? item.name : run.workItem.id,
             };
           }),
         };
@@ -826,8 +631,7 @@ export function createWorkflowRuns(
     inspectReview(actorId: string, projectId: string, runId: string) {
       return readTransaction(db, () => {
         const { snapshot, row } = decode(runId);
-        if (snapshot.projectId !== projectId)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
         controller(actorId, projectId, "project.read");
         const item = entities.getRevision(projectId, snapshot.workItem);
         if (!item) throw new Error("Workflow run is unavailable");
@@ -840,8 +644,7 @@ export function createWorkflowRuns(
           (!assignment?.assignee || assignment.assignee === actorId) &&
           gate.control?.kind === "human_review" &&
           !!authority.authorize(actorId, projectId, "ticket.approve") &&
-          (!delivery ||
-            !!authority.authorize(actorId, projectId, "delivery.approve"));
+          (!delivery || !!authority.authorize(actorId, projectId, "delivery.approve"));
         const itemVisible = itemSourcesArePublic(projectId, item);
         const context = readiness.inspectContext(snapshot);
         return {
@@ -849,9 +652,7 @@ export function createWorkflowRuns(
           item: itemVisible
             ? {
                 ...item,
-                sources: item.sources?.filter((ref) =>
-                  provenance.isCurrentVisible(projectId, ref),
-                ),
+                sources: item.sources?.filter((ref) => provenance.isCurrentVisible(projectId, ref)),
               }
             : {
                 schemaVersion: item.schemaVersion,
@@ -876,34 +677,16 @@ export function createWorkflowRuns(
         };
       });
     },
-    inspectPriorDraft(
-      actorId: string,
-      projectId: string,
-      runId: string,
-      draftId: string,
-    ) {
+    inspectPriorDraft(actorId: string, projectId: string, runId: string, draftId: string) {
       return readTransaction(db, () => {
         const { snapshot } = decode(runId);
-        if (snapshot.projectId !== projectId)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
         controller(actorId, projectId, "project.read");
-        const current = reviews.inSnapshot.transaction((tx) =>
-          tx.currentReview(draftId),
-        );
-        if (
-          !current ||
-          current.projectId !== projectId ||
-          !visibleDraft(snapshot, current.artifact)
-        )
-          return undefined;
-        const prior = reviews.previous(
-          projectId,
-          current.artifact.ref,
-        )?.artifact;
+        const current = reviews.inSnapshot.transaction((tx) => tx.currentReview(draftId));
+        if (!current || current.projectId !== projectId || !visibleDraft(snapshot, current.artifact)) return undefined;
+        const prior = reviews.previous(projectId, current.artifact.ref)?.artifact;
         return prior?.workItem.id === snapshot.workItem.id &&
-          prior.citations.every(({ snapshot }) =>
-            provenance.isCurrentVisible(projectId, snapshot),
-          )
+          prior.citations.every(({ snapshot }) => provenance.isCurrentVisible(projectId, snapshot))
           ? { current: current.artifact.ref, prior }
           : undefined;
       });
@@ -911,28 +694,19 @@ export function createWorkflowRuns(
     inspectContext(actorId: string, projectId: string, runId: string) {
       return readTransaction(db, () => {
         const { snapshot } = decode(id.parse(runId));
-        if (snapshot.projectId !== projectId)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
         controller(actorId, projectId, "project.read");
         return readiness.inspectContext(snapshot);
       });
     },
-    replayContext(
-      actorId: string,
-      projectId: string,
-      runId: string,
-      ref: z.output<typeof revisionRef>,
-    ) {
+    replayContext(actorId: string, projectId: string, runId: string, ref: z.output<typeof revisionRef>) {
       return readTransaction(db, () => {
         const { snapshot } = decode(id.parse(runId));
-        if (snapshot.projectId !== projectId)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
         controller(actorId, projectId, "project.read");
         const configuration = configurations.get(snapshot.configuration);
         if (
-          !configuration?.workflows.some(
-            (entry) => hashJson(entry.ref) === hashJson(snapshot.workflow),
-          ) ||
+          !configuration?.workflows.some((entry) => hashJson(entry.ref) === hashJson(snapshot.workflow)) ||
           hashJson(snapshot.policy) !==
             hashJson({
               id: configuration.manifest.policy.id,
@@ -949,9 +723,7 @@ export function createWorkflowRuns(
             policy: snapshot.policy,
             ...archived,
             uncapturedInputs: [
-              ...(archived.reanalysis.status === "unavailable"
-                ? ["A usable archive of the discovery graph"]
-                : []),
+              ...(archived.reanalysis.status === "unavailable" ? ["A usable archive of the discovery graph"] : []),
               "Raw external source content and unobserved upstream revisions",
               "Live provider responses, network state, and the execution environment",
             ],
@@ -959,15 +731,8 @@ export function createWorkflowRuns(
         );
       });
     },
-    inspectMachine(
-      input: Machine,
-      projectId: string,
-      runId: string,
-      leaseId?: string,
-    ) {
-      return readTransaction(db, () =>
-        machineRun(input, projectId, runId, leaseId),
-      );
+    inspectMachine(input: Machine, projectId: string, runId: string, leaseId?: string) {
+      return readTransaction(db, () => machineRun(input, projectId, runId, leaseId));
     },
     readKnowledge<T>(
       input: Machine,
@@ -994,57 +759,34 @@ export function createWorkflowRuns(
         } = machineRun(input, scope.projectId, scope.runId, scope.leaseId);
         const decision = evaluateManagedTool(
           knowledgeTools.includes(tool),
-          run.ordinal === checkpoint.ordinal &&
-            run.version === checkpoint.version,
+          run.ordinal === checkpoint.ordinal && run.version === checkpoint.version,
         );
-        recordPolicy(
-          run,
-          input.id,
-          { phase: "mcp", resource: tool },
-          decision,
-          time().toISOString(),
-        );
+        recordPolicy(run, input.id, { phase: "mcp", resource: tool }, decision, time().toISOString());
         if (decision.outcome === "deny") return { allowed: false as const };
         const config = configurations.get(run.configuration);
-        if (!config)
-          throw new Error("Pinned workflow configuration is unavailable");
+        if (!config) throw new Error("Pinned workflow configuration is unavailable");
         return {
           allowed: true as const,
           data: query({
             project: run.projectId,
             runId: run.id,
             ordinal: run.ordinal,
-            context:
-              tool === "space_brief" || tool === "space_rules_for"
-                ? readiness.inspectContext(run)
-                : undefined,
+            context: tool === "space_brief" || tool === "space_rules_for" ? readiness.inspectContext(run) : undefined,
             limits: config.manifest.retrieval,
           }),
         };
       });
-      if (!evaluated.allowed)
-        throw new Error("Knowledge tool is unauthorized at this checkpoint");
+      if (!evaluated.allowed) throw new Error("Knowledge tool is unauthorized at this checkpoint");
       return evaluated.data;
     },
-    claim(
-      input: Machine,
-      projectId: string,
-      only?: { runId: string; action: string },
-    ) {
+    claim(input: Machine, projectId: string, only?: { runId: string; action: string }) {
       const project = id.parse(projectId);
       return writeTransaction(db, () => {
         const actor = worker(input, project);
         const now = time().toISOString();
         for (const { id } of expired.all(project, now)) {
           const { snapshot, flags } = decode(String(id));
-          fail(
-            snapshot,
-            workflowStep(definition(snapshot), snapshot.step),
-            flags,
-            null,
-            "lease_expired",
-            now,
-          );
+          fail(snapshot, workflowStep(definition(snapshot), snapshot.step), flags, null, "lease_expired", now);
         }
         const runId = only ? id.parse(only.runId) : null;
         const ready = queued.get(project, now, runId, runId);
@@ -1052,16 +794,8 @@ export function createWorkflowRuns(
         const { snapshot, flags } = decode(String(ready.id));
         const step = workflowStep(definition(snapshot), snapshot.step);
         if (only && step.action !== only.action) return undefined;
-        const control =
-          step.control?.kind === "effect" ? step.control : undefined;
-        const evaluated =
-          control &&
-          effectEvaluation(
-            snapshot,
-            step,
-            control.capability,
-            flags.contextReady,
-          );
+        const control = step.control?.kind === "effect" ? step.control : undefined;
+        const evaluated = control && effectEvaluation(snapshot, step, control.capability, flags.contextReady);
         const authorization = evaluated?.authorization;
         if (control && evaluated) {
           recordPolicy(
@@ -1085,8 +819,7 @@ export function createWorkflowRuns(
             actor.id,
             {
               reason:
-                policyReason === "repository_head_changed" ||
-                policyReason === "repository_head_unavailable"
+                policyReason === "repository_head_changed" || policyReason === "repository_head_unavailable"
                   ? policyReason
                   : "context_approval_or_evidence_unavailable",
               policyReason,
@@ -1096,18 +829,11 @@ export function createWorkflowRuns(
           return undefined;
         }
         const leaseId = randomUUID();
-        const leaseUntil = new Date(
-          Date.parse(now) + (step.timeoutMs ?? defaults.timeoutMs),
-        ).toISOString();
+        const leaseUntil = new Date(Date.parse(now) + (step.timeoutMs ?? defaults.timeoutMs)).toISOString();
         const inputs: Outputs = {};
         for (const { step: producer, output } of step.consumes ?? []) {
-          const prior = resultOfStep.get(
-            snapshot.id,
-            producer,
-            snapshot.ordinal,
-          );
-          const values =
-            prior && runtimeOutputs.parse(JSON.parse(String(prior.outputs)));
+          const prior = resultOfStep.get(snapshot.id, producer, snapshot.ordinal);
+          const values = prior && runtimeOutputs.parse(JSON.parse(String(prior.outputs)));
           if (!values || !Object.hasOwn(values, output)) {
             stepTo.run("held", null, now, snapshot.id, snapshot.ordinal);
             transition(
@@ -1124,24 +850,8 @@ export function createWorkflowRuns(
           }
           inputs[`${producer}.${output}`] = values[output];
         }
-        claimLease.run(
-          leaseId,
-          actor.id,
-          actor.credentialId,
-          leaseUntil,
-          snapshot.id,
-          snapshot.ordinal,
-        );
-        const run = transition(
-          snapshot,
-          "running",
-          snapshot.ordinal,
-          flags,
-          "step.leased",
-          actor.id,
-          { leaseId },
-          now,
-        );
+        claimLease.run(leaseId, actor.id, actor.credentialId, leaseUntil, snapshot.id, snapshot.ordinal);
+        const run = transition(snapshot, "running", snapshot.ordinal, flags, "step.leased", actor.id, { leaseId }, now);
         return {
           run,
           leaseId,
@@ -1164,17 +874,10 @@ export function createWorkflowRuns(
       return readTransaction(db, () => {
         const { snapshot, row } = decode(id.parse(runId));
         const actor = worker(input, snapshot.projectId);
-        requireLease(
-          snapshot,
-          row,
-          actor,
-          id.parse(leaseId),
-          time().toISOString(),
-        );
+        requireLease(snapshot, row, actor, id.parse(leaseId), time().toISOString());
         if (
           !credentials.canAct(actor, snapshot.projectId, "evidence.verify") ||
-          workflowStep(definition(snapshot), snapshot.step).action !==
-            "verify-workspace"
+          workflowStep(definition(snapshot), snapshot.step).action !== "verify-workspace"
         )
           throw new Error("An active verifier lease is required");
         return verificationApproval(snapshot);
@@ -1183,13 +886,11 @@ export function createWorkflowRuns(
     // The local waiver adapter holds a transaction around this read and its grant.
     waiverTarget(actorId: string, project: string, runId: string) {
       const { snapshot } = decode(id.parse(runId));
-      if (snapshot.projectId !== project)
-        throw new Error("Workflow run is unavailable");
+      if (snapshot.projectId !== project) throw new Error("Workflow run is unavailable");
       controller(actorId, project, "invariant.waive");
       if (
         !["queued", "running"].includes(snapshot.state) ||
-        workflowStep(definition(snapshot), snapshot.step).action !==
-          "verify-workspace"
+        workflowStep(definition(snapshot), snapshot.step).action !== "verify-workspace"
       )
         throw new Error("The run must be at its verification checkpoint");
       return { run: snapshot, ...verificationApproval(snapshot) };
@@ -1197,12 +898,9 @@ export function createWorkflowRuns(
     policyAudit(actorId: string, projectId: string, runId: string, after = 0) {
       return readTransaction(db, () => {
         const { snapshot } = decode(id.parse(runId));
-        if (snapshot.projectId !== projectId)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
         if (!authority.authorize(actorId, projectId, "policy.configure"))
-          throw new Error(
-            "Actor is not authorized for this workflow operation",
-          );
+          throw new Error("Actor is not authorized for this workflow operation");
         return policyDecisions.list(projectId, runId, after);
       });
     },
@@ -1212,48 +910,26 @@ export function createWorkflowRuns(
       runId: string,
       repository: string,
       workspaceHash: string,
-      prepare: (
-        path: string,
-        plan: GitWorktree,
-        recorded: boolean,
-      ) => { path: string },
+      prepare: (path: string, plan: GitWorktree, recorded: boolean) => { path: string },
     ) {
       return writeTransaction(db, () => {
         if (!authority.authorize(actorId, project, "proposal.prepare"))
-          throw new Error(
-            "Git worktree preparation requires a current project developer session",
-          );
+          throw new Error("Git worktree preparation requires a current project developer session");
         const { snapshot, flags } = decode(id.parse(runId));
-        if (snapshot.projectId !== project)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== project) throw new Error("Workflow run is unavailable");
         const config = configurations.get(snapshot.configuration);
-        const repo = config?.manifest.repositories.find(
-          ({ id }) => id === repository,
-        );
-        if (!repo)
-          throw new Error(
-            "Repository is unavailable in the pinned workflow configuration",
-          );
+        const repo = config?.manifest.repositories.find(({ id }) => id === repository);
+        if (!repo) throw new Error("Repository is unavailable in the pinned workflow configuration");
         const stored = gitWorktrees.get(project, runId, repository);
-        if (stored)
-          return { ...stored, path: prepare(repo.path, stored, true).path };
+        if (stored) return { ...stored, path: prepare(repo.path, stored, true).path };
         const step = workflowStep(definition(snapshot), snapshot.step);
         const control = step.control;
         const capability =
           control?.kind === "effect" &&
-          config?.manifest.policy.capabilities.find(
-            ({ id }) => id === control.capability,
-          );
-        if (
-          snapshot.state !== "queued" ||
-          control?.kind !== "effect" ||
-          !capability ||
-          capability.kind !== "execute"
-        )
+          config?.manifest.policy.capabilities.find(({ id }) => id === control.capability);
+        if (snapshot.state !== "queued" || control?.kind !== "effect" || !capability || capability.kind !== "execute")
           throw new Error("This run is not queued for an approved execution");
-        const approval =
-          flags.contextReady &&
-          readiness.effect(snapshot, control.requiresApproval);
+        const approval = flags.contextReady && readiness.effect(snapshot, control.requiresApproval);
         const baseCommit = approval && approval.gitBaselines?.get(repository);
         if (
           !approval ||
@@ -1266,9 +942,7 @@ export function createWorkflowRuns(
             ready: true,
           }).outcome !== "allow"
         )
-          throw new Error(
-            "Approved context must pin a verified Git observation for this repository",
-          );
+          throw new Error("Approved context must pin a verified Git observation for this repository");
         const plan = gitWorktree.parse({
           projectId: project,
           runId,
@@ -1281,9 +955,7 @@ export function createWorkflowRuns(
           branch: `sdd/${hashJson({ project, repository, executable: approval.executable })}`,
         });
         if (gitWorktrees.owner(project, repository, plan.branch))
-          throw new Error(
-            "The approved executable has a worktree reserved by another run",
-          );
+          throw new Error("The approved executable has a worktree reserved by another run");
         const location = prepare(repo.path, plan, false);
         gitWorktrees.record(plan);
         transition(
@@ -1302,29 +974,14 @@ export function createWorkflowRuns(
     // Used by the local delivery adapter while holding its credential-issuance transaction.
     deliveryTarget(actorId: string, projectId: string, runId: string) {
       const { snapshot, flags } = decode(id.parse(runId));
-      if (snapshot.projectId !== projectId)
-        throw new Error("Workflow run is unavailable");
+      if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
       controller(actorId, projectId, "delivery.approve");
       const step = workflowStep(definition(snapshot), snapshot.step);
-      if (
-        snapshot.state !== "queued" ||
-        step.action !== "deliver-approved-work" ||
-        step.control?.kind !== "effect"
-      )
+      if (snapshot.state !== "queued" || step.action !== "deliver-approved-work" || step.control?.kind !== "effect")
         throw new Error("The run is not queued for approved Git delivery");
-      const { authorization } = effectEvaluation(
-        snapshot,
-        step,
-        step.control.capability,
-        flags.contextReady,
-      );
-      if (
-        !authorization?.verificationBinding ||
-        !authorization.verificationEvidence
-      )
-        throw new Error(
-          "Approved delivery requires a current verification receipt",
-        );
+      const { authorization } = effectEvaluation(snapshot, step, step.control.capability, flags.contextReady);
+      if (!authorization?.verificationBinding || !authorization.verificationEvidence)
+        throw new Error("Approved delivery requires a current verification receipt");
       return {
         proof: authorization.verificationBinding,
         evidenceId: authorization.verificationEvidence,
@@ -1333,21 +990,13 @@ export function createWorkflowRuns(
     previewEffect(actorId: string, projectId: string, runId: string) {
       return readTransaction(db, () => {
         const { snapshot, flags } = decode(id.parse(runId));
-        if (snapshot.projectId !== projectId)
-          throw new Error("Workflow run is unavailable");
+        if (snapshot.projectId !== projectId) throw new Error("Workflow run is unavailable");
         if (!authority.authorize(actorId, projectId, "policy.configure"))
-          throw new Error(
-            "Actor is not authorized for this workflow operation",
-          );
+          throw new Error("Actor is not authorized for this workflow operation");
         const step = workflowStep(definition(snapshot), snapshot.step);
         if (step.control?.kind !== "effect") return undefined;
         const capability = step.control.capability;
-        const { decision, authorization } = effectEvaluation(
-          snapshot,
-          step,
-          capability,
-          flags.contextReady,
-        );
+        const { decision, authorization } = effectEvaluation(snapshot, step, capability, flags.contextReady);
         return {
           decision,
           capability,
@@ -1377,13 +1026,7 @@ export function createWorkflowRuns(
         try {
           requireLease(snapshot, row, actor, id.parse(leaseId), now);
         } catch {
-          recordPolicy(
-            snapshot,
-            actor.id,
-            operation,
-            policyDecision("deny", "lease_inactive"),
-            now,
-          );
+          recordPolicy(snapshot, actor.id, operation, policyDecision("deny", "lease_inactive"), now);
           return { error: "Current workflow lease is unavailable or expired" };
         }
         const step = workflowStep(definition(snapshot), snapshot.step);
@@ -1399,19 +1042,8 @@ export function createWorkflowRuns(
             ? evaluateDeliveryPaths(delivery.changedPaths, deliveryPaths)
             : policyDecision("deny", "delivery_evidence_unavailable");
         }
-        recordPolicy(
-          snapshot,
-          actor.id,
-          operation,
-          observed,
-          now,
-          authorization,
-        );
-        if (
-          observed.outcome !== "allow" ||
-          !authorization ||
-          step.control?.kind !== "effect"
-        ) {
+        recordPolicy(snapshot, actor.id, operation, observed, now, authorization);
+        if (observed.outcome !== "allow" || !authorization || step.control?.kind !== "effect") {
           const error =
             observed.reason === "step_capability_mismatch"
               ? "Workflow lease does not grant this capability"
@@ -1467,14 +1099,11 @@ export function createWorkflowRuns(
                 step.control?.kind === "effect" ||
                 ["discover-context", "verify-workspace"].includes(step.action))
             ) {
-              throw new Error(
-                "Delegated workflow checkpoint cannot be submitted",
-              );
+              throw new Error("Delegated workflow checkpoint cannot be submitted");
             }
             if (request.result.kind === "failure") {
               const dispatch =
-                step.control?.kind === "effect" &&
-                request.result.code === "effect_authorization_failed"
+                step.control?.kind === "effect" && request.result.code === "effect_authorization_failed"
                   ? lastEffectDecision.get(
                       snapshot.projectId,
                       snapshot.id,
@@ -1490,30 +1119,18 @@ export function createWorkflowRuns(
                 step,
                 flags,
                 actor.id,
-                dispatch === "repository_head_changed" ||
-                  dispatch === "repository_head_unavailable"
+                dispatch === "repository_head_changed" || dispatch === "repository_head_unavailable"
                   ? dispatch
                   : request.result.code,
                 now,
               );
             }
             let localDelivery;
-            if (
-              request.result.deliveryArtifact &&
-              step.action !== "deliver-approved-work"
-            )
-              throw new Error(
-                "Only Git delivery can record a delivery artifact",
-              );
+            if (request.result.deliveryArtifact && step.action !== "deliver-approved-work")
+              throw new Error("Only Git delivery can record a delivery artifact");
             if (step.control?.kind === "effect") {
               const capability = step.control.capability;
-              const evaluation = effectEvaluation(
-                snapshot,
-                step,
-                capability,
-                flags.contextReady,
-                false,
-              );
+              const evaluation = effectEvaluation(snapshot, step, capability, flags.contextReady, false);
               let decision = evaluation.decision;
               if (
                 evaluation.authorization &&
@@ -1528,10 +1145,7 @@ export function createWorkflowRuns(
                   snapshot.version,
                 )?.outcome !== "allow"
               ) {
-                decision = policyDecision(
-                  "deny",
-                  "repository_head_check_missing",
-                );
+                decision = policyDecision("deny", "repository_head_check_missing");
               }
               if (
                 evaluation.authorization?.verificationBinding &&
@@ -1545,10 +1159,7 @@ export function createWorkflowRuns(
                   snapshot.version,
                 )?.outcome !== "allow"
               ) {
-                decision = policyDecision(
-                  "deny",
-                  "delivery_path_check_missing",
-                );
+                decision = policyDecision("deny", "delivery_path_check_missing");
               }
               recordPolicy(
                 snapshot,
@@ -1564,28 +1175,15 @@ export function createWorkflowRuns(
                   step,
                   flags,
                   actor.id,
-                  decision.reason === "repository_head_check_missing"
-                    ? decision.reason
-                    : "effect_authorization_failed",
+                  decision.reason === "repository_head_check_missing" ? decision.reason : "effect_authorization_failed",
                   now,
                 );
               }
               const binding = evaluation.authorization?.verificationBinding;
-              if (
-                step.action === "deliver-approved-work" &&
-                request.result.deliveryArtifact
-              ) {
-                const evidenceId =
-                  evaluation.authorization?.verificationEvidence;
-                if (
-                  !binding ||
-                  !evidenceId ||
-                  !evaluation.authorization ||
-                  !receipts
-                )
-                  throw new Error(
-                    "Approved delivery requires a current verification receipt",
-                  );
+              if (step.action === "deliver-approved-work" && request.result.deliveryArtifact) {
+                const evidenceId = evaluation.authorization?.verificationEvidence;
+                if (!binding || !evidenceId || !evaluation.authorization || !receipts)
+                  throw new Error("Approved delivery requires a current verification receipt");
                 localDelivery = receipts.deliveryResult(
                   snapshot.projectId,
                   snapshot.id,
@@ -1605,25 +1203,17 @@ export function createWorkflowRuns(
               if (
                 step.action === "deliver-approved-work" &&
                 binding &&
-                gitWorktrees.get(
-                  snapshot.projectId,
-                  snapshot.id,
-                  binding.repository,
-                ) &&
+                gitWorktrees.get(snapshot.projectId, snapshot.id, binding.repository) &&
                 !localDelivery
               )
-                throw new Error(
-                  "Prepared Git delivery requires a trusted delivery artifact",
-                );
+                throw new Error("Prepared Git delivery requires a trusted delivery artifact");
             }
             const { discovery, verificationEvidence, outputs } = request.result;
             if (
               (step.action === "verify-workspace") !== !!verificationEvidence ||
               (verificationEvidence && !receipts)
             ) {
-              throw new Error(
-                "The verification step requires a stored trusted receipt",
-              );
+              throw new Error("The verification step requires a stored trusted receipt");
             }
             const verificationResult =
               verificationEvidence &&
@@ -1636,36 +1226,24 @@ export function createWorkflowRuns(
                 request.leaseId,
               );
             if ((step.action === "discover-context") !== !!discovery) {
-              throw new Error(
-                "Only the discovery step can produce a Context Session",
-              );
+              throw new Error("Only the discovery step can produce a Context Session");
             }
             if (discovery && Object.hasOwn(outputs, "contextBundle")) {
-              throw new Error(
-                "The runtime assigns the Context Bundle reference",
-              );
+              throw new Error("The runtime assigns the Context Bundle reference");
             }
-            const context =
-              discovery && readiness.open(snapshot, discovery, now);
+            const context = discovery && readiness.open(snapshot, discovery, now);
             const nextFlags = {
               ...flags,
               approvalAccepted: false,
               changesRequested: verificationResult === "failed",
               verificationPassed: verificationResult === "passed",
               contextReady: context ? context.ready : flags.contextReady,
-              contextConflicted: context
-                ? context.conflicted
-                : flags.contextConflicted,
+              contextConflicted: context ? context.conflicted : flags.contextConflicted,
             };
             if (verificationResult && verificationResult !== "passed") {
               const next = nextWorkflowStep(step, nextFlags);
-              const target =
-                next.step && workflowStep(definition(snapshot), next.step);
-              if (
-                !target ||
-                (target.action !== "discover-context" &&
-                  target.terminal !== "held")
-              ) {
+              const target = next.step && workflowStep(definition(snapshot), next.step);
+              if (!target || (target.action !== "discover-context" && target.terminal !== "held")) {
                 stepTo.run("held", null, now, snapshot.id, snapshot.ordinal);
                 return transition(
                   snapshot,
@@ -1682,12 +1260,7 @@ export function createWorkflowRuns(
             return finish(
               snapshot,
               step,
-              checkedOutputs(
-                step,
-                context
-                  ? { ...outputs, contextBundle: context.bundle }
-                  : outputs,
-              ),
+              checkedOutputs(step, context ? { ...outputs, contextBundle: context.bundle } : outputs),
               nextFlags,
               actor.id,
               "step.completed",
@@ -1708,157 +1281,101 @@ export function createWorkflowRuns(
         const workflow = definition(snapshot);
         const gate = workflow.steps.find((step) => step.id === snapshot.step);
         controller(actorId, snapshot.projectId, "ticket.approve");
-        return once(
-          snapshot,
-          actorId,
-          request.requestId,
-          hashJson({ command: "answer", request }),
-          () => {
-            if (
-              snapshot.state !== "waiting_human" ||
-              snapshot.ordinal !== request.checkpoint.step ||
-              snapshot.version !== request.checkpoint.version ||
-              gate?.control?.kind !== "human_review"
-            ) {
-              throw new Error("Workflow approval checkpoint has changed");
-            }
-            const assignment = reviewAssignment(gate, String(row.available_at));
-            if (assignment?.assignee && assignment.assignee !== actorId)
-              throw new Error("Review is assigned to another actor");
-            if (assignment?.expired)
-              throw new Error("The review deadline has expired");
-            const { gatesEffect, delivery } = reviewPermissions(snapshot, gate);
-            if (delivery)
-              controller(actorId, snapshot.projectId, "delivery.approve");
-            if (
-              request.reviewedContext &&
-              !readiness.acceptsReviewPin(
-                snapshot,
-                request.reviewedContext,
-                gatesEffect && request.decision === "approve",
-              )
-            )
-              throw new Error("The Context Bundle changed since review began");
-            if (
-              request.reviewedDraft &&
-              (request.decision !== "approve" ||
-                !gatesEffect ||
-                !request.reviewedContext ||
-                request.executableTicket)
-            )
-              throw new Error(
-                "Draft promotion requires approval of the reviewed Context Bundle",
-              );
-            if (
-              request.conflictResolution &&
-              (gate.action !== "clarify-context" ||
-                request.decision !== "approve")
-            )
-              throw new Error(
-                "Conflict resolution requires approval at the clarification checkpoint",
-              );
-            const resolution = request.conflictResolution
-              ? readiness.resolveConflict(
-                  snapshot,
-                  actorId,
-                  request.conflictResolution,
-                )
-              : undefined;
-            const audit = {
-              ...(request.rationale && { rationale: request.rationale }),
-              ...(request.reviewedContext && {
-                context: request.reviewedContext,
-              }),
-              ...(request.reviewedDraft && { draft: request.reviewedDraft }),
-            };
-            const now = time().toISOString();
-            if (request.decision === "reject") {
-              stepTo.run("held", null, now, snapshot.id, snapshot.ordinal);
-              return transition(
-                snapshot,
-                "held",
-                snapshot.ordinal,
-                flags,
-                "approval.rejected",
-                actorId,
-                audit,
-                now,
-              );
-            }
-            const outputs = { ...request.outputs };
-            let executable = request.executableTicket;
-            if (request.reviewedDraft) {
-              const current = reviews.inSnapshot.transaction((tx) =>
-                tx.currentReview(request.reviewedDraft!.id),
-              );
-              if (
-                !current ||
-                current.projectId !== snapshot.projectId ||
-                !visibleDraft(snapshot, current.artifact)
-              )
-                throw new Error(
-                  "The draft no longer matches the reviewed revision",
-                );
-              const result = approveAgentTicket(
-                reviews.inSnapshot,
-                {
-                  resolve: (actor, project) =>
-                    project === snapshot.projectId
-                      ? authority.approvalAuthority.resolve(actor, project)
-                      : undefined,
-                },
-                { id: actorId, kind: "human" },
-                { decision: "approve", reviewed: request.reviewedDraft },
-              );
-              if (!result.ok) throw new Error(result.error.message);
-              executable = result.ticket.ref;
-            }
-            if (request.decision === "approve" && gatesEffect) {
-              const earlier = delivery
-                ? previousExecutable(snapshot)
-                : undefined;
-              if (
-                earlier &&
-                (!executable || hashJson(earlier) !== hashJson(executable))
-              )
-                throw new Error(
-                  "Delivery approval requires the ExecutableTicket used for this run",
-                );
-
-              if (!executable || !flags.contextReady)
-                throw new Error(
-                  "Effect approval requires an active Context Session and approved ExecutableTicket",
-                );
-              readiness.approve(snapshot, executable);
-              if (gate.outputs?.includes("executableTicket")) {
-                if (Object.hasOwn(outputs, "executableTicket"))
-                  throw new Error(
-                    "The runtime assigns the ExecutableTicket output",
-                  );
-                outputs.executableTicket = executable;
-              }
-            }
-            return finish(
+        return once(snapshot, actorId, request.requestId, hashJson({ command: "answer", request }), () => {
+          if (
+            snapshot.state !== "waiting_human" ||
+            snapshot.ordinal !== request.checkpoint.step ||
+            snapshot.version !== request.checkpoint.version ||
+            gate?.control?.kind !== "human_review"
+          ) {
+            throw new Error("Workflow approval checkpoint has changed");
+          }
+          const assignment = reviewAssignment(gate, String(row.available_at));
+          if (assignment?.assignee && assignment.assignee !== actorId)
+            throw new Error("Review is assigned to another actor");
+          if (assignment?.expired) throw new Error("The review deadline has expired");
+          const { gatesEffect, delivery } = reviewPermissions(snapshot, gate);
+          if (delivery) controller(actorId, snapshot.projectId, "delivery.approve");
+          if (
+            request.reviewedContext &&
+            !readiness.acceptsReviewPin(
               snapshot,
-              gate,
-              request.decision === "approve"
-                ? checkedOutputs(gate, outputs)
-                : {},
+              request.reviewedContext,
+              gatesEffect && request.decision === "approve",
+            )
+          )
+            throw new Error("The Context Bundle changed since review began");
+          if (
+            request.reviewedDraft &&
+            (request.decision !== "approve" || !gatesEffect || !request.reviewedContext || request.executableTicket)
+          )
+            throw new Error("Draft promotion requires approval of the reviewed Context Bundle");
+          if (request.conflictResolution && (gate.action !== "clarify-context" || request.decision !== "approve"))
+            throw new Error("Conflict resolution requires approval at the clarification checkpoint");
+          const resolution = request.conflictResolution
+            ? readiness.resolveConflict(snapshot, actorId, request.conflictResolution)
+            : undefined;
+          const audit = {
+            ...(request.rationale && { rationale: request.rationale }),
+            ...(request.reviewedContext && {
+              context: request.reviewedContext,
+            }),
+            ...(request.reviewedDraft && { draft: request.reviewedDraft }),
+          };
+          const now = time().toISOString();
+          if (request.decision === "reject") {
+            stepTo.run("held", null, now, snapshot.id, snapshot.ordinal);
+            return transition(snapshot, "held", snapshot.ordinal, flags, "approval.rejected", actorId, audit, now);
+          }
+          const outputs = { ...request.outputs };
+          let executable = request.executableTicket;
+          if (request.reviewedDraft) {
+            const current = reviews.inSnapshot.transaction((tx) => tx.currentReview(request.reviewedDraft!.id));
+            if (!current || current.projectId !== snapshot.projectId || !visibleDraft(snapshot, current.artifact))
+              throw new Error("The draft no longer matches the reviewed revision");
+            const result = approveAgentTicket(
+              reviews.inSnapshot,
               {
-                ...flags,
-                approvalAccepted: request.decision === "approve",
-                changesRequested: request.decision === "changes_requested",
-                verificationPassed: false,
-                contextReady:
-                  request.decision === "approve" && flags.contextReady,
+                resolve: (actor, project) =>
+                  project === snapshot.projectId ? authority.approvalAuthority.resolve(actor, project) : undefined,
               },
-              actorId,
-              resolution ? "conflict.resolved" : `approval.${request.decision}`,
-              now,
-              { ...audit, ...resolution },
+              { id: actorId, kind: "human" },
+              { decision: "approve", reviewed: request.reviewedDraft },
             );
-          },
-        );
+            if (!result.ok) throw new Error(result.error.message);
+            executable = result.ticket.ref;
+          }
+          if (request.decision === "approve" && gatesEffect) {
+            const earlier = delivery ? previousExecutable(snapshot) : undefined;
+            if (earlier && (!executable || hashJson(earlier) !== hashJson(executable)))
+              throw new Error("Delivery approval requires the ExecutableTicket used for this run");
+
+            if (!executable || !flags.contextReady)
+              throw new Error("Effect approval requires an active Context Session and approved ExecutableTicket");
+            readiness.approve(snapshot, executable);
+            if (gate.outputs?.includes("executableTicket")) {
+              if (Object.hasOwn(outputs, "executableTicket"))
+                throw new Error("The runtime assigns the ExecutableTicket output");
+              outputs.executableTicket = executable;
+            }
+          }
+          return finish(
+            snapshot,
+            gate,
+            request.decision === "approve" ? checkedOutputs(gate, outputs) : {},
+            {
+              ...flags,
+              approvalAccepted: request.decision === "approve",
+              changesRequested: request.decision === "changes_requested",
+              verificationPassed: false,
+              contextReady: request.decision === "approve" && flags.contextReady,
+            },
+            actorId,
+            resolution ? "conflict.resolved" : `approval.${request.decision}`,
+            now,
+            { ...audit, ...resolution },
+          );
+        });
       });
     },
     cancel(actorId: string, input: z.input<typeof workflowCheckpoint>) {
@@ -1866,8 +1383,7 @@ export function createWorkflowRuns(
       return writeTransaction(db, () => {
         const { snapshot, flags } = decode(checkpoint.runId);
         controller(actorId, snapshot.projectId, "workflow.start");
-        if (snapshot.actorId !== actorId)
-          throw new Error("Only the workflow initiator can cancel this run");
+        if (snapshot.actorId !== actorId) throw new Error("Only the workflow initiator can cancel this run");
         if (snapshot.state === "cancelled") return snapshot;
         if (
           snapshot.ordinal !== checkpoint.step ||
@@ -1879,16 +1395,7 @@ export function createWorkflowRuns(
         }
         const now = time().toISOString();
         stepTo.run("cancelled", null, now, snapshot.id, snapshot.ordinal);
-        return transition(
-          snapshot,
-          "cancelled",
-          snapshot.ordinal,
-          flags,
-          "run.cancelled",
-          actorId,
-          {},
-          now,
-        );
+        return transition(snapshot, "cancelled", snapshot.ordinal, flags, "run.cancelled", actorId, {}, now);
       });
     },
   };

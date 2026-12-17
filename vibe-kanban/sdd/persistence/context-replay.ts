@@ -20,16 +20,9 @@ const graphTables = [
   ["sdd_knowledge_citations", "assertion_id, assertion_revision, ordinal"],
   ["sdd_knowledge_evidence_refs", "evidence_id, revision"],
 ] as const;
-const rowSchema = z.record(
-  z.string(),
-  z.union([z.string(), z.number(), z.null()]),
-);
+const rowSchema = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
 const tablesSchema = z
-  .object(
-    Object.fromEntries(
-      graphTables.map(([name]) => [name, rowSchema.array().max(rowLimit)]),
-    ),
-  )
+  .object(Object.fromEntries(graphTables.map(([name]) => [name, rowSchema.array().max(rowLimit)])))
   .strict();
 const snapshotSchema = z.strictObject({
   tables: tablesSchema,
@@ -62,26 +55,16 @@ function insertRows(
       Object.keys(row).length !== columns.length ||
       columns.some((column) => !Object.hasOwn(row, column))
     )
-      throw new Error(
-        "Replay input does not match the project or archive format",
-      );
+      throw new Error("Replay input does not match the project or archive format");
     insert.run(...columns.map((column) => row[column]));
   }
 }
 
 export function createContextReplay(db: DatabaseSync) {
   const readers = graphTables.map(
-    ([table, order]) =>
-      [
-        table,
-        db.prepare(
-          `SELECT * FROM ${table} WHERE project_id = ? ORDER BY ${order}`,
-        ),
-      ] as const,
+    ([table, order]) => [table, db.prepare(`SELECT * FROM ${table} WHERE project_id = ? ORDER BY ${order}`)] as const,
   );
-  const write = db.prepare(
-    "INSERT OR IGNORE INTO sdd_context_replay_graphs VALUES (?, ?, ?)",
-  );
+  const write = db.prepare("INSERT OR IGNORE INTO sdd_context_replay_graphs VALUES (?, ?, ?)");
   const read = db.prepare(`
     SELECT document FROM sdd_context_replay_graphs
     WHERE project_id = ? AND content_hash = ? AND length(CAST(document AS BLOB)) <= ?
@@ -92,19 +75,13 @@ export function createContextReplay(db: DatabaseSync) {
 
   return {
     // The caller holds the same snapshot used to validate discovery.
-    capture(
-      project: string,
-      asOf: string,
-    ): NonNullable<Bundle["reanalysisInputs"]> {
+    capture(project: string, asOf: string): NonNullable<Bundle["reanalysisInputs"]> {
       let remainingRows = rowLimit;
       let remainingBytes = byteLimit;
       const tables: Record<string, Record<string, SQLOutputValue>[]> = {};
       const restrictedLocators = new Set<string>();
       function recordLocator(locator: unknown) {
-        if (
-          typeof locator === "string" &&
-          redactSensitiveValue(locator) !== locator
-        )
+        if (typeof locator === "string" && redactSensitiveValue(locator) !== locator)
           restrictedLocators.add(checksum(locator));
       }
       for (const [table, reader] of readers) {
@@ -112,8 +89,7 @@ export function createContextReplay(db: DatabaseSync) {
         for (const row of reader.iterate(project)) {
           remainingRows--;
           remainingBytes -= Buffer.byteLength(JSON.stringify(row)) + 1;
-          if (remainingRows < 0 || remainingBytes < 0)
-            return { state: "capture_limit" };
+          if (remainingRows < 0 || remainingBytes < 0) return { state: "capture_limit" };
           if (table === "sdd_knowledge_citations") recordLocator(row.locator);
           if (table === "sdd_knowledge_evidence_refs")
             recordLocator(JSON.parse(String(row.document)).provenance?.locator);
@@ -125,8 +101,7 @@ export function createContextReplay(db: DatabaseSync) {
         tables,
         restrictedLocators: [...restrictedLocators].sort(),
       });
-      if (Buffer.byteLength(document) > byteLimit)
-        return { state: "capture_limit" };
+      if (Buffer.byteLength(document) > byteLimit) return { state: "capture_limit" };
       const graphHash = checksum(document);
       write.run(project, graphHash, document);
       return { state: "archived", format, asOf, graphHash };
@@ -134,34 +109,21 @@ export function createContextReplay(db: DatabaseSync) {
     reanalyze(project: string, config: Ref, bundle: Bundle): Reanalysis {
       const { ref: _ref, reanalysisInputs: inputs, ...original } = bundle;
       if (!inputs) return { status: "unavailable", reason: "legacy_context" };
-      if (inputs.state === "capture_limit")
-        return { status: "unavailable", reason: "capture_limit" };
-      if (inputs.format !== format)
-        return { status: "unavailable", reason: "unsupported_format" };
+      if (inputs.state === "capture_limit") return { status: "unavailable", reason: "capture_limit" };
+      if (inputs.format !== format) return { status: "unavailable", reason: "unsupported_format" };
       const row = read.get(project, inputs.graphHash, byteLimit);
-      const configRow = configuration.get(
-        project,
-        config.revision,
-        config.contentHash,
-      );
-      if (
-        typeof row?.document !== "string" ||
-        checksum(row.document) !== inputs.graphHash ||
-        !configRow
-      )
+      const configRow = configuration.get(project, config.revision, config.contentHash);
+      if (typeof row?.document !== "string" || checksum(row.document) !== inputs.graphHash || !configRow)
         return { status: "unavailable", reason: "archive_integrity" };
 
       const isolated = new DatabaseSync(":memory:", {
         enableForeignKeyConstraints: false,
       });
       try {
-        const { tables, restrictedLocators } = snapshotSchema.parse(
-          JSON.parse(row.document),
-        );
+        const { tables, restrictedLocators } = snapshotSchema.parse(JSON.parse(row.document));
         const blocked = new Set(restrictedLocators);
         applySddMigrations(isolated);
-        for (const [table] of graphTables)
-          insertRows(isolated, table, tables[table], project);
+        for (const [table] of graphTables) insertRows(isolated, table, tables[table], project);
         insertRows(isolated, "sdd_config_revisions", [configRow], project);
         const rediscovered = createContextDiscovery(isolated).inSnapshot(
           project,
@@ -171,10 +133,7 @@ export function createContextReplay(db: DatabaseSync) {
           (locator) => blocked.has(checksum(locator)),
         );
         return {
-          status:
-            hashJson(original) === hashJson(rediscovered)
-              ? "matched"
-              : "mismatch",
+          status: hashJson(original) === hashJson(rediscovered) ? "matched" : "mismatch",
           asOf: inputs.asOf,
         };
       } catch {

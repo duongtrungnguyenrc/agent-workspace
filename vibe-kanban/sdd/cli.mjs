@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 import { createHash, randomUUID } from "node:crypto";
 import { homedir } from "node:os";
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  mkdirSync,
-  openSync,
-  readFileSync,
-  readSync,
-} from "node:fs";
+import { closeSync, constants, fstatSync, mkdirSync, openSync, readFileSync, readSync } from "node:fs";
 import { maxSourceTextBytes } from "./contracts/sources.ts";
 import { sourceChangeFilter } from "./contracts/source-changes.ts";
 import { basename, dirname, join, resolve } from "node:path";
@@ -18,19 +10,9 @@ import { openDb } from "../cli/domain.mjs";
 import { createLocalHumanCredentials } from "./persistence/local-human-credentials.ts";
 import { id, revisionRef } from "./contracts/v0.ts";
 import { initProject } from "./filesystem/init-project.ts";
-import {
-  discoverProjectRoot,
-  loadProjectConfig,
-} from "./filesystem/project-config.ts";
-import {
-  provisionLocalSession,
-  provisionMemberSession,
-  readLocalSession,
-} from "./filesystem/local-session.ts";
-import {
-  createLocalHttpClient,
-  LocalClientError,
-} from "./interfaces/local-http-client.ts";
+import { discoverProjectRoot, loadProjectConfig } from "./filesystem/project-config.ts";
+import { provisionLocalSession, provisionMemberSession, readLocalSession } from "./filesystem/local-session.ts";
+import { createLocalHttpClient, LocalClientError } from "./interfaces/local-http-client.ts";
 
 import { localApiSchema } from "./interfaces/local-api-schema.ts";
 
@@ -116,15 +98,11 @@ function show(data, json, status) {
   if (json || !status) {
     console.log(JSON.stringify(data, null, 2));
   } else if (data.valid) {
-    console.log(
-      `${data.project} config r${data.reference.revision} ${data.reference.contentHash}`,
-    );
+    console.log(`${data.project} config r${data.reference.revision} ${data.reference.contentHash}`);
   } else {
     for (const { file, line, column, path, message } of data.diagnostics) {
       const coordinate = line ? `:${line}:${column}` : "";
-      console.error(
-        `${file}${coordinate}${path.length ? ` (${path.join(".")})` : ""} ${message}`,
-      );
+      console.error(`${file}${coordinate}${path.length ? ` (${path.join(".")})` : ""} ${message}`);
     }
   }
 }
@@ -141,12 +119,7 @@ function configResult({ bundle, diagnostics }) {
 }
 
 function openWorkspace(root) {
-  return openDb(
-    resolve(
-      process.env.VIBE_KANBAN_DB ||
-        join(root, ".vibe-kanban", "vibe-kanban.sqlite"),
-    ),
-  );
+  return openDb(resolve(process.env.VIBE_KANBAN_DB || join(root, ".vibe-kanban", "vibe-kanban.sqlite")));
 }
 
 function readInput(file) {
@@ -171,11 +144,8 @@ function readSourceFile(file) {
       if (count === 0) break;
       size += count;
     }
-    if (size > maxSourceTextBytes)
-      throw new Error("Source file exceeds 128 KiB");
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-      buffer.subarray(0, size),
-    );
+    if (size > maxSourceTextBytes) throw new Error("Source file exceeds 128 KiB");
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buffer.subarray(0, size));
   } finally {
     closeSync(fd);
   }
@@ -225,13 +195,7 @@ async function main() {
           "credential-file": { type: "string" },
         }),
       ...(!jiraCommand &&
-        ![
-          "init",
-          "validate-config",
-          "bootstrap",
-          "member-session",
-          "member-revoke",
-        ].includes(command) && {
+        !["init", "validate-config", "bootstrap", "member-session", "member-revoke"].includes(command) && {
           server: { type: "string" },
           input: { type: "string" },
           run: { type: "string" },
@@ -254,9 +218,7 @@ async function main() {
           "local-project");
       result =
         command === "init"
-          ? initProject(start, { id: projectId, name }, (workspace) =>
-              openWorkspace(workspace).close(),
-            )
+          ? initProject(start, { id: projectId, name }, (workspace) => openWorkspace(workspace).close())
           : loadProjectConfig(start);
     } catch (error) {
       const message =
@@ -273,14 +235,7 @@ async function main() {
   const root = discoverProjectRoot(start) ?? start;
   const workspaceKey = createHash("sha256").update(root).digest("hex");
   const credential = resolve(
-    values["credential-file"] ??
-      join(
-        homedir(),
-        ".config",
-        "vibe-kanban",
-        "sdd-sessions",
-        `${workspaceKey}.json`,
-      ),
+    values["credential-file"] ?? join(homedir(), ".config", "vibe-kanban", "sdd-sessions", `${workspaceKey}.json`),
   );
   if (command === "bootstrap") {
     const config = loadProjectConfig(root);
@@ -292,11 +247,7 @@ async function main() {
     mkdirSync(dirname(credential), { recursive: true, mode: 0o700 });
     const db = openWorkspace(root);
     try {
-      const provisioned = provisionLocalSession(
-        db,
-        config.bundle.ref.id,
-        credential,
-      );
+      const provisioned = provisionLocalSession(db, config.bundle.ref.id, credential);
       show({ ...provisioned, credentialFile: credential }, values.json);
     } catch (error) {
       throw new Error(
@@ -322,30 +273,13 @@ async function main() {
     const db = openWorkspace(root);
     try {
       if (command === "member-session") {
-        if (
-          !values.output ||
-          !["viewer", "developer", "approver"].includes(values.role)
-        )
-          throw new Error(
-            "Use --role viewer, developer or approver and --output with a new credential path",
-          );
+        if (!values.output || !["viewer", "developer", "approver"].includes(values.role))
+          throw new Error("Use --role viewer, developer or approver and --output with a new credential path");
         const file = resolve(values.output);
-        const issued = provisionMemberSession(
-          db,
-          session,
-          values.member,
-          values.role,
-          file,
-        );
+        const issued = provisionMemberSession(db, session, values.member, values.role, file);
         show({ ...issued, credentialFile: file }, values.json);
       } else {
-        show(
-          createLocalHumanCredentials(db).revokeMemberSessions(
-            session,
-            values.member,
-          ),
-          values.json,
-        );
+        show(createLocalHumanCredentials(db).revokeMemberSessions(session, values.member), values.json);
       }
     } finally {
       db.close();
@@ -353,13 +287,11 @@ async function main() {
     return;
   }
   if (jiraCommand) {
-    const { syncJiraIssue, restrictJiraIssue } =
-      await import("./interfaces/jira-source-sync.ts");
+    const { syncJiraIssue, restrictJiraIssue } = await import("./interfaces/jira-source-sync.ts");
     const db = openWorkspace(root);
     try {
       const input = readInput(values.input);
-      const action =
-        command === "jira-sync" ? syncJiraIssue : restrictJiraIssue;
+      const action = command === "jira-sync" ? syncJiraIssue : restrictJiraIssue;
       show(await action(db, session, input, values.issue), values.json);
     } finally {
       db.close();
@@ -374,18 +306,9 @@ async function main() {
     process.once("SIGINT", cancel);
     process.once("SIGTERM", cancel);
     try {
-      const result = await verifyLocalRun(
-        db,
-        root,
-        session,
-        values.run,
-        readInput(values.input),
-        controller.signal,
-      );
-      if (controller.signal.aborted)
-        throw new Error("Verification was cancelled");
-      if (!result)
-        throw new Error("The requested run has no available verification step");
+      const result = await verifyLocalRun(db, root, session, values.run, readInput(values.input), controller.signal);
+      if (controller.signal.aborted) throw new Error("Verification was cancelled");
+      if (!result) throw new Error("The requested run has no available verification step");
       show(result, values.json);
     } finally {
       process.removeListener("SIGINT", cancel);
@@ -395,24 +318,15 @@ async function main() {
     return;
   }
   if (command === "git-deliver") {
-    const { deliverLocalRun } =
-      await import("./interfaces/deliver-local-run.ts");
+    const { deliverLocalRun } = await import("./interfaces/deliver-local-run.ts");
     const db = openWorkspace(root);
     const controller = new AbortController();
     const cancel = () => controller.abort();
     process.once("SIGINT", cancel);
     process.once("SIGTERM", cancel);
     try {
-      const result = await deliverLocalRun(
-        db,
-        root,
-        session,
-        values.run,
-        readInput(values.input),
-        controller.signal,
-      );
-      if (controller.signal.aborted)
-        throw new Error("Local delivery was cancelled");
+      const result = await deliverLocalRun(db, root, session, values.run, readInput(values.input), controller.signal);
+      if (controller.signal.aborted) throw new Error("Local delivery was cancelled");
       show(result, values.json);
     } finally {
       process.removeListener("SIGINT", cancel);
@@ -422,62 +336,41 @@ async function main() {
     return;
   }
   if (command === "git-prepare") {
-    const { prepareLocalWorktree } =
-      await import("./interfaces/prepare-local-worktree.ts");
+    const { prepareLocalWorktree } = await import("./interfaces/prepare-local-worktree.ts");
     const db = openWorkspace(root);
     try {
-      show(
-        prepareLocalWorktree(
-          db,
-          root,
-          session,
-          id.parse(values.run),
-          readInput(values.input),
-        ),
-        values.json,
-      );
+      show(prepareLocalWorktree(db, root, session, id.parse(values.run), readInput(values.input)), values.json);
     } finally {
       db.close();
     }
     return;
   }
   if (command === "git-observe") {
-    const { observeLocalGit } =
-      await import("./interfaces/observe-local-git.ts");
+    const { observeLocalGit } = await import("./interfaces/observe-local-git.ts");
     const db = openWorkspace(root);
     try {
-      show(
-        observeLocalGit(db, root, session, readInput(values.input)),
-        values.json,
-      );
+      show(observeLocalGit(db, root, session, readInput(values.input)), values.json);
     } finally {
       db.close();
     }
     return;
   }
   if (command === "waive-invariant" || command === "waiver-history") {
-    const { localInvariantWaivers } =
-      await import("./interfaces/local-invariant-waivers.ts");
+    const { localInvariantWaivers } = await import("./interfaces/local-invariant-waivers.ts");
     const db = openWorkspace(root);
     try {
       const waivers = localInvariantWaivers(db, session);
       const result =
         command === "waive-invariant"
           ? waivers.grant(root, values.run, readInput(values.input))
-          : waivers.history(
-              values.run,
-              values.offset === undefined ? 0 : Number(values.offset),
-            );
+          : waivers.history(values.run, values.offset === undefined ? 0 : Number(values.offset));
       show(result, values.json);
     } finally {
       db.close();
     }
     return;
   }
-  const call = createLocalHttpClient(
-    values.server ?? "http://127.0.0.1:8765",
-    session,
-  );
+  const call = createLocalHttpClient(values.server ?? "http://127.0.0.1:8765", session);
   let result;
   if (command === "sync" || (command === "activate" && !values.input)) {
     const config = loadProjectConfig(root);
@@ -505,79 +398,42 @@ async function main() {
     result = await call("GET", "/changes/attention");
   } else if (command === "review-change") {
     const change = encodeURIComponent(id.parse(values.change));
-    result = await call(
-      "POST",
-      `/changes/${change}/resolve`,
-      readInput(values.input),
-    );
+    result = await call("POST", `/changes/${change}/resolve`, readInput(values.input));
   } else if (command === "diagnostics") {
     result = await call("GET", "/diagnostics");
   } else if (command === "replay-context") {
     const runId = encodeURIComponent(id.parse(values.run));
-    result = await call(
-      "POST",
-      `/runs/${runId}/context/replay`,
-      readInput(values.input),
-    );
+    result = await call("POST", `/runs/${runId}/context/replay`, readInput(values.input));
   } else if (command === "policy-audit") {
     const runId = encodeURIComponent(id.parse(values.run));
-    const query =
-      values.after === undefined
-        ? ""
-        : `?after=${encodeURIComponent(values.after)}`;
+    const query = values.after === undefined ? "" : `?after=${encodeURIComponent(values.after)}`;
     result = await call("GET", `/runs/${runId}/policy/decisions${query}`);
   } else if (command === "context" || command === "policy") {
-    result = await call(
-      "GET",
-      `/runs/${encodeURIComponent(id.parse(values.run))}/${command}`,
-    );
+    result = await call("GET", `/runs/${encodeURIComponent(id.parse(values.run))}/${command}`);
   } else if (command === "source-import") {
     const input = readInput(values.input);
     if (values["source-file"]) {
-      if (
-        !input ||
-        typeof input !== "object" ||
-        Array.isArray(input) ||
-        "text" in input ||
-        "filename" in input
-      )
-        throw new Error(
-          "A source file requires JSON metadata containing the key and title",
-        );
+      if (!input || typeof input !== "object" || Array.isArray(input) || "text" in input || "filename" in input)
+        throw new Error("A source file requires JSON metadata containing the key and title");
       input.filename = basename(values["source-file"]);
       input.text = readSourceFile(values["source-file"]);
     }
     result = await call("POST", "/sources/import", input);
   } else if (command === "search") {
-    if (!values.query)
-      throw new Error("Use --query to search project knowledge");
-    result = await call(
-      "GET",
-      `/knowledge/entities?query=${encodeURIComponent(values.query)}`,
-    );
+    if (!values.query) throw new Error("Use --query to search project knowledge");
+    result = await call("GET", `/knowledge/entities?query=${encodeURIComponent(values.query)}`);
   } else if (command === "logout") {
     result = await call("POST", "/session/revoke");
   } else if (command === "activate") {
     result = await call("POST", "/config/activate", readInput(values.input));
   } else if (Object.hasOwn(inputResources, command)) {
-    result = await call(
-      "POST",
-      inputResources[command],
-      readInput(values.input),
-    );
+    result = await call("POST", inputResources[command], readInput(values.input));
   } else if (command === "answer" || command === "cancel") {
     const runId = encodeURIComponent(id.parse(values.run));
-    result = await call(
-      "POST",
-      `/runs/${runId}/${command}`,
-      readInput(values.input),
-    );
+    result = await call("POST", `/runs/${runId}/${command}`, readInput(values.input));
   } else {
-    const run = values.run
-      ? `/runs/${encodeURIComponent(id.parse(values.run))}`
-      : "";
-    const after =
-      run && values.after ? `?after=${encodeURIComponent(values.after)}` : "";
+    const run = values.run ? `/runs/${encodeURIComponent(id.parse(values.run))}` : "";
+    const after = run && values.after ? `?after=${encodeURIComponent(values.after)}` : "";
     result = await call("GET", run + after);
   }
   show(result, values.json);
@@ -591,12 +447,10 @@ try {
       ? error.detail
       : {
           code: "invalid_input",
-          message:
-            error instanceof Error ? error.message : "SDD command failed",
+          message: error instanceof Error ? error.message : "SDD command failed",
           correlationId: randomUUID(),
         };
-  if (process.argv.includes("--json"))
-    console.log(JSON.stringify({ error: failure }));
+  if (process.argv.includes("--json")) console.log(JSON.stringify({ error: failure }));
   else console.error(failure.message);
   process.exitCode = 2;
 }

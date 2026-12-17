@@ -26,9 +26,7 @@ export function createGitWorktreeStore(db: DatabaseSync) {
     SELECT document FROM sdd_execution_worktrees
     WHERE project_id = ? AND run_id = ? ORDER BY repository_id
   `);
-  const insert = db.prepare(
-    "INSERT INTO sdd_execution_worktrees VALUES (?, ?, ?, ?, ?)",
-  );
+  const insert = db.prepare("INSERT INTO sdd_execution_worktrees VALUES (?, ?, ?, ?, ?)");
 
   return {
     get(project: string, runId: string, repository: string) {
@@ -39,19 +37,11 @@ export function createGitWorktreeStore(db: DatabaseSync) {
       return owner.get(project, repository, branch)?.run_id;
     },
     list(project: string, runId: string) {
-      return list
-        .all(project, runId)
-        .map(({ document }) => gitWorktree.parse(JSON.parse(String(document))));
+      return list.all(project, runId).map(({ document }) => gitWorktree.parse(JSON.parse(String(document))));
     },
     record(binding: GitWorktree) {
       const record = gitWorktree.parse(binding);
-      insert.run(
-        record.projectId,
-        record.runId,
-        record.repository,
-        record.branch,
-        JSON.stringify(record),
-      );
+      insert.run(record.projectId, record.runId, record.repository, record.branch, JSON.stringify(record));
     },
   };
 }

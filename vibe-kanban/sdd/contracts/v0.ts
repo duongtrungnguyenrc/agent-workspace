@@ -12,14 +12,7 @@ export const pagination = z.strictObject({
   cursor: text.optional(),
 });
 export const errorEnvelope = z.strictObject({
-  code: z.enum([
-    "invalid_input",
-    "unauthenticated",
-    "forbidden",
-    "not_found",
-    "conflict",
-    "internal",
-  ]),
+  code: z.enum(["invalid_input", "unauthenticated", "forbidden", "not_found", "conflict", "internal"]),
   message: text,
   details: z
     .array(
@@ -44,15 +37,7 @@ export const eventEnvelope = z.strictObject({
 export const sourceSnapshot = z.strictObject({
   schemaVersion: z.literal(0),
   ref: revisionRef,
-  origin: z.enum([
-    "issue_tracker",
-    "repository",
-    "mcp",
-    "api",
-    "skill",
-    "document",
-    "user",
-  ]),
+  origin: z.enum(["issue_tracker", "repository", "mcp", "api", "skill", "document", "user"]),
   locator: text,
   provider: id.optional(),
   externalKey: text.optional(),
@@ -66,13 +51,7 @@ const citation = z.strictObject({ snapshot: revisionRef, locator: text });
 const freshness = z.enum(["current", "stale", "restricted", "unknown"]);
 const lifecycle = z.enum(["active", "superseded", "archived"]);
 const truthDomain = z.enum(["intent", "implementation", "verification"]);
-const epistemicStatus = z.enum([
-  "confirmed",
-  "derived",
-  "inferred",
-  "unverified",
-  "rejected",
-]);
+const epistemicStatus = z.enum(["confirmed", "derived", "inferred", "unverified", "rejected"]);
 
 export const entity = z.strictObject({
   schemaVersion: z.literal(0),
@@ -96,11 +75,7 @@ const assertion = {
   supersedes: revisionRef.optional(),
 };
 
-export const comparisonValue = z.union([
-  z.boolean(),
-  z.number(),
-  z.string().min(1).max(2_000),
-]);
+export const comparisonValue = z.union([z.boolean(), z.number(), z.string().min(1).max(2_000)]);
 export const claim = z.strictObject({
   ...assertion,
   statement: text,
@@ -196,11 +171,7 @@ const incompatibleClaims = z.strictObject({
   kind: z.literal("incompatible_claim_values"),
   severity: z.literal("blocking"),
   status: z.literal("detected"),
-  classification: z.enum([
-    "intent_intent",
-    "intent_implementation",
-    "implementation_implementation",
-  ]),
+  classification: z.enum(["intent_intent", "intent_implementation", "implementation_implementation"]),
   claim: revisionRef,
   conflictingClaim: revisionRef,
   key: id,
@@ -208,18 +179,13 @@ const incompatibleClaims = z.strictObject({
   value: comparisonValue,
   conflictingValue: comparisonValue,
 });
-export const knowledgeConflict = z.discriminatedUnion("kind", [
-  refutingEvidenceConflict,
-  incompatibleClaims,
-]);
+export const knowledgeConflict = z.discriminatedUnion("kind", [refutingEvidenceConflict, incompatibleClaims]);
 
 const contextEntry = z.strictObject({
   ref: revisionRef,
   citations: z.array(citation).min(1),
   relationshipPath: z.array(revisionRef),
-  selectionReason: z
-    .enum(["constraint", "dependency", "relationship", "decision"])
-    .optional(),
+  selectionReason: z.enum(["constraint", "dependency", "relationship", "decision"]).optional(),
 });
 
 export const invariantComplianceEntry = z.strictObject({
@@ -245,9 +211,7 @@ export const contextBundle = z.strictObject({
   relevant: z.array(contextEntry),
   historical: z.array(contextEntry),
   suggestions: z.array(contextEntry).optional(),
-  potentialConflicts: z.array(
-    contextEntry.extend({ conflict: knowledgeConflict.optional() }),
-  ),
+  potentialConflicts: z.array(contextEntry.extend({ conflict: knowledgeConflict.optional() })),
   missing: z.array(text),
   invariantMatrix: z.array(invariantComplianceEntry).max(100).optional(),
   reanalysisInputs: z

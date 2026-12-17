@@ -1,20 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  expandMentions,
-  mentionKindsFor,
-  scanMentions,
-  searchMentions,
-  splitMentionBody,
-} from "./mentions.ts";
+import { expandMentions, mentionKindsFor, scanMentions, searchMentions, splitMentionBody } from "./mentions.ts";
 
 const sources = {
   files: (query: string) =>
     ["ui/src/App.tsx", "server/api.ts", "docs/app-notes.md"].filter((path) =>
       path.toLowerCase().includes(query.toLowerCase()),
     ),
-  fileExists: (path: string) =>
-    ["ui/src/App.tsx", "server/api.ts"].includes(path),
+  fileExists: (path: string) => ["ui/src/App.tsx", "server/api.ts"].includes(path),
   skills: () => [
     {
       name: "documenter",
@@ -67,12 +60,7 @@ const sources = {
 
 test("a trigger decides what can be named", () => {
   assert.deepEqual(mentionKindsFor("@"), ["file"]);
-  assert.deepEqual(mentionKindsFor("/"), [
-    "skill",
-    "workflow",
-    "ticket",
-    "file",
-  ]);
+  assert.deepEqual(mentionKindsFor("/"), ["skill", "workflow", "ticket", "file"]);
   // A ticket number is the hardest thing to pick out of a list of file paths, so it has a character to itself.
   assert.deepEqual(mentionKindsFor("$"), ["ticket"]);
   assert.deepEqual(mentionKindsFor("#"), []);
@@ -127,10 +115,7 @@ test("the ticket trigger offers tickets and nothing else", () => {
     );
   }
   // Even asked for by name, another kind is not something this trigger reaches.
-  assert.deepEqual(
-    searchMentions(sources, { trigger: "$", query: "skill:documenter" }),
-    [],
-  );
+  assert.deepEqual(searchMentions(sources, { trigger: "$", query: "skill:documenter" }), []);
 });
 
 test("a ticket answers to its number", () => {
@@ -140,10 +125,7 @@ test("a ticket answers to its number", () => {
 });
 
 test("only tags that name something real are tags", () => {
-  const found = scanMentions(
-    "look at @ui/src/App.tsx and /skill:documenter, email me@example.com for $HOME",
-    sources,
-  );
+  const found = scanMentions("look at @ui/src/App.tsx and /skill:documenter, email me@example.com for $HOME", sources);
   assert.deepEqual(
     found.map((item) => `${item.kind}:${item.id}`),
     ["file:ui/src/App.tsx", "skill:documenter"],
@@ -174,10 +156,7 @@ test("a message with nothing tagged is left exactly as written", () => {
 });
 
 test("the same thing tagged twice is carried once", () => {
-  const { resolved } = expandMentions(
-    "/skill:documenter then /skill:documenter again",
-    sources,
-  );
+  const { resolved } = expandMentions("/skill:documenter then /skill:documenter again", sources);
   assert.equal(resolved.length, 1);
 });
 
@@ -199,10 +178,7 @@ test("a word that is also a directory name does not bury the files actually call
     ".agents/skills/clarifier/SKILL.md",
     ".agents/workflows/clarification.md",
   ];
-  const found = searchMentions(
-    { files: () => ranked },
-    { trigger: "@", query: "agent" },
-  );
+  const found = searchMentions({ files: () => ranked }, { trigger: "@", query: "agent" });
   // Ranking again on the whole path used to put every file under `.agents/` above AgentComposer.tsx.
   assert.deepEqual(
     found.map((item) => item.id),
@@ -214,40 +190,26 @@ test("the named things come first, and each kind stays together", () => {
   // "a" matches something of every kind in the fixture, which is what makes the ordering visible.
   const found = searchMentions(sources, { trigger: "/", query: "a" });
   const kinds = found.map((item) => item.kind);
-  assert.deepEqual(
-    [...new Set(kinds)],
-    ["skill", "workflow", "ticket", "file"],
-  );
+  assert.deepEqual([...new Set(kinds)], ["skill", "workflow", "ticket", "file"]);
   assert.deepEqual(
     kinds,
     [...kinds].sort(
-      (a, b) =>
-        ["skill", "workflow", "ticket", "file"].indexOf(a) -
-        ["skill", "workflow", "ticket", "file"].indexOf(b),
+      (a, b) => ["skill", "workflow", "ticket", "file"].indexOf(a) - ["skill", "workflow", "ticket", "file"].indexOf(b),
     ),
   );
 });
 
 test("a file at the root does not have its name printed twice", () => {
-  const [root] = searchMentions(
-    { files: () => ["README.md"] },
-    { trigger: "@", query: "readme" },
-  );
+  const [root] = searchMentions({ files: () => ["README.md"] }, { trigger: "@", query: "readme" });
   assert.equal(root.label, "README.md");
   assert.equal(root.hint, "");
-  const [nested] = searchMentions(
-    { files: () => ["docs/README.md"] },
-    { trigger: "@", query: "readme" },
-  );
+  const [nested] = searchMentions({ files: () => ["docs/README.md"] }, { trigger: "@", query: "readme" });
   assert.equal(nested.label, "README.md");
   assert.equal(nested.hint, "docs/README.md");
 });
 
 test("a ticket tagged with $ is carried like any other", () => {
-  const { prompt, resolved } = expandMentions(
-    "have a look at $ticket:42 before starting",
-    sources,
-  );
+  const { prompt, resolved } = expandMentions("have a look at $ticket:42 before starting", sources);
   assert.deepEqual(
     resolved.map((item) => `${item.kind}:${item.id}`),
     ["ticket:42"],
@@ -258,10 +220,7 @@ test("a ticket tagged with $ is carried like any other", () => {
 
 test("$ written before something that is not a ticket stays ordinary text", () => {
   // `$skill:documenter` resolves to nothing, so it is left exactly as typed rather than quietly becoming a skill.
-  const { prompt, resolved } = expandMentions(
-    "pay $20 and read $skill:documenter",
-    sources,
-  );
+  const { prompt, resolved } = expandMentions("pay $20 and read $skill:documenter", sources);
   assert.deepEqual(resolved, []);
   assert.equal(prompt, "pay $20 and read $skill:documenter");
 });

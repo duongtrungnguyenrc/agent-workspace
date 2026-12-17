@@ -42,8 +42,7 @@ test("the ticket that just moved comes to the front, without appearing twice", (
 
 test("the oldest drops off rather than the stack owning the screen", () => {
   let list: any[] = [];
-  for (let id = 1; id <= MONITOR_LIMIT + 2; id += 1)
-    list = monitorProgress(list, ticket(id));
+  for (let id = 1; id <= MONITOR_LIMIT + 2; id += 1) list = monitorProgress(list, ticket(id));
   assert.equal(list.length, MONITOR_LIMIT);
   assert.equal(list[0].id, MONITOR_LIMIT + 2);
   // The two that fell off the end are the ones that moved longest ago.
@@ -60,10 +59,7 @@ test("a ticket with no checklist has no progress to report", () => {
   // It is never added, and one already being watched is dropped when its checklist goes away.
   assert.deepEqual(monitorProgress([], { id: 9, plan_steps: [] } as any), []);
   const watched = monitorProgress([], ticket(3));
-  assert.deepEqual(
-    refreshMonitored(watched, { id: 3, plan_steps: [] } as any),
-    [],
-  );
+  assert.deepEqual(refreshMonitored(watched, { id: 3, plan_steps: [] } as any), []);
 });
 
 test("a refresh updates what is watched and never adds what is not", () => {

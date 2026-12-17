@@ -29,11 +29,7 @@ function isWithin(root: string, path: string) {
 
 function directoryInside(root: string, path: string) {
   const directory = resolve(root, repositoryPath.parse(path));
-  if (
-    !isWithin(root, directory) ||
-    realpathSync(directory) !== directory ||
-    !statSync(directory).isDirectory()
-  )
+  if (!isWithin(root, directory) || realpathSync(directory) !== directory || !statSync(directory).isDirectory())
     throw new Error("Verification working directory is unavailable");
   return directory;
 }
@@ -87,9 +83,7 @@ function runCommand(
     child.once("close", (code) => {
       clearTimeout(timer);
       signal.removeEventListener("abort", cancelled);
-      done(
-        diagnostic ? { diagnostic } : { stdout: Buffer.concat(stdout), code },
-      );
+      done(diagnostic ? { diagnostic } : { stdout: Buffer.concat(stdout), code });
     });
     if (signal.aborted) cancelled();
   });
@@ -122,9 +116,7 @@ export async function executeVerificationChecks(
     }
     if (check.kind === "path") {
       const forbidden = changedPaths.filter((path) =>
-        check.forbiddenPaths.some(
-          (prefix) => path === prefix || path.startsWith(`${prefix}/`),
-        ),
+        check.forbiddenPaths.some((prefix) => path === prefix || path.startsWith(`${prefix}/`)),
       );
       result.outcome = forbidden.length ? "failed" : "passed";
       result.findings = forbidden.slice(0, 100).map((path) => {
@@ -142,25 +134,16 @@ export async function executeVerificationChecks(
     let cwd: string;
     try {
       const approvedPath = programs.get(check.program);
-      if (!approvedPath || !isAbsolute(approvedPath))
-        throw new Error("Unregistered verifier program");
+      if (!approvedPath || !isAbsolute(approvedPath)) throw new Error("Unregistered verifier program");
       executable = realpathSync(approvedPath);
       if (isWithin(workspace, executable) || !statSync(executable).isFile())
-        throw new Error(
-          "Verifier program must be installed outside the workspace",
-        );
+        throw new Error("Verifier program must be installed outside the workspace");
       cwd = directoryInside(root, check.cwd);
     } catch {
       result.diagnostic = "invalid_program_or_directory";
       continue;
     }
-    const command = await runCommand(
-      executable,
-      check.args,
-      cwd,
-      check.timeoutMs,
-      signal,
-    );
+    const command = await runCommand(executable, check.args, cwd, check.timeoutMs, signal);
     if ("diagnostic" in command) {
       result.diagnostic = command.diagnostic;
       continue;
@@ -171,14 +154,9 @@ export async function executeVerificationChecks(
     }
     try {
       const report = verificationCommandReport.parse(
-        redactSensitiveValue(
-          JSON.parse(
-            new TextDecoder("utf-8", { fatal: true }).decode(command.stdout),
-          ),
-        ),
+        redactSensitiveValue(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(command.stdout))),
       );
-      if (report.passed !== (command.code === 0))
-        throw new Error("Exit status disagrees with the report");
+      if (report.passed !== (command.code === 0)) throw new Error("Exit status disagrees with the report");
       result.outcome = report.passed ? "passed" : "failed";
       result.findings = report.findings.map((finding) =>
         verificationFinding.parse({

@@ -4,9 +4,7 @@ type ApprovalView = {
   planStepCount: number;
 };
 
-export function legacyApprovalValidation(
-  ticket: ApprovalView,
-): string | undefined {
+export function legacyApprovalValidation(ticket: ApprovalView): string | undefined {
   if (ticket.type !== "task") {
     return "only task tickets can be approved for implementation";
   }

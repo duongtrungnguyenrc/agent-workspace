@@ -1,8 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { listWorkspaceFiles } from "../gateway/workspace-files.ts";
 
-const clip = (value: unknown, limit: number) =>
-  String(value ?? "").slice(0, limit);
+const clip = (value: unknown, limit: number) => String(value ?? "").slice(0, limit);
 const REVIEWER =
   "You are a careful senior engineer reviewing work in a small team. Be specific and brief. Never invent files, symbols or behaviour you were not shown. Answer in JSON only.";
 
@@ -58,9 +57,7 @@ export const triage = {
       title: clip(value.cause, 200),
       body: clip(value.fix || "", 1_000),
       payload: {
-        confidence: ["high", "medium", "low"].includes(value.confidence)
-          ? value.confidence
-          : "low",
+        confidence: ["high", "medium", "low"].includes(value.confidence) ? value.confidence : "low",
       },
     };
   },
@@ -77,9 +74,7 @@ export const planReview = {
       `Requirement:\n${clip(ticket.raw_requirement, 4_000)}`,
       `Specification:\n${clip(ticket.specification, 6_000)}`,
       `Execution plan:\n${clip(ticket.execution_plan, 8_000)}`,
-      ticket.open_questions
-        ? `Open questions:\n${clip(ticket.open_questions, 3_000)}`
-        : "",
+      ticket.open_questions ? `Open questions:\n${clip(ticket.open_questions, 3_000)}` : "",
       "",
       'Answer as {"verdict": "ready|needs-work", "findings": [{"severity": "high|medium|low", "text": "one sentence"}], "missing": ["step the plan should have"]}.',
       "At most five findings. An empty findings list with verdict ready is a valid answer.",
@@ -92,9 +87,7 @@ export const planReview = {
     const findings = value.findings
       .slice(0, 5)
       .map((item: any) => ({
-        severity: ["high", "medium", "low"].includes(item?.severity)
-          ? item.severity
-          : "low",
+        severity: ["high", "medium", "low"].includes(item?.severity) ? item.severity : "low",
         text: clip(item?.text, 300),
       }))
       .filter((item: any) => item.text);
@@ -123,13 +116,12 @@ export const planReview = {
 export function ticketDiff(root: string, ticket: any, maxBytes = 120_000) {
   const base = ticket.base_commit || "";
   const head = ticket.head_commit || ticket.branch || "";
-  if (!base || !head)
-    return { text: "", reason: "the ticket has no base and head commit yet" };
-  const result = spawnSync(
-    "git",
-    ["-C", root, "diff", "--no-color", `${base}..${head}`],
-    { encoding: "utf8", timeout: 10_000, maxBuffer: 32 * 1024 * 1024 },
-  );
+  if (!base || !head) return { text: "", reason: "the ticket has no base and head commit yet" };
+  const result = spawnSync("git", ["-C", root, "diff", "--no-color", `${base}..${head}`], {
+    encoding: "utf8",
+    timeout: 10_000,
+    maxBuffer: 32 * 1024 * 1024,
+  });
   if (result.error || result.status !== 0)
     return {
       text: "",
@@ -154,9 +146,7 @@ export const diffReview = {
     return [
       "Review this change before a human confirms it. Report defects, missing tests and risky edits. Ignore formatting.",
       `Ticket: ${clip(ticket.title, 200)}`,
-      ticket.execution_plan
-        ? `The plan it should follow:\n${clip(ticket.execution_plan, 4_000)}`
-        : "",
+      ticket.execution_plan ? `The plan it should follow:\n${clip(ticket.execution_plan, 4_000)}` : "",
       "Unified diff:",
       diff,
       "",
@@ -171,9 +161,7 @@ export const diffReview = {
     const findings = value.findings
       .slice(0, 6)
       .map((item: any) => ({
-        severity: ["high", "medium", "low"].includes(item?.severity)
-          ? item.severity
-          : "low",
+        severity: ["high", "medium", "low"].includes(item?.severity) ? item.severity : "low",
         file: clip(item?.file, 200),
         text: clip(item?.text, 300),
       }))
@@ -199,12 +187,8 @@ export const questionAnswer = {
     return [
       "Draft an answer to a question asked on a ticket, for a person to confirm.",
       `Ticket: ${clip(ticket.title, 200)}`,
-      ticket.specification
-        ? `Specification:\n${clip(ticket.specification, 4_000)}`
-        : "",
-      files.length
-        ? `Files in the workspace that look related:\n${files.join("\n")}`
-        : "",
+      ticket.specification ? `Specification:\n${clip(ticket.specification, 4_000)}` : "",
+      files.length ? `Files in the workspace that look related:\n${files.join("\n")}` : "",
       `Question: ${clip(question, 500)}`,
       "",
       'Answer as {"answer": "one or two sentences", "evidence": ["path or symbol"], "confidence": "high|medium|low"}.',
@@ -226,38 +210,21 @@ export const questionAnswer = {
               .map((item: any) => clip(item, 200))
               .filter(Boolean)
           : [],
-        confidence: ["high", "medium", "low"].includes(value.confidence)
-          ? value.confidence
-          : "low",
+        confidence: ["high", "medium", "low"].includes(value.confidence) ? value.confidence : "low",
       },
     };
   },
 };
 
 /** Files worth showing the model when drafting an answer, chosen from the words the question and ticket use. */
-export function relatedFiles(
-  root: string,
-  question: string,
-  ticket: any,
-  limit = 20,
-) {
+export function relatedFiles(root: string, question: string, ticket: any, limit = 20) {
   const words = `${question} ${ticket?.title || ""}`
     .toLowerCase()
     .split(/[^a-z0-9_.-]+/)
     .filter(
       (word) =>
         word.length > 3 &&
-        ![
-          "should",
-          "which",
-          "where",
-          "these",
-          "there",
-          "about",
-          "would",
-          "could",
-          "ticket",
-        ].includes(word),
+        !["should", "which", "where", "these", "there", "about", "would", "could", "ticket"].includes(word),
     )
     .slice(0, 6);
   const found = new Set<string>();
@@ -346,8 +313,7 @@ export const ticketDraft = {
     const title = clip(value.title, 200).trim();
     if (!title) return null;
     const type = context.types.includes(value.type) ? value.type : "task";
-    const kind =
-      type === "task" && context.kinds.includes(value.kind) ? value.kind : "";
+    const kind = type === "task" && context.kinds.includes(value.kind) ? value.kind : "";
     return {
       title,
       type,
@@ -355,8 +321,7 @@ export const ticketDraft = {
       raw_requirement: clip(value.raw_requirement, 8_000).trim(),
       specification: clip(value.specification, 20_000).trim(),
       // A checklist belongs to a task; anything else gets one it cannot use.
-      execution_plan:
-        type === "task" ? clip(value.execution_plan, 20_000).trim() : "",
+      execution_plan: type === "task" ? clip(value.execution_plan, 20_000).trim() : "",
     };
   },
 };

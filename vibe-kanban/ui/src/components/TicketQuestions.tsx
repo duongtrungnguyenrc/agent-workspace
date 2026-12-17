@@ -1,17 +1,7 @@
 import { useMemo, useState } from "react";
-import {
-  CheckIcon,
-  CornerDownLeftIcon,
-  LoaderCircleIcon,
-  MessageCircleQuestionIcon,
-  SparklesIcon,
-} from "lucide-react";
+import { CheckIcon, CornerDownLeftIcon, LoaderCircleIcon, MessageCircleQuestionIcon, SparklesIcon } from "lucide-react";
 import { toast } from "sonner";
-import {
-  parseTicketQuestions,
-  unansweredCount,
-  type TicketQuestion,
-} from "../lib/ticket-questions";
+import { parseTicketQuestions, unansweredCount, type TicketQuestion } from "../lib/ticket-questions";
 import { AssistCard } from "./AssistCard";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
@@ -31,22 +21,14 @@ export function TicketQuestions({
   ticketId: number;
   markdown: string;
   /** Goes through the ticket's own action path, so the page refreshes the way every other ticket change does. */
-  onAnswer: (
-    category: string,
-    position: number,
-    answer: string,
-  ) => Promise<void>;
+  onAnswer: (category: string, position: number, answer: string) => Promise<void>;
   onError: (message: string) => void;
 }) {
   const groups = useMemo(() => parseTicketQuestions(markdown), [markdown]);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
 
-  const answer = async (
-    category: string,
-    question: TicketQuestion,
-    text: string,
-  ) => {
+  const answer = async (category: string, question: TicketQuestion, text: string) => {
     const value = text.trim();
     if (!value) return;
     const key = `${category}-${question.position}`;
@@ -58,9 +40,7 @@ export function TicketQuestions({
         description: "It sits under the question, where the agent reads it.",
       });
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : "Could not record the answer",
-      );
+      onError(error instanceof Error ? error.message : "Could not record the answer");
     } finally {
       setBusy(null);
     }
@@ -81,14 +61,8 @@ export function TicketQuestions({
       {groups.map((group) => (
         <div className="grid gap-2" key={group.category}>
           <div className="flex items-center gap-2">
-            <strong className="text-xs tracking-wide uppercase">
-              {group.label}
-            </strong>
-            {group.audience ? (
-              <span className="text-[11px] text-muted-foreground">
-                for {group.audience}
-              </span>
-            ) : null}
+            <strong className="text-xs tracking-wide uppercase">{group.label}</strong>
+            {group.audience ? <span className="text-[11px] text-muted-foreground">for {group.audience}</span> : null}
           </div>
 
           {group.questions.map((question) => {
@@ -99,9 +73,7 @@ export function TicketQuestions({
               <div
                 className={cn(
                   "rounded-xl border p-3",
-                  question.answer
-                    ? "bg-background/60"
-                    : "border-amber-500/40 bg-background",
+                  question.answer ? "bg-background/60" : "border-amber-500/40 bg-background",
                 )}
                 key={key}
               >
@@ -113,9 +85,7 @@ export function TicketQuestions({
                       {question.position}
                     </span>
                   )}
-                  <p className="m-0 min-w-0 flex-1 text-sm leading-6 break-words">
-                    {question.text}
-                  </p>
+                  <p className="m-0 min-w-0 flex-1 text-sm leading-6 break-words">{question.text}</p>
                 </div>
 
                 {question.answer ? (
@@ -141,9 +111,7 @@ export function TicketQuestions({
                             variant="outline"
                             className="h-7 rounded-full px-3 text-xs font-normal"
                             disabled={working}
-                            onClick={() =>
-                              void answer(group.category, question, option)
-                            }
+                            onClick={() => void answer(group.category, question, option)}
                           >
                             {option}
                           </Button>
@@ -165,9 +133,7 @@ export function TicketQuestions({
                       onAccept={(suggestion) =>
                         setDrafts((current) => ({
                           ...current,
-                          [key]: String(
-                            suggestion.payload.answer || suggestion.title,
-                          ),
+                          [key]: String(suggestion.payload.answer || suggestion.title),
                         }))
                       }
                     />
@@ -175,11 +141,7 @@ export function TicketQuestions({
                       <Textarea
                         rows={1}
                         value={draft}
-                        placeholder={
-                          question.options.length
-                            ? "Or answer in your own words"
-                            : "Answer the agent"
-                        }
+                        placeholder={question.options.length ? "Or answer in your own words" : "Answer the agent"}
                         aria-label={`Answer question ${question.position}`}
                         className="max-h-40 min-h-9 resize-none py-1.5 text-sm"
                         disabled={working}
@@ -201,9 +163,7 @@ export function TicketQuestions({
                         className="size-8 shrink-0 rounded-full"
                         aria-label={`Send answer to question ${question.position}`}
                         disabled={working || !draft.trim()}
-                        onClick={() =>
-                          void answer(group.category, question, draft)
-                        }
+                        onClick={() => void answer(group.category, question, draft)}
                       >
                         {working ? (
                           <LoaderCircleIcon className="size-4 animate-spin" />
@@ -222,8 +182,7 @@ export function TicketQuestions({
 
       {remaining ? (
         <span className="text-[11px] text-muted-foreground">
-          Enter sends, Shift+Enter adds a line. An answer cannot be edited here
-          once recorded.
+          Enter sends, Shift+Enter adds a line. An answer cannot be edited here once recorded.
         </span>
       ) : null}
     </div>

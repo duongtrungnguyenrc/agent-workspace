@@ -51,9 +51,7 @@ export function createMentionCatalog(
   return {
     files(query, limit) {
       try {
-        return statSync(root).isDirectory()
-          ? listWorkspaceFiles(root, query, limit)
-          : [];
+        return statSync(root).isDirectory() ? listWorkspaceFiles(root, query, limit) : [];
       } catch {
         return [];
       }
@@ -123,9 +121,7 @@ export function createMentionCatalog(
       const handle = db();
       if (!handle) return null;
       try {
-        const found = (deps.listTickets(handle) as any[]).find(
-          (ticket) => ticket.id === id,
-        );
+        const found = (deps.listTickets(handle) as any[]).find((ticket) => ticket.id === id);
         return found
           ? {
               id: found.id,

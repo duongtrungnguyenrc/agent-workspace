@@ -7,12 +7,7 @@ export const repositoryPath = z
   .refine(
     (value) =>
       value === "." ||
-      value
-        .split("/")
-        .every(
-          (part) =>
-            /^[A-Za-z0-9_.-]+$/.test(part) && part !== "." && part !== "..",
-        ),
+      value.split("/").every((part) => /^[A-Za-z0-9_.-]+$/.test(part) && part !== "." && part !== ".."),
     "Use a repository-relative path",
   );
 

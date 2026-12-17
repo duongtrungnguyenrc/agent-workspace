@@ -16,18 +16,10 @@ export function worthMonitoring(ticket: TicketDetail | null | undefined) {
   return Boolean(ticket?.plan_steps?.length);
 }
 
-export function monitorProgress(
-  current: TicketDetail[],
-  ticket: TicketDetail,
-  limit = MONITOR_LIMIT,
-) {
-  if (!worthMonitoring(ticket))
-    return current.filter((item) => item.id !== ticket.id);
+export function monitorProgress(current: TicketDetail[], ticket: TicketDetail, limit = MONITOR_LIMIT) {
+  if (!worthMonitoring(ticket)) return current.filter((item) => item.id !== ticket.id);
   // The one that just moved goes to the front, whether it was already being watched or not.
-  return [ticket, ...current.filter((item) => item.id !== ticket.id)].slice(
-    0,
-    Math.max(1, limit),
-  );
+  return [ticket, ...current.filter((item) => item.id !== ticket.id)].slice(0, Math.max(1, limit));
 }
 
 export function stopMonitoring(current: TicketDetail[], id: number) {
@@ -35,10 +27,7 @@ export function stopMonitoring(current: TicketDetail[], id: number) {
 }
 
 /** Refreshes one that is already being watched, and never adds one that is not. */
-export function refreshMonitored(
-  current: TicketDetail[],
-  ticket: TicketDetail,
-) {
+export function refreshMonitored(current: TicketDetail[], ticket: TicketDetail) {
   if (!current.some((item) => item.id === ticket.id)) return current;
   if (!worthMonitoring(ticket)) return stopMonitoring(current, ticket.id);
   return current.map((item) => (item.id === ticket.id ? ticket : item));

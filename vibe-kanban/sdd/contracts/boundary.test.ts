@@ -5,20 +5,12 @@ import ts from "typescript";
 
 test("SDD contract modules depend only on Zod or other contract modules", () => {
   const directory = new URL("./", import.meta.url);
-  const modules = new Set(
-    readdirSync(directory).filter(
-      (name) => name.endsWith(".ts") && !name.endsWith(".test.ts"),
-    ),
-  );
+  const modules = new Set(readdirSync(directory).filter((name) => name.endsWith(".ts") && !name.endsWith(".test.ts")));
   const dependencies = new Map<string, string[]>();
 
   for (const name of modules) {
     const source = readFileSync(new URL(name, directory), "utf8");
-    const { importedFiles, referencedFiles } = ts.preProcessFile(
-      source,
-      true,
-      true,
-    );
+    const { importedFiles, referencedFiles } = ts.preProcessFile(source, true, true);
     const peers: string[] = [];
     for (const dependency of [...importedFiles, ...referencedFiles]) {
       const specifier = dependency.fileName;
@@ -44,4 +36,17 @@ test("SDD contract modules depend only on Zod or other contract modules", () => 
     visited.add(name);
   }
   for (const name of modules) visit(name);
+});
+
+test("legacy ticket rules run without the CLI, transport, or SQLite", () => {
+  const modules = ["legacy-ticket-approval.ts", "legacy-ticket-plan.ts", "legacy-ticket-search.mjs"];
+  for (const name of modules) {
+    const source = readFileSync(new URL(`../application/${name}`, import.meta.url), "utf8");
+    const { importedFiles, referencedFiles } = ts.preProcessFile(source, true, true);
+    assert.deepEqual(
+      [...importedFiles, ...referencedFiles].map(({ fileName }) => fileName),
+      [],
+      `${name} should depend only on its input data`,
+    );
+  }
 });

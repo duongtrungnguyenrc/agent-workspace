@@ -1,9 +1,5 @@
 import { createHash } from "node:crypto";
-import {
-  agentTicket,
-  contextBundle,
-  contextSession,
-} from "../sdd/contracts/v0.ts";
+import { agentTicket, contextBundle, contextSession } from "../sdd/contracts/v0.ts";
 
 const ref = (id, revision = 1) => ({
   id,
@@ -13,9 +9,7 @@ const ref = (id, revision = 1) => ({
 const workItem = ref("synthetic-work");
 const entry = {
   ref: ref("synthetic-constraint"),
-  citations: [
-    { snapshot: ref("synthetic-source"), locator: "fixture#constraint" },
-  ],
+  citations: [{ snapshot: ref("synthetic-source"), locator: "fixture#constraint" }],
   relationshipPath: [ref("synthetic-relationship")],
   selectionReason: "constraint",
 };
@@ -43,8 +37,7 @@ export const draft = (revision) =>
     kind: "agent_ticket",
     ref: ref("synthetic-draft", revision),
     workItem,
-    solution:
-      revision === 1 ? "Initial proposal" : "Proposal after local feedback",
+    solution: revision === 1 ? "Initial proposal" : "Proposal after local feedback",
     citations: entry.citations,
     repositoryObservations: [],
     graphReferences: entry.relationshipPath,
@@ -58,9 +51,5 @@ export const draft = (revision) =>
 
 export function includesText(node, text) {
   if (typeof node === "string") return node.includes(text);
-  return (
-    !!node &&
-    typeof node === "object" &&
-    Object.values(node).some((value) => includesText(value, text))
-  );
+  return !!node && typeof node === "object" && Object.values(node).some((value) => includesText(value, text));
 }

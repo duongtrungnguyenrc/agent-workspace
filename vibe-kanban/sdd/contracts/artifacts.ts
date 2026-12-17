@@ -14,12 +14,7 @@ export const artifactInput = z.strictObject({
     "diff",
     "git_delivery",
   ]),
-  mediaType: z.enum([
-    "application/json",
-    "text/plain",
-    "text/x-diff",
-    "application/octet-stream",
-  ]),
+  mediaType: z.enum(["application/json", "text/plain", "text/x-diff", "application/octet-stream"]),
   runId: id,
   step: z.int().positive(),
   source: revisionRef.optional(),

@@ -18,13 +18,7 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import {
-  FileTextIcon,
-  GitBranchIcon,
-  Trash2Icon,
-  WandSparklesIcon,
-  WorkflowIcon,
-} from "lucide-react";
+import { FileTextIcon, GitBranchIcon, Trash2Icon, WandSparklesIcon, WorkflowIcon } from "lucide-react";
 import type { WorkflowInput, WorkflowNodeInput } from "../types/workspace";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -57,45 +51,26 @@ type StageData = {
 /** The card a stage is drawn as. The handles are what React Flow wires together; the rest is what a person reads. */
 function StageNode({ data, selected }: NodeProps<Node<StageData>>) {
   const { node, isStart, endKey } = data;
-  const outputs =
-    node.type === "branch"
-      ? node.branches.map((_, index) => branchHandle(index))
-      : [NEXT_HANDLE];
+  const outputs = node.type === "branch" ? node.branches.map((_, index) => branchHandle(index)) : [NEXT_HANDLE];
   return (
     <div
       className={cn(
         "grid content-start gap-1 overflow-hidden rounded-xl border border-l-[3px] bg-card p-3 shadow-md transition-shadow",
-        tone(
-          node.type === "branch"
-            ? "amber"
-            : node.type === "workflow"
-              ? "indigo"
-              : gateTone[node.gate],
-        ).accent,
+        tone(node.type === "branch" ? "amber" : node.type === "workflow" ? "indigo" : gateTone[node.gate]).accent,
         selected && "ring-2 ring-primary",
       )}
       style={{ width: NODE_W, height: NODE_H }}
     >
-      <Handle
-        type="target"
-        position={Position.Top}
-        className="!size-2.5 !border-2 !border-border !bg-card"
-      />
+      <Handle type="target" position={Position.Top} className="!size-2.5 !border-2 !border-border !bg-card" />
       <div className="flex items-center justify-between gap-2">
-        <span className="truncate font-mono text-[11px] font-semibold tracking-wide text-primary">
-          {node.key}
-        </span>
+        <span className="truncate font-mono text-[11px] font-semibold tracking-wide text-primary">{node.key}</span>
         <span className="flex shrink-0 gap-1">
           {isStart ? <Badge tone="violet">Start</Badge> : null}
           {node.type === "branch" ? <Badge tone="amber">Branch</Badge> : null}
-          {node.type === "workflow" ? (
-            <Badge tone="indigo">Workflow</Badge>
-          ) : null}
+          {node.type === "workflow" ? <Badge tone="indigo">Workflow</Badge> : null}
         </span>
       </div>
-      <strong className="line-clamp-2 text-sm leading-5 font-semibold">
-        {node.title}
-      </strong>
+      <strong className="line-clamp-2 text-sm leading-5 font-semibold">{node.title}</strong>
       <span className="flex flex-wrap items-center gap-1">
         {node.type === "stage" && node.gate !== "none" ? (
           <Badge tone={gateTone[node.gate]}>{gateLabel[node.gate]}</Badge>
@@ -135,11 +110,7 @@ function StageNode({ data, selected }: NodeProps<Node<StageData>>) {
 function EndNode() {
   return (
     <div className="grid h-10 w-24 place-items-center rounded-full border bg-muted text-[13px] font-medium text-muted-foreground">
-      <Handle
-        type="target"
-        position={Position.Top}
-        className="!size-2.5 !border-2 !border-border !bg-card"
-      />
+      <Handle type="target" position={Position.Top} className="!size-2.5 !border-2 !border-border !bg-card" />
       End
     </div>
   );
@@ -155,13 +126,7 @@ interface WorkflowGraphProps {
   onChange: (workflow: WorkflowInput) => void;
 }
 
-function Canvas({
-  workflow,
-  endKey,
-  selected,
-  onSelect,
-  onChange,
-}: WorkflowGraphProps) {
+function Canvas({ workflow, endKey, selected, onSelect, onChange }: WorkflowGraphProps) {
   const flow = useReactFlow();
   /**
    * Which edges are picked. The edges themselves are derived from the document, so React Flow has nowhere to keep
@@ -224,15 +189,7 @@ function Canvas({
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      onChange(
-        connectNodes(
-          workflow,
-          connection.source,
-          connection.sourceHandle,
-          connection.target,
-          endKey,
-        ),
-      );
+      onChange(connectNodes(workflow, connection.source, connection.sourceHandle, connection.target, endKey));
     },
     [endKey, onChange, workflow],
   );
@@ -241,9 +198,7 @@ function Canvas({
     for (const change of changes) {
       if (change.type !== "select") continue;
       setPickedEdges((current) =>
-        change.selected
-          ? [...new Set([...current, change.id])]
-          : current.filter((id) => id !== change.id),
+        change.selected ? [...new Set([...current, change.id])] : current.filter((id) => id !== change.id),
       );
     }
   }, []);
@@ -251,8 +206,7 @@ function Canvas({
   const onEdgesDelete = useCallback(
     (removed: Edge[]) => {
       let next = workflow;
-      for (const edge of removed)
-        next = disconnectEdge(next, edge.source, edge.sourceHandle);
+      for (const edge of removed) next = disconnectEdge(next, edge.source, edge.sourceHandle);
       setPickedEdges([]);
       onChange(next);
     },
@@ -301,28 +255,13 @@ function Canvas({
         <Controls showInteractive={false} className="!shadow-md" />
       </ReactFlow>
       <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          variant="secondary"
-          className="pointer-events-auto"
-          onClick={() => add("stage")}
-        >
+        <Button size="sm" variant="secondary" className="pointer-events-auto" onClick={() => add("stage")}>
           <WorkflowIcon /> Stage
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="pointer-events-auto"
-          onClick={() => add("branch")}
-        >
+        <Button size="sm" variant="secondary" className="pointer-events-auto" onClick={() => add("branch")}>
           <GitBranchIcon /> Branch
         </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="pointer-events-auto"
-          onClick={() => add("workflow")}
-        >
+        <Button size="sm" variant="secondary" className="pointer-events-auto" onClick={() => add("workflow")}>
           <WorkflowIcon /> Sub-workflow
         </Button>
         <Button
@@ -331,10 +270,7 @@ function Canvas({
           className="pointer-events-auto"
           onClick={() => {
             onChange(tidyWorkflow(workflow, endKey));
-            window.setTimeout(
-              () => flow.fitView({ padding: 0.2, maxZoom: 0.9 }),
-              0,
-            );
+            window.setTimeout(() => flow.fitView({ padding: 0.2, maxZoom: 0.9 }), 0);
           }}
         >
           <WandSparklesIcon /> Tidy

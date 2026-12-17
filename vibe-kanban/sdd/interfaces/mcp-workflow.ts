@@ -2,20 +2,13 @@ import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { redactSensitiveValue } from "../../server/gateway/security.ts";
-import {
-  knowledgeLookupInput,
-  knowledgeRetrievalInput,
-  localGraphInput,
-} from "../contracts/knowledge.ts";
+import { knowledgeLookupInput, knowledgeRetrievalInput, localGraphInput } from "../contracts/knowledge.ts";
 import type { createKnowledgeRetrieval } from "../persistence/knowledge-retrieval.ts";
 import type { createKnowledgeGraph } from "../persistence/knowledge-graph.ts";
 import type { createArtifacts } from "../persistence/artifacts.ts";
 import { id, revisionRef, workflowKnowledgeTool } from "../contracts/v0.ts";
 import { runtimeOutputs } from "../contracts/workflow-runtime.ts";
-import type {
-  createMachineCredentials,
-  machinePrincipal,
-} from "../persistence/machine-credentials.ts";
+import type { createMachineCredentials, machinePrincipal } from "../persistence/machine-credentials.ts";
 import type { createWorkflowRuns } from "../persistence/workflow-runs.ts";
 
 type Machine = z.infer<typeof machinePrincipal>;
@@ -30,14 +23,9 @@ export function bindWorkflowMcp(
   },
   actor: Machine,
   scope: { projectId: string; runId: string; leaseId?: string },
-  audit: (
-    tool: string,
-    status: "requested" | "succeeded" | "rejected",
-    correlationId: string,
-  ) => void,
+  audit: (tool: string, status: "requested" | "succeeded" | "rejected", correlationId: string) => void,
 ) {
-  const inspect = () =>
-    workflow.inspectMachine(actor, scope.projectId, scope.runId, scope.leaseId);
+  const inspect = () => workflow.inspectMachine(actor, scope.projectId, scope.runId, scope.leaseId);
   const initial = inspect();
   return function createServer() {
     const server = new McpServer({ name: "sdd-workflow", version: "0.1.0" });
@@ -47,8 +35,7 @@ export function bindWorkflowMcp(
       try {
         audit(tool, "requested", correlationId);
         const result = JSON.stringify(redactSensitiveValue(action()));
-        if (Buffer.byteLength(result) > 64 * 1024)
-          throw new Error("MCP result exceeds its byte limit");
+        if (Buffer.byteLength(result) > 64 * 1024) throw new Error("MCP result exceeds its byte limit");
         audit(tool, "succeeded", correlationId);
         return {
           _meta: { correlationId },
@@ -80,26 +67,20 @@ export function bindWorkflowMcp(
     server.registerTool(
       "workflow_status",
       {
-        description:
-          "Read the state of the workflow run assigned to this session.",
+        description: "Read the state of the workflow run assigned to this session.",
         inputSchema: empty,
         annotations: { readOnlyHint: true },
       },
       () =>
         safe("workflow_status", () => {
-          const {
-            canSubmit: _canSubmit,
-            knowledgeTools: _knowledgeTools,
-            ...run
-          } = inspect();
+          const { canSubmit: _canSubmit, knowledgeTools: _knowledgeTools, ...run } = inspect();
           return run;
         }),
     );
     server.registerTool(
       "workflow_current",
       {
-        description:
-          "Read the current step and checkpoint of the assigned run.",
+        description: "Read the current step and checkpoint of the assigned run.",
         inputSchema: empty,
         annotations: { readOnlyHint: true },
       },
@@ -117,17 +98,12 @@ export function bindWorkflowMcp(
     );
 
     type KnowledgeTool = z.output<typeof workflowKnowledgeTool>;
-    type ReadScope = Parameters<
-      Parameters<typeof workflow.readKnowledge>[4]
-    >[0];
+    type ReadScope = Parameters<Parameters<typeof workflow.readKnowledge>[4]>[0];
     function knowledgeTool<S extends z.ZodRawShape>(
       name: KnowledgeTool,
       description: string,
       schema: z.ZodObject<S>,
-      query: (
-        request: z.output<typeof schema>,
-        authorized: ReadScope,
-      ) => object,
+      query: (request: z.output<typeof schema>, authorized: ReadScope) => object,
     ) {
       if (!initial.knowledgeTools.includes(name)) return;
       server.registerTool<z.ZodObject<{}>, z.ZodObject<S>>(
@@ -139,9 +115,7 @@ export function bindWorkflowMcp(
         },
         (input) =>
           safe(name, () =>
-            workflow.readKnowledge(actor, scope, initial, name, (authorized) =>
-              query(schema.parse(input), authorized),
-            ),
+            workflow.readKnowledge(actor, scope, initial, name, (authorized) => query(schema.parse(input), authorized)),
           ),
       );
     }
@@ -171,18 +145,14 @@ export function bindWorkflowMcp(
       "Read verified artifact metadata from the current workflow run.",
       revisionRef,
       (request, { project, runId, ordinal }) =>
-        knowledge
-          .artifacts()
-          .inspectRunArtifact(project, runId, ordinal, request),
+        knowledge.artifacts().inspectRunArtifact(project, runId, ordinal, request),
     );
     knowledgeTool(
       "evidence_get",
       "Read scoped evidence, its trust label, and the verified artifact reference.",
       z.strictObject({ id }),
       (request, { project, runId, ordinal }) =>
-        knowledge
-          .artifacts()
-          .inspectRunEvidence(project, runId, ordinal, request.id),
+        knowledge.artifacts().inspectRunEvidence(project, runId, ordinal, request.id),
     );
     knowledgeTool(
       "space_neighbors",
@@ -196,15 +166,10 @@ export function bindWorkflowMcp(
           limit: Math.min(request.limit, limits.maxResults),
         }),
     );
-    knowledgeTool(
-      "space_brief",
-      "Read the pinned context for the assigned run.",
-      empty,
-      (_request, { context }) => {
-        if (!context) throw new Error("A visible Context Bundle is required");
-        return context;
-      },
-    );
+    knowledgeTool("space_brief", "Read the pinned context for the assigned run.", empty, (_request, { context }) => {
+      if (!context) throw new Error("A visible Context Bundle is required");
+      return context;
+    });
     knowledgeTool(
       "space_rules_for",
       "Read the assigned run's mandatory context, conflicts, and missing inputs.",
@@ -226,8 +191,7 @@ export function bindWorkflowMcp(
       server.registerTool(
         "workflow_submit",
         {
-          description:
-            "Submit outputs for the automatic step leased to this session.",
+          description: "Submit outputs for the automatic step leased to this session.",
           inputSchema: z.strictObject({
             requestId: id.max(128),
             outputs: runtimeOutputs,
@@ -240,9 +204,7 @@ export function bindWorkflowMcp(
               !credentials.canAct(actor, scope.projectId, "project.read") ||
               Buffer.byteLength(JSON.stringify(outputs)) > 64 * 1024
             ) {
-              throw new Error(
-                "Workflow submission is unauthorized or too large",
-              );
+              throw new Error("Workflow submission is unauthorized or too large");
             }
             return workflow.complete(
               actor,

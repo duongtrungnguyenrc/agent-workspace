@@ -9,12 +9,7 @@ export type NetworkSecurityConfig = {
   allowedOrigins: string[];
 };
 
-export const DEFAULT_MASTER_KEY_PATH = join(
-  homedir(),
-  ".config",
-  "vibe-kanban",
-  "master.key",
-);
+export const DEFAULT_MASTER_KEY_PATH = join(homedir(), ".config", "vibe-kanban", "master.key");
 
 export function isLoopbackHost(host: string) {
   const normalized = host
@@ -51,23 +46,14 @@ export function readNetworkConfig(
   };
 }
 
-export function resolveServerHost(
-  explicitHost: unknown,
-  config: NetworkSecurityConfig,
-) {
-  const host = String(
-    explicitHost || (config.lanEnabled ? config.bindHost : "127.0.0.1"),
-  );
+export function resolveServerHost(explicitHost: unknown, config: NetworkSecurityConfig) {
+  const host = String(explicitHost || (config.lanEnabled ? config.bindHost : "127.0.0.1"));
   if (!isLoopbackHost(host) && (!config.lanEnabled || !config.authConfigured)) {
-    throw new Error(
-      "non-loopback binding requires LAN mode and a configured password",
-    );
+    throw new Error("non-loopback binding requires LAN mode and a configured password");
   }
   return host;
 }
 
 export function masterKeyPath() {
-  return resolve(
-    process.env.VIBE_KANBAN_MASTER_KEY_FILE || DEFAULT_MASTER_KEY_PATH,
-  );
+  return resolve(process.env.VIBE_KANBAN_MASTER_KEY_FILE || DEFAULT_MASTER_KEY_PATH);
 }

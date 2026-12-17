@@ -28,17 +28,13 @@ export function invalidWorkflow(
   };
 }
 
-export function validateWorkflow(
-  input: unknown,
-): z.infer<typeof success> | z.infer<typeof failure> {
+export function validateWorkflow(input: unknown): z.infer<typeof success> | z.infer<typeof failure> {
   const result = workflow.safeParse(input);
   if (!result.success) {
     return invalidWorkflow(
       "Invalid workflow definition",
       result.error.issues.map(({ path, message }) => ({
-        path: path.map((segment) =>
-          typeof segment === "symbol" ? String(segment) : segment,
-        ),
+        path: path.map((segment) => (typeof segment === "symbol" ? String(segment) : segment)),
         message,
       })),
     );

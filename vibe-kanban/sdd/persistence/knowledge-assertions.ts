@@ -1,32 +1,19 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
-import {
-  assertionProblem,
-  knowledgeRelationship,
-  relationshipProblem,
-} from "../application/knowledge-rules.ts";
+import { assertionProblem, knowledgeRelationship, relationshipProblem } from "../application/knowledge-rules.ts";
 import { claim, id, revisionRef } from "../contracts/v0.ts";
-import {
-  confirmDecisionLink,
-  confirmKnowledgeClaim,
-} from "../contracts/knowledge.ts";
+import { confirmDecisionLink, confirmKnowledgeClaim } from "../contracts/knowledge.ts";
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createLocalProjectAuthority } from "./local-project-authority.ts";
-import {
-  createMachineCredentials,
-  machinePrincipal,
-} from "./machine-credentials.ts";
+import { createMachineCredentials, machinePrincipal } from "./machine-credentials.ts";
 import { writeTransaction } from "./transaction.ts";
 import { createDecisionChangeWriter } from "./decision-changes.ts";
 
 const claimInput = claim.omit({ ref: true, supersedes: true });
 const linkInput = knowledgeRelationship.omit({ ref: true, supersedes: true });
-const principal = z.union([
-  z.strictObject({ id, kind: z.literal("human") }),
-  machinePrincipal,
-]);
+const principal = z.union([z.strictObject({ id, kind: z.literal("human") }), machinePrincipal]);
 type Principal = z.input<typeof principal>;
 type Claim = z.infer<typeof claim>;
 type Link = z.infer<typeof knowledgeRelationship>;
@@ -37,11 +24,8 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
   const provenance = createKnowledgeProvenanceStore(db);
   const authority = createLocalProjectAuthority(db);
   const credentials = createMachineCredentials(db);
-  let recordDecisionChange:
-    ReturnType<typeof createDecisionChangeWriter> | undefined;
-  const activeActor = db.prepare(
-    "SELECT kind FROM sdd_local_actors WHERE id = ? AND disabled_at IS NULL",
-  );
+  let recordDecisionChange: ReturnType<typeof createDecisionChangeWriter> | undefined;
+  const activeActor = db.prepare("SELECT kind FROM sdd_local_actors WHERE id = ? AND disabled_at IS NULL");
   const latest = db.prepare(`
     SELECT kind, document FROM sdd_knowledge_assertions
     WHERE project_id = ? AND assertion_id = ? ORDER BY revision DESC LIMIT 1
@@ -75,9 +59,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
 
   function parseRow(row: { kind: unknown; document: unknown }) {
     const document = JSON.parse(String(row.document));
-    return row.kind === "claim"
-      ? claim.parse(document)
-      : knowledgeRelationship.parse(document);
+    return row.kind === "claim" ? claim.parse(document) : knowledgeRelationship.parse(document);
   }
 
   function save(
@@ -93,32 +75,17 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
     if (activeActor.get(who.id)?.kind !== who.kind) {
       throw new Error("Knowledge writes require an active verified actor");
     }
-    const canConfirm =
-      who.kind === "human" &&
-      !!authority.authorize(who.id, project, "knowledge.confirm");
-    if (
-      who.kind === "human" &&
-      !canConfirm &&
-      !authority.authorize(who.id, project, "proposal.prepare")
-    ) {
-      throw new Error(
-        "Actor lacks permission to write knowledge in this project",
-      );
+    const canConfirm = who.kind === "human" && !!authority.authorize(who.id, project, "knowledge.confirm");
+    if (who.kind === "human" && !canConfirm && !authority.authorize(who.id, project, "proposal.prepare")) {
+      throw new Error("Actor lacks permission to write knowledge in this project");
     }
 
-    if (
-      who.kind !== "human" &&
-      !credentials.canAct(who, project, "proposal.prepare")
-    ) {
-      throw new Error(
-        "Machine credential lacks permission to write knowledge in this project",
-      );
+    if (who.kind !== "human" && !credentials.canAct(who, project, "proposal.prepare")) {
+      throw new Error("Machine credential lacks permission to write knowledge in this project");
     }
 
     const previous = latest.get(project, key);
-    const prior =
-      previous &&
-      parseRow({ kind: previous.kind, document: previous.document });
+    const prior = previous && parseRow({ kind: previous.kind, document: previous.document });
     if (
       (prior &&
         (!expected ||
@@ -130,9 +97,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
       throw new Error("The assertion revision has changed");
     }
     if (prior?.epistemicStatus === "confirmed" && !canConfirm) {
-      throw new Error(
-        "Revising confirmed knowledge requires an authorized human reviewer",
-      );
+      throw new Error("Revising confirmed knowledge requires an authorized human reviewer");
     }
 
     const identity = { id: key, revision: (prior?.ref.revision ?? 0) + 1 };
@@ -143,46 +108,28 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
     };
     const ref = { ...identity, contentHash: hashJson(body) };
     const record =
-      "predicate" in fields
-        ? knowledgeRelationship.parse({ ...body, ref })
-        : claim.parse({ ...body, ref });
+      "predicate" in fields ? knowledgeRelationship.parse({ ...body, ref }) : claim.parse({ ...body, ref });
     const link = "predicate" in record ? record : undefined;
     if (
       prior &&
       (prior.subject.id !== record.subject.id ||
-        ("predicate" in prior
-          ? prior.predicate !== link?.predicate ||
-            prior.object.id !== link.object.id
-          : !!link))
+        ("predicate" in prior ? prior.predicate !== link?.predicate || prior.object.id !== link.object.id : !!link))
     ) {
-      throw new Error(
-        "A revision must retain the assertion's identity and endpoints",
-      );
+      throw new Error("A revision must retain the assertion's identity and endpoints");
     }
     if ("resolutionRationale" in record && !canConfirm)
-      throw new Error(
-        "A resolution rationale requires an authorized human reviewer",
-      );
+      throw new Error("A resolution rationale requires an authorized human reviewer");
     const problem = assertionProblem(record, who, canConfirm);
     if (problem) throw new Error(problem);
-    if (
-      who.kind === "agent" &&
-      !["inferred", "unverified"].includes(record.epistemicStatus)
-    ) {
+    if (who.kind === "agent" && !["inferred", "unverified"].includes(record.epistemicStatus)) {
       throw new Error("Agent knowledge must be inferred or unverified");
     }
 
     const subject = entities.getRevision(project, record.subject);
-    if (!subject)
-      throw new Error(
-        "The exact subject revision is unavailable in this project",
-      );
+    if (!subject) throw new Error("The exact subject revision is unavailable in this project");
     const object = link && entities.getRevision(project, link.object);
     if (link) {
-      if (!object)
-        throw new Error(
-          "The exact object revision is unavailable in this project",
-        );
+      if (!object) throw new Error("The exact object revision is unavailable in this project");
       const invalid = relationshipProblem(
         project,
         link,
@@ -190,10 +137,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
         { projectId: project, entity: object },
         who,
         canConfirm,
-        (entityId) =>
-          outgoing
-            .all(project, entityId, link.predicate, link.ref.id)
-            .map((row) => String(row.object_id)),
+        (entityId) => outgoing.all(project, entityId, link.predicate, link.ref.id).map((row) => String(row.object_id)),
       );
       if (invalid) throw new Error(invalid);
     }
@@ -218,16 +162,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
       JSON.stringify(record),
     );
     record.provenance.forEach(({ snapshot, locator }, index) =>
-      citation.run(
-        project,
-        ref.id,
-        ref.revision,
-        index,
-        snapshot.id,
-        snapshot.revision,
-        snapshot.contentHash,
-        locator,
-      ),
+      citation.run(project, ref.id, ref.revision, index, snapshot.id, snapshot.revision, snapshot.contentHash, locator),
     );
     if (
       subject.kind === "decision" &&
@@ -248,12 +183,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
         (prior && ["confirmed", "derived"].includes(prior.epistemicStatus)))
     ) {
       recordDecisionChange ??= createDecisionChangeWriter(db);
-      recordDecisionChange.recordLink(
-        project,
-        prior && "predicate" in prior ? prior : undefined,
-        link,
-        occurredAt,
-      );
+      recordDecisionChange.recordLink(project, prior && "predicate" in prior ? prior : undefined, link, occurredAt);
     }
     return record;
   }
@@ -265,9 +195,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
     input: z.input<typeof claimInput>,
     expected?: Ref,
   ) {
-    return claim.parse(
-      save(projectId, actor, assertionId, claimInput.parse(input), expected),
-    );
+    return claim.parse(save(projectId, actor, assertionId, claimInput.parse(input), expected));
   }
 
   function saveRelationshipInSnapshot(
@@ -277,58 +205,39 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
     input: z.input<typeof linkInput>,
     expected?: Ref,
   ) {
-    return knowledgeRelationship.parse(
-      save(projectId, actor, assertionId, linkInput.parse(input), expected),
-    );
+    return knowledgeRelationship.parse(save(projectId, actor, assertionId, linkInput.parse(input), expected));
   }
 
   return {
-    confirmVisibleDecisionLink(
-      project: string,
-      actorId: string,
-      input: z.input<typeof confirmDecisionLink>,
-    ) {
+    confirmVisibleDecisionLink(project: string, actorId: string, input: z.input<typeof confirmDecisionLink>) {
       const request = confirmDecisionLink.parse(input);
       return writeTransaction(db, () => {
         if (!authority.authorize(actorId, project, "knowledge.confirm"))
           throw new Error("Actor is not authorized to confirm a decision link");
-        const key =
-          request.operation === "link" ? request.id : request.reviewed.id;
+        const key = request.operation === "link" ? request.id : request.reviewed.id;
         const current = latest.get(project, key);
-        const prior =
-          current &&
-          parseRow({ kind: current.kind, document: current.document });
+        const prior = current && parseRow({ kind: current.kind, document: current.document });
         if (
           prior &&
           (!("predicate" in prior) ||
             prior.predicate !== "constrained_by" ||
             prior.scope.length ||
-            prior.provenance.some(
-              ({ snapshot }) => !provenance.isPublicHistory(project, snapshot),
-            ))
+            prior.provenance.some(({ snapshot }) => !provenance.isPublicHistory(project, snapshot)))
         )
           throw new Error("The decision link is unavailable for review");
 
-        const subjectRef =
-          request.operation === "link" ? request.subject : prior?.subject;
-        const decisionRef =
-          request.operation === "link" ? request.decision : prior?.object;
+        const subjectRef = request.operation === "link" ? request.subject : prior?.subject;
+        const decisionRef = request.operation === "link" ? request.decision : prior?.object;
         const subject = subjectRef && entities.getRevision(project, subjectRef);
-        const decision =
-          decisionRef && entities.getRevision(project, decisionRef);
-        if (!subject || decision?.kind !== "decision")
-          throw new Error("The decision link endpoints are unavailable");
+        const decision = decisionRef && entities.getRevision(project, decisionRef);
+        if (!subject || decision?.kind !== "decision") throw new Error("The decision link endpoints are unavailable");
         const endpoints = [subject, decision];
         const actor = { id: actorId, kind: "human" } as const;
         if (request.operation === "archive") {
           if (
             !prior ||
             prior.lifecycle !== "active" ||
-            endpoints.some((entry) =>
-              entry.sources?.some(
-                (source) => !provenance.isPublicHistory(project, source),
-              ),
-            )
+            endpoints.some((entry) => entry.sources?.some((source) => !provenance.isPublicHistory(project, source)))
           )
             throw new Error("The active decision link is unavailable");
           const { ref: _ref, supersedes: _supersedes, ...fields } = prior;
@@ -346,19 +255,12 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
         if (
           endpoints.some(
             (entry) =>
-              hashJson(entities.get(project, entry.ref.id)?.ref ?? null) !==
-                hashJson(entry.ref) ||
-              entry.sources?.some(
-                (source) => !provenance.isCurrentVisible(project, source),
-              ),
+              hashJson(entities.get(project, entry.ref.id)?.ref ?? null) !== hashJson(entry.ref) ||
+              entry.sources?.some((source) => !provenance.isCurrentVisible(project, source)),
           ) ||
-          request.provenance.some(
-            ({ snapshot }) => !provenance.isCurrentVisible(project, snapshot),
-          )
+          request.provenance.some(({ snapshot }) => !provenance.isCurrentVisible(project, snapshot))
         )
-          throw new Error(
-            "The current endpoints or provenance are unavailable",
-          );
+          throw new Error("The current endpoints or provenance are unavailable");
         return saveRelationshipInSnapshot(
           project,
           actor,
@@ -380,38 +282,23 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
         );
       });
     },
-    confirmVisibleClaim(
-      project: string,
-      actorId: string,
-      input: z.input<typeof confirmKnowledgeClaim>,
-    ) {
+    confirmVisibleClaim(project: string, actorId: string, input: z.input<typeof confirmKnowledgeClaim>) {
       const request = confirmKnowledgeClaim.parse(input);
       return writeTransaction(db, () => {
         const subject = entities.get(project, request.proposal.subject.id);
         const current = latest.get(project, request.id);
-        const prior =
-          current &&
-          parseRow({ kind: current.kind, document: current.document });
+        const prior = current && parseRow({ kind: current.kind, document: current.document });
         if (
           !subject ||
           hashJson(subject.ref) !== hashJson(request.proposal.subject) ||
-          subject.sources?.some(
-            (ref) => !provenance.isCurrentVisible(project, ref),
-          ) ||
-          request.proposal.provenance.some(
-            ({ snapshot }) => !provenance.isCurrentVisible(project, snapshot),
-          ) ||
+          subject.sources?.some((ref) => !provenance.isCurrentVisible(project, ref)) ||
+          request.proposal.provenance.some(({ snapshot }) => !provenance.isCurrentVisible(project, snapshot)) ||
           (prior &&
             ("predicate" in prior ||
               prior.scope.length > 0 ||
-              prior.provenance.some(
-                ({ snapshot }) =>
-                  !provenance.isPublicHistory(project, snapshot),
-              )))
+              prior.provenance.some(({ snapshot }) => !provenance.isPublicHistory(project, snapshot))))
         )
-          throw new Error(
-            "The claim subject or source is unavailable for confirmation",
-          );
+          throw new Error("The claim subject or source is unavailable for confirmation");
         return saveClaimInSnapshot(
           project,
           { id: actorId, kind: "human" },
@@ -435,9 +322,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
       input: z.input<typeof claimInput>,
       expected?: Ref,
     ) {
-      return writeTransaction(db, () =>
-        saveClaimInSnapshot(projectId, actor, assertionId, input, expected),
-      );
+      return writeTransaction(db, () => saveClaimInSnapshot(projectId, actor, assertionId, input, expected));
     },
     saveRelationship(
       projectId: string,
@@ -446,15 +331,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
       input: z.input<typeof linkInput>,
       expected?: Ref,
     ) {
-      return writeTransaction(db, () =>
-        saveRelationshipInSnapshot(
-          projectId,
-          actor,
-          assertionId,
-          input,
-          expected,
-        ),
-      );
+      return writeTransaction(db, () => saveRelationshipInSnapshot(projectId, actor, assertionId, input, expected));
     },
     saveRelationshipInSnapshot,
     getCurrent(projectId: string, assertionId: string) {

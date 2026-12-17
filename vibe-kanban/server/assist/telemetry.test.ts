@@ -12,8 +12,7 @@ function setup() {
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();
-  const at = (hoursAgo: number) =>
-    new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
   const ticket = (id: number, values: Record<string, unknown> = {}) => {
     db.prepare(
       `INSERT INTO tickets(id,title,type,status,raw_requirement,specification,execution_plan,open_questions,workflow_name,created_at,updated_at)
@@ -32,15 +31,14 @@ function setup() {
       at(1),
     );
   };
-  const event = (
-    ticketId: number,
-    type: string,
-    when: string,
-    payload: Record<string, unknown> = {},
-  ) => {
-    db.prepare(
-      "INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)",
-    ).run(ticketId, type, "agent", JSON.stringify(payload), when);
+  const event = (ticketId: number, type: string, when: string, payload: Record<string, unknown> = {}) => {
+    db.prepare("INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)").run(
+      ticketId,
+      type,
+      "agent",
+      JSON.stringify(payload),
+      when,
+    );
   };
   const close = () => {
     db.close();
@@ -82,11 +80,7 @@ test("the board measures its own process from the events tickets already record"
       samples: 2,
     });
     assert.equal(value.stages.approvalToStart.samples, 2);
-    assert.equal(
-      value.stages.startToReview.medianHours,
-      11,
-      "one ticket took 10 hours and the other 12",
-    );
+    assert.equal(value.stages.startToReview.medianHours, 11, "one ticket took 10 hours and the other 12");
     assert.deepEqual(value.localReview, {
       reviewed: 1,
       bounced: 1,
@@ -94,14 +88,9 @@ test("the board measures its own process from the events tickets already record"
     });
     assert.equal(value.nowBlocked, 1);
     assert.equal(value.withOpenQuestions, 1);
-    assert.deepEqual(value.workflows, [
-      { name: "task-implementation", tickets: 3 },
-    ]);
+    assert.deepEqual(value.workflows, [{ name: "task-implementation", tickets: 3 }]);
 
-    assert.match(
-      telemetrySummary(value),
-      /Intake to approval: median 6 hours over 2 tickets/,
-    );
+    assert.match(telemetrySummary(value), /Intake to approval: median 6 hours over 2 tickets/);
     assert.match(telemetrySummary(value), /bounced 1 of 1 reviewed tickets/);
   } finally {
     close();

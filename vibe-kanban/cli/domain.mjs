@@ -13,33 +13,47 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import {
-  dirname,
-  extname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
-import { DatabaseSync } from "node:sqlite";
 import { startServer } from "../server/index.ts";
 import { legacyApprovalValidation } from "../sdd/application/legacy-ticket-approval.ts";
+import { lintExecutionPlan, reviewImpact } from "../sdd/application/legacy-ticket-plan.ts";
+import { rankLegacyTickets, suggestLegacyParent } from "../sdd/application/legacy-ticket-search.mjs";
 import { persistLegacyApproval } from "../sdd/persistence/legacy-ticket-approval.ts";
-import { applySddMigrations } from "../sdd/persistence/migrations.ts";
+import { openLegacyDatabase } from "../sdd/persistence/legacy-database.ts";
+import {
+  findLegacyTicket,
+  listLegacyTickets as listTickets,
+  normalizeLegacyTicketRow as boolRow,
+  readLegacySearchRelations,
+} from "../sdd/persistence/legacy-ticket-read.mjs";
+import {
+  appendLegacyTicketEvent as recordEvent,
+  appendLegacyTicketRevision as revision,
+  persistLegacyTicketTransition,
+} from "../sdd/persistence/legacy-ticket-history.ts";
+import { replacePlanStepsAndRecalculateProgress, syncPlanSteps } from "../sdd/persistence/legacy-ticket-plan.ts";
 import { writeTransaction } from "../sdd/persistence/transaction.ts";
 import { fail } from "./errors.mjs";
+import {
+  END_KEY,
+  SKILL_NAME_PATTERN,
+  STAGE_GATES,
+  nodeTargets,
+  normalizeWorkflow,
+  orderedNodes,
+  parseFrontmatter,
+  parseWorkflowDocument,
+  renderWorkflowDocument,
+  shortHash,
+  titleCase,
+  validateWorkflowName,
+  workflowVersion,
+  yamlScalar,
+} from "./workflow-document.mjs";
 
-const STATUSES = [
-  "open",
-  "in_progress",
-  "in_review",
-  "closed",
-  "hold",
-  "cancelled",
-];
+const STATUSES = ["open", "in_progress", "in_review", "closed", "hold", "cancelled"];
 const TICKET_TYPES = ["group", "feature", "task"];
 const KINDS = ["feature", "bugfix", "refactor", "chore", "docs", "test"];
 const STEP_STATUSES = ["pending", "in_progress", "completed", "blocked"];
@@ -50,8 +64,7 @@ const QUESTION_CATEGORIES = {
     label: "Requirement",
     audience: "BA / Product Owner",
     code: "forbidden",
-    about:
-      "business behavior, scope, acceptance criteria, priority, business rules",
+    about: "business behavior, scope, acceptance criteria, priority, business rules",
   },
   design: {
     label: "Design",
@@ -63,8 +76,7 @@ const QUESTION_CATEGORIES = {
     label: "Technical",
     audience: "Tech Lead / Developers",
     code: "required",
-    about:
-      "architecture, data contracts, integrations, migrations, code-level tradeoffs",
+    about: "architecture, data contracts, integrations, migrations, code-level tradeoffs",
   },
   operations: {
     label: "Operations",
@@ -190,11 +202,7 @@ function resolveWorkspaceRoot(from = process.cwd()) {
   );
 }
 
-const defaultDbPath = resolve(
-  resolveWorkspaceRoot(),
-  ".vibe-kanban",
-  "vibe-kanban.sqlite",
-);
+const defaultDbPath = resolve(resolveWorkspaceRoot(), ".vibe-kanban", "vibe-kanban.sqlite");
 
 // Workspace-level configuration the agent follows. Skills are directories under .agents/skills whose SKILL.md
 // frontmatter (`name`, `description`) is the whole contract; task workflows are Markdown documents under
@@ -211,7 +219,6 @@ const SKILL_LINK_TARGETS = {
   claude: join(workspaceRoot, ".claude", "skills"),
   codex: join(workspaceRoot, ".codex", "skills"),
 };
-const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const SKILL_TEXT_EXTENSIONS = new Set([
   ".md",
   ".markdown",
@@ -236,34 +243,15 @@ const INSTRUCTION_FILES = {
   projects: {
     file: "PROJECTS.md",
     title: "Project instructions",
-    description:
-      "Project-specific commands, boundaries, and repository guidance.",
+    description: "Project-specific commands, boundaries, and repository guidance.",
   },
 };
-const STAGE_GATES = ["none", "approval", "local_review", "ask_user"];
-const END_KEY = "end";
 const DEFAULT_WORKFLOW_NAME = "implementation";
-const WORKFLOW_NAME_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const WORKFLOW_SETTING_KEYS = ["base_branch", "implementation_scope"];
-const GENERATED_INTRO = (start) =>
-  `Start at \`${start}\` and follow each stage's \`next\`. A branch chooses the next stage from its conditions; \`${END_KEY}\` finishes the task.`;
-const handoffText = (node) =>
-  node.next && node.next !== END_KEY
-    ? `Run the \`${node.workflow}\` workflow (\`pnpm vk workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
-    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm vk workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
-const GATE_TEXT = {
-  approval:
-    "Gate: stop until the user approves the execution plan; `start` refuses an unapproved task.",
-  local_review:
-    "Gate: request the local review and stop until the user confirms; `add-commit` and `pr` refuse the task otherwise.",
-  ask_user: "Gate: stop and ask the user before continuing past this stage.",
-};
 // The workflow that applies while .agents/workflows/ has no file. Saving from the UI writes it out as Markdown.
 const BUILTIN_WORKFLOW = {
   name: DEFAULT_WORKFLOW_NAME,
   title: "Implementation",
-  description:
-    "Default workflow for turning an approved Vibe Kanban task into a reviewed pull request.",
+  description: "Default workflow for turning an approved Vibe Kanban task into a reviewed pull request.",
   default: true,
   settings: { base_branch: "develop", implementation_scope: "source/**" },
   start: "intake",
@@ -301,8 +289,7 @@ const BUILTIN_WORKFLOW = {
       type: "branch",
       branches: [
         {
-          label:
-            "Yes: intent, scope, UX, data contract, integration, or risk is unresolved",
+          label: "Yes: intent, scope, UX, data contract, integration, or risk is unresolved",
           next: "clarify",
         },
         { label: "No", next: "branch" },
@@ -386,8 +373,7 @@ const BUILTIN_WORKFLOW = {
       type: "stage",
       gate: "none",
       next: END_KEY,
-      instructions:
-        "Close the task only when the PR is merged or the user explicitly accepts the implementation.",
+      instructions: "Close the task only when the PR is merged or the user explicitly accepts the implementation.",
     },
   ],
 };
@@ -408,477 +394,13 @@ function dbPath() {
 }
 
 function openDb(path = dbPath()) {
-  mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
-  // The local server keeps a long-lived connection while agents run CLI commands against the same file.
-  // WAL lets readers and one writer overlap, and busy_timeout makes both sides wait instead of failing with "database is locked".
-  try {
-    db.exec("PRAGMA busy_timeout = 5000");
-    db.exec("PRAGMA journal_mode = WAL");
-    db.exec("PRAGMA synchronous = NORMAL");
-    db.exec("PRAGMA foreign_keys = ON");
-    writeTransaction(db, () => {
-      initializeSchema(db);
-      applySddMigrations(db);
-    });
-    return db;
-  } catch (error) {
-    // Closing the connection rolls back any unfinished startup migration.
-    db.close();
-    throw error;
-  }
-}
-
-function initializeSchema(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS tickets (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      parent_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
-      title TEXT NOT NULL,
-      type TEXT NOT NULL DEFAULT 'group',
-      status TEXT NOT NULL DEFAULT 'open',
-      user_reviewed INTEGER NOT NULL DEFAULT 0,
-      progress_percent INTEGER,
-      approved_revision_id INTEGER,
-      raw_requirement TEXT NOT NULL DEFAULT '',
-      specification TEXT NOT NULL DEFAULT '',
-      execution_plan TEXT NOT NULL DEFAULT '',
-      source_type TEXT,
-      source_id TEXT,
-      source_url TEXT,
-      source_snapshot TEXT NOT NULL DEFAULT '',
-      source_evidence TEXT NOT NULL DEFAULT '[]',
-      user_comments TEXT NOT NULL DEFAULT '',
-      open_questions TEXT NOT NULL DEFAULT '',
-      local_review TEXT NOT NULL DEFAULT 'pending',
-      local_review_note TEXT NOT NULL DEFAULT '',
-      branch TEXT,
-      base_commit TEXT,
-      head_commit TEXT,
-      pr_url TEXT,
-      pr_number TEXT,
-      pr_status TEXT,
-      pipeline_status TEXT,
-      pipeline_url TEXT,
-      action_items TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS ticket_revisions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-      kind TEXT NOT NULL,
-      content TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS ticket_commits (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-      commit_hash TEXT NOT NULL,
-      parent_hash TEXT,
-      branch TEXT,
-      message TEXT,
-      author TEXT,
-      url TEXT,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS ticket_plan_steps (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-      position INTEGER NOT NULL,
-      title TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      detail TEXT NOT NULL DEFAULT '',
-      updated_at TEXT NOT NULL,
-      UNIQUE(ticket_id, position)
-    );
-
-    CREATE TABLE IF NOT EXISTS ticket_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-      type TEXT NOT NULL,
-      actor TEXT NOT NULL,
-      payload TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS workspace_revisions (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      kind TEXT NOT NULL,
-      name TEXT NOT NULL,
-      change TEXT NOT NULL,
-      actor TEXT NOT NULL DEFAULT 'user',
-      summary TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS workspace_settings (
-      key TEXT PRIMARY KEY,
-      value TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_credentials (
-      id TEXT PRIMARY KEY,
-      label TEXT NOT NULL,
-      ciphertext TEXT NOT NULL,
-      nonce TEXT NOT NULL,
-      auth_tag TEXT NOT NULL,
-      algorithm TEXT NOT NULL,
-      key_version INTEGER NOT NULL DEFAULT 1,
-      secret_hint TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_auth_sessions (
-      id TEXT PRIMARY KEY,
-      token_hash TEXT NOT NULL UNIQUE,
-      created_at TEXT NOT NULL,
-      expires_at TEXT NOT NULL,
-      last_seen_at TEXT NOT NULL,
-      revoked_at TEXT,
-      remote_address TEXT NOT NULL DEFAULT '',
-      user_agent TEXT NOT NULL DEFAULT ''
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_audit_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      action TEXT NOT NULL,
-      status TEXT NOT NULL,
-      actor TEXT NOT NULL,
-      remote_address TEXT NOT NULL DEFAULT '',
-      detail TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_providers (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      protocol TEXT NOT NULL,
-      base_url TEXT NOT NULL,
-      credential_id TEXT REFERENCES gateway_credentials(id) ON DELETE SET NULL,
-      timeout_ms INTEGER NOT NULL DEFAULT 30000,
-      runtime_env TEXT NOT NULL DEFAULT '{}',
-      enabled INTEGER NOT NULL DEFAULT 1,
-      health_status TEXT NOT NULL DEFAULT 'unknown',
-      health_checked_at TEXT,
-      health_latency_ms INTEGER,
-      health_error TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_models (
-      id TEXT PRIMARY KEY,
-      provider_id TEXT NOT NULL REFERENCES gateway_providers(id) ON DELETE CASCADE,
-      upstream_id TEXT NOT NULL,
-      display_name TEXT NOT NULL,
-      capabilities TEXT NOT NULL,
-      pricing TEXT,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE(provider_id, upstream_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_routes (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      model_id TEXT NOT NULL REFERENCES gateway_models(id) ON DELETE CASCADE,
-      description TEXT NOT NULL DEFAULT '',
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_policies (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      strategy TEXT NOT NULL CHECK(strategy IN ('fixed','capability','fallback','weighted')),
-      targets TEXT NOT NULL DEFAULT '[]',
-      requirements TEXT NOT NULL DEFAULT '{}',
-      max_estimated_cost_usd REAL,
-      max_concurrency INTEGER,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_conversations (
-      id TEXT PRIMARY KEY,
-      title TEXT NOT NULL,
-      ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
-      archived INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_workspaces (
-      id TEXT PRIMARY KEY,
-      root TEXT NOT NULL,
-      permission_mode TEXT NOT NULL CHECK(permission_mode IN ('read-only','workspace-write','full-workspace')),
-      network_mode TEXT NOT NULL CHECK(network_mode IN ('restricted','enabled')),
-      approval_mode TEXT NOT NULL CHECK(approval_mode IN ('untrusted','on-failure','on-request','never')),
-      reasoning_effort TEXT NOT NULL DEFAULT 'medium' CHECK(reasoning_effort IN ('low','medium','high')),
-      web_search INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_runs (
-      id TEXT PRIMARY KEY,
-      conversation_id TEXT NOT NULL REFERENCES gateway_conversations(id) ON DELETE CASCADE,
-      ticket_id INTEGER REFERENCES tickets(id) ON DELETE SET NULL,
-      kind TEXT NOT NULL CHECK(kind IN ('proxy','agent')),
-      status TEXT NOT NULL CHECK(status IN ('queued','routing','connecting','streaming','starting','running','waiting_for_input','stopping','completed','failed','cancelled','interrupted','orphaned')),
-      idempotency_key TEXT UNIQUE,
-      provider_id TEXT REFERENCES gateway_providers(id) ON DELETE SET NULL,
-      model_id TEXT REFERENCES gateway_models(id) ON DELETE SET NULL,
-      route_id TEXT REFERENCES gateway_routes(id) ON DELETE SET NULL,
-      runtime_id TEXT,
-      context_snapshot TEXT NOT NULL DEFAULT '{}',
-      retry_of TEXT REFERENCES gateway_runs(id) ON DELETE SET NULL,
-      cancel_requested_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      completed_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_agent_sessions (
-      id TEXT PRIMARY KEY,
-      run_id TEXT NOT NULL UNIQUE REFERENCES gateway_runs(id) ON DELETE CASCADE,
-      runtime_id TEXT NOT NULL,
-      workspace_id TEXT NOT NULL REFERENCES gateway_workspaces(id) ON DELETE RESTRICT,
-      status TEXT NOT NULL CHECK(status IN ('queued','starting','running','waiting_for_input','stopping','completed','failed','cancelled','interrupted','orphaned')),
-      resume_id TEXT,
-      process_id INTEGER,
-      started_at TEXT,
-      last_seen_at TEXT NOT NULL,
-      completed_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_messages (
-      id TEXT PRIMARY KEY,
-      conversation_id TEXT NOT NULL REFERENCES gateway_conversations(id) ON DELETE CASCADE,
-      run_id TEXT REFERENCES gateway_runs(id) ON DELETE SET NULL,
-      sequence INTEGER NOT NULL,
-      role TEXT NOT NULL CHECK(role IN ('system','user','assistant','tool')),
-      content TEXT NOT NULL,
-      metadata TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL,
-      UNIQUE(conversation_id, sequence)
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_run_events (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      run_id TEXT NOT NULL REFERENCES gateway_runs(id) ON DELETE CASCADE,
-      sequence INTEGER NOT NULL,
-      type TEXT NOT NULL,
-      payload TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL,
-      UNIQUE(run_id, sequence)
-    );
-
-    CREATE TABLE IF NOT EXISTS assist_suggestions (
-      id TEXT PRIMARY KEY,
-      kind TEXT NOT NULL,
-      subject_type TEXT NOT NULL,
-      subject_id TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','accepted','dismissed','failed')),
-      title TEXT NOT NULL DEFAULT '',
-      body TEXT NOT NULL DEFAULT '',
-      payload TEXT NOT NULL DEFAULT '{}',
-      model_id TEXT NOT NULL DEFAULT '',
-      run_id TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE INDEX IF NOT EXISTS assist_suggestions_subject ON assist_suggestions(subject_type, subject_id, status);
-
-    CREATE TABLE IF NOT EXISTS ticket_embeddings (
-      ticket_id INTEGER PRIMARY KEY REFERENCES tickets(id) ON DELETE CASCADE,
-      model_id TEXT NOT NULL,
-      digest TEXT NOT NULL,
-      vector TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_inputs (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL REFERENCES gateway_agent_sessions(id) ON DELETE CASCADE,
-      request_id TEXT NOT NULL,
-      prompt TEXT NOT NULL,
-      request_kind TEXT NOT NULL DEFAULT 'text',
-      metadata TEXT NOT NULL DEFAULT '{}',
-      sensitive INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','answered','delivered','cancelled')),
-      response TEXT,
-      created_at TEXT NOT NULL,
-      answered_at TEXT,
-      UNIQUE(session_id, request_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_tool_activity (
-      id TEXT PRIMARY KEY,
-      run_id TEXT NOT NULL REFERENCES gateway_runs(id) ON DELETE CASCADE,
-      name TEXT NOT NULL,
-      status TEXT NOT NULL CHECK(status IN ('requested','running','completed','failed','cancelled')),
-      summary TEXT NOT NULL DEFAULT '',
-      started_at TEXT,
-      completed_at TEXT,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_usage (
-      run_id TEXT PRIMARY KEY REFERENCES gateway_runs(id) ON DELETE CASCADE,
-      input_tokens INTEGER NOT NULL DEFAULT 0,
-      cached_input_tokens INTEGER NOT NULL DEFAULT 0,
-      output_tokens INTEGER NOT NULL DEFAULT 0,
-      total_tokens INTEGER NOT NULL DEFAULT 0,
-      estimated_cost_usd REAL,
-      latency_ms INTEGER,
-      final INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_execution_leases (
-      id TEXT PRIMARY KEY,
-      run_id TEXT NOT NULL UNIQUE REFERENCES gateway_runs(id) ON DELETE CASCADE,
-      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-      role TEXT NOT NULL CHECK(role IN ('primary','specialist','aggregation')),
-      specialist_key TEXT,
-      parent_lease_id TEXT REFERENCES gateway_execution_leases(id) ON DELETE CASCADE,
-      state TEXT NOT NULL CHECK(state IN ('pending','leased','running','completed','failed','cancelled','expired')),
-      idempotency_key TEXT NOT NULL UNIQUE,
-      attempt INTEGER NOT NULL DEFAULT 1,
-      priority INTEGER NOT NULL DEFAULT 0,
-      leased_by TEXT,
-      lease_expires_at TEXT,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      completed_at TEXT
-    );
-
-    CREATE TABLE IF NOT EXISTS gateway_limits (
-      id TEXT PRIMARY KEY,
-      scope_type TEXT NOT NULL CHECK(scope_type IN ('global','provider','model','runtime','policy')),
-      scope_id TEXT NOT NULL DEFAULT '',
-      budget_usd REAL,
-      max_concurrency INTEGER,
-      timeout_ms INTEGER,
-      max_retries INTEGER,
-      retention_days INTEGER,
-      enabled INTEGER NOT NULL DEFAULT 1,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      UNIQUE(scope_type, scope_id)
-    );
-
-    CREATE INDEX IF NOT EXISTS gateway_execution_leases_state_idx ON gateway_execution_leases(state, priority DESC, created_at);
-    CREATE INDEX IF NOT EXISTS gateway_execution_leases_ticket_idx ON gateway_execution_leases(ticket_id, created_at);
-    CREATE INDEX IF NOT EXISTS gateway_limits_scope_idx ON gateway_limits(scope_type, scope_id, enabled);
-
-    CREATE INDEX IF NOT EXISTS gateway_auth_sessions_token_hash_idx ON gateway_auth_sessions(token_hash);
-    CREATE INDEX IF NOT EXISTS gateway_audit_events_created_at_idx ON gateway_audit_events(created_at DESC);
-    CREATE INDEX IF NOT EXISTS gateway_models_provider_idx ON gateway_models(provider_id, enabled);
-    CREATE INDEX IF NOT EXISTS gateway_routes_model_idx ON gateway_routes(model_id, enabled);
-    CREATE INDEX IF NOT EXISTS gateway_policies_enabled_idx ON gateway_policies(enabled, name);
-    CREATE INDEX IF NOT EXISTS gateway_providers_enabled_idx ON gateway_providers(enabled);
-    CREATE INDEX IF NOT EXISTS gateway_conversations_ticket_idx ON gateway_conversations(ticket_id, updated_at DESC);
-    CREATE INDEX IF NOT EXISTS gateway_runs_conversation_idx ON gateway_runs(conversation_id, created_at DESC);
-    CREATE INDEX IF NOT EXISTS gateway_runs_status_idx ON gateway_runs(status, updated_at);
-    CREATE INDEX IF NOT EXISTS gateway_messages_conversation_idx ON gateway_messages(conversation_id, sequence);
-    CREATE INDEX IF NOT EXISTS gateway_run_events_run_idx ON gateway_run_events(run_id, sequence);
-    CREATE INDEX IF NOT EXISTS gateway_sessions_status_idx ON gateway_agent_sessions(status, last_seen_at);
-    CREATE INDEX IF NOT EXISTS gateway_inputs_pending_idx ON gateway_inputs(session_id, status, created_at);
-    CREATE INDEX IF NOT EXISTS gateway_tool_run_idx ON gateway_tool_activity(run_id, updated_at);
-  `);
-  ensureColumn(
-    db,
-    "gateway_providers",
-    "runtime_env",
-    "TEXT NOT NULL DEFAULT '{}'",
-  );
-  ensureColumn(
-    db,
-    "gateway_workspaces",
-    "reasoning_effort",
-    "TEXT NOT NULL DEFAULT 'medium'",
-  );
-  ensureColumn(
-    db,
-    "gateway_workspaces",
-    "web_search",
-    "INTEGER NOT NULL DEFAULT 0",
-  );
-  ensureColumn(db, "tickets", "type", "TEXT NOT NULL DEFAULT 'group'");
-  ensureColumn(
-    db,
-    "tickets",
-    "parent_id",
-    "INTEGER REFERENCES tickets(id) ON DELETE SET NULL",
-  );
-  ensureColumn(db, "tickets", "progress_percent", "INTEGER");
-  ensureColumn(db, "tickets", "pr_url", "TEXT");
-  ensureColumn(db, "tickets", "pr_number", "TEXT");
-  ensureColumn(db, "tickets", "pr_status", "TEXT");
-  ensureColumn(db, "tickets", "pipeline_status", "TEXT");
-  ensureColumn(db, "tickets", "pipeline_url", "TEXT");
-  ensureColumn(db, "tickets", "action_items", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "tickets", "user_comments", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "tickets", "open_questions", "TEXT NOT NULL DEFAULT ''");
-  ensureColumn(db, "tickets", "source_evidence", "TEXT NOT NULL DEFAULT '[]'");
-  ensureColumn(db, "tickets", "kind", "TEXT");
-  ensureColumn(
-    db,
-    "tickets",
-    "local_review",
-    "TEXT NOT NULL DEFAULT 'pending'",
-  );
-  ensureColumn(db, "tickets", "local_review_note", "TEXT NOT NULL DEFAULT ''");
-  // The workflow a started task follows, and the last workspace revision it has seen.
-  ensureColumn(db, "tickets", "workflow_name", "TEXT");
-  ensureColumn(db, "tickets", "workflow_version", "TEXT");
-  ensureColumn(db, "tickets", "workspace_revision", "INTEGER");
-  ensureColumn(db, "ticket_commits", "url", "TEXT");
-  ensureColumn(
-    db,
-    "gateway_inputs",
-    "request_kind",
-    "TEXT NOT NULL DEFAULT 'text'",
-  );
-  ensureColumn(db, "gateway_inputs", "metadata", "TEXT NOT NULL DEFAULT '{}'");
-  migrateLegacyTypes(db);
-  backfillPlanSteps(db);
-}
-
-// Older databases used US / use_case / uat_feedback / qc_feedback ticket types.
-function migrateLegacyTypes(db) {
-  db.exec(`
-    UPDATE tickets SET type = 'group' WHERE type = 'US';
-    UPDATE tickets SET type = 'feature' WHERE type = 'use_case';
-    UPDATE tickets SET type = CASE WHEN parent_id IS NULL THEN 'group' ELSE 'feature' END
-      WHERE type IN ('uat_feedback', 'qc_feedback');
-  `);
-}
-
-function ensureColumn(db, table, column, definition) {
-  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
-  if (!columns.some((row) => row.name === column)) {
-    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
-  }
+  return openLegacyDatabase(path);
 }
 
 function normalizeType(type) {
   const value = type || "group";
   if (!TICKET_TYPES.includes(value)) {
-    fail(
-      `invalid ticket type: ${value}. Expected one of: ${TICKET_TYPES.join(", ")}`,
-    );
+    fail(`invalid ticket type: ${value}. Expected one of: ${TICKET_TYPES.join(", ")}`);
   }
   return value;
 }
@@ -920,27 +442,18 @@ function detectKind({ title = "", body = "" } = {}) {
     }
     scores.push({ kind, score, evidence });
   }
-  scores.sort(
-    (a, b) =>
-      b.score - a.score || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind),
-  );
+  scores.sort((a, b) => b.score - a.score || KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
   const [top, second] = scores;
   if (!top || top.score === 0) {
     return { kind: null, confidence: "none", evidence: [], scores: {} };
   }
-  const ratio =
-    second && second.score > 0 ? top.score / second.score : Infinity;
-  const confidence =
-    ratio >= 2 && top.score >= 4 ? "high" : ratio > 1 ? "medium" : "low";
+  const ratio = second && second.score > 0 ? top.score / second.score : Infinity;
+  const confidence = ratio >= 2 && top.score >= 4 ? "high" : ratio > 1 ? "medium" : "low";
   return {
     kind: top.kind,
     confidence,
     evidence: top.evidence,
-    scores: Object.fromEntries(
-      scores
-        .filter((entry) => entry.score > 0)
-        .map((entry) => [entry.kind, entry.score]),
-    ),
+    scores: Object.fromEntries(scores.filter((entry) => entry.score > 0).map((entry) => [entry.kind, entry.score])),
   };
 }
 
@@ -954,8 +467,7 @@ function normalizeParentId(value) {
 function normalizeProgress(value) {
   if (value === undefined || value === null || value === "") return null;
   const progress = Number(value);
-  if (!Number.isInteger(progress) || progress < 0 || progress > 100)
-    fail(`invalid progress percent: ${value}`);
+  if (!Number.isInteger(progress) || progress < 0 || progress > 100) fail(`invalid progress percent: ${value}`);
   return progress;
 }
 
@@ -964,19 +476,13 @@ function validateParent(db, parentId, type, ownId = null) {
     if (type === "feature") fail("feature tickets must have a group parent");
     return null;
   }
-  if (ownId && Number(parentId) === Number(ownId))
-    fail("ticket cannot be its own parent");
-  const parent = db
-    .prepare("SELECT id, type FROM tickets WHERE id = ?")
-    .get(parentId);
+  if (ownId && Number(parentId) === Number(ownId)) fail("ticket cannot be its own parent");
+  const parent = db.prepare("SELECT id, type FROM tickets WHERE id = ?").get(parentId);
   if (!parent) fail(`parent ticket not found: ${parentId}`);
   if (type === "group") fail("group tickets must not have a parent");
-  if (type === "feature" && parent.type !== "group")
-    fail("feature tickets must be linked under a group ticket");
+  if (type === "feature" && parent.type !== "group") fail("feature tickets must be linked under a group ticket");
   if (type === "task" && !["group", "feature"].includes(parent.type)) {
-    fail(
-      "task tickets may be top-level or linked under group or feature tickets",
-    );
+    fail("task tickets may be top-level or linked under group or feature tickets");
   }
   return parentId;
 }
@@ -1009,52 +515,7 @@ function commitWebUrl(remoteUrl, hash) {
     .replace(/^git@([^:]+):/, "https://$1/")
     .replace(/^ssh:\/\/git@([^/]+)\//, "https://$1/")
     .replace(/\.git$/, "");
-  return /^https?:\/\//.test(normalized)
-    ? `${normalized}/commit/${hash}`
-    : null;
-}
-
-function boolRow(row) {
-  if (!row) return row;
-  let sourceEvidence = [];
-  try {
-    sourceEvidence = JSON.parse(row.source_evidence || "[]");
-  } catch {
-    sourceEvidence = [];
-  }
-  return {
-    ...row,
-    user_reviewed: Boolean(row.user_reviewed),
-    kind: row.kind || null,
-    raw_requirement: row.raw_requirement || "",
-    specification: row.specification || "",
-    execution_plan: row.execution_plan || "",
-    source_snapshot: row.source_snapshot || "",
-    source_evidence: Array.isArray(sourceEvidence) ? sourceEvidence : [],
-    user_comments: row.user_comments || "",
-    open_questions: row.open_questions || "",
-    local_review: row.local_review || "pending",
-    local_review_note: row.local_review_note || "",
-    action_items: row.action_items || "",
-    workflow_name: row.workflow_name || null,
-    workflow_version: row.workflow_version || null,
-    workspace_revision: row.workspace_revision ?? null,
-  };
-}
-
-function recordEvent(db, ticketId, type, payload = {}, actor = "agent") {
-  db.prepare(
-    "INSERT INTO ticket_events(ticket_id, type, actor, payload, created_at) VALUES (?, ?, ?, ?, ?)",
-  ).run(ticketId, type, actor, JSON.stringify(payload), now());
-}
-
-function revision(db, ticketId, kind, content) {
-  const result = db
-    .prepare(
-      "INSERT INTO ticket_revisions(ticket_id, kind, content, created_at) VALUES (?, ?, ?, ?)",
-    )
-    .run(ticketId, kind, content, now());
-  return Number(result.lastInsertRowid);
+  return /^https?:\/\//.test(normalized) ? `${normalized}/commit/${hash}` : null;
 }
 
 function normalizeSourceEvidence(value) {
@@ -1069,11 +530,9 @@ function normalizeSourceEvidence(value) {
   }
   if (!Array.isArray(items)) fail("source evidence must be a JSON array");
   return items.map((item, index) => {
-    if (!item || typeof item !== "object")
-      fail(`source evidence item ${index + 1} must be an object`);
+    if (!item || typeof item !== "object") fail(`source evidence item ${index + 1} must be an object`);
     const url = String(item.url || "").trim();
-    if (!/^https?:\/\//i.test(url))
-      fail(`source evidence item ${index + 1} requires an http(s) url`);
+    if (!/^https?:\/\//i.test(url)) fail(`source evidence item ${index + 1} requires an http(s) url`);
     const type = item.type === "image" ? "image" : "link";
     return {
       type,
@@ -1084,86 +543,11 @@ function normalizeSourceEvidence(value) {
   });
 }
 
-function parsePlanSteps(plan) {
-  return String(plan || "")
-    .split("\n")
-    .map((line) => line.match(/^-\s*\[([ xX])\]\s+(.+?)\s*$/))
-    .filter(Boolean)
-    .map((match, index) => ({
-      position: index + 1,
-      title: match[2],
-      status: match[1].toLowerCase() === "x" ? "completed" : "pending",
-    }));
-}
-
-function syncPlanSteps(db, ticketId, plan) {
-  const parsed = parsePlanSteps(plan);
-  const existing = db
-    .prepare(
-      "SELECT position, title, status, detail FROM ticket_plan_steps WHERE ticket_id = ? ORDER BY position",
-    )
-    .all(ticketId);
-  db.prepare("DELETE FROM ticket_plan_steps WHERE ticket_id = ?").run(ticketId);
-  const insert = db.prepare(
-    "INSERT INTO ticket_plan_steps(ticket_id, position, title, status, detail, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
-  );
-  for (const step of parsed) {
-    const previous = existing.find((item) => item.title === step.title);
-    insert.run(
-      ticketId,
-      step.position,
-      step.title,
-      previous?.status || step.status,
-      previous?.detail || "",
-      now(),
-    );
-  }
-}
-
-function backfillPlanSteps(db) {
-  const tickets = db
-    .prepare(
-      "SELECT id, execution_plan FROM tickets WHERE execution_plan <> ''",
-    )
-    .all();
-  for (const ticket of tickets) {
-    const count = Number(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM ticket_plan_steps WHERE ticket_id = ?",
-        )
-        .get(ticket.id).count,
-    );
-    if (!count && parsePlanSteps(ticket.execution_plan).length)
-      syncPlanSteps(db, ticket.id, ticket.execution_plan);
-  }
-}
-
-// The plan stage asks for a specification and a top-level checklist. `approve` enforces the checklist at the end of
-// planning; saying it here means the agent hears it while it is still writing, not after.
-function lintExecutionPlan(ticket, plan) {
-  const warnings = [];
-  if (!parsePlanSteps(plan).length) {
-    warnings.push(
-      "the execution plan has no top-level checklist item (`- [ ]` at column 0), so `approve` will reject it",
-    );
-  }
-  if (!String(ticket.specification || "").trim()) {
-    warnings.push(
-      "this task has no specification; the plan stage asks you to rewrite the requirement before planning against it",
-    );
-  }
-  return warnings;
-}
-
 function reportPlanLint(ticket, plan) {
   if (ticket.type !== "task" || !String(plan || "").trim()) return;
   const warnings = lintExecutionPlan(ticket, plan);
   // Printed on stderr so `--json` and `--quiet` output stay clean while the agent still hears it.
-  if (warnings.length)
-    console.error(
-      `execution plan does not match the plan stage yet:\n- ${warnings.join("\n- ")}`,
-    );
+  if (warnings.length) console.error(`execution plan does not match the plan stage yet:\n- ${warnings.join("\n- ")}`);
 }
 
 // The workflow, and the stage the ticket is actually sitting at, delivered where every flow already looks: `get`.
@@ -1171,9 +555,7 @@ function gateStageInChain(name) {
   const collection = listWorkflows();
   return (gate) => {
     for (const workflow of workflowChain(name, collection)) {
-      const stage = workflow.nodes.find(
-        (node) => node.reachable && node.gate === gate,
-      );
+      const stage = workflow.nodes.find((node) => node.reachable && node.gate === gate);
       if (stage) return { stage, workflow };
     }
     return null;
@@ -1187,8 +569,7 @@ function ticketGuidance(ticket) {
       version: null,
       path: null,
       read: "pnpm vk workflows",
-      reason:
-        "this ticket does not name a workflow; pick the one that matches what the user asked for",
+      reason: "this ticket does not name a workflow; pick the one that matches what the user asked for",
       stage: null,
     };
   }
@@ -1196,26 +577,18 @@ function ticketGuidance(ticket) {
   const stageWithGate = gateStageInChain(workflow.name);
   let found = null;
   let reason = "";
-  if (
-    ticket.type === "task" &&
-    !["closed", "cancelled"].includes(ticket.status)
-  ) {
+  if (ticket.type === "task" && !["closed", "cancelled"].includes(ticket.status)) {
     if (!ticket.user_reviewed) {
       found = stageWithGate("approval") || {
-        stage:
-          workflow.nodes.find((node) => node.key === workflow.start) || null,
+        stage: workflow.nodes.find((node) => node.key === workflow.start) || null,
         workflow,
       };
       reason = String(ticket.execution_plan || "").trim()
         ? "the execution plan is written but not approved"
         : "this task has no execution plan yet";
-    } else if (
-      !ticket.commits.length &&
-      !["confirmed", "skipped"].includes(ticket.local_review)
-    ) {
+    } else if (!ticket.commits.length && !["confirmed", "skipped"].includes(ticket.local_review)) {
       found = stageWithGate("local_review");
-      reason =
-        "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
+      reason = "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
     }
   }
   const stage = found?.stage || null;
@@ -1244,49 +617,9 @@ function ticketWithGuidance(db, id) {
 }
 
 function requireTicket(db, id) {
-  const ticket = db
-    .prepare("SELECT * FROM tickets WHERE id = ?")
-    .get(Number(id));
+  const ticket = findLegacyTicket(db, id);
   if (!ticket) fail(`ticket not found: ${id}`);
-  const full = boolRow(ticket);
-  full.parent = full.parent_id
-    ? boolRow(
-        db
-          .prepare(
-            "SELECT id, parent_id, title, type, kind, status, user_reviewed FROM tickets WHERE id = ?",
-          )
-          .get(full.parent_id),
-      )
-    : null;
-  full.children = db
-    .prepare(
-      "SELECT id, parent_id, title, type, kind, status, user_reviewed FROM tickets WHERE parent_id = ? ORDER BY type, id",
-    )
-    .all(full.id)
-    .map(boolRow);
-  full.revisions = db
-    .prepare("SELECT * FROM ticket_revisions WHERE ticket_id = ? ORDER BY id")
-    .all(full.id);
-  full.commits = db
-    .prepare("SELECT * FROM ticket_commits WHERE ticket_id = ? ORDER BY id")
-    .all(full.id);
-  full.plan_steps = db
-    .prepare(
-      "SELECT id, position, title, status, detail, updated_at FROM ticket_plan_steps WHERE ticket_id = ? ORDER BY position",
-    )
-    .all(full.id);
-  full.events = db
-    .prepare("SELECT * FROM ticket_events WHERE ticket_id = ? ORDER BY id")
-    .all(full.id)
-    .map((event) => ({ ...event, payload: JSON.parse(event.payload || "{}") }));
-  return full;
-}
-
-function listTickets(db) {
-  return db
-    .prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC")
-    .all()
-    .map(boolRow);
+  return ticket;
 }
 
 function normalizeLimit(value, fallback = 10, max = 50) {
@@ -1304,248 +637,46 @@ function parentTypesFor(type) {
   return [];
 }
 
-function textTokens(value) {
-  return String(value || "")
-    .toLowerCase()
-    .split(/[^a-z0-9_]+/u)
-    .filter((token) => token.length >= 2);
-}
-
-function uniqueTokens(value) {
-  return [...new Set(textTokens(value))];
-}
-
-const SEARCH_FIELDS = [
-  ["title", 8],
-  ["source_id", 7],
-  ["source_url", 4],
-  ["source_type", 3],
-  ["specification", 3],
-  ["raw_requirement", 3],
-  ["source_snapshot", 3],
-  ["source_evidence", 3],
-  ["open_questions", 3],
-  ["user_comments", 2],
-  ["execution_plan", 2],
-  ["action_items", 1],
-  ["branch", 1],
-];
-
-function fieldScore(value, tokens, exactQuery, weight, tokenWeights) {
-  const text = String(value || "").toLowerCase();
-  if (!text) return { score: 0, matched: false };
-  let score = exactQuery && text.includes(exactQuery) ? weight * 4 : 0;
-  let matched = score > 0;
-  for (const token of tokens) {
-    if (text.includes(token)) {
-      score += weight * (tokenWeights[token] || 1);
-      matched = true;
-    }
-  }
-  return { score, matched };
-}
-
-function searchableText(ticket) {
-  return SEARCH_FIELDS.map(([name]) => String(ticket[name] || ""))
-    .join("\n")
-    .toLowerCase();
-}
-
-// Rare query tokens count more than words shared by most tickets (e.g. "email", "review").
-function tokenWeights(rows, tokens) {
-  const texts = rows.map(searchableText);
-  const total = texts.length || 1;
-  return Object.fromEntries(
-    tokens.map((token) => {
-      const df = texts.filter((text) => text.includes(token)).length;
-      return [token, Math.log((total + 1) / (df + 1)) + 1];
-    }),
-  );
-}
-
-function summarizeTicket(row) {
-  if (!row) return null;
-  return boolRow({
-    id: row.id,
-    parent_id: row.parent_id,
-    title: row.title,
-    type: row.type,
-    kind: row.kind,
-    status: row.status,
-    user_reviewed: row.user_reviewed,
-    source_type: row.source_type,
-    source_id: row.source_id,
-    source_url: row.source_url,
-    updated_at: row.updated_at,
-  });
-}
-
-function suggestParent(results, parentFor) {
-  if (!parentFor || !results.length) return null;
-  const [top, second] = results;
-  const ratio = second ? top.score / second.score : Infinity;
-  const strongMatch = ["title", "source_id", "id", "children"].some((field) =>
-    top.matched_fields.includes(field),
-  );
-  const confidence =
-    ratio >= 1.6 && strongMatch ? "high" : ratio > 1 ? "medium" : "low";
-  const reasons = [`matched ${top.matched_fields.join(", ")}`];
-  if (top.related_children.length) {
-    reasons.push(
-      `existing child tickets match: ${top.related_children.map((child) => `#${child.ticket_id}`).join(", ")}`,
-    );
-  }
-  if (second) reasons.push(`score ${top.score} vs next ${second.score}`);
-  if (top.ticket.type === "feature")
-    reasons.push("feature parents are preferred for tasks");
-  return {
-    ticket_id: top.ticket.id,
-    type: top.ticket.type,
-    title: top.ticket.title,
-    confidence,
-    reason: reasons.join("; "),
-    candidates: results.slice(0, 3).map((result) => ({
-      ticket_id: result.ticket.id,
-      type: result.ticket.type,
-      title: result.ticket.title,
-      score: result.score,
-    })),
-    next_step:
-      confidence === "high"
-        ? "State the suggested parent to the user and link it unless the user objects."
-        : "Ask the user to confirm the parent from the candidates before linking.",
-  };
-}
-
 function smartSearch(db, args) {
   const query = readValue(args.query || args._[1] || "").trim();
   if (!query) fail("smart-search requires <query> or --query <text|@file>");
   const limit = normalizeLimit(args.limit);
-  const exactQuery = query.toLowerCase();
-  const tokens = uniqueTokens(query);
   const parentFor = args.parent_for ? normalizeType(args.parent_for) : null;
   const allowedParentTypes = parentFor ? parentTypesFor(parentFor) : null;
-  if (parentFor && allowedParentTypes.length === 0)
-    fail(`${parentFor} tickets cannot have a parent`);
+  if (parentFor && allowedParentTypes.length === 0) fail(`${parentFor} tickets cannot have a parent`);
   if (args.status && !STATUSES.includes(args.status)) {
-    fail(
-      `invalid status: ${args.status}. Expected one of: ${STATUSES.join(", ")}`,
-    );
+    fail(`invalid status: ${args.status}. Expected one of: ${STATUSES.join(", ")}`);
   }
   const kindFilter = normalizeKind(args.kind);
 
-  const rows = listTickets(db);
-  const weights = tokenWeights(rows, tokens);
-  const scoreTicket = (ticket) => {
-    let score = 0;
-    const matched_fields = [];
-    for (const [name, weight] of SEARCH_FIELDS) {
-      const result = fieldScore(
-        ticket[name],
-        tokens,
-        exactQuery,
-        weight,
-        weights,
-      );
-      score += result.score;
-      if (result.matched) matched_fields.push(name);
-    }
-    if (String(ticket.id) === query || `vk-${ticket.id}` === exactQuery) {
-      score += 100;
-      matched_fields.push("id");
-    }
-    const titleText = String(ticket.title || "").toLowerCase();
-    const titleCoverage = tokens.length
-      ? tokens.filter((token) => titleText.includes(token)).length /
-        tokens.length
-      : 0;
-    if (titleCoverage === 1 && tokens.length > 1) score += 8;
-    return { score, matched_fields };
-  };
-  const allScores = new Map(
-    rows.map((ticket) => [ticket.id, scoreTicket(ticket)]),
-  );
-
-  const entries = rows
-    .filter((ticket) => {
+  const scored = rankLegacyTickets(listTickets(db), {
+    query,
+    limit,
+    parentFor,
+    isEligible(ticket) {
       if (args.type && ticket.type !== normalizeType(args.type)) return false;
       if (kindFilter && ticket.kind !== kindFilter) return false;
       if (args.status && ticket.status !== args.status) return false;
-      if (allowedParentTypes && !allowedParentTypes.includes(ticket.type))
-        return false;
+      if (allowedParentTypes && !allowedParentTypes.includes(ticket.type)) return false;
       return true;
-    })
-    .map((ticket) => ({
-      ticket,
-      ...allScores.get(ticket.id),
-      related_children: [],
-    }));
-
-  if (allowedParentTypes) {
-    // A strongly matching existing child (e.g. a task with the same source id) is evidence for its parent.
-    const byId = new Map(entries.map((entry) => [entry.ticket.id, entry]));
-    for (const ticket of rows) {
-      if (byId.has(ticket.id) || !ticket.parent_id) continue;
-      const own = allScores.get(ticket.id);
-      const parentEntry = byId.get(ticket.parent_id);
-      if (!parentEntry || !own || own.score <= 0) continue;
-      parentEntry.score += own.score * 0.6;
-      parentEntry.related_children.push({
-        ticket_id: ticket.id,
-        type: ticket.type,
-        title: ticket.title,
-        score: Math.round(own.score),
-      });
-      if (!parentEntry.matched_fields.includes("children"))
-        parentEntry.matched_fields.push("children");
-    }
-  }
-
-  const scored = entries
-    .map((entry) => {
-      let { score } = entry;
-      if (parentFor === "task" && entry.ticket.type === "feature")
-        score *= 1.15;
-      if (entry.ticket.status === "cancelled") score *= 0.5;
-      return { ...entry, score: Math.round(score) };
-    })
-    .filter((result) => result.score > 0)
-    .sort(
-      (a, b) =>
-        b.score - a.score ||
-        new Date(b.ticket.updated_at) - new Date(a.ticket.updated_at) ||
-        b.ticket.id - a.ticket.id,
-    )
-    .slice(0, limit);
-
-  const results = scored.map(
-    ({ ticket, score, matched_fields, related_children }) => {
-      const parent = ticket.parent_id
-        ? db.prepare("SELECT * FROM tickets WHERE id = ?").get(ticket.parent_id)
-        : null;
-      const children = db
-        .prepare(
-          "SELECT id, parent_id, title, type, kind, status, user_reviewed, source_type, source_id, source_url, updated_at FROM tickets WHERE parent_id = ? ORDER BY type, id",
-        )
-        .all(ticket.id);
-      return {
-        score,
-        matched_fields,
-        related_children: related_children
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 3),
-        ticket: summarizeTicket(ticket),
-        parent: summarizeTicket(parent),
-        children: children.map(summarizeTicket),
-      };
     },
-  );
+  });
+
+  const results = scored.map(({ ticket, score, matched_fields, related_children }) => {
+    const relations = readLegacySearchRelations(db, ticket);
+    return {
+      score,
+      matched_fields,
+      related_children: related_children.sort((a, b) => b.score - a.score).slice(0, 3),
+      ...relations,
+    };
+  });
 
   return {
     query,
     kind_detection: detectKind({ title: query }),
     parent_for: parentFor,
-    parent_suggestion: suggestParent(results, parentFor),
+    parent_suggestion: suggestLegacyParent(results, parentFor),
     results,
   };
 }
@@ -1554,6 +685,10 @@ function createTicket(db, args) {
   if (!args.title) fail("create requires --title");
   const stamp = now();
   const git = currentGit();
+  return writeTransaction(db, () => createTicketRecord(db, args, stamp, git));
+}
+
+function createTicketRecord(db, args, stamp, git) {
   const type = normalizeType(args.type);
   const parentId = validateParent(db, normalizeParentId(args.parent_id), type);
   const rawRequirement = readValue(args.raw_requirement);
@@ -1622,7 +757,6 @@ function createTicket(db, args) {
   if (specification) revision(db, ticketId, "specification", specification);
   if (executionPlan) revision(db, ticketId, "execution_plan", executionPlan);
   if (executionPlan) syncPlanSteps(db, ticketId, executionPlan);
-  if (executionPlan) reportPlanLint({ type, specification }, executionPlan);
   recordEvent(
     db,
     ticketId,
@@ -1638,6 +772,7 @@ function createTicket(db, args) {
     },
     args.actor || "agent",
   );
+  if (executionPlan) reportPlanLint({ type, specification }, executionPlan);
   return requireTicket(db, ticketId);
 }
 
@@ -1666,15 +801,9 @@ function deleteTicket(db, id, args = {}) {
       },
       args.actor || "agent",
     );
-    db.prepare("DELETE FROM ticket_revisions WHERE ticket_id = ?").run(
-      current.id,
-    );
-    db.prepare("DELETE FROM ticket_commits WHERE ticket_id = ?").run(
-      current.id,
-    );
-    db.prepare("DELETE FROM ticket_plan_steps WHERE ticket_id = ?").run(
-      current.id,
-    );
+    db.prepare("DELETE FROM ticket_revisions WHERE ticket_id = ?").run(current.id);
+    db.prepare("DELETE FROM ticket_commits WHERE ticket_id = ?").run(current.id);
+    db.prepare("DELETE FROM ticket_plan_steps WHERE ticket_id = ?").run(current.id);
     db.prepare("DELETE FROM tickets WHERE id = ?").run(current.id);
     deleted.push(summarizeTicket(current));
   };
@@ -1716,88 +845,49 @@ function updateTicketRecord(db, id, args) {
   ]) {
     if (args[key] !== undefined)
       fields[key] =
-        key.endsWith("snapshot") ||
-        [
-          "raw_requirement",
-          "action_items",
-          "user_comments",
-          "open_questions",
-        ].includes(key)
+        key.endsWith("snapshot") || ["raw_requirement", "action_items", "user_comments", "open_questions"].includes(key)
           ? readValue(args[key])
           : args[key];
   }
   if (args.source_evidence !== undefined)
-    fields.source_evidence = JSON.stringify(
-      normalizeSourceEvidence(args.source_evidence),
-    );
-  if (args.progress_percent !== undefined)
-    fields.progress_percent = normalizeProgress(args.progress_percent);
+    fields.source_evidence = JSON.stringify(normalizeSourceEvidence(args.source_evidence));
+  if (args.progress_percent !== undefined) fields.progress_percent = normalizeProgress(args.progress_percent);
   if (args.kind !== undefined) fields.kind = normalizeKind(args.kind);
-  const nextType =
-    args.type !== undefined ? normalizeType(args.type) : ticket.type;
+  const nextType = args.type !== undefined ? normalizeType(args.type) : ticket.type;
   if (args.type !== undefined) fields.type = nextType;
   if (args.parent_id !== undefined)
-    fields.parent_id = validateParent(
-      db,
-      normalizeParentId(args.parent_id),
-      nextType,
-      id,
-    );
-  if (args.specification !== undefined)
-    fields.specification = readValue(args.specification);
-  if (args.execution_plan !== undefined)
-    fields.execution_plan = readValue(args.execution_plan);
+    fields.parent_id = validateParent(db, normalizeParentId(args.parent_id), nextType, id);
+  if (args.specification !== undefined) fields.specification = readValue(args.specification);
+  if (args.execution_plan !== undefined) fields.execution_plan = readValue(args.execution_plan);
 
-  const specChanged =
-    fields.specification !== undefined &&
-    fields.specification !== ticket.specification;
-  const planChanged =
-    fields.execution_plan !== undefined &&
-    fields.execution_plan !== ticket.execution_plan;
-  if (specChanged || planChanged) {
+  const impact = reviewImpact(ticket, fields);
+  if (impact.invalidatesApproval) {
     fields.user_reviewed = 0;
     fields.approved_revision_id = null;
     // Changing what the task is supposed to do means the next commit carries work nobody has reviewed, so the gate
     // re-arms even after earlier commits. A finished ticket is only bookkeeping, so leave it alone.
-    if (
-      !["closed", "cancelled"].includes(ticket.status) &&
-      ticket.local_review !== "pending"
-    )
-      fields.local_review = "pending";
+    if (impact.resetLocalReview) fields.local_review = "pending";
   }
   if (Object.keys(fields).length === 0) return ticket;
 
   fields.updated_at = now();
   const names = Object.keys(fields);
-  db.prepare(
-    `UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`,
-  ).run(...names.map((name) => fields[name]), Number(id));
-  if ((specChanged || planChanged) && ticket.user_reviewed) {
+  db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
+    ...names.map((name) => fields[name]),
+    Number(id),
+  );
+  if (impact.auditInvalidation) {
     recordEvent(db, Number(id), "ticket.approval_invalidated", {
       reason: "spec_or_plan_changed",
     });
   }
-  if (specChanged) {
+  if (impact.specChanged) {
     revision(db, Number(id), "specification", fields.specification);
     recordEvent(db, Number(id), "ticket.spec_updated");
   }
-  if (planChanged) {
+  if (impact.planChanged) {
     revision(db, Number(id), "execution_plan", fields.execution_plan);
-    syncPlanSteps(db, Number(id), fields.execution_plan);
-    // The step count moved, so a percent derived from the old checklist no longer means anything.
-    const counts = db
-      .prepare(
-        "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed FROM ticket_plan_steps WHERE ticket_id = ?",
-      )
-      .get(Number(id));
-    if (Number(counts.total)) {
-      db.prepare("UPDATE tickets SET progress_percent = ? WHERE id = ?").run(
-        Math.round(
-          (Number(counts.completed || 0) / Number(counts.total)) * 100,
-        ),
-        Number(id),
-      );
-    }
+    replacePlanStepsAndRecalculateProgress(db, Number(id), fields.execution_plan);
     recordEvent(db, Number(id), "ticket.plan_updated");
     reportPlanLint(
       {
@@ -1809,13 +899,7 @@ function updateTicketRecord(db, id, args) {
   }
   const metadataChanged = names.filter(
     (name) =>
-      ![
-        "updated_at",
-        "user_reviewed",
-        "approved_revision_id",
-        "specification",
-        "execution_plan",
-      ].includes(name),
+      !["updated_at", "user_reviewed", "approved_revision_id", "specification", "execution_plan"].includes(name),
   );
   if (metadataChanged.length) {
     recordEvent(db, Number(id), "ticket.updated", { fields: metadataChanged });
@@ -1834,19 +918,14 @@ function commentTicket(db, id, args) {
   if (!comment) fail("comment requires --comment <text|@file>");
   const actor = args.actor || "user";
   const userComments = appendEntry(ticket.user_comments, actor, comment);
-  db.prepare(
-    "UPDATE tickets SET user_comments = ?, updated_at = ? WHERE id = ?",
-  ).run(userComments, now(), Number(id));
+  db.prepare("UPDATE tickets SET user_comments = ?, updated_at = ? WHERE id = ?").run(userComments, now(), Number(id));
   recordEvent(db, Number(id), "ticket.user_commented", { comment }, actor);
   return requireTicket(db, id);
 }
 
 const CODE_EVIDENCE_PATTERNS = [
   [/`[^`]+`/, "inline code"],
-  [
-    /\b[\w@./-]+\.(?:tsx?|jsx?|mjs|cjs|py|java|kt|go|rs|rb|php|cs|sql|css|scss|json|ya?ml|toml|env|sh)\b/i,
-    "file path",
-  ],
+  [/\b[\w@./-]+\.(?:tsx?|jsx?|mjs|cjs|py|java|kt|go|rs|rb|php|cs|sql|css|scss|json|ya?ml|toml|env|sh)\b/i, "file path"],
   [
     /\b(?:src|lib|app|apps|packages|components|services|modules|controllers|migrations|node_modules)\/[\w./-]+/,
     "source path",
@@ -1854,14 +933,8 @@ const CODE_EVIDENCE_PATTERNS = [
   [/\b\w+\.\w+\([^)]*\)/, "method call"],
   [/\b\w+_\w+\(/, "function call"],
   [/\bat\s+\S+\s+\([^)]*:\d+:\d+\)/, "stack trace"],
-  [
-    /\b(?:TypeError|ReferenceError|NullPointerException|Exception|Traceback)\b/,
-    "exception",
-  ],
-  [
-    /\b(?:SELECT|INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM|ALTER TABLE|CREATE TABLE)\b/,
-    "SQL",
-  ],
+  [/\b(?:TypeError|ReferenceError|NullPointerException|Exception|Traceback)\b/, "exception"],
+  [/\b(?:SELECT|INSERT INTO|UPDATE\s+\w+\s+SET|DELETE FROM|ALTER TABLE|CREATE TABLE)\b/, "SQL"],
   [/\b(?:GET|POST|PUT|PATCH|DELETE)\s+\/\S+/, "HTTP endpoint"],
   [/#L\d+/, "line reference"],
   [/\b[0-9a-f]{7,40}\b(?=.*\b(?:commit|sha|hash)\b)/i, "commit hash"],
@@ -1871,10 +944,7 @@ const CODE_EVIDENCE_PATTERNS = [
   ],
 ];
 const SECRET_PATTERNS = [
-  [
-    /\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/i,
-    "credential value",
-  ],
+  [/\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+/i, "credential value"],
   [/\b(?:ghp|gho|ghu|ghs|github_pat)_[A-Za-z0-9_]{20,}/, "GitHub token"],
   [/\bAKIA[0-9A-Z]{16}\b/, "AWS access key"],
   [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, "private key"],
@@ -1904,23 +974,14 @@ function lintQuestions(category, text) {
   if (!lines.length) errors.push("no question text");
   for (const { line, index } of lines) {
     for (const [pattern, label] of SECRET_PATTERNS) {
-      if (pattern.test(line))
-        errors.push(
-          `line ${index}: contains a ${label}; never put secrets in a question`,
-        );
+      if (pattern.test(line)) errors.push(`line ${index}: contains a ${label}; never put secrets in a question`);
     }
   }
   const evidence = [];
   for (const { line, index } of lines) {
     for (const [pattern, label] of CODE_EVIDENCE_PATTERNS) {
       const match = line.match(pattern);
-      if (
-        match &&
-        !evidence.some(
-          (item) =>
-            item.index === index && item.snippet === match[0].slice(0, 60),
-        )
-      ) {
+      if (match && !evidence.some((item) => item.index === index && item.snippet === match[0].slice(0, 60))) {
         evidence.push({ index, label, snippet: match[0].slice(0, 60) });
       }
     }
@@ -1937,19 +998,13 @@ function lintQuestions(category, text) {
       `technical questions should cite evidence (file path, symbol, log, endpoint, or data shape) so ${spec.audience} can answer without re-investigating`,
     );
   }
-  const bullets = lines.filter(
-    (item) => !item.indented && /^[-*]\s+|^\d+[.)]\s+/.test(item.line),
-  );
+  const bullets = lines.filter((item) => !item.indented && /^[-*]\s+|^\d+[.)]\s+/.test(item.line));
   for (const { line, index } of bullets) {
     if (!/\?\s*$/.test(line))
-      warnings.push(
-        `line ${index}: does not end with a question mark; state the decision you need as a question`,
-      );
+      warnings.push(`line ${index}: does not end with a question mark; state the decision you need as a question`);
   }
   if (!bullets.length && lines.length)
-    warnings.push(
-      "write each question as its own list item so answers can be matched to questions",
-    );
+    warnings.push("write each question as its own list item so answers can be matched to questions");
   return { errors, warnings };
 }
 
@@ -1968,8 +1023,7 @@ function parseQuestionSections(markdown) {
     if (current) sections[current].push(line);
     else if (line.trim()) legacy.push(line);
   }
-  for (const key of Object.keys(sections))
-    sections[key] = sections[key].join("\n").trim();
+  for (const key of Object.keys(sections)) sections[key] = sections[key].join("\n").trim();
   return { sections, legacy: legacy.join("\n").trim() };
 }
 
@@ -1980,8 +1034,7 @@ function renderQuestionSections(sections, legacy = "") {
     const spec = QUESTION_CATEGORIES[key];
     parts.push(`## ${spec.label} — for ${spec.audience}\n\n${sections[key]}`);
   }
-  if (legacy)
-    parts.push(`## Unclassified — reclassify with --category\n\n${legacy}`);
+  if (legacy) parts.push(`## Unclassified — reclassify with --category\n\n${legacy}`);
   return parts.join("\n\n");
 }
 
@@ -1994,20 +1047,14 @@ function renderQuestionItems(items) {
   if (!Array.isArray(items) || !items.length) return "";
   const lines = [];
   for (const entry of items) {
-    const text = String(
-      (typeof entry === "string" ? entry : entry?.question) || "",
-    )
+    const text = String((typeof entry === "string" ? entry : entry?.question) || "")
       .replace(/[\r\n]+/g, " ")
       .trim();
     if (!text) continue;
     lines.push(`- ${text}`);
     const options = Array.isArray(entry?.options) ? entry.options : [];
     for (const option of options.slice(0, 6)) {
-      const label = String(
-        typeof option === "string"
-          ? option
-          : option?.label || option?.value || "",
-      )
+      const label = String(typeof option === "string" ? option : option?.label || option?.value || "")
         .replace(/[\r\n]+/g, " ")
         .trim();
       if (label) lines.push(`  - ${label}`);
@@ -2023,13 +1070,9 @@ function questionItems(section) {
     const match = lines[index].match(/^([-*]|\d+[.)])\s+(.+?)\s*$/);
     if (!match) continue;
     const text = match[2].replace(/^\[[ xX]\]\s+/, "").trim();
-    const next = lines
-      .slice(index + 1)
-      .findIndex((line) => /^([-*]|\d+[.)])\s+/.test(line));
+    const next = lines.slice(index + 1).findIndex((line) => /^([-*]|\d+[.)])\s+/.test(line));
     const end = next === -1 ? lines.length : index + 1 + next;
-    const answered = lines
-      .slice(index + 1, end)
-      .some((line) => /^\s+>\s+\*\*Answer(?: \([^)]*\))?:\*\*/i.test(line));
+    const answered = lines.slice(index + 1, end).some((line) => /^\s+>\s+\*\*Answer(?: \([^)]*\))?:\*\*/i.test(line));
     items.push({ index, end, text, answered });
   }
   return { lines, items };
@@ -2037,16 +1080,13 @@ function questionItems(section) {
 
 function answerQuestion(db, ticket, parsed, category, args) {
   if (!QUESTION_CATEGORIES[category])
-    fail(
-      `unknown question category: ${category}. Expected one of: ${Object.keys(QUESTION_CATEGORIES).join(", ")}`,
-    );
+    fail(`unknown question category: ${category}. Expected one of: ${Object.keys(QUESTION_CATEGORIES).join(", ")}`);
   const section = parsed.sections[category];
   if (!section) fail(`ticket ${ticket.id} has no ${category} questions`);
   const answer = readValue(args.answer).trim();
   if (!answer) fail("answer requires --answer <text|@file>");
   for (const [pattern, label] of SECRET_PATTERNS) {
-    if (pattern.test(answer))
-      fail(`answer contains a ${label}; never put secrets in a ticket answer`);
+    if (pattern.test(answer)) fail(`answer contains a ${label}; never put secrets in a ticket answer`);
   }
 
   const selector = String(args.question || "").trim();
@@ -2068,18 +1108,10 @@ function answerQuestion(db, ticket, parsed, category, args) {
         : []
       : items.filter((item) => item.text === normalizedSelector);
   if (!matches.length)
-    fail(
-      `question not found in ${category}: ${selector}. Use a 1-based question number or its exact text`,
-    );
-  if (matches.length > 1)
-    fail(
-      `more than one ${category} question matches "${selector}"; use its 1-based number`,
-    );
+    fail(`question not found in ${category}: ${selector}. Use a 1-based question number or its exact text`);
+  if (matches.length > 1) fail(`more than one ${category} question matches "${selector}"; use its 1-based number`);
   const item = matches[0];
-  if (item.answered)
-    fail(
-      `question ${items.indexOf(item) + 1} in ${category} already has an inline answer`,
-    );
+  if (item.answered) fail(`question ${items.indexOf(item) + 1} in ${category} already has an inline answer`);
 
   const actor =
     String(args.actor || "user")
@@ -2094,12 +1126,12 @@ function answerQuestion(db, ticket, parsed, category, args) {
   lines.splice(item.index + 1, 0, ...inline);
   parsed.sections[category] = lines.join("\n").trim();
   const rendered = renderQuestionSections(parsed.sections, parsed.legacy);
-  const remaining = questionItems(parsed.sections[category]).items.filter(
-    (question) => !question.answered,
-  ).length;
-  db.prepare(
-    "UPDATE tickets SET open_questions = ?, updated_at = ? WHERE id = ?",
-  ).run(rendered, now(), Number(ticket.id));
+  const remaining = questionItems(parsed.sections[category]).items.filter((question) => !question.answered).length;
+  db.prepare("UPDATE tickets SET open_questions = ?, updated_at = ? WHERE id = ?").run(
+    rendered,
+    now(),
+    Number(ticket.id),
+  );
   recordEvent(
     db,
     Number(ticket.id),
@@ -2123,18 +1155,12 @@ function setOpenQuestions(db, id, args) {
   const ticket = requireTicket(db, id);
   const parsed = parseQuestionSections(ticket.open_questions);
   const category = args.category ? String(args.category).toLowerCase() : "";
-  if (args.answer !== undefined)
-    return answerQuestion(db, ticket, parsed, category, args);
+  if (args.answer !== undefined) return answerQuestion(db, ticket, parsed, category, args);
   if (args.clear) {
-    if (category && !QUESTION_CATEGORIES[category])
-      fail(`unknown question category: ${category}`);
+    if (category && !QUESTION_CATEGORIES[category]) fail(`unknown question category: ${category}`);
     if (category) delete parsed.sections[category];
-    const remaining = category
-      ? renderQuestionSections(parsed.sections, parsed.legacy)
-      : "";
-    db.prepare(
-      "UPDATE tickets SET open_questions = ?, updated_at = ? WHERE id = ?",
-    ).run(remaining, now(), Number(id));
+    const remaining = category ? renderQuestionSections(parsed.sections, parsed.legacy) : "";
+    db.prepare("UPDATE tickets SET open_questions = ?, updated_at = ? WHERE id = ?").run(remaining, now(), Number(id));
     recordEvent(
       db,
       Number(id),
@@ -2144,10 +1170,7 @@ function setOpenQuestions(db, id, args) {
     );
     return requireTicket(db, id);
   }
-  const questions = (
-    readValue(args.questions || args.open_questions || "") ||
-    renderQuestionItems(args.items)
-  ).trim();
+  const questions = (readValue(args.questions || args.open_questions || "") || renderQuestionItems(args.items)).trim();
   if (!questions) fail("questions requires --questions <text|@file>");
   if (!category) {
     fail(
@@ -2158,15 +1181,11 @@ function setOpenQuestions(db, id, args) {
     );
   }
   if (!QUESTION_CATEGORIES[category])
-    fail(
-      `unknown question category: ${category}. Expected one of: ${Object.keys(QUESTION_CATEGORIES).join(", ")}`,
-    );
+    fail(`unknown question category: ${category}. Expected one of: ${Object.keys(QUESTION_CATEGORIES).join(", ")}`);
   const spec = QUESTION_CATEGORIES[category];
   const lint = lintQuestions(category, questions);
   if (lint.errors.length) {
-    fail(
-      `questions for ${category} (${spec.audience}) rejected:\n- ${lint.errors.join("\n- ")}`,
-    );
+    fail(`questions for ${category} (${spec.audience}) rejected:\n- ${lint.errors.join("\n- ")}`);
   }
   if (args.dry_run) {
     return {
@@ -2180,26 +1199,25 @@ function setOpenQuestions(db, id, args) {
   }
   parsed.sections[category] = questions;
   const rendered = renderQuestionSections(parsed.sections, parsed.legacy);
-  db.prepare(
-    "UPDATE tickets SET status = 'hold', open_questions = ?, updated_at = ? WHERE id = ?",
-  ).run(rendered, now(), Number(id));
+  db.prepare("UPDATE tickets SET status = 'hold', open_questions = ?, updated_at = ? WHERE id = ?").run(
+    rendered,
+    now(),
+    Number(id),
+  );
   recordEvent(db, Number(id), "ticket.questions_opened", {
     from: ticket.status,
     to: "hold",
     category,
     audience: spec.audience,
     count:
-      questionLines(questions).filter((item) =>
-        /^[-*]\s+|^\d+[.)]\s+/.test(item.line),
-      ).length || questionLines(questions).length,
+      questionLines(questions).filter((item) => /^[-*]\s+|^\d+[.)]\s+/.test(item.line)).length ||
+      questionLines(questions).length,
     warnings: lint.warnings,
     questions,
     description: eventDescription(args),
   });
   if (lint.warnings.length && !args.json)
-    console.error(
-      `questions recorded with warnings:\n- ${lint.warnings.join("\n- ")}`,
-    );
+    console.error(`questions recorded with warnings:\n- ${lint.warnings.join("\n- ")}`);
   return requireTicket(db, id);
 }
 
@@ -2207,28 +1225,21 @@ function eventDescription(args = {}) {
   return readValue(args.description || args.note || "");
 }
 
-function transition(
-  db,
-  id,
-  to,
-  eventType = "ticket.status_changed",
-  args = {},
-  extra = {},
-) {
+function transition(db, id, to, eventType = "ticket.status_changed", args = {}, extra = {}) {
+  return writeTransaction(db, () => transitionRecord(db, id, to, eventType, args, extra));
+}
+
+function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
-  if (!STATUSES.includes(to))
-    fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
-  db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(
-    to,
-    now(),
+  if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
+  persistLegacyTicketTransition(
+    db,
     Number(id),
-  );
-  recordEvent(db, Number(id), eventType, {
-    from: ticket.status,
     to,
-    ...extra,
-    description: eventDescription(args),
-  });
+    eventType,
+    { from: ticket.status, to, ...extra, description: eventDescription(args) },
+    now(),
+  );
   return requireTicket(db, id);
 }
 
@@ -2251,38 +1262,28 @@ function approve(db, id, actor = "user", args = {}) {
 }
 
 function start(db, id, args = {}) {
+  return writeTransaction(db, () => startTicketRecord(db, id, args));
+}
+
+function startTicketRecord(db, id, args) {
   const ticket = requireTicket(db, id);
-  if (ticket.type !== "task")
-    fail("only task tickets can be started for implementation");
-  const workflow = args.workflow
-    ? loadWorkflow(args.workflow)
-    : workflowForTicket(ticket);
-  if (
-    (workflow.effective_gates || workflow.gates).approval &&
-    !ticket.user_reviewed
-  ) {
-    fail(
-      "current execution plan is not approved; ask the user to review and approve it before implementation",
-    );
+  if (ticket.type !== "task") fail("only task tickets can be started for implementation");
+  const workflow = args.workflow ? loadWorkflow(args.workflow) : workflowForTicket(ticket);
+  if ((workflow.effective_gates || workflow.gates).approval && !ticket.user_reviewed) {
+    fail("current execution plan is not approved; ask the user to review and approve it before implementation");
   }
   // The task now follows this workflow; later CLI calls warn when the user changes it or a skill in the UI.
   stampWorkspace(db, id, workflow);
-  return transition(
-    db,
-    id,
-    "in_progress",
-    "ticket.implementation_started",
-    args,
-    { workflow_name: workflow.name, workflow_version: workflow.version },
-  );
+  return transitionRecord(db, id, "in_progress", "ticket.implementation_started", args, {
+    workflow_name: workflow.name,
+    workflow_version: workflow.version,
+  });
 }
 
 function updateProgress(db, id, args) {
   const percent = normalizeProgress(args.percent ?? args.progress_percent);
   if (percent === null) fail("progress requires --percent <0-100>");
-  db.prepare(
-    "UPDATE tickets SET progress_percent = ?, updated_at = ? WHERE id = ?",
-  ).run(percent, now(), Number(id));
+  db.prepare("UPDATE tickets SET progress_percent = ?, updated_at = ? WHERE id = ?").run(percent, now(), Number(id));
   recordEvent(db, Number(id), "ticket.progress_updated", {
     percent,
     note: readValue(args.note || ""),
@@ -2294,57 +1295,42 @@ function updateProgress(db, id, args) {
 function progressLog(db, id, args) {
   requireTicket(db, id);
   const description = eventDescription(args);
-  if (!description.trim())
-    fail("progress-log requires --description <text|@file>");
+  if (!description.trim()) fail("progress-log requires --description <text|@file>");
   let percent = normalizeProgress(args.percent ?? args.progress_percent);
   const fields = { updated_at: now() };
   if (percent !== null) fields.progress_percent = percent;
   const names = Object.keys(fields);
-  db.prepare(
-    `UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`,
-  ).run(...names.map((name) => fields[name]), Number(id));
+  db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
+    ...names.map((name) => fields[name]),
+    Number(id),
+  );
   let stepStatus = null;
   let planStep = null;
   if (args.step_status !== undefined) {
     stepStatus = String(args.step_status);
     if (!STEP_STATUSES.includes(stepStatus))
-      fail(
-        `invalid step status: ${stepStatus}. Expected one of: ${STEP_STATUSES.join(", ")}`,
-      );
+      fail(`invalid step status: ${stepStatus}. Expected one of: ${STEP_STATUSES.join(", ")}`);
     const selector = String(args.step || "").trim();
     if (!selector) fail("--step-status requires --step <name|number>");
     const numeric = Number(selector);
     planStep = Number.isInteger(numeric)
-      ? db
-          .prepare(
-            "SELECT * FROM ticket_plan_steps WHERE ticket_id = ? AND position = ?",
-          )
-          .get(Number(id), numeric)
-      : db
-          .prepare(
-            "SELECT * FROM ticket_plan_steps WHERE ticket_id = ? AND title = ?",
-          )
-          .get(Number(id), selector);
+      ? db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? AND position = ?").get(Number(id), numeric)
+      : db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? AND title = ?").get(Number(id), selector);
     if (!planStep) fail(`execution plan step not found: ${selector}`);
-    db.prepare(
-      "UPDATE ticket_plan_steps SET status = ?, detail = ?, updated_at = ? WHERE id = ?",
-    ).run(stepStatus, description, now(), planStep.id);
+    db.prepare("UPDATE ticket_plan_steps SET status = ?, detail = ?, updated_at = ? WHERE id = ?").run(
+      stepStatus,
+      description,
+      now(),
+      planStep.id,
+    );
     if (percent === null) {
       const counts = db
         .prepare(
           "SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS completed FROM ticket_plan_steps WHERE ticket_id = ?",
         )
         .get(Number(id));
-      percent = counts.total
-        ? Math.round(
-            (Number(counts.completed || 0) / Number(counts.total)) * 100,
-          )
-        : null;
-      if (percent !== null)
-        db.prepare("UPDATE tickets SET progress_percent = ? WHERE id = ?").run(
-          percent,
-          Number(id),
-        );
+      percent = counts.total ? Math.round((Number(counts.completed || 0) / Number(counts.total)) * 100) : null;
+      if (percent !== null) db.prepare("UPDATE tickets SET progress_percent = ? WHERE id = ?").run(percent, Number(id));
     }
   }
   recordEvent(db, Number(id), "ticket.progress_logged", {
@@ -2362,18 +1348,12 @@ function progressLog(db, id, args) {
 function requireLocalReview(db, id, args, action) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") return ticket;
-  if (ticket.local_review === "confirmed" || ticket.local_review === "skipped")
-    return ticket;
+  if (ticket.local_review === "confirmed" || ticket.local_review === "skipped") return ticket;
   const flow = workflowForTicket(ticket);
   if (!(flow.effective_gates || flow.gates).local_review) return ticket;
-  const reason =
-    typeof args.skip_local_review === "string"
-      ? readValue(args.skip_local_review).trim()
-      : "";
+  const reason = typeof args.skip_local_review === "string" ? readValue(args.skip_local_review).trim() : "";
   if (reason) {
-    db.prepare(
-      "UPDATE tickets SET local_review = 'skipped', updated_at = ? WHERE id = ?",
-    ).run(now(), Number(id));
+    db.prepare("UPDATE tickets SET local_review = 'skipped', updated_at = ? WHERE id = ?").run(now(), Number(id));
     recordEvent(
       db,
       Number(id),
@@ -2396,9 +1376,7 @@ function localReview(db, id, args) {
   if (ticket.type !== "task") fail("local-review applies to task tickets only");
   const status = String(args.status || "");
   if (!["requested", "changes_requested", "confirmed"].includes(status)) {
-    fail(
-      `invalid local review status: ${status || "(none)"}. Expected requested, changes_requested, or confirmed`,
-    );
+    fail(`invalid local review status: ${status || "(none)"}. Expected requested, changes_requested, or confirmed`);
   }
   const description = eventDescription(args);
   if (status === "requested" && !description.trim()) {
@@ -2406,17 +1384,14 @@ function localReview(db, id, args) {
       "local-review --status requested requires --description with the changed files, verification result, and how to review locally",
     );
   }
-  const actor =
-    args.actor ||
-    (status === "confirmed" || status === "changes_requested"
-      ? "user"
-      : "agent");
+  const actor = args.actor || (status === "confirmed" || status === "changes_requested" ? "user" : "agent");
   const fields = { local_review: status, updated_at: now() };
   if (status === "requested") fields.local_review_note = description;
   const names = Object.keys(fields);
-  db.prepare(
-    `UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`,
-  ).run(...names.map((name) => fields[name]), Number(id));
+  db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
+    ...names.map((name) => fields[name]),
+    Number(id),
+  );
   recordEvent(
     db,
     Number(id),
@@ -2447,9 +1422,11 @@ function addCommit(db, id, args) {
     url,
     now(),
   );
-  db.prepare(
-    "UPDATE tickets SET head_commit = ?, updated_at = ? WHERE id = ?",
-  ).run(args.commit_hash, now(), Number(id));
+  db.prepare("UPDATE tickets SET head_commit = ?, updated_at = ? WHERE id = ?").run(
+    args.commit_hash,
+    now(),
+    Number(id),
+  );
   recordEvent(db, Number(id), "ticket.commit_added", {
     commit_hash: args.commit_hash,
     url: url || "",
@@ -2463,13 +1440,13 @@ function updatePr(db, id, args) {
   for (const key of ["pr_url", "pr_number", "pr_status"]) {
     if (args[key] !== undefined) fields[key] = args[key] || null;
   }
-  if (Object.keys(fields).length === 0)
-    fail("pr requires at least one of --pr-url, --pr-number, or --pr-status");
+  if (Object.keys(fields).length === 0) fail("pr requires at least one of --pr-url, --pr-number, or --pr-status");
   fields.updated_at = now();
   const names = Object.keys(fields);
-  db.prepare(
-    `UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`,
-  ).run(...names.map((name) => fields[name]), Number(id));
+  db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
+    ...names.map((name) => fields[name]),
+    Number(id),
+  );
   recordEvent(db, Number(id), "ticket.pr_updated", {
     pr_url: fields.pr_url,
     pr_number: fields.pr_number,
@@ -2485,13 +1462,13 @@ function updatePipeline(db, id, args) {
   for (const key of ["pipeline_status", "pipeline_url"]) {
     if (args[key] !== undefined) fields[key] = args[key] || null;
   }
-  if (Object.keys(fields).length === 0)
-    fail("pipeline requires --pipeline-status or --pipeline-url");
+  if (Object.keys(fields).length === 0) fail("pipeline requires --pipeline-status or --pipeline-url");
   fields.updated_at = now();
   const names = Object.keys(fields);
-  db.prepare(
-    `UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`,
-  ).run(...names.map((name) => fields[name]), Number(id));
+  db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
+    ...names.map((name) => fields[name]),
+    Number(id),
+  );
   recordEvent(db, Number(id), "ticket.pipeline_updated", {
     pipeline_status: fields.pipeline_status,
     pipeline_url: fields.pipeline_url,
@@ -2503,12 +1480,8 @@ function updatePipeline(db, id, args) {
 function actionLog(db, id, args) {
   requireTicket(db, id);
   const description = eventDescription(args);
-  if (!description.trim())
-    fail("action-log requires --description <text|@file>");
-  db.prepare("UPDATE tickets SET updated_at = ? WHERE id = ?").run(
-    now(),
-    Number(id),
-  );
+  if (!description.trim()) fail("action-log requires --description <text|@file>");
+  db.prepare("UPDATE tickets SET updated_at = ? WHERE id = ?").run(now(), Number(id));
   recordEvent(db, Number(id), "ticket.action_logged", {
     action_type: args.action_type || "",
     status: args.status || "",
@@ -2545,8 +1518,7 @@ const ACTIVITY_SELECT = `
 
 function activityEvent(row) {
   const payload = JSON.parse(row.payload || "{}");
-  const exists =
-    row.existing_ticket_id !== null && row.existing_ticket_id !== undefined;
+  const exists = row.existing_ticket_id !== null && row.existing_ticket_id !== undefined;
   return {
     id: row.id,
     ticket_id: row.ticket_id,
@@ -2555,34 +1527,17 @@ function activityEvent(row) {
     payload,
     created_at: row.created_at,
     ticket_exists: exists,
-    ticket_title: exists
-      ? row.ticket_title
-      : typeof payload.title === "string"
-        ? payload.title
-        : null,
-    ticket_type: exists
-      ? row.ticket_type
-      : typeof payload.type === "string"
-        ? payload.type
-        : null,
-    ticket_kind: exists
-      ? row.ticket_kind
-      : typeof payload.kind === "string"
-        ? payload.kind
-        : null,
-    ticket_status: exists
-      ? row.ticket_status
-      : typeof payload.status === "string"
-        ? payload.status
-        : null,
+    ticket_title: exists ? row.ticket_title : typeof payload.title === "string" ? payload.title : null,
+    ticket_type: exists ? row.ticket_type : typeof payload.type === "string" ? payload.type : null,
+    ticket_kind: exists ? row.ticket_kind : typeof payload.kind === "string" ? payload.kind : null,
+    ticket_status: exists ? row.ticket_status : typeof payload.status === "string" ? payload.status : null,
   };
 }
 
 function normalizeCursor(value) {
   if (value === undefined || value === null || value === "") return null;
   const cursor = Number(value);
-  if (!Number.isInteger(cursor) || cursor <= 0)
-    fail(`invalid cursor: ${value}`);
+  if (!Number.isInteger(cursor) || cursor <= 0) fail(`invalid cursor: ${value}`);
   return cursor;
 }
 
@@ -2590,9 +1545,7 @@ function listActivity(db, args = {}) {
   const limit = normalizeLimit(args.limit, 50, 200);
   const before = normalizeCursor(args.before);
   const rows = db
-    .prepare(
-      `${ACTIVITY_SELECT} WHERE (? IS NULL OR ticket_events.id < ?) ORDER BY ticket_events.id DESC LIMIT ?`,
-    )
+    .prepare(`${ACTIVITY_SELECT} WHERE (? IS NULL OR ticket_events.id < ?) ORDER BY ticket_events.id DESC LIMIT ?`)
     .all(before, before, limit + 1);
   const hasMore = rows.length > limit;
   const events = rows.slice(0, limit).map(activityEvent);
@@ -2605,9 +1558,7 @@ function listActivity(db, args = {}) {
 
 function activityAfter(db, afterId, limit = 200) {
   return db
-    .prepare(
-      `${ACTIVITY_SELECT} WHERE ticket_events.id > ? ORDER BY ticket_events.id ASC LIMIT ?`,
-    )
+    .prepare(`${ACTIVITY_SELECT} WHERE ticket_events.id > ? ORDER BY ticket_events.id ASC LIMIT ?`)
     .all(Number(afterId), limit)
     .map(activityEvent);
 }
@@ -2630,68 +1581,23 @@ function workflowSkillIndex() {
         for (const skill of node.skills) required.add(skill);
       }
       // A stage that links to a skill's file depends on it just as much as one that names it.
-      for (const match of text.matchAll(/\.\.\/skills\/([a-z0-9-]+)\//g))
-        required.add(match[1]);
+      for (const match of text.matchAll(/\.\.\/skills\/([a-z0-9-]+)\//g)) required.add(match[1]);
     } catch (error) {
-      console.error(
-        `[vibe-kanban] cannot read ${toPosix(relative(workspaceRoot, file.full))}: ${error.message}`,
-      );
+      console.error(`[vibe-kanban] cannot read ${toPosix(relative(workspaceRoot, file.full))}: ${error.message}`);
     }
   }
   if (!workflows.size) workflows.add(DEFAULT_WORKFLOW_NAME);
   return { workflows, required };
 }
 
-function unquote(value) {
-  return String(value).replace(/^(["'])(.*)\1$/, "$2");
-}
-
-function parseFrontmatter(text) {
-  const source = String(text || "");
-  const match = source.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!match) return { data: {}, body: source, present: false };
-  const data = {};
-  let nested = null;
-  for (const line of match[1].split(/\r?\n/)) {
-    const top = line.match(/^([A-Za-z0-9_-]+):\s*(.*)$/);
-    if (top) {
-      const value = top[2].trim();
-      if (value === "") {
-        nested = top[1];
-        data[nested] = {};
-      } else {
-        nested = null;
-        data[top[1]] = unquote(value);
-      }
-      continue;
-    }
-    const child = nested ? line.match(/^\s+([A-Za-z0-9_-]+):\s*(.*)$/) : null;
-    if (child) data[nested][child[1]] = unquote(child[2].trim());
-  }
-  return { data, body: source.slice(match[0].length), present: true };
-}
-
-function yamlScalar(value) {
-  const text = String(value);
-  return /[:#'"\n\\]|^[\s\-?&*!|>%@`{}[\],]|\s$/.test(text)
-    ? JSON.stringify(text)
-    : text;
-}
-
 function toPosix(path) {
   return path.split(sep).join("/");
-}
-
-function shortHash(value) {
-  return createHash("sha1").update(value).digest("hex").slice(0, 10);
 }
 
 function readInstruction(name) {
   const config = INSTRUCTION_FILES[name];
   if (!config)
-    fail(
-      `unknown instruction document: ${name}. Expected one of: ${Object.keys(INSTRUCTION_FILES).join(", ")}`,
-    );
+    fail(`unknown instruction document: ${name}. Expected one of: ${Object.keys(INSTRUCTION_FILES).join(", ")}`);
   const path = join(workspaceRoot, config.file);
   const exists = existsSync(path);
   const content = exists ? readFileSync(path, "utf8") : "";
@@ -2717,17 +1623,11 @@ function listInstructions() {
 
 function saveInstruction(name, args = {}) {
   const current = readInstruction(name);
-  if (typeof args.content !== "string")
-    fail("instruction content must be a string");
+  if (typeof args.content !== "string") fail("instruction content must be a string");
   if (Buffer.byteLength(args.content) > INSTRUCTION_FILE_LIMIT)
     fail(`instruction file is larger than ${INSTRUCTION_FILE_LIMIT / 1024} KB`);
-  if (
-    args.expected_hash !== undefined &&
-    String(args.expected_hash) !== current.hash
-  ) {
-    fail(
-      `${current.path} changed on disk after you opened it; reload before saving`,
-    );
+  if (args.expected_hash !== undefined && String(args.expected_hash) !== current.hash) {
+    fail(`${current.path} changed on disk after you opened it; reload before saving`);
   }
   writeFileSync(join(workspaceRoot, current.path), args.content);
   return readInstruction(name);
@@ -2735,9 +1635,7 @@ function saveInstruction(name, args = {}) {
 
 function walkFiles(dir, base = dir) {
   const files = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) =>
-    a.name.localeCompare(b.name),
-  )) {
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith(".")) continue;
     const full = join(dir, entry.name);
     let stat;
@@ -2764,9 +1662,7 @@ function walkFiles(dir, base = dir) {
 function validateSkillName(name) {
   const value = String(name || "").trim();
   if (!SKILL_NAME_PATTERN.test(value))
-    fail(
-      `invalid skill name: ${name || "(empty)"}. Use lowercase letters, digits, and dashes`,
-    );
+    fail(`invalid skill name: ${name || "(empty)"}. Use lowercase letters, digits, and dashes`);
   return value;
 }
 
@@ -2796,24 +1692,14 @@ function readSkill(name, index = null) {
   const { data, present } = parseFrontmatter(text);
   const warnings = [];
   if (!present)
-    warnings.push(
-      "SKILL.md has no frontmatter; agents need `name` and `description` to consider this skill",
-    );
+    warnings.push("SKILL.md has no frontmatter; agents need `name` and `description` to consider this skill");
   if (present && !data.name) warnings.push("frontmatter is missing `name`");
-  if (present && !data.description)
-    warnings.push("frontmatter is missing `description`");
+  if (present && !data.description) warnings.push("frontmatter is missing `description`");
   if (data.name && data.name !== name)
-    warnings.push(
-      `frontmatter name "${data.name}" differs from the directory name "${name}"`,
-    );
-  const workflow =
-    typeof data.workflow === "string" && data.workflow.trim()
-      ? data.workflow.trim()
-      : null;
+    warnings.push(`frontmatter name "${data.name}" differs from the directory name "${name}"`);
+  const workflow = typeof data.workflow === "string" && data.workflow.trim() ? data.workflow.trim() : null;
   if (workflow && index && !index.workflows.has(workflow)) {
-    warnings.push(
-      `names the workflow "${workflow}", which does not exist; pick another one or clear it`,
-    );
+    warnings.push(`names the workflow "${workflow}", which does not exist; pick another one or clear it`);
   }
   const hash = createHash("sha1");
   for (const file of files) {
@@ -2824,29 +1710,20 @@ function readSkill(name, index = null) {
   return {
     name,
     path: toPosix(relative(workspaceRoot, dir)),
-    title:
-      (text.match(/^#\s+(.+)$/m) || [])[1]?.trim() ||
-      (typeof data.name === "string" ? data.name : name),
+    title: (text.match(/^#\s+(.+)$/m) || [])[1]?.trim() || (typeof data.name === "string" ? data.name : name),
     description: typeof data.description === "string" ? data.description : "",
     // The workflow this skill executes. Agents read it from the frontmatter; the UI sets it from the skill page.
     workflow,
-    metadata:
-      data.metadata && typeof data.metadata === "object" ? data.metadata : {},
+    metadata: data.metadata && typeof data.metadata === "object" ? data.metadata : {},
     // Part of the flow when it runs a workflow or a stage hands off to it; otherwise an optional connector.
-    role:
-      index &&
-      (index.required.has(name) || (workflow && index.workflows.has(workflow)))
-        ? "core"
-        : "plugin",
+    role: index && (index.required.has(name) || (workflow && index.workflows.has(workflow))) ? "core" : "plugin",
     files: files.map((file) => ({
       path: file.path,
       size: file.size,
       updated_at: new Date(file.mtime).toISOString(),
     })),
     links: skillLinks(name),
-    updated_at: new Date(
-      Math.max(...files.map((file) => file.mtime)),
-    ).toISOString(),
+    updated_at: new Date(Math.max(...files.map((file) => file.mtime))).toISOString(),
     hash: hash.digest("hex").slice(0, 10),
     warnings,
   };
@@ -2937,8 +1814,7 @@ function marketplacePath(value) {
 function insideCheckout(dir, path) {
   const target = resolve(dir, path || ".");
   const step = relative(resolve(dir), target);
-  if (step.startsWith("..") || isAbsolute(step))
-    fail("that entry path is not inside the marketplace");
+  if (step.startsWith("..") || isAbsolute(step)) fail("that entry path is not inside the marketplace");
   return target;
 }
 
@@ -2951,9 +1827,7 @@ function git(args, cwd) {
   });
   if (result.error || result.status !== 0) {
     fail(
-      `git ${args[0]} failed: ${String(
-        result.stderr || result.error?.message || "unknown error",
-      )
+      `git ${args[0]} failed: ${String(result.stderr || result.error?.message || "unknown error")
         .trim()
         .slice(0, 300)}`,
     );
@@ -2993,15 +1867,10 @@ function gitValueIn(cwd, args) {
  */
 function marketplaceEntries(dir, base) {
   const root = insideCheckout(dir, base);
-  if (!existsSync(root))
-    fail(
-      `no folder ${base} in this repository${base ? " on that branch" : ""}`,
-    );
+  if (!existsSync(root)) fail(`no folder ${base} in this repository${base ? " on that branch" : ""}`);
   // The folder may be the skill itself rather than a shelf of them, which is what a copied folder link usually is.
   if (existsSync(join(root, "SKILL.md"))) {
-    const { data } = parseFrontmatter(
-      readFileSync(join(root, "SKILL.md"), "utf8"),
-    );
+    const { data } = parseFrontmatter(readFileSync(join(root, "SKILL.md"), "utf8"));
     return [
       {
         entry: toPosix(relative(dir, root)),
@@ -3022,12 +1891,7 @@ function marketplaceEntries(dir, base) {
       return;
     }
     for (const item of contents) {
-      if (
-        !item.isDirectory() ||
-        item.name.startsWith(".") ||
-        item.name === "node_modules"
-      )
-        continue;
+      if (!item.isDirectory() || item.name.startsWith(".") || item.name === "node_modules") continue;
       const child = join(current, item.name);
       const skillFile = join(child, "SKILL.md");
       if (existsSync(skillFile)) {
@@ -3057,12 +1921,10 @@ function validSkillName(value) {
 function copySkillTree(from, to) {
   const files = walkFiles(from);
   if (!files.length) fail("that entry has no files");
-  if (files.length > MAX_SKILL_FILES)
-    fail(`a skill may bring at most ${MAX_SKILL_FILES} files`);
+  if (files.length > MAX_SKILL_FILES) fail(`a skill may bring at most ${MAX_SKILL_FILES} files`);
   let total = 0;
   for (const file of files) {
-    if (lstatSync(file.full).isSymbolicLink())
-      fail(`refusing to install a symbolic link: ${file.path}`);
+    if (lstatSync(file.full).isSymbolicLink()) fail(`refusing to install a symbolic link: ${file.path}`);
     total += file.size;
     if (total > MAX_SKILL_BYTES) fail("a skill may bring at most 2 MB");
   }
@@ -3133,8 +1995,7 @@ function addMarketplace(db, args) {
 function removeMarketplace(db, args) {
   const id = String(args.id || args._?.[1] || "").trim();
   const sources = readMarketplaces(db);
-  if (!sources.some((source) => source.id === id))
-    fail(`marketplace not found: ${id}`);
+  if (!sources.some((source) => source.id === id)) fail(`marketplace not found: ${id}`);
   writeMarketplaces(
     db,
     sources.filter((source) => source.id !== id),
@@ -3146,13 +2007,8 @@ function removeMarketplace(db, args) {
 /** What a source offers right now. Fetching is explicit, because it touches the network. */
 function browseMarketplace(db, args = {}) {
   const sources = readMarketplaces(db);
-  if (!sources.length)
-    fail(
-      "no marketplace has been added yet: use `marketplace add --url <git repository>`",
-    );
-  const wanted = args.id
-    ? sources.filter((source) => source.id === String(args.id))
-    : sources;
+  if (!sources.length) fail("no marketplace has been added yet: use `marketplace add --url <git repository>`");
+  const wanted = args.id ? sources.filter((source) => source.id === String(args.id)) : sources;
   if (!wanted.length) fail(`marketplace not found: ${args.id}`);
   const installed = new Set(listSkills().skills.map((skill) => skill.name));
   return wanted.map((source) => {
@@ -3177,47 +2033,26 @@ function installMarketplaceSkill(db, args) {
       ? sources[0]
       : null;
   if (!source)
-    fail(
-      args.id
-        ? `marketplace not found: ${args.id}`
-        : "name the marketplace with --id when more than one is added",
-    );
+    fail(args.id ? `marketplace not found: ${args.id}` : "name the marketplace with --id when more than one is added");
   const entry = toPosix(String(args.entry || args._?.[1] || "").trim());
   if (!entry) fail("install requires --entry <path in the marketplace>");
   if (isAbsolute(entry)) fail("that entry path is not inside the marketplace");
   const { dir, commit } = syncMarketplace(source);
   const from = insideCheckout(dir, entry);
-  if (!existsSync(join(from, "SKILL.md")))
-    fail(`no skill at ${entry} in ${source.name}`);
-  const { data } = parseFrontmatter(
-    readFileSync(join(from, "SKILL.md"), "utf8"),
-  );
-  const name = validateSkillName(
-    args.as || validSkillName(data.name) || entry.split("/").pop(),
-  );
+  if (!existsSync(join(from, "SKILL.md"))) fail(`no skill at ${entry} in ${source.name}`);
+  const { data } = parseFrontmatter(readFileSync(join(from, "SKILL.md"), "utf8"));
+  const name = validateSkillName(args.as || validSkillName(data.name) || entry.split("/").pop());
   const target = skillDir(name);
   const provenance = marketplaceProvenance(name);
-  if (
-    existsSync(target) &&
-    !args.force &&
-    !(provenance && provenance.source === source.id)
-  ) {
-    fail(
-      `a skill named ${name} already exists here; pass --force to replace it`,
-    );
+  if (existsSync(target) && !args.force && !(provenance && provenance.source === source.id)) {
+    fail(`a skill named ${name} already exists here; pass --force to replace it`);
   }
   const files = copySkillTree(from, target);
   writeFileSync(
     join(target, MARKETPLACE_FILE),
     `${JSON.stringify({ source: source.id, marketplace: source.name, url: source.url, entry, commit, installedAt: now() }, null, 2)}\n`,
   );
-  recordWorkspaceRevision(
-    db,
-    "skills",
-    name,
-    "installed",
-    `from ${source.name} (${entry})`,
-  );
+  recordWorkspaceRevision(db, "skills", name, "installed", `from ${source.name} (${entry})`);
   return { installed: name, from: source.name, entry, commit, files };
 }
 
@@ -3238,24 +2073,15 @@ function listSkills() {
   const index = workflowSkillIndex();
   if (existsSync(skillsDir)) {
     for (const entry of readdirSync(skillsDir).sort()) {
-      if (
-        !SKILL_NAME_PATTERN.test(entry) ||
-        !existsSync(join(skillsDir, entry, "SKILL.md"))
-      )
-        continue;
+      if (!SKILL_NAME_PATTERN.test(entry) || !existsSync(join(skillsDir, entry, "SKILL.md"))) continue;
       skills.push(readSkill(entry, index));
     }
   }
-  const snapshot = Object.fromEntries(
-    skills.map((skill) => [skill.name, skill.hash]),
-  );
+  const snapshot = Object.fromEntries(skills.map((skill) => [skill.name, skill.hash]));
   return {
     root: toPosix(relative(workspaceRoot, skillsDir)),
     targets: Object.fromEntries(
-      Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [
-        agent,
-        existsSync(dirname(target)),
-      ]),
+      Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [agent, existsSync(dirname(target))]),
     ),
     template: existsSync(join(skillTemplateDir, "SKILL.md")),
     fingerprint: shortHash(JSON.stringify(snapshot)),
@@ -3268,11 +2094,7 @@ function getSkill(name) {
   const skill = readSkill(name, workflowSkillIndex());
   const dir = skillDir(name);
   const documents = skill.files
-    .filter(
-      (file) =>
-        SKILL_TEXT_EXTENSIONS.has(extname(file.path)) &&
-        file.size <= SKILL_FILE_LIMIT,
-    )
+    .filter((file) => SKILL_TEXT_EXTENSIONS.has(extname(file.path)) && file.size <= SKILL_FILE_LIMIT)
     .map((file) => ({
       path: file.path,
       content: readFileSync(join(dir, file.path), "utf8"),
@@ -3282,10 +2104,7 @@ function getSkill(name) {
     content: documents.find((doc) => doc.path === "SKILL.md")?.content || "",
     documents,
     targets: Object.fromEntries(
-      Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [
-        agent,
-        existsSync(dirname(target)),
-      ]),
+      Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [agent, existsSync(dirname(target))]),
     ),
   };
 }
@@ -3295,18 +2114,11 @@ function resolveSkillFile(name, relPath) {
   const cleaned = String(relPath || "")
     .replace(/\\/g, "/")
     .replace(/^\/+/, "");
-  if (
-    !cleaned ||
-    cleaned
-      .split("/")
-      .some((part) => part === "" || part === "." || part === "..")
-  )
+  if (!cleaned || cleaned.split("/").some((part) => part === "" || part === "." || part === ".."))
     fail(`invalid skill file path: ${relPath || "(empty)"}`);
-  if (!SKILL_TEXT_EXTENSIONS.has(extname(cleaned)))
-    fail(`only text files can be edited here: ${cleaned}`);
+  if (!SKILL_TEXT_EXTENSIONS.has(extname(cleaned))) fail(`only text files can be edited here: ${cleaned}`);
   const full = resolve(dir, cleaned);
-  if (!full.startsWith(dir + sep))
-    fail(`file is outside the skill directory: ${relPath}`);
+  if (!full.startsWith(dir + sep)) fail(`file is outside the skill directory: ${relPath}`);
   return { full, path: cleaned };
 }
 
@@ -3314,14 +2126,11 @@ function saveSkillFile(name, relPath, content) {
   readSkill(name);
   const target = resolveSkillFile(name, relPath || "SKILL.md");
   if (typeof content !== "string") fail("content must be a string");
-  if (Buffer.byteLength(content) > SKILL_FILE_LIMIT)
-    fail(`file is larger than ${SKILL_FILE_LIMIT / 1024} KB`);
+  if (Buffer.byteLength(content) > SKILL_FILE_LIMIT) fail(`file is larger than ${SKILL_FILE_LIMIT / 1024} KB`);
   if (target.path === "SKILL.md") {
     const { data, present } = parseFrontmatter(content);
     if (!present || !data.name || !data.description)
-      fail(
-        "SKILL.md must start with frontmatter that sets `name` and `description`",
-      );
+      fail("SKILL.md must start with frontmatter that sets `name` and `description`");
   }
   mkdirSync(dirname(target.full), { recursive: true });
   writeFileSync(target.full, content);
@@ -3331,8 +2140,7 @@ function saveSkillFile(name, relPath, content) {
 function deleteSkillFile(name, relPath) {
   readSkill(name);
   const target = resolveSkillFile(name, relPath);
-  if (target.path === "SKILL.md")
-    fail("SKILL.md cannot be removed; delete the whole skill instead");
+  if (target.path === "SKILL.md") fail("SKILL.md cannot be removed; delete the whole skill instead");
   if (!existsSync(target.full)) fail(`file not found: ${target.path}`);
   rmSync(target.full);
   return getSkill(name);
@@ -3342,9 +2150,7 @@ function deleteSkillFile(name, relPath) {
 function setSkillWorkflow(name, workflow) {
   readSkill(name);
   const wanted =
-    workflow === null ||
-    workflow === undefined ||
-    String(workflow).trim() === ""
+    workflow === null || workflow === undefined || String(workflow).trim() === ""
       ? null
       : validateWorkflowName(workflow);
   if (wanted) loadWorkflow(wanted);
@@ -3352,14 +2158,9 @@ function setSkillWorkflow(name, workflow) {
   const text = readFileSync(path, "utf8");
   const match = text.match(/^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/);
   if (!match) fail("SKILL.md has no frontmatter to write the workflow into");
-  const lines = match[2]
-    .split(/\r?\n/)
-    .filter((line) => !/^workflow:\s*/.test(line));
+  const lines = match[2].split(/\r?\n/).filter((line) => !/^workflow:\s*/.test(line));
   if (wanted) lines.push(`workflow: ${yamlScalar(wanted)}`);
-  writeFileSync(
-    path,
-    `${match[1]}${lines.join("\n")}${match[3]}${text.slice(match[0].length)}`,
-  );
+  writeFileSync(path, `${match[1]}${lines.join("\n")}${match[3]}${text.slice(match[0].length)}`);
   return getSkill(name);
 }
 
@@ -3367,10 +2168,7 @@ function linkSkill(name, targets) {
   readSkill(name);
   for (const [agent, wanted] of Object.entries(targets || {})) {
     const target = SKILL_LINK_TARGETS[agent];
-    if (!target)
-      fail(
-        `unknown agent: ${agent}. Expected one of: ${Object.keys(SKILL_LINK_TARGETS).join(", ")}`,
-      );
+    if (!target) fail(`unknown agent: ${agent}. Expected one of: ${Object.keys(SKILL_LINK_TARGETS).join(", ")}`);
     if (typeof wanted !== "boolean") continue;
     const linkPath = join(target, name);
     let current = null;
@@ -3385,9 +2183,7 @@ function linkSkill(name, targets) {
       symlinkSync(join("..", "..", ".agents", "skills", name), linkPath, "dir");
     } else if (current) {
       if (!current.isSymbolicLink())
-        fail(
-          `${toPosix(relative(workspaceRoot, linkPath))} is not a symlink; remove it manually`,
-        );
+        fail(`${toPosix(relative(workspaceRoot, linkPath))} is not a symlink; remove it manually`);
       unlinkSync(linkPath);
     }
   }
@@ -3397,10 +2193,7 @@ function linkSkill(name, targets) {
 function createSkill(args) {
   const name = validateSkillName(args.name);
   const description = String(args.description || "").trim();
-  if (!description)
-    fail(
-      "a skill needs a one-sentence description; agents use it to judge when the skill fits",
-    );
+  if (!description) fail("a skill needs a one-sentence description; agents use it to judge when the skill fits");
   const dir = skillDir(name);
   if (existsSync(dir)) fail(`skill already exists: ${name}`);
   const title =
@@ -3410,8 +2203,7 @@ function createSkill(args) {
       .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
       .join(" ");
   mkdirSync(dir, { recursive: true });
-  if (existsSync(join(skillTemplateDir, "SKILL.md")))
-    cpSync(skillTemplateDir, dir, { recursive: true });
+  if (existsSync(join(skillTemplateDir, "SKILL.md"))) cpSync(skillTemplateDir, dir, { recursive: true });
   const skillFile = join(dir, "SKILL.md");
   const existing = existsSync(skillFile)
     ? readFileSync(skillFile, "utf8")
@@ -3419,14 +2211,10 @@ function createSkill(args) {
   const body = parseFrontmatter(existing)
     .body.replace(/^#\s+.+$/m, `# ${title}`)
     .replace(/^\n+/, "");
-  writeFileSync(
-    skillFile,
-    `---\nname: ${name}\ndescription: ${yamlScalar(description)}\n---\n\n${body}`,
-  );
+  writeFileSync(skillFile, `---\nname: ${name}\ndescription: ${yamlScalar(description)}\n---\n\n${body}`);
   const openai = join(dir, "agents", "openai.yaml");
   if (existsSync(openai)) {
-    const short =
-      description.length > 80 ? `${description.slice(0, 77)}...` : description;
+    const short = description.length > 80 ? `${description.slice(0, 77)}...` : description;
     writeFileSync(
       openai,
       `interface:\n  display_name: ${yamlScalar(title)}\n  short_description: ${yamlScalar(short)}\n`,
@@ -3436,10 +2224,7 @@ function createSkill(args) {
   linkSkill(
     name,
     Object.fromEntries(
-      Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [
-        agent,
-        existsSync(dirname(target)),
-      ]),
+      Object.entries(SKILL_LINK_TARGETS).map(([agent, target]) => [agent, existsSync(dirname(target))]),
     ),
   );
   return getSkill(name);
@@ -3452,12 +2237,7 @@ function deleteSkill(name, args = {}) {
     fail(
       `${name} is part of the workspace flow: it runs a workflow, a stage hands off to it, or a workflow links into it. Detach it from the workflows first, or pass force to delete it anyway`,
     );
-  linkSkill(
-    name,
-    Object.fromEntries(
-      Object.keys(SKILL_LINK_TARGETS).map((agent) => [agent, false]),
-    ),
-  );
+  linkSkill(name, Object.fromEntries(Object.keys(SKILL_LINK_TARGETS).map((agent) => [agent, false])));
   rmSync(skillDir(name), { recursive: true, force: true });
   return { deleted: true, name };
 }
@@ -3467,33 +2247,6 @@ function deleteSkill(name, args = {}) {
 // hand-editable; the graph structure lives in a metadata blockquote under each stage heading and the canvas layout
 // in frontmatter. A skill points at the workflow it executes through its own `workflow` frontmatter key.
 // ---------------------------------------------------------------------------
-
-function validateWorkflowName(name) {
-  const value = String(name || "").trim();
-  if (!WORKFLOW_NAME_PATTERN.test(value))
-    fail(
-      `invalid workflow name: ${name || "(empty)"}. Use lowercase letters, digits, and dashes`,
-    );
-  return value;
-}
-
-function validateNodeKey(value) {
-  const key = String(value || "").trim();
-  if (!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(key))
-    fail(
-      `invalid stage key: ${value || "(empty)"}. Use lowercase letters, digits, dashes, or underscores`,
-    );
-  if (key === END_KEY)
-    fail(`"${END_KEY}" is reserved for the end of the workflow`);
-  return key;
-}
-
-function titleCase(name) {
-  return String(name)
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
 
 function workflowFiles() {
   if (!existsSync(workflowsDir)) return [];
@@ -3513,395 +2266,6 @@ function workflowFilePath(name) {
   return findWorkflowFile(name)?.full || join(workflowsDir, `${name}.md`);
 }
 
-function parsePosition(value) {
-  const match = String(value || "").match(
-    /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/,
-  );
-  return match ? { x: Number(match[1]), y: Number(match[2]) } : null;
-}
-
-// One `## Heading` per node; the blockquote right under it carries the structure and everything after it is prose.
-function parseWorkflowDocument(text, name) {
-  const { data, body } = parseFrontmatter(text);
-  const lines = body.split(/\r?\n/);
-  const layout =
-    data.layout && typeof data.layout === "object" ? data.layout : {};
-  const nodes = [];
-  let title = "";
-  let intro = [];
-  let current = null;
-  let meta = [];
-  let inMeta = false;
-  const pushNode = () => {
-    if (!current) return;
-    const inline = {};
-    const branches = [];
-    for (const line of meta) {
-      const item = line.match(
-        /^[-*]\s+(?:\*\*(.+?)\*\*|(.+?))\s*(?:→|->)\s*`([^`]+)`\s*$/,
-      );
-      if (item) {
-        branches.push({
-          label: (item[1] || item[2] || "").trim(),
-          next: item[3].trim(),
-        });
-        continue;
-      }
-      for (const pair of line.matchAll(/([A-Za-z_]+):\s*`([^`]*)`/g))
-        inline[pair[1].toLowerCase()] = pair[2].trim();
-    }
-    const key = inline.key || current.slug;
-    const type =
-      branches.length || inline.type === "branch"
-        ? "branch"
-        : inline.type === "workflow"
-          ? "workflow"
-          : "stage";
-    nodes.push({
-      key,
-      title: current.title,
-      type,
-      gate:
-        type === "stage" && STAGE_GATES.includes(inline.gate)
-          ? inline.gate
-          : "none",
-      next: type === "branch" ? null : inline.next || END_KEY,
-      branches: type === "branch" ? branches : [],
-      // A `workflow` node runs another document: `next` decides whether control comes back here or ends with it.
-      workflow:
-        type === "workflow" ? String(inline.workflow || "").trim() : null,
-      skills: String(inline.skills || "")
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean),
-      instructions: current.lines.join("\n").trim(),
-      position: parsePosition(layout[key]),
-    });
-    current = null;
-    meta = [];
-    inMeta = false;
-  };
-  for (const line of lines) {
-    const heading = line.match(/^##\s+(.+?)\s*$/);
-    if (heading) {
-      pushNode();
-      const heading1 = heading[1].trim();
-      current = {
-        title: heading1,
-        slug:
-          heading1
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "_")
-            .replace(/^_+|_+$/g, "")
-            .slice(0, 60) || `stage_${nodes.length + 1}`,
-        lines: [],
-      };
-      inMeta = true;
-      continue;
-    }
-    if (!current) {
-      const main = line.match(/^#\s+(.+?)\s*$/);
-      if (main && !title) title = main[1].trim();
-      // The generated "how to read this" blockquote is re-rendered on save, so it never becomes part of the intro.
-      else if (title && !line.startsWith(">")) intro.push(line);
-      continue;
-    }
-    if (inMeta && line.startsWith(">")) {
-      meta.push(line.replace(/^>\s?/, "").trim());
-      continue;
-    }
-    if (inMeta && !line.trim() && !meta.length) continue;
-    inMeta = false;
-    current.lines.push(line);
-  }
-  pushNode();
-  return {
-    name,
-    title: title || titleCase(name),
-    description: typeof data.description === "string" ? data.description : "",
-    intro: intro.join("\n").trim(),
-    default: String(data.default || "") === "true",
-    settings: {
-      base_branch: String(data.base_branch || "").trim(),
-      implementation_scope: String(data.implementation_scope || "").trim(),
-    },
-    start: String(data.start || nodes[0]?.key || ""),
-    nodes,
-  };
-}
-
-function renderWorkflowDocument(workflow) {
-  const positioned = workflow.nodes.filter((node) => node.position);
-  const front = [
-    "---",
-    `name: ${yamlScalar(workflow.name)}`,
-    `description: ${yamlScalar(workflow.description || "")}`,
-    `default: ${workflow.default ? "true" : "false"}`,
-  ];
-  for (const key of WORKFLOW_SETTING_KEYS) {
-    if (workflow.settings[key])
-      front.push(`${key}: ${yamlScalar(workflow.settings[key])}`);
-  }
-  front.push(`start: ${yamlScalar(workflow.start)}`);
-  if (positioned.length) {
-    front.push("layout:");
-    for (const node of positioned)
-      front.push(
-        `  ${node.key}: ${Math.round(node.position.x)},${Math.round(node.position.y)}`,
-      );
-  }
-  front.push("---", "");
-  const lines = [
-    ...front,
-    `# ${workflow.title}`,
-    "",
-    `> ${GENERATED_INTRO(workflow.start)}`,
-    "",
-  ];
-  if (workflow.intro) lines.push(workflow.intro, "");
-  for (const node of orderedNodes(workflow)) {
-    lines.push(`## ${node.title}`, "");
-    if (node.type === "branch") {
-      lines.push(
-        `> key: \`${node.key}\` · type: \`branch\`${node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : ""}`,
-      );
-      for (const branch of node.branches)
-        lines.push(`> - **${branch.label}** → \`${branch.next}\``);
-      lines.push("");
-    } else if (node.type === "workflow") {
-      const skills = node.skills?.length
-        ? ` · skills: \`${node.skills.join(", ")}\``
-        : "";
-      lines.push(
-        `> key: \`${node.key}\` · type: \`workflow\` · workflow: \`${node.workflow}\` · next: \`${node.next || END_KEY}\`${skills}`,
-      );
-      lines.push(`> ${handoffText(node)}`);
-      lines.push("");
-    } else {
-      const skills = node.skills?.length
-        ? ` · skills: \`${node.skills.join(", ")}\``
-        : "";
-      lines.push(
-        `> key: \`${node.key}\` · gate: \`${node.gate}\` · next: \`${node.next || END_KEY}\`${skills}`,
-      );
-      // Generated lines live inside the blockquote: the parser ignores them, so re-saving never duplicates them.
-      if (GATE_TEXT[node.gate]) lines.push(`> ${GATE_TEXT[node.gate]}`);
-      lines.push("");
-    }
-    if (node.instructions) lines.push(node.instructions, "");
-  }
-  return `${lines.join("\n").trimEnd()}\n`;
-}
-
-// Breadth-first from the start node so the document and the list editor read in execution order.
-function orderedNodes(workflow) {
-  const byKey = new Map(workflow.nodes.map((node) => [node.key, node]));
-  const ordered = [];
-  const seen = new Set();
-  const queue = [workflow.start].filter((key) => byKey.has(key));
-  while (queue.length) {
-    const key = queue.shift();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const node = byKey.get(key);
-    if (!node) continue;
-    ordered.push(node);
-    for (const next of nodeTargets(node))
-      if (byKey.has(next) && !seen.has(next)) queue.push(next);
-  }
-  for (const node of workflow.nodes)
-    if (!seen.has(node.key)) ordered.push(node);
-  return ordered;
-}
-
-function nodeTargets(node) {
-  return node.type === "branch"
-    ? node.branches.map((branch) => branch.next)
-    : [node.next].filter(Boolean);
-}
-
-function normalizeWorkflow(input, fallbackName) {
-  if (!input || typeof input !== "object" || Array.isArray(input))
-    fail("workflow must be an object with `name`, `settings`, and `nodes`");
-  const name = validateWorkflowName(input.name || fallbackName);
-  // Left empty, a setting simply does not apply to this workflow, so the document does not mention it.
-  const settings = Object.fromEntries(
-    WORKFLOW_SETTING_KEYS.map((key) => [
-      key,
-      String(input.settings?.[key] ?? "").trim(),
-    ]),
-  );
-  const rawNodes = Array.isArray(input.nodes) ? input.nodes : [];
-  if (!rawNodes.length) fail("a workflow needs at least one stage");
-  const seen = new Set();
-  const nodes = rawNodes.map((node, index) => {
-    if (!node || typeof node !== "object")
-      fail(`stage ${index + 1} must be an object`);
-    const key = validateNodeKey(node.key);
-    if (seen.has(key)) fail(`duplicate stage key: ${key}`);
-    seen.add(key);
-    const type =
-      node.type === "branch"
-        ? "branch"
-        : node.type === "workflow"
-          ? "workflow"
-          : "stage";
-    const title = String(node.title || "").trim();
-    if (!title) fail(`stage ${key} needs a title`);
-    const position =
-      node.position &&
-      Number.isFinite(Number(node.position.x)) &&
-      Number.isFinite(Number(node.position.y))
-        ? { x: Number(node.position.x), y: Number(node.position.y) }
-        : null;
-    const skills = (
-      Array.isArray(node.skills)
-        ? node.skills
-        : String(node.skills || "").split(",")
-    )
-      .map((item) => String(item || "").trim())
-      .filter(Boolean);
-    for (const skill of skills) {
-      if (!SKILL_NAME_PATTERN.test(skill))
-        fail(`stage ${key} names an invalid skill: ${skill}`);
-    }
-    if (type === "branch") {
-      const branches = (Array.isArray(node.branches) ? node.branches : []).map(
-        (branch, branchIndex) => {
-          const label = String(branch?.label || "").trim();
-          const next = String(branch?.next || "").trim();
-          if (!label)
-            fail(`branch ${branchIndex + 1} of ${key} needs a condition label`);
-          if (!next) fail(`branch "${label}" of ${key} needs a target stage`);
-          return { label, next };
-        },
-      );
-      if (branches.length < 2)
-        fail(`branch ${key} needs at least two conditions`);
-      return {
-        key,
-        title,
-        type,
-        gate: "none",
-        next: null,
-        branches,
-        skills,
-        workflow: null,
-        instructions: String(node.instructions || "")
-          .replace(/\r\n/g, "\n")
-          .trim(),
-        position,
-      };
-    }
-    if (type === "workflow") {
-      const target = String(node.workflow || "").trim();
-      if (!target)
-        fail(`stage ${key} runs another workflow but does not say which one`);
-      validateWorkflowName(target);
-      if (target === name)
-        fail(
-          `stage ${key} runs the workflow it belongs to, which would never finish`,
-        );
-      return {
-        key,
-        title,
-        type,
-        gate: "none",
-        next: String(node.next || END_KEY).trim() || END_KEY,
-        branches: [],
-        skills,
-        workflow: target,
-        instructions: String(node.instructions || "")
-          .replace(/\r\n/g, "\n")
-          .trim(),
-        position,
-      };
-    }
-    const gate =
-      node.gate === undefined || node.gate === null || node.gate === ""
-        ? "none"
-        : String(node.gate);
-    if (!STAGE_GATES.includes(gate))
-      fail(
-        `invalid gate for stage ${key}: ${gate}. Expected one of: ${STAGE_GATES.join(", ")}`,
-      );
-    return {
-      key,
-      title,
-      type,
-      gate,
-      next: String(node.next || END_KEY).trim() || END_KEY,
-      branches: [],
-      skills,
-      workflow: null,
-      instructions: String(node.instructions || "")
-        .replace(/\r\n/g, "\n")
-        .trim(),
-      position,
-    };
-  });
-  const keys = new Set(nodes.map((node) => node.key));
-  for (const node of nodes) {
-    for (const target of nodeTargets(node)) {
-      if (target !== END_KEY && !keys.has(target))
-        fail(
-          `stage ${node.key} points at "${target}", which is not a stage in this workflow`,
-        );
-    }
-  }
-  const start = String(input.start || nodes[0].key).trim();
-  if (!keys.has(start))
-    fail(`start stage "${start}" is not one of this workflow's stages`);
-  return {
-    name,
-    title: String(input.title || "").trim() || titleCase(name),
-    description: String(input.description || "").trim(),
-    intro: String(input.intro || "")
-      .replace(/\r\n/g, "\n")
-      .trim(),
-    default: Boolean(input.default),
-    settings,
-    start,
-    nodes,
-  };
-}
-
-// Hashed over the nodes sorted by key: the order they appear in the document is presentation, and the same graph
-// written in a different order must produce the same version.
-function workflowVersion(workflow) {
-  return shortHash(
-    JSON.stringify({
-      settings: workflow.settings,
-      start: workflow.start,
-      nodes: workflow.nodes
-        .map(
-          ({
-            key,
-            title,
-            type,
-            gate,
-            next,
-            branches,
-            skills,
-            workflow,
-            instructions,
-          }) => ({
-            key,
-            title,
-            type,
-            gate,
-            next,
-            branches,
-            skills,
-            workflow,
-            instructions,
-          }),
-        )
-        .sort((a, b) => a.key.localeCompare(b.key)),
-    }),
-  );
-}
-
 // Reachability decides what actually runs, so a stage left off the path is inert without deleting it.
 function analyzeWorkflow(workflow, extra = {}) {
   const keys = new Set(workflow.nodes.map((node) => node.key));
@@ -3914,17 +2278,14 @@ function analyzeWorkflow(workflow, extra = {}) {
     const node = workflow.nodes.find((item) => item.key === key);
     if (!node) continue;
     for (const target of nodeTargets(node))
-      if (target !== END_KEY && keys.has(target) && !reachable.has(target))
-        queue.push(target);
+      if (target !== END_KEY && keys.has(target) && !reachable.has(target)) queue.push(target);
   }
   const warnings = [];
   const installed = (() => {
     try {
       return new Set(
         existsSync(skillsDir)
-          ? readdirSync(skillsDir).filter((entry) =>
-              existsSync(join(skillsDir, entry, "SKILL.md")),
-            )
+          ? readdirSync(skillsDir).filter((entry) => existsSync(join(skillsDir, entry, "SKILL.md")))
           : [],
       );
     } catch {
@@ -3932,44 +2293,28 @@ function analyzeWorkflow(workflow, extra = {}) {
     }
   })();
   if (!keys.has(workflow.start))
-    warnings.push(
-      `start stage "${workflow.start}" does not exist; the workflow cannot run`,
-    );
+    warnings.push(`start stage "${workflow.start}" does not exist; the workflow cannot run`);
   const installedWorkflows = new Set(workflowFiles().map((file) => file.name));
   if (!installedWorkflows.size) installedWorkflows.add(DEFAULT_WORKFLOW_NAME);
   for (const node of workflow.nodes) {
     if (node.type === "workflow") {
-      if (!node.workflow)
-        warnings.push(
-          `stage ${node.key} runs another workflow but does not say which one`,
-        );
+      if (!node.workflow) warnings.push(`stage ${node.key} runs another workflow but does not say which one`);
       else if (node.workflow === workflow.name)
-        warnings.push(
-          `stage ${node.key} runs the workflow it belongs to, which would never finish`,
-        );
+        warnings.push(`stage ${node.key} runs the workflow it belongs to, which would never finish`);
       else if (!installedWorkflows.has(node.workflow))
-        warnings.push(
-          `stage ${node.key} runs the workflow "${node.workflow}", which does not exist`,
-        );
+        warnings.push(`stage ${node.key} runs the workflow "${node.workflow}", which does not exist`);
     }
     for (const skill of node.skills || []) {
       if (installed && installed.size && !installed.has(skill))
-        warnings.push(
-          `stage ${node.key} needs the skill "${skill}", which is not installed`,
-        );
+        warnings.push(`stage ${node.key} needs the skill "${skill}", which is not installed`);
     }
     for (const target of nodeTargets(node)) {
       if (target !== END_KEY && !keys.has(target))
-        warnings.push(
-          `stage ${node.key} points at "${target}", which does not exist`,
-        );
+        warnings.push(`stage ${node.key} points at "${target}", which does not exist`);
     }
     if (node.type === "branch" && node.branches.length < 2)
       warnings.push(`branch ${node.key} has fewer than two conditions`);
-    if (!reachable.has(node.key))
-      warnings.push(
-        `stage ${node.key} is never reached from ${workflow.start}`,
-      );
+    if (!reachable.has(node.key)) warnings.push(`stage ${node.key} is never reached from ${workflow.start}`);
   }
   const ordered = orderedNodes(workflow).map((node, index) => ({
     ...node,
@@ -3978,12 +2323,8 @@ function analyzeWorkflow(workflow, extra = {}) {
     reachable: reachable.has(node.key),
   }));
   const gates = {
-    approval: ordered.some(
-      (node) => node.reachable && node.gate === "approval",
-    ),
-    local_review: ordered.some(
-      (node) => node.reachable && node.gate === "local_review",
-    ),
+    approval: ordered.some((node) => node.reachable && node.gate === "approval"),
+    local_review: ordered.some((node) => node.reachable && node.gate === "local_review"),
   };
   const result = {
     ...workflow,
@@ -3991,11 +2332,7 @@ function analyzeWorkflow(workflow, extra = {}) {
     version: workflowVersion(workflow),
     // The workflows this one hands off to or calls, so a reader can follow the chain without scanning every stage.
     calls: [
-      ...new Set(
-        ordered
-          .filter((node) => node.type === "workflow" && node.workflow)
-          .map((node) => node.workflow),
-      ),
+      ...new Set(ordered.filter((node) => node.type === "workflow" && node.workflow).map((node) => node.workflow)),
     ],
     gates,
     warnings,
@@ -4015,22 +2352,14 @@ function builtinWorkflow() {
     }),
     {
       source: "default",
-      path: toPosix(
-        relative(
-          workspaceRoot,
-          join(workflowsDir, `${BUILTIN_WORKFLOW.name}.md`),
-        ),
-      ),
+      path: toPosix(relative(workspaceRoot, join(workflowsDir, `${BUILTIN_WORKFLOW.name}.md`))),
       updated_at: null,
     },
   );
 }
 
 function readWorkflowFile(file) {
-  const workflow = parseWorkflowDocument(
-    readFileSync(file.full, "utf8"),
-    file.name,
-  );
+  const workflow = parseWorkflowDocument(readFileSync(file.full, "utf8"), file.name);
   return analyzeWorkflow(workflow, {
     source: "file",
     path: toPosix(relative(workspaceRoot, file.full)),
@@ -4040,9 +2369,7 @@ function readWorkflowFile(file) {
 
 function listWorkflows() {
   const files = workflowFiles();
-  const workflows = files
-    .map(readWorkflowFile)
-    .sort((a, b) => a.name.localeCompare(b.name));
+  const workflows = files.map(readWorkflowFile).sort((a, b) => a.name.localeCompare(b.name));
   const list = workflows.length ? workflows : [builtinWorkflow()];
   const preferred =
     list.find((workflow) => workflow.default) ||
@@ -4058,8 +2385,7 @@ function listWorkflows() {
     })),
   };
   // What a ticket on this workflow actually has to satisfy, including the gates of the workflows it hands off to.
-  for (const workflow of collection.workflows)
-    workflow.effective_gates = effectiveGates(workflow.name, collection);
+  for (const workflow of collection.workflows) workflow.effective_gates = effectiveGates(workflow.name, collection);
   return collection;
 }
 
@@ -4093,15 +2419,11 @@ function effectiveGates(name, collection) {
 
 function loadWorkflow(name) {
   const collection = listWorkflows();
-  const wanted = name
-    ? validateWorkflowName(name)
-    : collection.default_workflow;
+  const wanted = name ? validateWorkflowName(name) : collection.default_workflow;
   const workflow = collection.workflows.find((item) => item.name === wanted);
   if (!workflow) {
     if (name)
-      fail(
-        `workflow not found: ${name}. Available: ${collection.workflows.map((item) => item.name).join(", ")}`,
-      );
+      fail(`workflow not found: ${name}. Available: ${collection.workflows.map((item) => item.name).join(", ")}`);
     return builtinWorkflow();
   }
   return workflow;
@@ -4113,9 +2435,7 @@ function workflowForTicket(ticket) {
   const wanted = ticket?.workflow_name;
   return (
     collection.workflows.find((item) => item.name === wanted) ||
-    collection.workflows.find(
-      (item) => item.name === collection.default_workflow,
-    ) ||
+    collection.workflows.find((item) => item.name === collection.default_workflow) ||
     builtinWorkflow()
   );
 }
@@ -4143,17 +2463,13 @@ function clearOtherDefaults(name) {
     if (file.name === name) continue;
     const text = readFileSync(file.full, "utf8");
     if (/^default:\s*true\s*$/m.test(text))
-      writeFileSync(
-        file.full,
-        text.replace(/^default:\s*true\s*$/m, "default: false"),
-      );
+      writeFileSync(file.full, text.replace(/^default:\s*true\s*$/m, "default: false"));
   }
 }
 
 function setDefaultWorkflow(name) {
   const workflow = loadWorkflow(name);
-  if (workflow.source === "default")
-    saveWorkflow({ ...workflow, default: true });
+  if (workflow.source === "default") saveWorkflow({ ...workflow, default: true });
   else {
     const path = workflowFilePath(workflow.name);
     const text = readFileSync(path, "utf8");
@@ -4171,9 +2487,7 @@ function setDefaultWorkflow(name) {
 function createWorkflow(args) {
   const name = validateWorkflowName(args.name);
   if (findWorkflowFile(name)) fail(`workflow already exists: ${name}`);
-  const template = args.copy_from
-    ? loadWorkflow(args.copy_from)
-    : builtinWorkflow();
+  const template = args.copy_from ? loadWorkflow(args.copy_from) : builtinWorkflow();
   const workflow = {
     ...template,
     name,
@@ -4181,18 +2495,7 @@ function createWorkflow(args) {
     description: String(args.description || "").trim() || template.description,
     default: false,
     nodes: template.nodes.map(
-      ({
-        key,
-        title,
-        type,
-        gate,
-        next,
-        branches,
-        skills,
-        workflow,
-        instructions,
-        position,
-      }) => ({
+      ({ key, title, type, gate, next, branches, skills, workflow, instructions, position }) => ({
         key,
         title,
         type,
@@ -4213,9 +2516,7 @@ function deleteWorkflow(name) {
   const file = findWorkflowFile(validateWorkflowName(name));
   if (!file) fail(`workflow not found: ${name}`);
   if (workflowFiles().length === 1)
-    fail(
-      "this is the last workflow; keep at least one so tasks have something to follow",
-    );
+    fail("this is the last workflow; keep at least one so tasks have something to follow");
   rmSync(file.full);
   return { deleted: true, name };
 }
@@ -4231,16 +2532,12 @@ function migrateLegacyWorkflow() {
     if (!stages.length) return;
     const nodes = stages.map((stage, index) => ({
       key: stage.key,
-      title:
-        stage.title || titleCase(String(stage.key || `stage-${index + 1}`)),
+      title: stage.title || titleCase(String(stage.key || `stage-${index + 1}`)),
       type: "stage",
       gate: stage.gate || "none",
       next: stages[index + 1]?.key || END_KEY,
       instructions:
-        stage.instructions ||
-        BUILTIN_WORKFLOW.nodes.find((node) => node.key === stage.key)
-          ?.instructions ||
-        "",
+        stage.instructions || BUILTIN_WORKFLOW.nodes.find((node) => node.key === stage.key)?.instructions || "",
     }));
     writeWorkflowFile(
       normalizeWorkflow({
@@ -4266,23 +2563,14 @@ function migrateLegacyWorkflow() {
 // or the agent itself change the files without interrupting a task in flight.
 // ---------------------------------------------------------------------------
 
-function recordWorkspaceRevision(
-  db,
-  kind,
-  name,
-  change,
-  summary = "",
-  actor = "user",
-) {
+function recordWorkspaceRevision(db, kind, name, change, summary = "", actor = "user") {
   db.prepare(
     "INSERT INTO workspace_revisions(kind, name, change, actor, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(kind, String(name || ""), change, actor, String(summary || ""), now());
 }
 
 function setting(db, key, fallback = null) {
-  const row = db
-    .prepare("SELECT value FROM workspace_settings WHERE key = ?")
-    .get(key);
+  const row = db.prepare("SELECT value FROM workspace_settings WHERE key = ?").get(key);
   return row ? row.value : fallback;
 }
 
@@ -4297,28 +2585,16 @@ function setSetting(db, key, value) {
 // and stays until the user says they restarted the agent.
 function agentReloadReminder(db) {
   const acknowledged = Number(setting(db, "agent_reload_ack", "0")) || 0;
-  const revisions = db
-    .prepare("SELECT * FROM workspace_revisions WHERE id > ? ORDER BY id")
-    .all(acknowledged);
+  const revisions = db.prepare("SELECT * FROM workspace_revisions WHERE id > ? ORDER BY id").all(acknowledged);
   const skills = [
-    ...new Set(
-      revisions
-        .filter((revision) => revision.kind === "skill")
-        .map((revision) => revision.name),
-    ),
+    ...new Set(revisions.filter((revision) => revision.kind === "skill").map((revision) => revision.name)),
   ];
   const workflows = [
-    ...new Set(
-      revisions
-        .filter((revision) => revision.kind === "workflow")
-        .map((revision) => revision.name),
-    ),
+    ...new Set(revisions.filter((revision) => revision.kind === "workflow").map((revision) => revision.name)),
   ];
   // Only the skill roster is baked into a session; workflows are read per command, so they never force a restart.
   const needsRestart = revisions.some(
-    (revision) =>
-      revision.kind === "skill" &&
-      ["created", "deleted"].includes(revision.change),
+    (revision) => revision.kind === "skill" && ["created", "deleted"].includes(revision.change),
   );
   return {
     acknowledged_revision: acknowledged,
@@ -4360,51 +2636,30 @@ function knownWorkspaceEntries() {
   const known = new Set(workflowFiles().map((file) => `workflow:${file.name}`));
   if (existsSync(skillsDir)) {
     for (const entry of readdirSync(skillsDir)) {
-      if (
-        SKILL_NAME_PATTERN.test(entry) &&
-        existsSync(join(skillsDir, entry, "SKILL.md"))
-      )
-        known.add(`skill:${entry}`);
+      if (SKILL_NAME_PATTERN.test(entry) && existsSync(join(skillsDir, entry, "SKILL.md"))) known.add(`skill:${entry}`);
     }
   }
   return known;
 }
 
 function latestRevision(db) {
-  return Number(
-    db
-      .prepare("SELECT COALESCE(MAX(id), 0) AS id FROM workspace_revisions")
-      .get().id,
-  );
+  return Number(db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM workspace_revisions").get().id);
 }
 
 function revisionLabel(revision) {
-  const what =
-    revision.kind === "workflow"
-      ? `workflow ${revision.name}`
-      : `skill ${revision.name}`;
+  const what = revision.kind === "workflow" ? `workflow ${revision.name}` : `skill ${revision.name}`;
   return `${what} (${revision.change})`;
 }
 
 // Revisions a task has not seen: its own workflow, plus every skill, since any skill can be picked at a decision point.
 function ticketRevisions(db, ticket) {
   // Revision 0 is a valid stamp: it means the task started before the user had changed anything.
-  if (
-    ticket.type !== "task" ||
-    ticket.workspace_revision === null ||
-    ticket.workspace_revision === undefined
-  )
+  if (ticket.type !== "task" || ticket.workspace_revision === null || ticket.workspace_revision === undefined)
     return [];
   return db
-    .prepare(
-      "SELECT * FROM workspace_revisions WHERE id > ? AND actor = 'user' ORDER BY id",
-    )
+    .prepare("SELECT * FROM workspace_revisions WHERE id > ? AND actor = 'user' ORDER BY id")
     .all(Number(ticket.workspace_revision))
-    .filter(
-      (revision) =>
-        revision.kind !== "workflow" ||
-        revision.name === (ticket.workflow_name || ""),
-    );
+    .filter((revision) => revision.kind !== "workflow" || revision.name === (ticket.workflow_name || ""));
 }
 
 function ticketDrift(db, ticket) {
@@ -4446,15 +2701,11 @@ function stampWorkspace(db, id, workflow) {
 function warnWorkspaceDrift(db, id) {
   let drift = null;
   try {
-    const ticket = db
-      .prepare("SELECT * FROM tickets WHERE id = ?")
-      .get(Number(id));
+    const ticket = db.prepare("SELECT * FROM tickets WHERE id = ?").get(Number(id));
     if (!ticket) return;
     drift = ticketDrift(db, boolRow(ticket));
   } catch (error) {
-    console.error(
-      `[vibe-kanban] cannot check workspace changes: ${error.message}`,
-    );
+    console.error(`[vibe-kanban] cannot check workspace changes: ${error.message}`);
     return;
   }
   if (!drift) return;
@@ -4468,9 +2719,7 @@ function reloadWorkspace(db, id, args = {}) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") fail("reload applies to task tickets");
   const revisions = ticketRevisions(db, ticket);
-  const workflow = args.workflow
-    ? loadWorkflow(args.workflow)
-    : workflowForTicket(ticket);
+  const workflow = args.workflow ? loadWorkflow(args.workflow) : workflowForTicket(ticket);
   stampWorkspace(db, id, workflow);
   recordEvent(
     db,
@@ -4500,11 +2749,7 @@ function reloadWorkspace(db, id, args = {}) {
 }
 
 function seedTickets(db) {
-  const existing = db
-    .prepare(
-      "SELECT COUNT(*) AS count FROM tickets WHERE source_type = 'sample'",
-    )
-    .get();
+  const existing = db.prepare("SELECT COUNT(*) AS count FROM tickets WHERE source_type = 'sample'").get();
   if (existing.count > 0) {
     repairSampleHierarchy(db);
     return listTickets(db).filter((ticket) => ticket.source_type === "sample");
@@ -4553,8 +2798,7 @@ Agents need a stable document before they inspect the codebase and prepare an ex
       title: "Approve execution plan before implementation starts",
       type: "feature",
       status: "in_review",
-      raw_requirement:
-        "User must review the generated plan before the agent modifies implementation code.",
+      raw_requirement: "User must review the generated plan before the agent modifies implementation code.",
       specification: `# Objective
 
 Require explicit user approval before implementation starts.
@@ -4585,8 +2829,7 @@ Agents may prepare tickets freely, but implementation needs a user-reviewed scop
       title: "Trace implementation commits on each ticket",
       type: "task",
       status: "hold",
-      raw_requirement:
-        "Keep enough Git information to understand what was implemented for a ticket.",
+      raw_requirement: "Keep enough Git information to understand what was implemented for a ticket.",
       specification: `# Objective
 
 Record branch and commit metadata for implementation traceability.
@@ -4617,9 +2860,7 @@ Record branch and commit metadata for implementation traceability.
       source_id: sample.type,
     });
     if (sample.status !== "open") {
-      db.prepare(
-        "UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?",
-      ).run(sample.status, now(), ticket.id);
+      db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(sample.status, now(), ticket.id);
       recordEvent(db, ticket.id, "ticket.status_changed", {
         from: "open",
         to: sample.status,
@@ -4632,31 +2873,19 @@ Record branch and commit metadata for implementation traceability.
 
 function repairSampleHierarchy(db) {
   const story = db
-    .prepare(
-      "SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'group' ORDER BY id LIMIT 1",
-    )
+    .prepare("SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'group' ORDER BY id LIMIT 1")
     .get();
   const useCase = db
-    .prepare(
-      "SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'feature' ORDER BY id LIMIT 1",
-    )
+    .prepare("SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'feature' ORDER BY id LIMIT 1")
     .get();
   const task = db
-    .prepare(
-      "SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'task' ORDER BY id LIMIT 1",
-    )
+    .prepare("SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'task' ORDER BY id LIMIT 1")
     .get();
   if (story && useCase) {
-    db.prepare("UPDATE tickets SET parent_id = ? WHERE id = ?").run(
-      story.id,
-      useCase.id,
-    );
+    db.prepare("UPDATE tickets SET parent_id = ? WHERE id = ?").run(story.id, useCase.id);
   }
   if (useCase && task) {
-    db.prepare("UPDATE tickets SET parent_id = ? WHERE id = ?").run(
-      useCase.id,
-      task.id,
-    );
+    db.prepare("UPDATE tickets SET parent_id = ? WHERE id = ?").run(useCase.id, task.id);
   }
 }
 

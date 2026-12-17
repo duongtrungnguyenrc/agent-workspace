@@ -8,12 +8,7 @@ import {
   type AgentTicketApprovalStore,
   type AgentTicketReviewTransaction,
 } from "../application/approve-agent-ticket.ts";
-import {
-  agentTicket,
-  executableTicket,
-  id,
-  revisionRef,
-} from "../contracts/v0.ts";
+import { agentTicket, executableTicket, id, revisionRef } from "../contracts/v0.ts";
 
 const reviewRecord = z.strictObject({
   projectId: id,
@@ -67,29 +62,17 @@ export function createAgentTicketReviewStore(db: DatabaseSync) {
     },
     sourcesAreCurrent({ projectId, artifact }) {
       const item = entities.getRevision(projectId, artifact.workItem);
-      return [
-        ...(item?.sources ?? []),
-        ...artifact.citations.map(({ snapshot }) => snapshot),
-      ].every((ref) => provenance.isCurrentVisible(projectId, ref));
+      return [...(item?.sources ?? []), ...artifact.citations.map(({ snapshot }) => snapshot)].every((ref) =>
+        provenance.isCurrentVisible(projectId, ref),
+      );
     },
     approvedRevision(draft) {
-      const row = selectApproval.get(
-        draft.id,
-        draft.revision,
-        draft.contentHash,
-      );
+      const row = selectApproval.get(draft.id, draft.revision, draft.contentHash);
       return row && executableTicket.parse(JSON.parse(String(row.document)));
     },
     saveApproval(projectId, ticket) {
       const draft = ticket.approvedAgentTicket;
-      insertApproval.run(
-        ticket.ref.id,
-        draft.id,
-        draft.revision,
-        draft.contentHash,
-        projectId,
-        JSON.stringify(ticket),
-      );
+      insertApproval.run(ticket.ref.id, draft.id, draft.revision, draft.contentHash, projectId, JSON.stringify(ticket));
     },
   };
   const store: AgentTicketApprovalStore = {
@@ -99,8 +82,7 @@ export function createAgentTicketReviewStore(db: DatabaseSync) {
   return {
     ...store,
     inSnapshot: {
-      transaction: <T>(action: (tx: AgentTicketReviewTransaction) => T) =>
-        action(review),
+      transaction: <T>(action: (tx: AgentTicketReviewTransaction) => T) => action(review),
     },
     previous(projectId: string, ref: z.output<typeof revisionRef>) {
       const row = selectPrevious.get(projectId, ref.id, ref.revision);
@@ -119,14 +101,8 @@ export function createAgentTicketReviewStore(db: DatabaseSync) {
       }
       writeTransaction(db, () => {
         const current = review.currentReview(artifact.ref.id);
-        if (
-          current &&
-          (current.projectId !== projectId ||
-            current.artifact.ref.revision >= artifact.ref.revision)
-        ) {
-          throw new Error(
-            "Draft revisions must advance within the same project",
-          );
+        if (current && (current.projectId !== projectId || current.artifact.ref.revision >= artifact.ref.revision)) {
+          throw new Error("Draft revisions must advance within the same project");
         }
         insertReview.run(
           artifact.ref.id,

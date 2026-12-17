@@ -74,11 +74,7 @@ test("operations aggregate usage, routes, errors, active sessions, and redacted 
     assert.equal(summary.errors.length, 1);
     assert.equal(summary.limits.length, 1);
     assert.doesNotMatch(JSON.stringify(summary.audit), /sk-123/);
-    assert.equal(
-      db.prepare("SELECT COUNT(*) AS count FROM gateway_audit_events").get()
-        .count,
-      1,
-    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM gateway_audit_events").get().count, 1);
   } finally {
     close();
   }
@@ -118,24 +114,13 @@ test("limits exclude the current run, reject another active run, and preserve ac
     });
     persistence.transitionRun(run.id, "routing");
     persistence.transitionRun(run.id, "connecting");
-    assert.doesNotThrow(() =>
-      service.assertAllowed({ runtimeId: "codex", runId: run.id }),
-    );
-    assert.throws(
-      () => service.assertAllowed({ runtimeId: "codex" }),
-      /concurrency limit/,
-    );
+    assert.doesNotThrow(() => service.assertAllowed({ runtimeId: "codex", runId: run.id }));
+    assert.throws(() => service.assertAllowed({ runtimeId: "codex" }), /concurrency limit/);
     assert.equal(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action='limit.rejected'",
-        )
-        .get().count,
+      db.prepare("SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action='limit.rejected'").get().count,
       1,
     );
-    db.prepare(
-      "UPDATE gateway_runs SET created_at='2000-01-01T00:00:00.000Z'",
-    ).run();
+    db.prepare("UPDATE gateway_runs SET created_at='2000-01-01T00:00:00.000Z'").run();
     assert.equal(service.applyRetention(30).deletedConversations, 0);
     persistence.cancelRun(run.id);
     assert.equal(service.applyRetention(30).deletedConversations, 1);
@@ -150,16 +135,7 @@ test("incremental provider and policy budgets cancel the run with durable eviden
     const at = new Date().toISOString();
     db.prepare(
       "INSERT INTO gateway_providers(id,name,protocol,base_url,timeout_ms,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-    ).run(
-      "p",
-      "Provider",
-      "openai-compatible",
-      "https://example.test/v1",
-      1000,
-      1,
-      at,
-      at,
-    );
+    ).run("p", "Provider", "openai-compatible", "https://example.test/v1", 1000, 1, at, at);
     db.prepare(
       "INSERT INTO gateway_models(id,provider_id,upstream_id,display_name,capabilities,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
     ).run("m", "p", "m", "Model", "{}", 1, at, at);
@@ -186,18 +162,9 @@ test("incremental provider and policy budgets cancel the run with durable eviden
       estimatedCostUsd: 0.02,
     });
     assert.equal(persistence.run(run.id).status, "cancelled");
+    assert.equal(persistence.events(run.id).filter((event: any) => event.type === "limit.exceeded").length, 2);
     assert.equal(
-      persistence
-        .events(run.id)
-        .filter((event: any) => event.type === "limit.exceeded").length,
-      2,
-    );
-    assert.equal(
-      db
-        .prepare(
-          "SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action='limit.exceeded'",
-        )
-        .get().count,
+      db.prepare("SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action='limit.exceeded'").get().count,
       2,
     );
   } finally {
@@ -224,9 +191,7 @@ test("retention excludes orphaned sessions that can still be resumed", () => {
     });
     persistence.transitionSession(session.id, "starting");
     persistence.transitionSession(session.id, "orphaned");
-    db.prepare(
-      "UPDATE gateway_runs SET created_at='2000-01-01T00:00:00.000Z'",
-    ).run();
+    db.prepare("UPDATE gateway_runs SET created_at='2000-01-01T00:00:00.000Z'").run();
     assert.equal(service.retentionPreview(30).count, 0);
     assert.equal(service.applyRetention(30).deletedConversations, 0);
     assert.ok(persistence.conversation(conversation.id));

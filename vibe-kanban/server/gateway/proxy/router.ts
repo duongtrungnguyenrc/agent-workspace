@@ -14,9 +14,7 @@ const usage = (value: any) =>
 
 export function createProxyRouter(service: any) {
   const router = Router();
-  router.get("/models", (_req, res) =>
-    res.json({ object: "list", data: service.models() }),
-  );
+  router.get("/models", (_req, res) => res.json({ object: "list", data: service.models() }));
   router.post("/chat/completions", async (req, res) => {
     const controller = new AbortController();
     res.once("close", () => {
@@ -31,10 +29,7 @@ export function createProxyRouter(service: any) {
           "cache-control": "no-cache",
           connection: "keep-alive",
         });
-        for await (const event of service.execute(
-          req.body,
-          controller.signal,
-        )) {
+        for await (const event of service.execute(req.body, controller.signal)) {
           if (event.type === "output.delta")
             res.write(
               `data: ${JSON.stringify({ id, object: "chat.completion.chunk", created, model: req.body.model, choices: [{ index: 0, delta: { content: event.payload.delta }, finish_reason: null }] })}\n\n`,
@@ -74,11 +69,7 @@ export function createProxyRouter(service: any) {
     } catch (error: any) {
       const body = {
         error: {
-          message: String(
-            redactSensitiveValue(
-              error instanceof Error ? error.message : String(error),
-            ),
-          ),
+          message: String(redactSensitiveValue(error instanceof Error ? error.message : String(error))),
           type: "gateway_error",
           code: error?.code || "upstream_error",
         },

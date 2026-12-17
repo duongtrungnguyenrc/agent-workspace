@@ -24,10 +24,8 @@ export const invariantWaiverSchema = `
 type Waiver = z.output<typeof invariantWaiver>;
 type Scope = Pick<z.output<typeof evidenceRecord>, "binding" | "configuration">;
 type Grant = Omit<Waiver, "id" | "grantedAt">;
-const scopeHash = ({ configuration, binding }: Scope) =>
-  hashJson({ configuration, binding });
-const decode = (document: unknown) =>
-  invariantWaiver.parse(JSON.parse(String(document)));
+const scopeHash = ({ configuration, binding }: Scope) => hashJson({ configuration, binding });
+const decode = (document: unknown) => invariantWaiver.parse(JSON.parse(String(document)));
 
 export function createInvariantWaivers(db: DatabaseSync) {
   const lookup = db.prepare(`
@@ -62,9 +60,7 @@ export function createInvariantWaivers(db: DatabaseSync) {
       if (waiver) {
         const { id: _id, grantedAt: _granted, ...original } = waiver;
         if (hashJson(original) !== hashJson(input))
-          throw new Error(
-            "Waiver request already refers to a different decision",
-          );
+          throw new Error("Waiver request already refers to a different decision");
         return waiver;
       }
       const created = invariantWaiver.parse({
@@ -87,9 +83,7 @@ export function createInvariantWaivers(db: DatabaseSync) {
     active(project: string, run: string, scope: Scope, now: Date) {
       if (!scope.binding.executable || !scope.binding.baseCommit) return [];
       const asOf = now.toISOString();
-      return active
-        .all(project, run, scopeHash(scope), asOf, asOf)
-        .map(({ document }) => decode(document));
+      return active.all(project, run, scopeHash(scope), asOf, asOf).map(({ document }) => decode(document));
     },
     history(project: string, run: string, offset: number) {
       const rows = history.all(project, run, offset);

@@ -15,6 +15,20 @@ The [delivery rebaseline](sdd-rebaseline.md) maps Phase 0–2 tickets to this in
 | Knowledge core                                                       | Build    | Entity, Claim, Relationship, and Evidence contracts with claim-level provenance, immutable revisions, and freshness metadata |
 | Source adapters and context compiler                                 | Build    | Source ticket snapshots, graph lookup, compiled Context Bundles, and execution-scoped Context Sessions                       |
 
+## Legacy CLI compatibility
+
+[E1.0](https://app.notion.com/p/4315abba56b381ecbc44cd1057a3e58b) separates the rules and storage behind the legacy CLI and local API. `cli/index.mjs` and `cli/commands.mjs` still use `cli/domain.mjs`. The facade also passes its ticket and workflow operations to the Express server, so the current CLI and API share those operations.
+
+| Responsibility                         | Current owner                                                                                                                                                          | Compatibility evidence                                                                                                                                          |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Legacy database startup and migrations | `sdd/persistence/legacy-database.ts` opens the database and runs legacy and SDD migrations in the same transaction.                                                    | `cli/database-baseline.test.ts` exercises backup, restore, and migration of a legacy WAL database.                                                              |
+| Execution-plan and approval rules      | `sdd/application/legacy-ticket-plan.ts` and `legacy-ticket-approval.ts` evaluate ticket data. Persistence modules store steps, revisions, approvals, and audit events. | The legacy CLI tests cover rollback on interrupted approval and plan updates. The contract boundary test checks that rules have no transport or SQLite imports. |
+| Legacy ticket search                   | `sdd/application/legacy-ticket-search.mjs` ranks ticket records and suggests parents. The facade selects and presents the records.                                     | The local smoke test compares CLI and API results for the same exact ticket ID.                                                                                 |
+| Workflow documents                     | `cli/workflow-document.mjs` parses, validates, renders, and versions Markdown workflows. File access and installed-workflow selection remain in the facade.            | `cli/workflow-document.test.ts` checks round-trip version stability for both task workflows.                                                                    |
+| SDD Knowledge Core and Context         | `sdd/contracts`, `sdd/application`, and `sdd/persistence` own knowledge contracts, context compilation, and SQLite storage.                                            | Contract and persistence suites exercise exact revisions, provenance, graph traversal, and context readiness.                                                   |
+
+Ticket creation, metadata changes, and much of the transition, workspace, skill, and Git coordination still live in the facade. For each remaining extraction, preserve public CLI and API responses and verify the transaction, actor, audit, and revision behavior at the existing entry points.
+
 ## Verify and run locally
 
 Use Node 24 and the pnpm version pinned in the root manifest. From the repository root:
@@ -269,6 +283,59 @@ pnpm sdd:evaluate development predictions.json
 
 Provide a JSON object keyed by scenario ID. Each entry has a `facts` array with `id`, `group`, `source`, `revision`, and `freshness`, plus a `missing` array of gap descriptions. A missing prediction counts as no facts or gaps retrieved. The bundled labels and locators are synthetic. Representative repository and source snapshots, independent labeling, and pilot thresholds are pending.
 
+### Golden dataset labeling and review
+
+For E3.1, export the text for one split with
+`pnpm sdd:benchmark-retrieval <development|evaluation> --embedding-input`.
+The export contains request and observation text without scoring labels.
+After encoding those strings with a local model, pass the vector artifact to
+`pnpm sdd:benchmark-retrieval <development|evaluation> embeddings.json`.
+The artifact contains `version` (1), `model`, `modelRevision`, `dimensions`,
+`split`, and the `datasetHash`, `corpusHash`, and `inputHash` from the text export.
+Its `scenarios` object is keyed by scenario ID in the selected split. Each
+entry has a `query` vector for the request and an `observations` object keyed
+by the observation IDs in `sdd/evaluation/corpus.ts`. Generate vectors from
+the request and observation text without supplying gold labels to the model.
+Record the model and embedding configuration used for the export.
+
+The comparison reads only the local artifact. It reports candidate retrieval
+metrics separately from deterministic mandatory-context resolution, and
+ranking latency excludes embedding generation. Run without an artifact to
+replay the deterministic baseline alone.
+
+Start with 20–30 representative tickets. Cover multi-hop requirements, revised
+decisions, conflicting evidence, restricted sources, and requests with missing
+context. For each ticket, capture the minimum approved issue text, repository
+excerpts, and graph observations needed to replay it offline. Record the source
+owner, approved use, redactions, and revision or hash in the review record.
+Use synthetic material when permission to retain a source is unavailable.
+
+| Label      | Evidence required                                                                                                                  |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Mandatory  | An applicable requirement, invariant, or decision supported by a current citation and a permitted graph path from the work item.   |
+| Relevant   | Current evidence that helps answer the request and is optional for execution.                                                      |
+| Historical | A superseded fact or stale observation with an identifiable prior revision.                                                        |
+| Conflict   | Incompatible statements or refuting evidence about the same subject and applicability scope. Cite both sides in the review record. |
+| Missing    | A specific fact needed to resolve the request for which the fixture has no sufficient, accessible evidence.                        |
+
+Record whether each observation concerns intent, implementation, or
+verification independently of its label. Record confirmed, inferred, and
+unknown assertions separately in the review notes. An inference can suggest a
+candidate for inspection. Mandatory labels require corroborating evidence.
+For each scored fact, record the expected source locator, exact revision,
+freshness, and ordered relationship path. Explain exclusions in the review
+record, including scope mismatch and restricted evidence.
+
+Two reviewers independently label the same representative sample before
+examining benchmark output. Record disagreements by scenario and field,
+the supporting citations, and the resolution agreed with the dataset owner.
+Keep related tickets and revisions in the same split. Freeze the development
+and holdout assignments with the dataset version, label hash, corpus hash,
+and runner settings. Tune on the development split. Use the holdout to
+verify the frozen configuration against thresholds the owner approved before
+tuning. Record privacy and dataset-owner approvals before promoting the
+dataset for pilot use.
+
 ### Retrieval replay baseline
 
 Run the actual SQLite retrieval service against the synthetic offline corpus:
@@ -332,6 +399,17 @@ node --experimental-strip-types --test vibe-kanban/server/gateway/runtimes/codex
 | Approval           | Requests and replies correlate through JSONL IDs                     | Permission and question callbacks become durable requests                     |
 | Lifecycle          | Resume, steer, interrupt, and forced cleanup through the fake server | Follow-up turns, pending permission cancellation, and SDK failure propagation |
 | Execution boundary | Tests verify requested restrictions and rejected configurations      | Tests verify runtime options and workspace policy mapping                     |
+
+Run the adapter contract checks from the repository root:
+
+```sh
+node --test --test-isolation=none vibe-kanban/server/gateway/runtimes/codex-config.test.ts vibe-kanban/server/gateway/runtimes/codex-app-server.test.ts vibe-kanban/server/gateway/runtimes/claude-sdk.test.ts
+```
+
+On Windows with Node v25.5.0, 36 checks passed and one was skipped. The host
+denied file symlink creation. The test verified that the managed home left
+`auth.json` absent in that case. Verifying the symlink itself requires a host
+that permits file symlinks.
 
 The adapter contract tests use test doubles. The following probes use the
 installed runtimes and a deterministic provider on loopback.

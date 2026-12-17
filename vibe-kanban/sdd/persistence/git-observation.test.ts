@@ -31,17 +31,11 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   });
   writeTransaction(db, () => applySddMigrations(db));
   const project = "git-pilot";
-  const { bundle: initial } = initProject(
-    root,
-    { id: project, name: "Git pilot" },
-    () => {},
-  );
+  const { bundle: initial } = initProject(root, { id: project, name: "Git pilot" }, () => {});
   assert.ok(initial);
   const manifest = initial.manifest;
   manifest.repositories[0].path = "repo";
-  manifest.repositories[0].modulePaths = [
-    { module: "settlement", path: "src/settlement" },
-  ];
+  manifest.repositories[0].modulePaths = [{ module: "settlement", path: "src/settlement" }];
   manifest.rules.push({
     id: "review-rule",
     description: "Review settlement changes",
@@ -56,12 +50,7 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   });
   const { bundle } = compileProjectConfig(
     manifest,
-    new Map(
-      initial.workflows.map(({ definition }, index) => [
-        manifest.workflows[index].file,
-        definition,
-      ]),
-    ),
+    new Map(initial.workflows.map(({ definition }, index) => [manifest.workflows[index].file, definition])),
   );
   assert.ok(bundle);
   const credential = join(root, "session.json");
@@ -92,15 +81,7 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   const git = (...args: string[]) =>
     execFileSync(
       "git",
-      [
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
       { cwd: repo, stdio: ["ignore", "pipe", "pipe"] },
     )
       .toString()
@@ -108,8 +89,7 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   git("init", "-q");
   const target = "src/settlement/ledger.txt";
   const sibling = "src/settlement-old/ledger.txt";
-  for (const path of [target, sibling])
-    writeFileSync(join(repo, path), "original");
+  for (const path of [target, sibling]) writeFileSync(join(repo, path), "original");
   git("add", ".");
   git("commit", "-qm", "base");
   const baseCommit = git("rev-parse", "HEAD");
@@ -118,10 +98,7 @@ test("the CLI records verified Git diff observations and replaces stale touches 
 
   const input = join(root, "observation.json");
   const observe = (baseCommit: string) => {
-    writeFileSync(
-      input,
-      JSON.stringify({ workItem: item.ref, repository: "main", baseCommit }),
-    );
+    writeFileSync(input, JSON.stringify({ workItem: item.ref, repository: "main", baseCommit }));
     const response = spawnSync(
       process.execPath,
       [
@@ -146,14 +123,10 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   const initialObservation = gitObservation.parse(first.body.observation);
   const recorded = sourceImportResult.parse(first.body.source);
   assert.equal(initialObservation.commit, git("rev-parse", "HEAD"));
-  assert.deepEqual(initialObservation.modules, [
-    { ref: module.ref, paths: [target] },
-  ]);
+  assert.deepEqual(initialObservation.modules, [{ ref: module.ref, paths: [target] }]);
   assert.equal(recorded.changed, true);
   const graph = createKnowledgeGraph(db);
-  const touches = () =>
-    graph.traverse(project, { start: item.ref.id, predicates: ["touches"] })
-      .matches;
+  const touches = () => graph.traverse(project, { start: item.ref.id, predicates: ["touches"] }).matches;
   assert.deepEqual(
     touches()
       .map(({ relationship }) => relationship.object.id)
@@ -165,15 +138,10 @@ test("the CLI records verified Git diff observations and replaces stale touches 
       ({ relationship }) =>
         relationship.truthDomain === "implementation" &&
         relationship.epistemicStatus === "derived" &&
-        relationship.provenance[0].snapshot.contentHash ===
-          recorded.snapshot.ref.contentHash,
+        relationship.provenance[0].snapshot.contentHash === recorded.snapshot.ref.contentHash,
     ),
   );
-  const context = createContextDiscovery(db).compile(
-    project,
-    item.ref,
-    bundle.ref,
-  );
+  const context = createContextDiscovery(db).compile(project, item.ref, bundle.ref);
   assert.equal(context.invariantMatrix?.[0]?.applicability, "applicable");
   const repeated = observe(baseCommit);
   assert.equal(repeated.status, 0, JSON.stringify(repeated.body));
@@ -191,10 +159,7 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   `);
   assert.match(observe(nextBase).body.error.message, /observation rejected/);
   const sources = createSourceImports(db);
-  assert.equal(
-    sources.inspect(project, recorded.snapshot.ref)?.freshness,
-    "current",
-  );
+  assert.equal(sources.inspect(project, recorded.snapshot.ref)?.freshness, "current");
   assert.equal(touches().length, 2);
   db.exec("DROP TRIGGER abort_git_observations");
 
@@ -203,22 +168,11 @@ test("the CLI records verified Git diff observations and replaces stale touches 
   assert.deepEqual(next.body.observation.paths, [sibling]);
   assert.deepEqual(next.body.observation.modules, []);
   assert.equal(next.body.source.snapshot.ref.revision, 2);
-  const [change] = createSourceChanges(db).list(
-    project,
-    owner.actorId,
-    0,
-  ).changes;
+  const [change] = createSourceChanges(db).list(project, owner.actorId, 0).changes;
   assert.deepEqual(change.before, recorded.snapshot.ref);
   assert.deepEqual(change.after, next.body.source.snapshot.ref);
-  assert.ok(
-    change.impacts.some(
-      (impact) => impact.kind === "entity" && impact.ref.id === item.ref.id,
-    ),
-  );
-  assert.equal(
-    sources.inspect(project, recorded.snapshot.ref)?.freshness,
-    "stale",
-  );
+  assert.ok(change.impacts.some((impact) => impact.kind === "entity" && impact.ref.id === item.ref.id));
+  assert.equal(sources.inspect(project, recorded.snapshot.ref)?.freshness, "stale");
   assert.deepEqual(
     touches().map(({ relationship }) => relationship.object.id),
     ["main"],

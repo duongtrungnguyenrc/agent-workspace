@@ -13,10 +13,7 @@ function setup() {
     join(root, ".agents", "skills", "documenter", "SKILL.md"),
     "# documenter\nRun the documentation workflow.",
   );
-  writeFileSync(
-    join(root, ".agents", "workflows", "documentation.md"),
-    "start: read the notes",
-  );
+  writeFileSync(join(root, ".agents", "workflows", "documentation.md"), "start: read the notes");
   writeFileSync(join(root, "README.md"), "hello");
   const deps = {
     workspaceRoot: root,
@@ -41,9 +38,7 @@ function setup() {
         },
       ],
     }),
-    listTickets: () => [
-      { id: 7, title: "Write the guide", type: "task", status: "open" },
-    ],
+    listTickets: () => [{ id: 7, title: "Write the guide", type: "task", status: "open" }],
   };
   return {
     root,
@@ -55,14 +50,8 @@ function setup() {
 test("a tagged workflow hands over the document the agent is told to follow", () => {
   const { catalog, close } = setup();
   try {
-    assert.equal(
-      catalog.workflow?.("documentation")?.content,
-      "start: read the notes",
-    );
-    assert.match(
-      String(catalog.skill?.("documenter")?.content),
-      /documentation workflow/,
-    );
+    assert.equal(catalog.workflow?.("documentation")?.content, "start: read the notes");
+    assert.match(String(catalog.skill?.("documenter")?.content), /documentation workflow/);
     assert.equal(catalog.skill?.("nothing-here"), null);
     assert.equal(catalog.workflow?.("nothing-here"), null);
   } finally {

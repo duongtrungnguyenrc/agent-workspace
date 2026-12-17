@@ -28,14 +28,11 @@ async function serve(ask: (input: any) => Promise<any>) {
   const { port } = server.address() as any;
   return {
     async draft(body: unknown) {
-      const response = await fetch(
-        `http://127.0.0.1:${port}/api/assist/ticket-draft`,
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(body),
-        },
-      );
+      const response = await fetch(`http://127.0.0.1:${port}/api/assist/ticket-draft`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
       return { status: response.status, body: await response.json() };
     },
     close: () => new Promise((resolve) => server.close(resolve)),
@@ -132,12 +129,9 @@ test("an answer the form cannot use says so rather than filling it with nonsense
 
 test("a workspace with no model configured says that, not something vaguer", async () => {
   const api = await serve(async () => {
-    throw Object.assign(
-      new Error(
-        "no model is configured, so the workspace cannot ask one anything",
-      ),
-      { code: "assist_unavailable" },
-    );
+    throw Object.assign(new Error("no model is configured, so the workspace cannot ask one anything"), {
+      code: "assist_unavailable",
+    });
   });
   try {
     const { body } = await api.draft(request);

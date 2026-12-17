@@ -7,10 +7,7 @@ import { MENTION_TRIGGERS, searchMentions } from "./mentions.ts";
  * there is one; skills, workflows and tickets belong to the repository, so they answer before any workspace exists
  * and a person can tag a skill without the act of typing creating anything.
  */
-export function createMentionsRouter(
-  deps: Record<string, any>,
-  context: { db: any; persistence: any },
-) {
+export function createMentionsRouter(deps: Record<string, any>, context: { db: any; persistence: any }) {
   const router = Router();
   router.get("/mentions", (req, res, next) => {
     try {
@@ -29,14 +26,11 @@ export function createMentionsRouter(
         }
       }
       res.json(
-        searchMentions(
-          createMentionCatalog(deps, { db: context.db, workspaceRoot }),
-          {
-            trigger,
-            query: String(req.query.q || ""),
-            limit: Number(req.query.limit) || 20,
-          },
-        ),
+        searchMentions(createMentionCatalog(deps, { db: context.db, workspaceRoot }), {
+          trigger,
+          query: String(req.query.q || ""),
+          limit: Number(req.query.limit) || 20,
+        }),
       );
     } catch (error) {
       next(error);

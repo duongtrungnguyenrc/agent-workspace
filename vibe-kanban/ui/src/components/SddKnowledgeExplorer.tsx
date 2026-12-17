@@ -3,13 +3,7 @@ import { SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type {
-  KnowledgeQuery,
-  KnowledgeRelationships,
-  KnowledgeResults,
-  ReviewClient,
-  SddRef,
-} from "@/lib/sdd-review";
+import type { KnowledgeQuery, KnowledgeRelationships, KnowledgeResults, ReviewClient, SddRef } from "@/lib/sdd-review";
 import { Pin } from "./SddRunReview";
 
 type Match = KnowledgeResults["matches"][number];
@@ -33,13 +27,7 @@ const relatedQuery = (start: string) => ({
   includeInferred: true,
 });
 
-function ReferenceList({
-  label,
-  refs,
-}: {
-  label: string;
-  refs: readonly SddRef[];
-}) {
+function ReferenceList({ label, refs }: { label: string; refs: readonly SddRef[] }) {
   if (!refs.length) return null;
   return (
     <details className="min-w-0 text-sm">
@@ -62,10 +50,7 @@ function Citations({ citations }: { citations: readonly Citation[] }) {
       <summary className="cursor-pointer font-medium">Source citations</summary>
       <ul className="mt-2 grid gap-2">
         {citations.map(({ snapshot, locator }, index) => (
-          <li
-            key={`${snapshot.id}:${index}`}
-            className="grid gap-1 rounded border p-2"
-          >
+          <li key={`${snapshot.id}:${index}`} className="grid gap-1 rounded border p-2">
             <span className="break-all text-muted-foreground">{locator}</span>
             <Pin value={snapshot} />
           </li>
@@ -75,13 +60,7 @@ function Citations({ citations }: { citations: readonly Citation[] }) {
   );
 }
 
-function MatchCard({
-  match,
-  onGraph,
-}: {
-  match: Match;
-  onGraph: (id: string, title: string) => void;
-}) {
+function MatchCard({ match, onGraph }: { match: Match; onGraph: (id: string, title: string) => void }) {
   const { record } = match;
   const subject =
     record.type === "entity"
@@ -101,12 +80,7 @@ function MatchCard({
           : record.evidence.ref.id;
   const labels =
     record.type === "claim"
-      ? [
-          record.claim.truthDomain,
-          record.claim.epistemicStatus,
-          record.claim.lifecycle,
-          record.claim.freshness,
-        ]
+      ? [record.claim.truthDomain, record.claim.epistemicStatus, record.claim.lifecycle, record.claim.freshness]
       : record.type === "entity"
         ? [record.entity.kind]
         : record.type === "source"
@@ -118,15 +92,12 @@ function MatchCard({
         {[record.type, ...labels].join(" · ").replaceAll("_", " ")}
       </p>
       <h3 className="break-words font-semibold">{title}</h3>
-      <p className="text-xs text-muted-foreground">
-        Match by {match.rank.replaceAll("_", " ")}
-      </p>
+      <p className="text-xs text-muted-foreground">Match by {match.rank.replaceAll("_", " ")}</p>
       <Pin value={subject.ref} />
       {match.related ? (
         <>
           <p className="text-xs capitalize text-muted-foreground">
-            {match.related.predicate.replaceAll("_", " ")} ·{" "}
-            {match.related.trust}
+            {match.related.predicate.replaceAll("_", " ")} · {match.related.trust}
             {match.related.required ? " · Required context" : ""}
           </p>
           <ReferenceList label="Retrieval path" refs={match.related.path} />
@@ -152,26 +123,18 @@ function MatchCard({
         <>
           <Citations citations={record.claim.provenance} />
           <ReferenceList label="Subject" refs={[record.claim.subject]} />
-          {record.claim.scope.length ? (
-            <p className="break-words">Scope {record.claim.scope.join(", ")}</p>
-          ) : null}
+          {record.claim.scope.length ? <p className="break-words">Scope {record.claim.scope.join(", ")}</p> : null}
           {record.claim.validFrom || record.claim.validUntil ? (
             <p className="text-xs text-muted-foreground">
-              Validity {record.claim.validFrom ?? "Open start"} to{" "}
-              {record.claim.validUntil ?? "Open end"}
+              Validity {record.claim.validFrom ?? "Open start"} to {record.claim.validUntil ?? "Open end"}
             </p>
           ) : null}
           {record.evidence.length ? (
             <details>
-              <summary className="cursor-pointer font-medium">
-                Linked evidence
-              </summary>
+              <summary className="cursor-pointer font-medium">Linked evidence</summary>
               <ul className="mt-2 grid gap-2">
                 {record.evidence.map((evidence) => (
-                  <li
-                    key={evidence.ref.id}
-                    className="grid gap-1 rounded border p-2"
-                  >
+                  <li key={evidence.ref.id} className="grid gap-1 rounded border p-2">
                     <p className="capitalize">
                       {evidence.relation} · {evidence.freshness}
                     </p>
@@ -181,9 +144,7 @@ function MatchCard({
                 ))}
               </ul>
               {record.evidenceTruncated ? (
-                <p className="mt-2 text-muted-foreground">
-                  Additional evidence is available in the project.
-                </p>
+                <p className="mt-2 text-muted-foreground">Additional evidence is available in the project.</p>
               ) : null}
             </details>
           ) : null}
@@ -191,8 +152,7 @@ function MatchCard({
       ) : null}
       {record.type === "source" ? (
         <p className="break-all text-muted-foreground">
-          {record.source.locator} ·{" "}
-          {new Date(record.source.fetchedAt).toLocaleString()}
+          {record.source.locator} · {new Date(record.source.fetchedAt).toLocaleString()}
         </p>
       ) : null}
       {record.type === "evidence" ? (
@@ -253,10 +213,8 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
     const form = new FormData(event.currentTarget);
     const query = String(form.get("query")).trim();
     if (!query) return;
-    const recordType = form.get("recordType") as
-      KnowledgeQuery["recordType"] | "";
-    const truthDomain = form.get("truthDomain") as
-      KnowledgeQuery["truthDomain"] | "";
+    const recordType = form.get("recordType") as KnowledgeQuery["recordType"] | "";
+    const truthDomain = form.get("truthDomain") as KnowledgeQuery["truthDomain"] | "";
     retrieve({
       query,
       limit: 20,
@@ -285,20 +243,11 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
       >
         <div className="grid gap-2">
           <Label htmlFor="sdd-knowledge-query">Search knowledge</Label>
-          <Input
-            id="sdd-knowledge-query"
-            name="query"
-            required
-            maxLength={240}
-          />
+          <Input id="sdd-knowledge-query" name="query" required maxLength={240} />
         </div>
         <div className="grid gap-2">
           <Label htmlFor="sdd-knowledge-type">Record type</Label>
-          <select
-            id="sdd-knowledge-type"
-            name="recordType"
-            className={selectStyle}
-          >
+          <select id="sdd-knowledge-type" name="recordType" className={selectStyle}>
             <option value="">All records</option>
             <option value="entity">Entity</option>
             <option value="claim">Claim</option>
@@ -308,11 +257,7 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
         </div>
         <div className="grid gap-2">
           <Label htmlFor="sdd-knowledge-domain">Truth domain</Label>
-          <select
-            id="sdd-knowledge-domain"
-            name="truthDomain"
-            className={selectStyle}
-          >
+          <select id="sdd-knowledge-domain" name="truthDomain" className={selectStyle}>
             <option value="">All domains</option>
             <option value="intent">Intent</option>
             <option value="implementation">Implementation</option>
@@ -324,11 +269,7 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
         </Button>
         {graph ? (
           <label className="flex items-start gap-2 text-sm sm:col-span-full">
-            <input
-              className="mt-1"
-              type="checkbox"
-              name="includeRelationships"
-            />
+            <input className="mt-1" type="checkbox" name="includeRelationships" />
             Include relationships for {graph.title}
           </label>
         ) : null}
@@ -351,28 +292,17 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
           className="grid gap-3 rounded-lg border bg-muted/30 p-4"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="break-words font-semibold">
-              Relationships for {graph.title}
-            </h2>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setGraph(undefined)}
-            >
+            <h2 className="break-words font-semibold">Relationships for {graph.title}</h2>
+            <Button size="sm" variant="ghost" onClick={() => setGraph(undefined)}>
               Close relationships
             </Button>
           </div>
           {graph.result.matches.length ? (
             <ul className="grid gap-2">
               {graph.result.matches.map(({ relationship, path }) => (
-                <li
-                  key={relationship.ref.id}
-                  className="grid min-w-0 gap-2 rounded border bg-card p-3 text-sm"
-                >
+                <li key={relationship.ref.id} className="grid min-w-0 gap-2 rounded border bg-card p-3 text-sm">
                   <p className="break-all font-medium">
-                    {relationship.subject.id} ·{" "}
-                    {relationship.predicate.replaceAll("_", " ")} ·{" "}
-                    {relationship.object.id}
+                    {relationship.subject.id} · {relationship.predicate.replaceAll("_", " ")} · {relationship.object.id}
                   </p>
                   <p className="capitalize text-muted-foreground">
                     {[
@@ -383,9 +313,7 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
                     ].join(" · ")}
                   </p>
                   {relationship.scope.length ? (
-                    <p className="break-words">
-                      Scope {relationship.scope.join(", ")}
-                    </p>
+                    <p className="break-words">Scope {relationship.scope.join(", ")}</p>
                   ) : null}
                   <Pin value={relationship.ref} />
                   <ReferenceList label="Relationship path" refs={path} />
@@ -394,9 +322,7 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
               ))}
             </ul>
           ) : (
-            <p className="text-sm text-muted-foreground">
-              No visible relationships.
-            </p>
+            <p className="text-sm text-muted-foreground">No visible relationships.</p>
           )}
           {graph.result.truncated ? (
             <p className="text-sm text-muted-foreground">
@@ -406,10 +332,7 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
         </section>
       ) : null}
       {search?.result.matches.length ? (
-        <section
-          aria-label="Knowledge search results"
-          className="grid min-w-0 gap-3"
-        >
+        <section aria-label="Knowledge search results" className="grid min-w-0 gap-3">
           {search.result.matches.map((match, index) => (
             <MatchCard key={index} match={match} onGraph={relationships} />
           ))}
@@ -417,18 +340,14 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
             <Button
               variant="outline"
               className="justify-self-start"
-              onClick={() =>
-                retrieve({ ...search.query, offset: search.result.nextOffset! })
-              }
+              onClick={() => retrieve({ ...search.query, offset: search.result.nextOffset! })}
             >
               Next results
             </Button>
           ) : null}
         </section>
       ) : search ? (
-        <p className="text-sm text-muted-foreground">
-          No visible records match this search.
-        </p>
+        <p className="text-sm text-muted-foreground">No visible records match this search.</p>
       ) : null}
     </section>
   );

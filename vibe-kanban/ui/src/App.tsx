@@ -1,12 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertCircleIcon,
   BlocksIcon,
@@ -23,12 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "./lib/api";
-import {
-  AGENT_DRAWER_EVENT,
-  AGENT_SEND_EVENT,
-  agentDrawerHref,
-  type AgentSendDetail,
-} from "./lib/agent-drawer";
+import { AGENT_DRAWER_EVENT, AGENT_SEND_EVENT, agentDrawerHref, type AgentSendDetail } from "./lib/agent-drawer";
 import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
 import type { WaitingAgentInput } from "./types/gateway";
 import type {
@@ -47,11 +34,7 @@ import { AgentReloadBanner } from "./components/AgentReloadBanner";
 import { Filters, type BoardView } from "./components/Filters";
 import { AgentPanel, readPanelWidth } from "./components/AgentPanel";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
-import {
-  monitorProgress,
-  refreshMonitored,
-  stopMonitoring,
-} from "./lib/progress-monitors";
+import { monitorProgress, refreshMonitored, stopMonitoring } from "./lib/progress-monitors";
 import { HierarchyPage } from "./components/HierarchyPage";
 import { InstructionsPage } from "./components/InstructionsPage";
 import { KanbanBoard } from "./components/KanbanBoard";
@@ -72,11 +55,7 @@ import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const SddReviewPage = lazy(() =>
@@ -100,22 +79,13 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type Page =
-  | "board"
-  | "activity"
-  | "instructions"
-  | "skills"
-  | "workflow"
-  | "settings"
-  | "operations"
-  | "sddReview";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | "operations" | "sddReview";
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
   if (path === "/activity") return "activity";
   if (path === "/instructions") return "instructions";
-  if (path === "/workflows" || path.startsWith("/workflows/"))
-    return "workflow";
+  if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
   if (path === "/sdd/reviews") return "sddReview";
@@ -128,9 +98,7 @@ function settingsTabFromPath() {
 }
 
 function nameFromPath(section: string) {
-  const match = window.location.pathname.match(
-    new RegExp(`^/${section}/([a-z0-9-]+)$`),
-  );
+  const match = window.location.pathname.match(new RegExp(`^/${section}/([a-z0-9-]+)$`));
   return match ? match[1] : null;
 }
 
@@ -153,9 +121,7 @@ function notify(event: TicketChangeEvent, open: (id: number) => void) {
   ]
     .filter(Boolean)
     .join(" · ");
-  const detail = [event.ticket_title, eventSummary(event.type, event.payload)]
-    .filter(Boolean)
-    .join(" — ");
+  const detail = [event.ticket_title, eventSummary(event.type, event.payload)].filter(Boolean).join(" — ");
   const tone = eventTone(event.type);
   const show =
     tone === "rose"
@@ -169,15 +135,11 @@ function notify(event: TicketChangeEvent, open: (id: number) => void) {
     id: event.id,
     description: (
       <span className="grid gap-0.5">
-        {detail ? (
-          <span className="line-clamp-3 break-words">{detail}</span>
-        ) : null}
+        {detail ? <span className="line-clamp-3 break-words">{detail}</span> : null}
         <span className="text-[11px] opacity-70">{meta}</span>
       </span>
     ),
-    action: event.ticket_exists
-      ? { label: "Open", onClick: () => open(event.ticket_id) }
-      : undefined,
+    action: event.ticket_exists ? { label: "Open", onClick: () => open(event.ticket_id) } : undefined,
   });
 }
 
@@ -199,32 +161,21 @@ function DetailSkeleton() {
 }
 
 export default function App() {
-  const [securityStatus, setSecurityStatus] = useState<SecurityStatus | null>(
-    null,
-  );
-  const [collection, setCollection] =
-    useState<TicketCollection>(defaultCollection);
-  const [selectedId, setSelectedId] = useState<number | null>(
-    selectedIdFromPath,
-  );
+  const [securityStatus, setSecurityStatus] = useState<SecurityStatus | null>(null);
+  const [collection, setCollection] = useState<TicketCollection>(defaultCollection);
+  const [selectedId, setSelectedId] = useState<number | null>(selectedIdFromPath);
   const [page, setPage] = useState<Page>(pageFromPath);
   const [settingsTab, setSettingsTab] = useState<string>(settingsTabFromPath);
   // The agent rides along beside every page, so a ticket stays readable while it works.
-  const [agentOpen, setAgentOpen] = useState(
-    () => window.location.pathname === "/agent",
-  );
+  const [agentOpen, setAgentOpen] = useState(() => window.location.pathname === "/agent");
   // The toggle appears only once a provider is configured and reachable.
   const [agentReady, setAgentReady] = useState(false);
   // Remounts the console so a request from another ticket starts on that ticket.
   const [agentKey, setAgentKey] = useState(0);
   const [agentWidth, setAgentWidth] = useState(readPanelWidth);
   const agentReturnPath = useRef<string | null>(null);
-  const [skillName, setSkillName] = useState<string | null>(() =>
-    nameFromPath("skills"),
-  );
-  const [workflowName, setWorkflowName] = useState<string | null>(() =>
-    nameFromPath("workflows"),
-  );
+  const [skillName, setSkillName] = useState<string | null>(() => nameFromPath("skills"));
+  const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
   // Bumped when skills or the workflow change (from the UI, an agent, an editor, or git) so those pages refetch.
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
   const [boardView, setBoardView] = useState<BoardView>("kanban");
@@ -326,11 +277,7 @@ export default function App() {
   const openWorkflowNamed = useCallback((name: string) => {
     setPage("workflow");
     setWorkflowName(name || null);
-    window.history.pushState(
-      {},
-      "",
-      name ? `/workflows/${name}` : "/workflows",
-    );
+    window.history.pushState({}, "", name ? `/workflows/${name}` : "/workflows");
   }, []);
 
   const openSettings = useCallback((tab?: string) => {
@@ -338,11 +285,7 @@ export default function App() {
     setSettingsTab(tab || "providers");
     setSelectedId(null);
     setDetail(null);
-    window.history.pushState(
-      {},
-      "",
-      tab ? `/settings?tab=${tab}` : "/settings",
-    );
+    window.history.pushState({}, "", tab ? `/settings?tab=${tab}` : "/settings");
   }, []);
 
   const openAgentAt = useCallback((href: string) => {
@@ -402,8 +345,7 @@ export default function App() {
         setDetail(await api.ticket(id));
         setError(null);
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Failed to load ticket";
+        const message = err instanceof Error ? err.message : "Failed to load ticket";
         if (message.includes("not found")) backToBoard();
         setError(message);
       }
@@ -417,10 +359,7 @@ export default function App() {
       setActivity((current) => {
         const oldestIncoming = data.events[data.events.length - 1]?.id;
         // Event ids are contiguous, so a gap between the first page and the loaded list means the list is stale.
-        const contiguous =
-          current.length > 0 &&
-          oldestIncoming !== undefined &&
-          oldestIncoming <= current[0].id + 1;
+        const contiguous = current.length > 0 && oldestIncoming !== undefined && oldestIncoming <= current[0].id + 1;
         if (!contiguous) {
           setActivityCursor(data.next_cursor);
           setActivityHasMore(data.has_more);
@@ -435,8 +374,7 @@ export default function App() {
   }, []);
 
   const loadMoreActivity = useCallback(async () => {
-    if (activityLoadingRef.current || !activityHasMore || !activityCursor)
-      return;
+    if (activityLoadingRef.current || !activityHasMore || !activityCursor) return;
     activityLoadingRef.current = true;
     setActivityLoading(true);
     try {
@@ -449,9 +387,7 @@ export default function App() {
       setActivityHasMore(data.has_more);
       setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Failed to load older activity",
-      );
+      setError(err instanceof Error ? err.message : "Failed to load older activity");
     } finally {
       activityLoadingRef.current = false;
       setActivityLoading(false);
@@ -493,32 +429,17 @@ export default function App() {
       ) {
         api
           .ticket(event.ticket_id)
-          .then((ticket) =>
-            setMonitoredTickets((current) => monitorProgress(current, ticket)),
-          )
+          .then((ticket) => setMonitoredTickets((current) => monitorProgress(current, ticket)))
           .catch(() => undefined);
       } else if (monitoredIds.current.has(event.ticket_id)) {
         api
           .ticket(event.ticket_id)
-          .then((ticket) =>
-            setMonitoredTickets((current) => refreshMonitored(current, ticket)),
-          )
-          .catch(() =>
-            setMonitoredTickets((current) =>
-              stopMonitoring(current, event.ticket_id),
-            ),
-          );
+          .then((ticket) => setMonitoredTickets((current) => refreshMonitored(current, ticket)))
+          .catch(() => setMonitoredTickets((current) => stopMonitoring(current, event.ticket_id)));
       }
-      if (
-        event.type === "ticket.deleted" &&
-        event.ticket_id === selectedIdRef.current
-      )
-        backToBoard();
+      if (event.type === "ticket.deleted" && event.ticket_id === selectedIdRef.current) backToBoard();
       // Starting or reloading a task changes which tasks drift from the workflow.
-      if (
-        event.type === "ticket.implementation_started" ||
-        event.type === "ticket.workspace_reloaded"
-      )
+      if (event.type === "ticket.implementation_started" || event.type === "ticket.workspace_reloaded")
         setWorkspaceVersion((value) => value + 1);
       scheduleRefresh();
     },
@@ -559,44 +480,26 @@ export default function App() {
 
   const announceWaitingAgent = useCallback(
     (request: WaitingAgentInput) => {
-      const where = request.ticketId
-        ? `VK-${request.ticketId}`
-        : request.conversationTitle || "an agent";
-      toast.warning(
-        request.kind === "approval"
-          ? `${where} needs your approval`
-          : `${where} is waiting for you`,
-        {
-          id: `agent-waiting-${request.sessionId}-${request.requestId}`,
-          description: request.sensitive
-            ? "The agent asked for something sensitive."
-            : request.prompt.slice(0, 160),
-          duration: 20_000,
-          action: {
-            label: "Open agent",
-            onClick: () =>
-              openAgentConversation(request.conversationId, request.ticketId),
-          },
+      const where = request.ticketId ? `VK-${request.ticketId}` : request.conversationTitle || "an agent";
+      toast.warning(request.kind === "approval" ? `${where} needs your approval` : `${where} is waiting for you`, {
+        id: `agent-waiting-${request.sessionId}-${request.requestId}`,
+        description: request.sensitive ? "The agent asked for something sensitive." : request.prompt.slice(0, 160),
+        duration: 20_000,
+        action: {
+          label: "Open agent",
+          onClick: () => openAgentConversation(request.conversationId, request.ticketId),
         },
-      );
+      });
     },
     [openAgentConversation],
   );
 
-  const { waiting: waitingAgents } = useWaitingAgents(
-    authenticated,
-    announceWaitingAgent,
-  );
+  const { waiting: waitingAgents } = useWaitingAgents(authenticated, announceWaitingAgent);
 
   // The agent is one keystroke away, the way an editor opens its assistant panel.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (
-        !(event.metaKey || event.ctrlKey) ||
-        !event.shiftKey ||
-        event.key.toLowerCase() !== "a"
-      )
-        return;
+      if (!(event.metaKey || event.ctrlKey) || !event.shiftKey || event.key.toLowerCase() !== "a") return;
       event.preventDefault();
       toggleAgent(!agentOpen);
     };
@@ -619,17 +522,9 @@ export default function App() {
 
   useEffect(() => {
     const handleUnauthorized = () =>
-      setSecurityStatus((value) =>
-        value
-          ? { ...value, authenticated: false, authenticationRequired: true }
-          : value,
-      );
+      setSecurityStatus((value) => (value ? { ...value, authenticated: false, authenticationRequired: true } : value));
     window.addEventListener("vibe-kanban:unauthorized", handleUnauthorized);
-    return () =>
-      window.removeEventListener(
-        "vibe-kanban:unauthorized",
-        handleUnauthorized,
-      );
+    return () => window.removeEventListener("vibe-kanban:unauthorized", handleUnauthorized);
   }, []);
 
   useEffect(() => {
@@ -644,10 +539,7 @@ export default function App() {
       .then((registry) => {
         if (cancelled) return;
         setAgentReady(
-          registry.providers.some(
-            (provider) =>
-              provider.enabled && provider.health.status !== "unavailable",
-          ),
+          registry.providers.some((provider) => provider.enabled && provider.health.status !== "unavailable"),
         );
       })
       .catch(() => {
@@ -660,9 +552,7 @@ export default function App() {
 
   useEffect(() => {
     const onOpenAgent = (event: Event) =>
-      openAgentAt(
-        (event as CustomEvent<{ href: string }>).detail?.href || "/agent",
-      );
+      openAgentAt((event as CustomEvent<{ href: string }>).detail?.href || "/agent");
     window.addEventListener(AGENT_DRAWER_EVENT, onOpenAgent);
     return () => window.removeEventListener(AGENT_DRAWER_EVENT, onOpenAgent);
   }, [openAgentAt]);
@@ -676,8 +566,7 @@ export default function App() {
       const detail = (event as CustomEvent<AgentSendDetail>).detail;
       if (!detail?.text?.trim()) return;
       setAgentNote({ text: detail.text.trim(), at: Date.now() });
-      if (!agentOpenRef.current)
-        openAgentAt(agentDrawerHref(detail.ticketId ?? null));
+      if (!agentOpenRef.current) openAgentAt(agentDrawerHref(detail.ticketId ?? null));
     };
     window.addEventListener(AGENT_SEND_EVENT, onSend);
     return () => window.removeEventListener(AGENT_SEND_EVENT, onSend);
@@ -720,9 +609,7 @@ export default function App() {
             setSemantic(
               new Set(
                 value.available
-                  ? value.matches
-                      .filter((match) => match.score >= 0.55)
-                      .map((match) => match.ticketId)
+                  ? value.matches.filter((match) => match.score >= 0.55).map((match) => match.ticketId)
                   : [],
               ),
             );
@@ -762,38 +649,17 @@ export default function App() {
         .join(" ")
         .toLowerCase();
       // What the words miss, meaning can still find.
-      if (
-        normalizedQuery &&
-        !haystack.includes(normalizedQuery) &&
-        !semantic.has(ticket.id)
-      )
-        return false;
-      if (typesSelected.length && !typesSelected.includes(ticket.type))
-        return false;
-      if (
-        kindsSelected.length &&
-        (!ticket.kind || !kindsSelected.includes(ticket.kind))
-      )
-        return false;
-      if (statusesSelected.length && !statusesSelected.includes(ticket.status))
-        return false;
+      if (normalizedQuery && !haystack.includes(normalizedQuery) && !semantic.has(ticket.id)) return false;
+      if (typesSelected.length && !typesSelected.includes(ticket.type)) return false;
+      if (kindsSelected.length && (!ticket.kind || !kindsSelected.includes(ticket.kind))) return false;
+      if (statusesSelected.length && !statusesSelected.includes(ticket.status)) return false;
       if (reviewsSelected.length) {
-        const reviewState: ReviewFilter = ticket.user_reviewed
-          ? "approved"
-          : "pending";
+        const reviewState: ReviewFilter = ticket.user_reviewed ? "approved" : "pending";
         if (!reviewsSelected.includes(reviewState)) return false;
       }
       return true;
     });
-  }, [
-    collection.tickets,
-    kindsSelected,
-    query,
-    reviewsSelected,
-    semantic,
-    statusesSelected,
-    typesSelected,
-  ]);
+  }, [collection.tickets, kindsSelected, query, reviewsSelected, semantic, statusesSelected, typesSelected]);
 
   const resetFilters = useCallback(() => {
     setQuery("");
@@ -867,9 +733,7 @@ export default function App() {
 
   const deleteTicket = useCallback(
     async (id: number) => {
-      const childCount = collection.tickets.filter(
-        (item) => item.parent_id === id,
-      ).length;
+      const childCount = collection.tickets.filter((item) => item.parent_id === id).length;
       try {
         await api.deleteTicket(id, childCount > 0);
         if (selectedIdRef.current === id) backToBoard();
@@ -882,10 +746,7 @@ export default function App() {
   );
 
   const navClass = (active: boolean) =>
-    cn(
-      "h-8 gap-1.5 px-2.5 text-muted-foreground",
-      active && "bg-accent text-foreground",
-    );
+    cn("h-8 gap-1.5 px-2.5 text-muted-foreground", active && "bg-accent text-foreground");
 
   if (!securityStatus) {
     return (
@@ -900,9 +761,7 @@ export default function App() {
       <LoginPage
         onAuthenticated={() =>
           setSecurityStatus((value) =>
-            value
-              ? { ...value, authenticated: true, authenticationRequired: false }
-              : value,
+            value ? { ...value, authenticated: true, authenticationRequired: false } : value,
           )
         }
       />
@@ -922,24 +781,14 @@ export default function App() {
               <KanbanSquareIcon className="size-4" />
             </span>
             <span className="min-w-0 max-sm:hidden">
-              <span className="block truncate text-sm font-semibold leading-tight">
-                Vibe Kanban
-              </span>
+              <span className="block truncate text-sm font-semibold leading-tight">Vibe Kanban</span>
               <span className="block truncate text-[11px] leading-tight text-muted-foreground">
                 Agent tickets · plans · trace
               </span>
             </span>
           </button>
-          <nav
-            className="ml-2 flex min-w-0 items-center gap-1 overflow-x-auto p-1 sm:ml-3"
-            aria-label="Pages"
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className={navClass(page === "board")}
-              onClick={backToBoard}
-            >
+          <nav className="ml-2 flex min-w-0 items-center gap-1 overflow-x-auto p-1 sm:ml-3" aria-label="Pages">
+            <Button variant="ghost" size="sm" className={navClass(page === "board")} onClick={backToBoard}>
               <KanbanSquareIcon /> Board
             </Button>
             <Button
@@ -958,8 +807,7 @@ export default function App() {
               className={navClass(page === "instructions")}
               onClick={openInstructions}
             >
-              <ScrollTextIcon />{" "}
-              <span className="max-lg:hidden">Instructions</span>
+              <ScrollTextIcon /> <span className="max-lg:hidden">Instructions</span>
             </Button>
             <Button
               variant="ghost"
@@ -986,8 +834,7 @@ export default function App() {
               className={navClass(page === "sddReview")}
               onClick={openSddReview}
             >
-              <ClipboardCheckIcon />{" "}
-              <span className="max-xl:hidden">SDD Review</span>
+              <ClipboardCheckIcon /> <span className="max-xl:hidden">SDD Review</span>
             </Button>
             <Button
               variant="ghost"
@@ -1015,11 +862,7 @@ export default function App() {
                   <Button
                     variant={agentOpen ? "secondary" : "ghost"}
                     size="icon"
-                    aria-label={
-                      waitingAgents.length
-                        ? `Agent (${waitingAgents.length} waiting)`
-                        : "Agent"
-                    }
+                    aria-label={waitingAgents.length ? `Agent (${waitingAgents.length} waiting)` : "Agent"}
                     aria-pressed={agentOpen}
                     className="relative"
                     onClick={() => toggleAgent(!agentOpen)}
@@ -1036,31 +879,20 @@ export default function App() {
                   {waitingAgents.length
                     ? `${waitingAgents.length} agent${waitingAgents.length === 1 ? "" : "s"} waiting for you`
                     : "Agent"}{" "}
-                  ·{" "}
-                  {navigator.platform.includes("Mac") ? "⌘⇧A" : "Ctrl+Shift+A"}
+                  · {navigator.platform.includes("Mac") ? "⌘⇧A" : "Ctrl+Shift+A"}
                 </TooltipContent>
               </Tooltip>
             ) : null}
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Refresh"
-                  onClick={refreshAll}
-                  disabled={refreshing}
-                >
+                <Button variant="ghost" size="icon" aria-label="Refresh" onClick={refreshAll} disabled={refreshing}>
                   <RotateCwIcon className={cn(refreshing && "animate-spin")} />
                 </Button>
               </TooltipTrigger>
               <TooltipContent>Refresh</TooltipContent>
             </Tooltip>
             <ThemeToggle />
-            <Button
-              size="sm"
-              className="ml-1"
-              onClick={() => setComposerOpen(true)}
-            >
+            <Button size="sm" className="ml-1" onClick={() => setComposerOpen(true)}>
               <PlusIcon /> <span className="max-sm:hidden">New ticket</span>
             </Button>
           </div>
@@ -1089,11 +921,7 @@ export default function App() {
             </div>
           ) : null}
 
-          <AgentReloadBanner
-            refreshKey={workspaceVersion}
-            onOpenSkills={openSkills}
-            onOpenWorkflows={openWorkflow}
-          />
+          <AgentReloadBanner refreshKey={workspaceVersion} onOpenSkills={openSkills} onOpenWorkflows={openWorkflow} />
 
           {page === "activity" ? (
             <ActivityPage
@@ -1109,17 +937,9 @@ export default function App() {
               <SddReviewPage />
             </Suspense>
           ) : page === "operations" ? (
-            <OperationsPage
-              onBack={backToBoard}
-              onError={setError}
-              onOpenLimits={() => openSettings("limits")}
-            />
+            <OperationsPage onBack={backToBoard} onError={setError} onOpenLimits={() => openSettings("limits")} />
           ) : page === "instructions" ? (
-            <InstructionsPage
-              refreshKey={workspaceVersion}
-              onBack={backToBoard}
-              onError={setError}
-            />
+            <InstructionsPage refreshKey={workspaceVersion} onBack={backToBoard} onError={setError} />
           ) : page === "skills" ? (
             skillName ? (
               <SkillDetailPage
@@ -1130,12 +950,7 @@ export default function App() {
                 onError={setError}
               />
             ) : (
-              <SkillsPage
-                refreshKey={workspaceVersion}
-                onBack={backToBoard}
-                onOpen={openSkill}
-                onError={setError}
-              />
+              <SkillsPage refreshKey={workspaceVersion} onBack={backToBoard} onOpen={openSkill} onError={setError} />
             )
           ) : page === "settings" ? (
             <SettingsPage
@@ -1184,10 +999,7 @@ export default function App() {
             )
           ) : (
             <>
-              <Summary
-                tickets={filteredTickets}
-                statuses={collection.statuses}
-              />
+              <Summary tickets={filteredTickets} statuses={collection.statuses} />
               <Filters
                 query={query}
                 typesSelected={typesSelected}
@@ -1223,11 +1035,7 @@ export default function App() {
                   onAction={runAction}
                 />
               ) : boardView === "list" ? (
-                <HierarchyPage
-                  tickets={filteredTickets}
-                  allTickets={collection.tickets}
-                  onOpen={openTicket}
-                />
+                <HierarchyPage tickets={filteredTickets} allTickets={collection.tickets} onOpen={openTicket} />
               ) : (
                 <MindMapPage tickets={filteredTickets} onOpen={openTicket} />
               )}

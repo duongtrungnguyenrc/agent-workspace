@@ -2,10 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { graphRequest, knowledgeRelationship } from "../contracts/knowledge.ts";
 import { id } from "../contracts/v0.ts";
-import {
-  entitySourcesAreVisible,
-  sourceIsVisible,
-} from "./knowledge-visibility.ts";
+import { entitySourcesAreVisible, sourceIsVisible } from "./knowledge-visibility.ts";
 import { readTransaction } from "./transaction.ts";
 
 type Link = z.infer<typeof knowledgeRelationship>;
@@ -74,14 +71,9 @@ export function createKnowledgeGraph(db: DatabaseSync) {
     const time = request.asOf ?? new Date().toISOString();
 
     const matches: Array<{ relationship: Link; path: Link["ref"][] }> = [];
-    if (
-      !root.get({ $project: project, $start: request.start, $scopes: scopes })
-    )
-      return { matches, truncated: false };
+    if (!root.get({ $project: project, $start: request.start, $scopes: scopes })) return { matches, truncated: false };
     const visited = new Set([request.start]);
-    const queue: Array<{ entityId: string; path: Link["ref"][] }> = [
-      { entityId: request.start, path: [] },
-    ];
+    const queue: Array<{ entityId: string; path: Link["ref"][] }> = [{ entityId: request.start, path: [] }];
 
     for (const { entityId, path } of queue) {
       if (path.length >= request.depth) continue;
@@ -95,11 +87,8 @@ export function createKnowledgeGraph(db: DatabaseSync) {
         $limit: request.limit - matches.length + 1,
       });
       for (const { document } of candidates) {
-        if (matches.length === request.limit)
-          return { matches, truncated: true };
-        const relationship = knowledgeRelationship.parse(
-          JSON.parse(String(document)),
-        );
+        if (matches.length === request.limit) return { matches, truncated: true };
+        const relationship = knowledgeRelationship.parse(JSON.parse(String(document)));
         const next = [...path, relationship.ref];
         matches.push({ relationship, path: next });
         if (!visited.has(relationship.object.id)) {
@@ -110,10 +99,7 @@ export function createKnowledgeGraph(db: DatabaseSync) {
     }
     return { matches, truncated: false };
   }
-  function traverseSnapshot(
-    projectId: string,
-    input: z.input<typeof graphRequest>,
-  ) {
+  function traverseSnapshot(projectId: string, input: z.input<typeof graphRequest>) {
     const project = id.parse(projectId);
     const parsed = graphRequest.parse(input);
     const request = {
@@ -123,14 +109,10 @@ export function createKnowledgeGraph(db: DatabaseSync) {
     const trusted = traverse(project, { ...request, includeInferred: false });
     if (!request.includeInferred || trusted.truncated) return trusted;
     const expanded = traverse(project, request);
-    const seen = new Set(
-      trusted.matches.map(({ relationship }) => relationship.ref.id),
-    );
+    const seen = new Set(trusted.matches.map(({ relationship }) => relationship.ref.id));
     const combined = [
       ...trusted.matches,
-      ...expanded.matches.filter(
-        ({ relationship }) => !seen.has(relationship.ref.id),
-      ),
+      ...expanded.matches.filter(({ relationship }) => !seen.has(relationship.ref.id)),
     ];
     return {
       matches: combined.slice(0, request.limit),

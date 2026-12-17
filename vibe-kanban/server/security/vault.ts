@@ -1,19 +1,6 @@
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import {
-  createCipheriv,
-  createDecipheriv,
-  randomBytes,
-  randomUUID,
-} from "node:crypto";
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { masterKeyPath } from "./config.ts";
 import { registerSensitiveValue } from "../gateway/security.ts";
 
@@ -27,16 +14,11 @@ function decodeConfiguredKey(value: string) {
     : /^[A-Za-z0-9+/]+={0,2}$/.test(trimmed)
       ? Buffer.from(trimmed, "base64")
       : Buffer.alloc(0);
-  if (decoded.length !== 32)
-    throw new Error(
-      "VIBE_KANBAN_MASTER_KEY must be a 32-byte base64 or 64-character hex key",
-    );
+  if (decoded.length !== 32) throw new Error("VIBE_KANBAN_MASTER_KEY must be a 32-byte base64 or 64-character hex key");
   return decoded;
 }
 
-export function loadMasterKey(
-  options: { create?: boolean; path?: string } = {},
-) {
+export function loadMasterKey(options: { create?: boolean; path?: string } = {}) {
   if (process.env.VIBE_KANBAN_MASTER_KEY)
     return {
       key: decodeConfiguredKey(process.env.VIBE_KANBAN_MASTER_KEY),
@@ -46,8 +28,7 @@ export function loadMasterKey(
   const path = options.path || masterKeyPath();
   if (existsSync(path)) {
     const key = Buffer.from(readFileSync(path, "utf8").trim(), "base64");
-    if (key.length !== 32)
-      throw new Error(`invalid Vibe Kanban master key at ${path}`);
+    if (key.length !== 32) throw new Error(`invalid Vibe Kanban master key at ${path}`);
     return { key, source: "file" as const, path };
   }
   if (!options.create) return null;
@@ -65,10 +46,7 @@ export function loadMasterKey(
 function encrypt(secret: string, key: Buffer) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv(ALGORITHM, key, nonce);
-  const ciphertext = Buffer.concat([
-    cipher.update(secret, "utf8"),
-    cipher.final(),
-  ]);
+  const ciphertext = Buffer.concat([cipher.update(secret, "utf8"), cipher.final()]);
   return {
     ciphertext: ciphertext.toString("base64"),
     nonce: nonce.toString("base64"),
@@ -78,20 +56,11 @@ function encrypt(secret: string, key: Buffer) {
 
 function decrypt(row: any, key: Buffer) {
   try {
-    const decipher = createDecipheriv(
-      row.algorithm,
-      key,
-      Buffer.from(row.nonce, "base64"),
-    );
+    const decipher = createDecipheriv(row.algorithm, key, Buffer.from(row.nonce, "base64"));
     decipher.setAuthTag(Buffer.from(row.auth_tag, "base64"));
-    return Buffer.concat([
-      decipher.update(Buffer.from(row.ciphertext, "base64")),
-      decipher.final(),
-    ]).toString("utf8");
+    return Buffer.concat([decipher.update(Buffer.from(row.ciphertext, "base64")), decipher.final()]).toString("utf8");
   } catch {
-    throw new Error(
-      "credential cannot be decrypted; the master key is missing or does not match this workspace",
-    );
+    throw new Error("credential cannot be decrypted; the master key is missing or does not match this workspace");
   }
 }
 
@@ -112,26 +81,16 @@ function publicCredential(row: any) {
   };
 }
 
-export function createCredentialVault(
-  db: any,
-  options: { keyPath?: string } = {},
-) {
+export function createCredentialVault(db: any, options: { keyPath?: string } = {}) {
   const keyOptions = { path: options.keyPath };
-  const rows = () =>
-    db
-      .prepare(
-        "SELECT * FROM gateway_credentials ORDER BY label COLLATE NOCASE",
-      )
-      .all();
+  const rows = () => db.prepare("SELECT * FROM gateway_credentials ORDER BY label COLLATE NOCASE").all();
   const requireKey = (create = false) => {
     const loaded = loadMasterKey({ ...keyOptions, create });
     if (!loaded) throw new Error("credential master key is unavailable");
     return loaded;
   };
   const getRow = (id: string) => {
-    const row = db
-      .prepare("SELECT * FROM gateway_credentials WHERE id = ?")
-      .get(id);
+    const row = db.prepare("SELECT * FROM gateway_credentials WHERE id = ?").get(id);
     if (!row) throw new Error("credential not found");
     return row;
   };
@@ -170,9 +129,7 @@ export function createCredentialVault(
       if (!label) throw new Error("credential label is required");
       if (!secret) throw new Error("credential secret is required");
       const id = String(input.id || randomUUID());
-      const current = db
-        .prepare("SELECT created_at FROM gateway_credentials WHERE id = ?")
-        .get(id) as any;
+      const current = db.prepare("SELECT created_at FROM gateway_credentials WHERE id = ?").get(id) as any;
       const at = new Date().toISOString();
       const sealed = encrypt(secret, requireKey(true).key);
       db.prepare(
@@ -196,9 +153,7 @@ export function createCredentialVault(
       return publicCredential(getRow(id));
     },
     remove(id: string) {
-      const result = db
-        .prepare("DELETE FROM gateway_credentials WHERE id = ?")
-        .run(id);
+      const result = db.prepare("DELETE FROM gateway_credentials WHERE id = ?").run(id);
       if (!result.changes) throw new Error("credential not found");
       return { deleted: true, id };
     },
@@ -207,10 +162,7 @@ export function createCredentialVault(
       registerSensitiveValue(secret);
       return secret;
     },
-    async withCredential<T>(
-      id: string,
-      action: (secret: string) => Promise<T> | T,
-    ) {
+    async withCredential<T>(id: string, action: (secret: string) => Promise<T> | T) {
       const secret = decrypt(getRow(id), requireKey(false).key);
       registerSensitiveValue(secret);
       return await action(secret);
@@ -221,12 +173,9 @@ export function createCredentialVault(
     },
     rotate() {
       if (process.env.VIBE_KANBAN_MASTER_KEY)
-        throw new Error(
-          "rotate the externally managed VIBE_KANBAN_MASTER_KEY outside Vibe Kanban",
-        );
+        throw new Error("rotate the externally managed VIBE_KANBAN_MASTER_KEY outside Vibe Kanban");
       const loaded = requireKey(false);
-      if (!loaded.path)
-        throw new Error("file-backed master key is required for rotation");
+      if (!loaded.path) throw new Error("file-backed master key is required for rotation");
       const plaintext = rows().map((row: any) => ({
         row,
         secret: decrypt(row, loaded.key),
@@ -246,13 +195,7 @@ export function createCredentialVault(
           const sealed = encrypt(secret, nextKey);
           db.prepare(
             "UPDATE gateway_credentials SET ciphertext=?, nonce=?, auth_tag=?, key_version=key_version+1, updated_at=? WHERE id=?",
-          ).run(
-            sealed.ciphertext,
-            sealed.nonce,
-            sealed.authTag,
-            new Date().toISOString(),
-            row.id,
-          );
+          ).run(sealed.ciphertext, sealed.nonce, sealed.authTag, new Date().toISOString(), row.id);
         }
         rmSync(previous, { force: true });
         renameSync(loaded.path, previous);

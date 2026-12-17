@@ -39,11 +39,7 @@ export function SddWorkflowBoard({
           const items = stage === "inbox" ? inbox.unstarted : [];
           if (stage === "cancelled" && !runs.length) return null;
           return (
-            <section
-              key={stage}
-              aria-label={title}
-              className="min-h-20 min-w-0 rounded-lg border bg-muted/30"
-            >
+            <section key={stage} aria-label={title} className="min-h-20 min-w-0 rounded-lg border bg-muted/30">
               <h2 className="flex items-center justify-between gap-2 border-b px-3 py-2 text-sm font-semibold">
                 {title}
                 <span className="text-xs font-normal tabular-nums text-muted-foreground">
@@ -56,16 +52,12 @@ export function SddWorkflowBoard({
                     <li key={ref.id}>
                       <BoardCard
                         title={title}
-                        selected={
-                          selected?.kind === "item" && selected.id === ref.id
-                        }
+                        selected={selected?.kind === "item" && selected.id === ref.id}
                         onClick={() => onItem(ref.id)}
                       >
                         <span>
                           Awaiting a run
-                          {sourceCount
-                            ? ` · ${sourceCount} source${sourceCount === 1 ? "" : "s"}`
-                            : ""}
+                          {sourceCount ? ` · ${sourceCount} source${sourceCount === 1 ? "" : "s"}` : ""}
                         </span>
                       </BoardCard>
                     </li>
@@ -74,22 +66,16 @@ export function SddWorkflowBoard({
                     <li key={run.id}>
                       <BoardCard
                         title={title}
-                        selected={
-                          selected?.kind === "run" && selected.id === run.id
-                        }
+                        selected={selected?.kind === "run" && selected.id === run.id}
                         onClick={() => onRun(run.id)}
                       >
                         <span className="break-all">
                           {runState(run.state)} · {run.step}
                         </span>
                         {assignment?.expired ? (
-                          <span className="text-destructive">
-                            Approval window expired
-                          </span>
+                          <span className="text-destructive">Approval window expired</span>
                         ) : assignment?.assignee ? (
-                          <span className="break-all">
-                            Assigned to {assignment.assignee}
-                          </span>
+                          <span className="break-all">Assigned to {assignment.assignee}</span>
                         ) : null}
                       </BoardCard>
                     </li>
@@ -123,9 +109,7 @@ function BoardCard({
       onClick={onClick}
     >
       <span className="max-w-full break-words font-medium">{title}</span>
-      <span className="grid w-full min-w-0 gap-1 text-xs font-normal text-muted-foreground">
-        {children}
-      </span>
+      <span className="grid w-full min-w-0 gap-1 text-xs font-normal text-muted-foreground">{children}</span>
     </Button>
   );
 }

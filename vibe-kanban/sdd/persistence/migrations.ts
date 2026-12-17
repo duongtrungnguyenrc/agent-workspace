@@ -1,18 +1,11 @@
 import { policyDecisionsSchema } from "./policy-decisions.ts";
 import { artifactSchema } from "./artifact-schema.ts";
 import type { DatabaseSync } from "node:sqlite";
-import {
-  contextReplaySchema,
-  workflowReadinessSchema,
-  workflowRuntimeSchema,
-} from "./workflow-runtime-schema.ts";
+import { contextReplaySchema, workflowReadinessSchema, workflowRuntimeSchema } from "./workflow-runtime-schema.ts";
 import { sourceImportsSchema, sourceRefreshSchema } from "./source-imports.ts";
 import { knowledgeIndexSchema } from "./knowledge-index-schema.ts";
 import { knowledgeAssertionSchema } from "./knowledge-schema.ts";
-import {
-  decisionChangeSchema,
-  decisionLinkChangeSchema,
-} from "./decision-changes.ts";
+import { decisionChangeSchema, decisionLinkChangeSchema } from "./decision-changes.ts";
 import { invariantWaiverSchema } from "./invariant-waivers.ts";
 import { sourceChangeSchema } from "./source-changes.ts";
 import { gitWorktreeSchema } from "./git-worktrees.ts";
@@ -180,22 +173,13 @@ export function applySddMigrations(db: DatabaseSync) {
       applied_at TEXT NOT NULL
     ) STRICT;
   `);
-  const applied = db
-    .prepare("SELECT version, name FROM sdd_schema_migrations ORDER BY version")
-    .all();
+  const applied = db.prepare("SELECT version, name FROM sdd_schema_migrations ORDER BY version").all();
   for (const [index, migration] of applied.entries()) {
-    if (
-      migration.version !== index + 1 ||
-      migrations[index]?.name !== migration.name
-    ) {
-      throw new Error(
-        `Unsupported SDD schema migration: ${migration.version} (${migration.name})`,
-      );
+    if (migration.version !== index + 1 || migrations[index]?.name !== migration.name) {
+      throw new Error(`Unsupported SDD schema migration: ${migration.version} (${migration.name})`);
     }
   }
-  const record = db.prepare(
-    "INSERT INTO sdd_schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-  );
+  const record = db.prepare("INSERT INTO sdd_schema_migrations (version, name, applied_at) VALUES (?, ?, ?)");
   for (const [index, migration] of migrations.entries()) {
     if (index < applied.length) continue;
     db.exec(migration.sql);

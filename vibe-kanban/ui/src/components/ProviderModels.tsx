@@ -1,10 +1,5 @@
 import { useState } from "react";
-import {
-  DownloadCloudIcon,
-  LoaderCircleIcon,
-  PlusIcon,
-  SearchIcon,
-} from "lucide-react";
+import { DownloadCloudIcon, LoaderCircleIcon, PlusIcon, SearchIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import type { GatewayModel, GatewayProvider } from "../types/gateway";
@@ -65,11 +60,7 @@ export function ProviderModels({
       onError(null);
     } catch (error) {
       setAvailable([]);
-      onError(
-        error instanceof Error
-          ? error.message
-          : "Could not read the provider's model list",
-      );
+      onError(error instanceof Error ? error.message : "Could not read the provider's model list");
     } finally {
       setBusy(false);
     }
@@ -98,37 +89,27 @@ export function ProviderModels({
         } as never);
       }
       toast.success(`${ids.length} model${ids.length === 1 ? "" : "s"} added`, {
-        description:
-          "They can now be picked in the agent console and on a ticket.",
+        description: "They can now be picked in the agent console and on a ticket.",
       });
       setSelected(new Set());
       setManual("");
       await onChanged();
       if (available) await discover();
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : "Could not add the model",
-      );
+      onError(error instanceof Error ? error.message : "Could not add the model");
     } finally {
       setBusy(false);
     }
   };
 
   const remove = async (model: GatewayModel) => {
-    if (
-      !window.confirm(
-        `Remove ${model.displayName}? Routes that use it go with it.`,
-      )
-    )
-      return;
+    if (!window.confirm(`Remove ${model.displayName}? Routes that use it go with it.`)) return;
     setBusy(true);
     try {
       await api.deleteModel(model.id);
       await onChanged();
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : "Could not remove the model",
-      );
+      onError(error instanceof Error ? error.message : "Could not remove the model");
     } finally {
       setBusy(false);
     }
@@ -136,10 +117,7 @@ export function ProviderModels({
 
   const needle = query.trim().toLowerCase();
   const shown = (available || []).filter(
-    (item) =>
-      !needle ||
-      item.id.toLowerCase().includes(needle) ||
-      item.displayName.toLowerCase().includes(needle),
+    (item) => !needle || item.id.toLowerCase().includes(needle) || item.displayName.toLowerCase().includes(needle),
   );
 
   return (
@@ -147,11 +125,7 @@ export function ProviderModels({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-xs font-medium">Models</span>
         <Button size="sm" variant="outline" disabled={busy} onClick={discover}>
-          {busy && !available ? (
-            <LoaderCircleIcon className="animate-spin" />
-          ) : (
-            <DownloadCloudIcon />
-          )}{" "}
+          {busy && !available ? <LoaderCircleIcon className="animate-spin" /> : <DownloadCloudIcon />}{" "}
           {available ? "Refresh list" : "Load from provider"}
         </Button>
       </div>
@@ -159,10 +133,7 @@ export function ProviderModels({
       {models.length ? (
         <div className="flex flex-wrap gap-1.5">
           {models.map((model) => (
-            <span
-              key={model.id}
-              className="flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]"
-            >
+            <span key={model.id} className="flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]">
               <span className="font-mono">{model.upstreamId}</span>
               <button
                 type="button"
@@ -200,11 +171,7 @@ export function ProviderModels({
                     key={item.id}
                     className={cn(
                       "flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-xs",
-                      item.imported
-                        ? "opacity-60"
-                        : checked
-                          ? "bg-accent"
-                          : "hover:bg-accent/50",
+                      item.imported ? "opacity-60" : checked ? "bg-accent" : "hover:bg-accent/50",
                     )}
                   >
                     <input
@@ -221,50 +188,31 @@ export function ProviderModels({
                         })
                       }
                     />
-                    <span className="min-w-0 flex-1 truncate font-mono">
-                      {item.id}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate font-mono">{item.id}</span>
                     {item.contextWindow ? (
-                      <span className="shrink-0 text-muted-foreground">
-                        {Math.round(item.contextWindow / 1000)}k
-                      </span>
+                      <span className="shrink-0 text-muted-foreground">{Math.round(item.contextWindow / 1000)}k</span>
                     ) : null}
                     {item.imported ? <Badge tone="emerald">added</Badge> : null}
                   </label>
                 );
               })
             ) : (
-              <p className="px-2 py-4 text-center text-xs text-muted-foreground">
-                Nothing matches.
-              </p>
+              <p className="px-2 py-4 text-center text-xs text-muted-foreground">Nothing matches.</p>
             )}
           </div>
           <div className="flex items-center justify-between gap-2 px-1">
             <span className="text-[11px] text-muted-foreground">
-              {selected.size
-                ? `${selected.size} selected`
-                : "Pick the models this workspace should offer."}
+              {selected.size ? `${selected.size} selected` : "Pick the models this workspace should offer."}
             </span>
-            <Button
-              size="sm"
-              disabled={busy || !selected.size}
-              onClick={() => importModels([...selected])}
-            >
-              {busy ? (
-                <LoaderCircleIcon className="animate-spin" />
-              ) : (
-                <PlusIcon />
-              )}{" "}
-              Add selected
+            <Button size="sm" disabled={busy || !selected.size} onClick={() => importModels([...selected])}>
+              {busy ? <LoaderCircleIcon className="animate-spin" /> : <PlusIcon />} Add selected
             </Button>
           </div>
         </div>
       ) : null}
 
       <details className="text-xs">
-        <summary className="cursor-pointer text-muted-foreground">
-          Add a model by id
-        </summary>
+        <summary className="cursor-pointer text-muted-foreground">Add a model by id</summary>
         <div className="mt-2 flex gap-2">
           <Input
             value={manual}
@@ -281,9 +229,7 @@ export function ProviderModels({
             Add
           </Button>
         </div>
-        <p className="mt-1 text-[11px] text-muted-foreground">
-          For an endpoint that does not publish a model list.
-        </p>
+        <p className="mt-1 text-[11px] text-muted-foreground">For an endpoint that does not publish a model list.</p>
       </details>
     </div>
   );

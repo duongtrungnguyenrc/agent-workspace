@@ -47,27 +47,11 @@ const proxyTransitions: Record<ProxyRunState, readonly ProxyRunState[]> = {
   cancelled: [],
 };
 
-const agentTransitions: Record<
-  AgentSessionState,
-  readonly AgentSessionState[]
-> = {
+const agentTransitions: Record<AgentSessionState, readonly AgentSessionState[]> = {
   queued: ["starting", "cancelled"],
   starting: ["running", "failed", "cancelled", "interrupted", "orphaned"],
-  running: [
-    "waiting_for_input",
-    "stopping",
-    "completed",
-    "failed",
-    "interrupted",
-    "orphaned",
-  ],
-  waiting_for_input: [
-    "running",
-    "stopping",
-    "failed",
-    "interrupted",
-    "orphaned",
-  ],
+  running: ["waiting_for_input", "stopping", "completed", "failed", "interrupted", "orphaned"],
+  waiting_for_input: ["running", "stopping", "failed", "interrupted", "orphaned"],
   stopping: ["cancelled", "completed", "failed", "orphaned"],
   completed: [],
   failed: [],
@@ -76,10 +60,7 @@ const agentTransitions: Record<
   orphaned: ["starting", "cancelled"],
 };
 
-const leaseTransitions: Record<
-  ExecutionLeaseState,
-  readonly ExecutionLeaseState[]
-> = {
+const leaseTransitions: Record<ExecutionLeaseState, readonly ExecutionLeaseState[]> = {
   pending: ["leased", "cancelled"],
   leased: ["running", "expired", "cancelled"],
   running: ["completed", "failed", "cancelled", "expired"],
@@ -93,17 +74,11 @@ export function canTransitionProxyRun(from: ProxyRunState, to: ProxyRunState) {
   return proxyTransitions[from].includes(to);
 }
 
-export function canTransitionAgentSession(
-  from: AgentSessionState,
-  to: AgentSessionState,
-) {
+export function canTransitionAgentSession(from: AgentSessionState, to: AgentSessionState) {
   return agentTransitions[from].includes(to);
 }
 
-export function canTransitionExecutionLease(
-  from: ExecutionLeaseState,
-  to: ExecutionLeaseState,
-) {
+export function canTransitionExecutionLease(from: ExecutionLeaseState, to: ExecutionLeaseState) {
   return leaseTransitions[from].includes(to);
 }
 
@@ -113,8 +88,7 @@ export function assertTransition<State extends string>(
   to: State,
   allowed: (from: State, to: State) => boolean,
 ) {
-  if (!allowed(from, to))
-    throw new Error(`invalid ${machine} transition: ${from} -> ${to}`);
+  if (!allowed(from, to)) throw new Error(`invalid ${machine} transition: ${from} -> ${to}`);
 }
 
 export function isProxyRunTerminal(state: ProxyRunState) {

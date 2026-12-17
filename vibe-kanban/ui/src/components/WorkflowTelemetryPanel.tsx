@@ -6,17 +6,10 @@ import { AssistCard } from "./AssistCard";
 import { Badge } from "./Badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
-const hours = (value: number) =>
-  value >= 48 ? `${Math.round(value / 24)}d` : `${value}h`;
+const hours = (value: number) => (value >= 48 ? `${Math.round(value / 24)}d` : `${value}h`);
 
 /** What this workflow costs in practice, from the events tickets already record, and what a model makes of it. */
-export function WorkflowTelemetryPanel({
-  name,
-  onError,
-}: {
-  name: string;
-  onError: (message: string) => void;
-}) {
+export function WorkflowTelemetryPanel({ name, onError }: { name: string; onError: (message: string) => void }) {
   const [telemetry, setTelemetry] = useState<WorkflowTelemetry | null>(null);
 
   useEffect(() => {
@@ -63,9 +56,7 @@ export function WorkflowTelemetryPanel({
                   <p className="m-0 text-lg font-semibold tabular-nums">
                     {entry.samples ? hours(entry.medianHours) : "—"}
                   </p>
-                  <p className="m-0 text-[11px] text-muted-foreground">
-                    {label}
-                  </p>
+                  <p className="m-0 text-[11px] text-muted-foreground">{label}</p>
                   <p className="m-0 text-[11px] text-muted-foreground">
                     {entry.samples} ticket{entry.samples === 1 ? "" : "s"}
                   </p>
@@ -73,17 +64,10 @@ export function WorkflowTelemetryPanel({
               ))}
             </div>
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-              <Badge
-                tone={
-                  telemetry.localReview.bounceRate > 0.3 ? "rose" : "neutral"
-                }
-              >
-                {telemetry.localReview.bounced} of{" "}
-                {telemetry.localReview.reviewed} bounced at local review
+              <Badge tone={telemetry.localReview.bounceRate > 0.3 ? "rose" : "neutral"}>
+                {telemetry.localReview.bounced} of {telemetry.localReview.reviewed} bounced at local review
               </Badge>
-              <Badge tone={telemetry.nowBlocked ? "amber" : "neutral"}>
-                {telemetry.nowBlocked} on hold now
-              </Badge>
+              <Badge tone={telemetry.nowBlocked ? "amber" : "neutral"}>{telemetry.nowBlocked} on hold now</Badge>
               <Badge tone={telemetry.withOpenQuestions ? "amber" : "neutral"}>
                 {telemetry.withOpenQuestions} with open questions
               </Badge>

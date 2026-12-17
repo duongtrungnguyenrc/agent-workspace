@@ -1,10 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { evidence, id, revisionRef, sourceSnapshot } from "../contracts/v0.ts";
-import {
-  sourceIsPublicHistory,
-  sourceIsVisible,
-} from "./knowledge-visibility.ts";
+import { sourceIsPublicHistory, sourceIsVisible } from "./knowledge-visibility.ts";
 import { writeTransaction } from "./transaction.ts";
 
 export function createKnowledgeProvenanceStore(db: DatabaseSync) {
@@ -64,34 +61,14 @@ export function createKnowledgeProvenanceStore(db: DatabaseSync) {
     },
     getSnapshot(projectId: string, input: z.input<typeof revisionRef>) {
       const ref = revisionRef.parse(input);
-      const row = getSnapshot.get(
-        projectId,
-        ref.id,
-        ref.revision,
-        ref.contentHash,
-      );
+      const row = getSnapshot.get(projectId, ref.id, ref.revision, ref.contentHash);
       return row && sourceSnapshot.parse(JSON.parse(String(row.document)));
     },
-    isCurrentVisible(
-      projectId: string,
-      ref: z.output<typeof revisionRef>,
-      scopes: readonly string[] = [],
-    ) {
-      return !!visibleCurrent.get(
-        projectId,
-        ref.id,
-        ref.revision,
-        ref.contentHash,
-        JSON.stringify(scopes),
-      );
+    isCurrentVisible(projectId: string, ref: z.output<typeof revisionRef>, scopes: readonly string[] = []) {
+      return !!visibleCurrent.get(projectId, ref.id, ref.revision, ref.contentHash, JSON.stringify(scopes));
     },
     isPublicHistory(projectId: string, ref: z.output<typeof revisionRef>) {
-      return !!visibleHistory.get(
-        projectId,
-        ref.id,
-        ref.revision,
-        ref.contentHash,
-      );
+      return !!visibleHistory.get(projectId, ref.id, ref.revision, ref.contentHash);
     },
     linkEvidence(projectId: string, input: z.input<typeof evidence>) {
       const project = id.parse(projectId);
@@ -99,12 +76,8 @@ export function createKnowledgeProvenanceStore(db: DatabaseSync) {
       const claim = item.claim;
       const source = item.provenance.snapshot;
       return writeTransaction(db, () => {
-        if (
-          !getClaim.get(project, claim.id, claim.revision, claim.contentHash)
-        ) {
-          throw new Error(
-            "Evidence must link to an exact claim revision in this project",
-          );
+        if (!getClaim.get(project, claim.id, claim.revision, claim.contentHash)) {
+          throw new Error("Evidence must link to an exact claim revision in this project");
         }
         insertEvidence.run(
           project,
@@ -122,12 +95,7 @@ export function createKnowledgeProvenanceStore(db: DatabaseSync) {
       });
     },
     getEvidence(projectId: string, ref: z.output<typeof revisionRef>) {
-      const row = pinnedEvidence.get(
-        projectId,
-        ref.id,
-        ref.revision,
-        ref.contentHash,
-      );
+      const row = pinnedEvidence.get(projectId, ref.id, ref.revision, ref.contentHash);
       return row && evidence.parse(JSON.parse(String(row.document)));
     },
     evidenceForClaim(projectId: string, input: z.input<typeof revisionRef>) {

@@ -39,24 +39,15 @@ const workflowBodyError: ErrorRequestHandler = (error, req, res, next) => {
     return next(error);
   }
   if (error.type === "entity.parse.failed") {
-    return res
-      .status(400)
-      .json(invalidWorkflow("Workflow definition must be valid JSON"));
+    return res.status(400).json(invalidWorkflow("Workflow definition must be valid JSON"));
   }
   if (error.type === "entity.too.large") {
-    return res
-      .status(413)
-      .json(
-        invalidWorkflow("Workflow definition exceeds the request body limit"),
-      );
+    return res.status(413).json(invalidWorkflow("Workflow definition exceeds the request body limit"));
   }
   next(error);
 };
 
-export function startServer(
-  args: Record<string, any>,
-  deps: Record<string, any>,
-) {
+export function startServer(args: Record<string, any>, deps: Record<string, any>) {
   const db = deps.openDb();
   const initialNetworkConfig = readNetworkConfig(db, deps.setting);
   const host = resolveServerHost(args.host, initialNetworkConfig);
@@ -64,9 +55,7 @@ export function startServer(
   deps.migrateLegacyWorkflow();
   const databasePath = deps.dbPath();
   const dist = join(resolve(deps.skillRoot, "assets"), "dist");
-  let lastEventId = Number(
-    db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events").get().id,
-  );
+  let lastEventId = Number(db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events").get().id);
   let io: SocketServer;
 
   const emitNewEvents = (source: string) => {
@@ -92,12 +81,7 @@ export function startServer(
   const emitWorkspace = (kind: string, source: string) =>
     io.emit("workspace:changed", { kind, source, at: deps.now() });
   const notifyWorkspace = (kind: string, name?: string) => {
-    const prefix =
-      kind === "workflow"
-        ? "workflow"
-        : kind === "instructions"
-          ? "instruction"
-          : "skill";
+    const prefix = kind === "workflow" ? "workflow" : kind === "instructions" ? "instruction" : "skill";
     if (name) suppressed.set(`${prefix}:${name}`, Date.now() + 1500);
     if (kind !== "instructions") {
       known.clear();
@@ -107,14 +91,7 @@ export function startServer(
   };
 
   const app = express();
-  app.use(
-    localProjectApi,
-    createLocalSddRouter(
-      db,
-      join(dirname(databasePath), "sdd-artifacts"),
-      deps.workspaceRoot,
-    ),
-  );
+  app.use(localProjectApi, createLocalSddRouter(db, join(dirname(databasePath), "sdd-artifacts"), deps.workspaceRoot));
   // The previous HTTP layer parsed every request body as JSON regardless of Content-Type.
   app.use(express.json({ limit: "1mb", type: "*/*" }));
   app.use(workflowBodyError);
@@ -151,39 +128,26 @@ export function startServer(
     (run, usage) => operations?.enforceUsage(run, usage),
   );
   const runtimeManager = createRuntimeManager(gatewayPersistence, {
-    withLaunchConfig: (input, action) =>
-      providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
+    withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
     // Configured providers that nothing routed to would otherwise be invisible: the agent quietly uses its own settings.
     unroutedNotice: () => {
       const registry = providerRegistry.list();
-      if (!registry.providers.some((provider: any) => provider.enabled))
-        return null;
+      if (!registry.providers.some((provider: any) => provider.enabled)) return null;
       const reachable =
-        registry.models.some((model: any) => model.enabled) ||
-        registry.routes.some((route: any) => route.enabled);
+        registry.models.some((model: any) => model.enabled) || registry.routes.some((route: any) => route.enabled);
       return reachable
         ? "No model or route was selected, so this run used the agent's own configuration instead of a configured provider."
         : "No provider was applied: the configured providers have no enabled model, so this run used the agent's own configuration.";
     },
     onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId),
     // A skill or a workflow someone tagged travels with the message instead of being a name the agent has to chase.
-    expandPrompt: (text, workspaceRoot) =>
-      expandMentions(text, createMentionCatalog(deps, { db, workspaceRoot })),
+    expandPrompt: (text, workspaceRoot) => expandMentions(text, createMentionCatalog(deps, { db, workspaceRoot })),
     // Codex runs from a home Vibe Kanban owns, beside its database, rather than from the one this machine uses by hand.
     codexHomeRoot: join(dirname(databasePath), "codex"),
   });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
-  operations = createOperationsService(
-    db,
-    gatewayPersistence,
-    providerRegistry,
-  );
-  const proxy = createProxyService(
-    providerRegistry,
-    routing,
-    gatewayPersistence,
-    { operations },
-  );
+  operations = createOperationsService(db, gatewayPersistence, providerRegistry);
+  const proxy = createProxyService(providerRegistry, routing, gatewayPersistence, { operations });
   const assist = createAssistService({
     db,
     proxy,
@@ -208,10 +172,7 @@ export function startServer(
   app.use("/api", createProviderRouter(providerRegistry));
   app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
   app.use("/api", createRuntimeRouter(runtimeManager));
-  app.use(
-    "/api",
-    createMentionsRouter(deps, { db, persistence: gatewayPersistence }),
-  );
+  app.use("/api", createMentionsRouter(deps, { db, persistence: gatewayPersistence }));
   app.use("/api", createRoutingRouter(routing));
   app.use("/api", createDispatchRouter(dispatch));
   app.use("/api", createOperationsRouter(operations));
@@ -222,14 +183,12 @@ export function startServer(
    */
   const triaged = new Set<string>();
   triageFailedRun = (event: any) => {
-    if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId))
-      return;
+    if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId)) return;
     if (!assist.available()) return;
     const run = gatewayPersistence.repository.run(event.runId);
     if (!run || run.kind !== "agent") return;
     triaged.add(event.runId);
-    if (triaged.size > 200)
-      triaged.delete(triaged.values().next().value as string);
+    if (triaged.size > 200) triaged.delete(triaged.values().next().value as string);
     setTimeout(() => {
       void (async () => {
         try {
@@ -269,9 +228,7 @@ export function startServer(
       workspaceRoot: () => deps.workspaceRoot,
       workflow: (name: string) => {
         const value = deps.loadWorkflow(name);
-        return value
-          ? { name: value.name, document: value.rendered || "" }
-          : null;
+        return value ? { name: value.name, document: value.rendered || "" } : null;
       },
     }),
   );
@@ -286,26 +243,19 @@ export function startServer(
        * in the conversation it is already in. When nothing is listening, a review answer starts the next run instead,
        * and anything else is left in the ticket where the agent reads it at its next step.
        */
-      onInteraction: (
-        ticketId: number,
-        interaction: { kind: string; status?: string; note: string },
-      ) => {
+      onInteraction: (ticketId: number, interaction: { kind: string; status?: string; note: string }) => {
         const said =
           {
             approve: "The execution plan was approved. Carry on with it.",
             comment: "A reviewer left a comment on the ticket.",
-            "question-answered":
-              "A question you asked on the ticket has been answered.",
-            cancel:
-              "This ticket was cancelled. Stop work and leave the branch as it is.",
+            "question-answered": "A question you asked on the ticket has been answered.",
+            cancel: "This ticket was cancelled. Stop work and leave the branch as it is.",
             "local-review":
               interaction.status === "confirmed"
                 ? "Local review is confirmed. Record the commits, open the pull request, and take the ticket to its next state."
                 : "Local review asked for changes before this work can be committed.",
           }[interaction.kind] || "The ticket changed.";
-        const message = [said, interaction.note.trim()]
-          .filter(Boolean)
-          .join("\n\n");
+        const message = [said, interaction.note.trim()].filter(Boolean).join("\n\n");
         try {
           const { delivered } = dispatch.notifyTicket(ticketId, message);
           if (delivered) {
@@ -336,10 +286,10 @@ export function startServer(
                 leaseId: lease.primary?.id,
               });
             else
-              logger.info(
-                "local review answered with no agent session to continue",
-                { ticketId, status: interaction.status },
-              );
+              logger.info("local review answered with no agent session to continue", {
+                ticketId,
+                status: interaction.status,
+              });
           })
           .catch((error: unknown) =>
             logger.error("could not continue the agent after local review", {
@@ -358,11 +308,7 @@ export function startServer(
   io = new SocketServer(server, {
     cors: {
       origin(origin, callback) {
-        if (
-          !origin ||
-          !security.config.lanEnabled ||
-          security.config.allowedOrigins.includes(origin)
-        )
+        if (!origin || !security.config.lanEnabled || security.config.allowedOrigins.includes(origin))
           return callback(null, true);
         try {
           new URL(origin);
@@ -379,13 +325,8 @@ export function startServer(
     if (security.config.lanEnabled && origin) {
       try {
         const originHost = new URL(origin).host.toLowerCase();
-        const requestHost = String(
-          socket.handshake.headers.host || "",
-        ).toLowerCase();
-        if (
-          originHost !== requestHost &&
-          !security.config.allowedOrigins.includes(origin)
-        )
+        const requestHost = String(socket.handshake.headers.host || "").toLowerCase();
+        if (originHost !== requestHost && !security.config.allowedOrigins.includes(origin))
           return next(new Error("origin is not allowed"));
       } catch {
         return next(new Error("origin is not allowed"));
@@ -402,21 +343,13 @@ export function startServer(
     socket.emit("tickets:ready", { connected: true });
     socket.on(
       "gateway:catch-up",
-      (
-        request: { runId?: string; after?: number },
-        acknowledge?: (events: unknown[]) => void,
-      ) => {
+      (request: { runId?: string; after?: number }, acknowledge?: (events: unknown[]) => void) => {
         try {
           const events = request?.runId
-            ? gatewayPersistence.events(
-                request.runId,
-                Number(request.after) || 0,
-                1000,
-              )
+            ? gatewayPersistence.events(request.runId, Number(request.after) || 0, 1000)
             : [];
           if (acknowledge) acknowledge(events);
-          else
-            socket.emit("gateway:catch-up", { runId: request?.runId, events });
+          else socket.emit("gateway:catch-up", { runId: request?.runId, events });
         } catch (error) {
           socket.emit("gateway:error", { message: "Gateway catch-up failed" });
           logger.error("gateway catch-up failed", {

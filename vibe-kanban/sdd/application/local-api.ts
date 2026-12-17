@@ -7,11 +7,7 @@ import type { createSourceImports } from "../persistence/source-imports.ts";
 import { inspectEvidenceInput } from "../contracts/artifacts.ts";
 import type { createArtifacts } from "../persistence/artifacts.ts";
 import { z } from "zod";
-import {
-  approveAgentTicket,
-  agentTicketHash,
-  approveAgentTicketInput,
-} from "./approve-agent-ticket.ts";
+import { approveAgentTicket, agentTicketHash, approveAgentTicketInput } from "./approve-agent-ticket.ts";
 import { hashJson } from "./content-hash.ts";
 import { id, agentTicket, revisionRef } from "../contracts/v0.ts";
 import {
@@ -43,8 +39,7 @@ import type { createKnowledgeProvenanceStore } from "../persistence/knowledge-pr
 import type { createWorkflowRuns } from "../persistence/workflow-runs.ts";
 import type { createAgentTicketReviewStore } from "../persistence/agent-ticket-reviews.ts";
 
-type LocalCode =
-  "invalid_input" | "unauthenticated" | "forbidden" | "not_found" | "conflict";
+type LocalCode = "invalid_input" | "unauthenticated" | "forbidden" | "not_found" | "conflict";
 
 export class LocalApiError extends Error {
   readonly code: LocalCode;
@@ -56,17 +51,11 @@ export class LocalApiError extends Error {
 }
 
 type Action = z.infer<typeof projectAction>;
-type Principal = NonNullable<
-  ReturnType<ReturnType<typeof createLocalHumanCredentials>["authenticate"]>
->;
+type Principal = NonNullable<ReturnType<ReturnType<typeof createLocalHumanCredentials>["authenticate"]>>;
 type Ref = z.infer<typeof revisionRef>;
 
 function equal(first: Ref, second: Ref) {
-  return (
-    first.id === second.id &&
-    first.revision === second.revision &&
-    first.contentHash === second.contentHash
-  );
+  return first.id === second.id && first.revision === second.revision && first.contentHash === second.contentHash;
 }
 
 type Dependencies = {
@@ -89,33 +78,18 @@ type Dependencies = {
 export function createLocalApi(deps: Dependencies) {
   function access(actor: Principal, project: string, action: Action) {
     if (actor.projectId !== project)
-      throw new LocalApiError(
-        "forbidden",
-        "Credential is scoped to a different project",
-      );
+      throw new LocalApiError("forbidden", "Credential is scoped to a different project");
     const permission = deps.authority.authorize(actor.id, project, action);
-    if (!permission)
-      throw new LocalApiError(
-        "forbidden",
-        "Project permission is required for this action",
-      );
+    if (!permission) throw new LocalApiError("forbidden", "Project permission is required for this action");
     return permission;
   }
 
-  function inspect(
-    actor: Principal,
-    project: string,
-    runId: string,
-    after = 0,
-  ) {
+  function inspect(actor: Principal, project: string, runId: string, after = 0) {
     access(actor, project, "project.read");
     try {
       return deps.workflow.inspect(actor.id, id.parse(runId), after, project);
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message === "Workflow run is unavailable"
-      ) {
+      if (error instanceof Error && error.message === "Workflow run is unavailable") {
         throw new LocalApiError("not_found", "Workflow run was not found");
       }
       throw error;
@@ -128,10 +102,7 @@ export function createLocalApi(deps: Dependencies) {
     },
     logout(actor: Principal, project: string) {
       if (actor.projectId !== project) {
-        throw new LocalApiError(
-          "forbidden",
-          "Credential is scoped to a different project",
-        );
+        throw new LocalApiError("forbidden", "Credential is scoped to a different project");
       }
       deps.credentials.revoke(actor.credentialId, project, actor.id);
       return { revoked: true };
@@ -149,10 +120,7 @@ export function createLocalApi(deps: Dependencies) {
       access(actor, project, "policy.configure");
       const bundle = localConfigInput.parse(input);
       if (bundle.ref.id !== project || bundle.manifest.project.id !== project) {
-        throw new LocalApiError(
-          "invalid_input",
-          "Bundle project does not match the route",
-        );
+        throw new LocalApiError("invalid_input", "Bundle project does not match the route");
       }
       return { reference: deps.config.stage(actor.id, bundle) };
     },
@@ -160,17 +128,10 @@ export function createLocalApi(deps: Dependencies) {
       access(actor, project, "policy.configure");
       const request = localActivateInput.parse(input);
       if (request.reference.id !== project) {
-        throw new LocalApiError(
-          "invalid_input",
-          "Configuration project does not match the route",
-        );
+        throw new LocalApiError("invalid_input", "Configuration project does not match the route");
       }
       return {
-        reference: deps.config.activate(
-          actor.id,
-          request.reference,
-          request.expected,
-        ),
+        reference: deps.config.activate(actor.id, request.reference, request.expected),
       };
     },
     diagnostics(actor: Principal, project: string) {
@@ -184,11 +145,7 @@ export function createLocalApi(deps: Dependencies) {
     inspectSource(actor: Principal, project: string, input: unknown) {
       access(actor, project, "project.read");
       const result = deps.sources.inspect(project, revisionRef.parse(input));
-      if (!result)
-        throw new LocalApiError(
-          "not_found",
-          "Source snapshot is unavailable in this project",
-        );
+      if (!result) throw new LocalApiError("not_found", "Source snapshot is unavailable in this project");
       return result;
     },
     listSourceChanges(actor: Principal, project: string, query: unknown) {
@@ -200,40 +157,20 @@ export function createLocalApi(deps: Dependencies) {
       access(actor, project, "project.read");
       return deps.changes.attention(project, actor.id);
     },
-    resolveSourceChange(
-      actor: Principal,
-      project: string,
-      changeId: string,
-      input: unknown,
-    ) {
+    resolveSourceChange(actor: Principal, project: string, changeId: string, input: unknown) {
       access(actor, project, "knowledge.confirm");
-      const result = deps.changes.resolve(
-        project,
-        actor.id,
-        changeId,
-        sourceChangeDecision.parse(input),
-      );
+      const result = deps.changes.resolve(project, actor.id, changeId, sourceChangeDecision.parse(input));
       if (result.status === "not_found")
-        throw new LocalApiError(
-          "not_found",
-          "Change Ticket is unavailable in this project",
-        );
+        throw new LocalApiError("not_found", "Change Ticket is unavailable in this project");
       if (result.status === "conflict")
-        throw new LocalApiError(
-          "conflict",
-          "Change Ticket review or source revision has changed",
-        );
+        throw new LocalApiError("conflict", "Change Ticket review or source revision has changed");
       if (result.status === "forbidden")
-        throw new LocalApiError(
-          "forbidden",
-          "Change Ticket requires its authorized reviewer",
-        );
+        throw new LocalApiError("forbidden", "Change Ticket requires its authorized reviewer");
       return result.change;
     },
     inspectArtifact(actor: Principal, project: string, input: unknown) {
       access(actor, project, "project.read");
-      return deps.artifacts.read(actor.id, project, revisionRef.parse(input))
-        .artifact;
+      return deps.artifacts.read(actor.id, project, revisionRef.parse(input)).artifact;
     },
     verifyEvidence(actor: Principal, project: string, input: unknown) {
       access(actor, project, "project.read");
@@ -242,19 +179,11 @@ export function createLocalApi(deps: Dependencies) {
     },
     confirmClaim(actor: Principal, project: string, input: unknown) {
       access(actor, project, "knowledge.confirm");
-      return deps.assertions.confirmVisibleClaim(
-        project,
-        actor.id,
-        confirmKnowledgeClaim.parse(input),
-      );
+      return deps.assertions.confirmVisibleClaim(project, actor.id, confirmKnowledgeClaim.parse(input));
     },
     confirmDecisionLink(actor: Principal, project: string, input: unknown) {
       access(actor, project, "knowledge.confirm");
-      return deps.assertions.confirmVisibleDecisionLink(
-        project,
-        actor.id,
-        confirmDecisionLink.parse(input),
-      );
+      return deps.assertions.confirmVisibleDecisionLink(project, actor.id, confirmDecisionLink.parse(input));
     },
     searchKnowledge(actor: Principal, project: string, input: unknown) {
       access(actor, project, "project.read");
@@ -281,15 +210,8 @@ export function createLocalApi(deps: Dependencies) {
     createWorkItem(actor: Principal, project: string, input: unknown) {
       access(actor, project, "proposal.prepare");
       const request = localWorkItemInput.parse(input);
-      if (
-        request.sources.some(
-          (ref) => !deps.provenance.isCurrentVisible(project, ref),
-        )
-      ) {
-        throw new LocalApiError(
-          "invalid_input",
-          "Source snapshot is unavailable in this project",
-        );
+      if (request.sources.some((ref) => !deps.provenance.isCurrentVisible(project, ref))) {
+        throw new LocalApiError("invalid_input", "Source snapshot is unavailable in this project");
       }
       const fields = {
         schemaVersion: 0 as const,
@@ -309,10 +231,7 @@ export function createLocalApi(deps: Dependencies) {
           hashJson(entity.sources ?? []) === hashJson(fields.sources)
         )
           return entity;
-        throw new LocalApiError(
-          "conflict",
-          "Work Item ID is already used by different content",
-        );
+        throw new LocalApiError("conflict", "Work Item ID is already used by different content");
       };
       const existing = findIdempotent();
       if (existing) return existing;
@@ -329,27 +248,13 @@ export function createLocalApi(deps: Dependencies) {
       const { proposal, id, revision } = localDraftInput.parse(input);
       const item = deps.entities.get(project, proposal.workItem.id);
       if (item?.kind !== "work_item" || !equal(item.ref, proposal.workItem)) {
-        throw new LocalApiError(
-          "conflict",
-          "Draft requires the current project Work Item revision",
-        );
+        throw new LocalApiError("conflict", "Draft requires the current project Work Item revision");
       }
       if (!deps.config.get(pins.configuration)) {
-        throw new LocalApiError(
-          "conflict",
-          "An active project configuration is required",
-        );
+        throw new LocalApiError("conflict", "An active project configuration is required");
       }
-      if (
-        proposal.citations.some(
-          ({ snapshot }) =>
-            !deps.provenance.isCurrentVisible(project, snapshot),
-        )
-      ) {
-        throw new LocalApiError(
-          "invalid_input",
-          "Draft source snapshot is unavailable",
-        );
+      if (proposal.citations.some(({ snapshot }) => !deps.provenance.isCurrentVisible(project, snapshot))) {
+        throw new LocalApiError("invalid_input", "Draft source snapshot is unavailable");
       }
       const artifact = agentTicket.parse({
         ...proposal,
@@ -380,16 +285,13 @@ export function createLocalApi(deps: Dependencies) {
         deps.reviews,
         {
           resolve: (reviewer, draftProject) =>
-            draftProject === project
-              ? deps.authority.approvalAuthority.resolve(reviewer, project)
-              : undefined,
+            draftProject === project ? deps.authority.approvalAuthority.resolve(reviewer, project) : undefined,
         },
         actor,
         request,
       );
       if (!result.ok) {
-        const code =
-          result.error.code === "internal" ? "conflict" : result.error.code;
+        const code = result.error.code === "internal" ? "conflict" : result.error.code;
         throw new LocalApiError(code, result.error.message);
       }
       return result.ticket;
@@ -403,82 +305,39 @@ export function createLocalApi(deps: Dependencies) {
     },
     reviewInbox(actor: Principal, project: string, query: unknown) {
       access(actor, project, "project.read");
-      return deps.workflow.reviewInbox(
-        actor.id,
-        project,
-        localReviewQuery.parse(query).offset,
-      );
+      return deps.workflow.reviewInbox(actor.id, project, localReviewQuery.parse(query).offset);
     },
     inspectRunReview(actor: Principal, project: string, runId: string) {
       access(actor, project, "project.read");
       try {
         return deps.workflow.inspectReview(actor.id, project, id.parse(runId));
       } catch (error) {
-        if (
-          error instanceof Error &&
-          error.message === "Workflow run is unavailable"
-        )
+        if (error instanceof Error && error.message === "Workflow run is unavailable")
           throw new LocalApiError("not_found", "Workflow run was not found");
         throw error;
       }
     },
     inspectRun: inspect,
-    inspectPriorDraft(
-      actor: Principal,
-      project: string,
-      runId: string,
-      draftId: string,
-    ) {
+    inspectPriorDraft(actor: Principal, project: string, runId: string, draftId: string) {
       access(actor, project, "project.read");
       let result;
       try {
-        result = deps.workflow.inspectPriorDraft(
-          actor.id,
-          project,
-          runId,
-          draftId,
-        );
+        result = deps.workflow.inspectPriorDraft(actor.id, project, runId, draftId);
       } catch (error) {
-        if (
-          !(error instanceof Error) ||
-          error.message !== "Workflow run is unavailable"
-        )
-          throw error;
+        if (!(error instanceof Error) || error.message !== "Workflow run is unavailable") throw error;
       }
-      if (!result)
-        throw new LocalApiError(
-          "not_found",
-          "A visible previous revision is unavailable",
-        );
+      if (!result) throw new LocalApiError("not_found", "A visible previous revision is unavailable");
       return result;
     },
-    inspectRunEvidence(
-      actor: Principal,
-      project: string,
-      runId: string,
-      evidenceId: string,
-    ) {
+    inspectRunEvidence(actor: Principal, project: string, runId: string, evidenceId: string) {
       const { run } = inspect(actor, project, runId);
       try {
-        return deps.artifacts.inspectRunEvidence(
-          project,
-          run.id,
-          run.ordinal,
-          id.parse(evidenceId),
-        );
+        return deps.artifacts.inspectRunEvidence(project, run.id, run.ordinal, id.parse(evidenceId));
       } catch {
-        throw new LocalApiError(
-          "not_found",
-          "Evidence is unavailable for this workflow",
-        );
+        throw new LocalApiError("not_found", "Evidence is unavailable for this workflow");
       }
     },
-    inspectPolicyAudit(
-      actor: Principal,
-      project: string,
-      runId: string,
-      after?: number,
-    ) {
+    inspectPolicyAudit(actor: Principal, project: string, runId: string, after?: number) {
       access(actor, project, "policy.configure");
       inspect(actor, project, runId);
       return deps.workflow.policyAudit(actor.id, project, runId, after);
@@ -487,92 +346,45 @@ export function createLocalApi(deps: Dependencies) {
       access(actor, project, "policy.configure");
       inspect(actor, project, runId);
       const preview = deps.workflow.previewEffect(actor.id, project, runId);
-      if (!preview)
-        throw new LocalApiError(
-          "not_found",
-          "The current workflow step has no effect policy",
-        );
+      if (!preview) throw new LocalApiError("not_found", "The current workflow step has no effect policy");
       return preview;
     },
     inspectRunContext(actor: Principal, project: string, runId: string) {
       access(actor, project, "project.read");
       let context;
       try {
-        context = deps.workflow.inspectContext(
-          actor.id,
-          project,
-          id.parse(runId),
-        );
+        context = deps.workflow.inspectContext(actor.id, project, id.parse(runId));
       } catch (error) {
-        if (
-          !(error instanceof Error) ||
-          error.message !== "Workflow run is unavailable"
-        )
-          throw error;
+        if (!(error instanceof Error) || error.message !== "Workflow run is unavailable") throw error;
       }
-      if (!context)
-        throw new LocalApiError("not_found", "Workflow context is unavailable");
+      if (!context) throw new LocalApiError("not_found", "Workflow context is unavailable");
       return context;
     },
-    replayRunContext(
-      actor: Principal,
-      project: string,
-      runId: string,
-      input: unknown,
-    ) {
+    replayRunContext(actor: Principal, project: string, runId: string, input: unknown) {
       access(actor, project, "project.read");
       const ref = revisionRef.parse(input);
       let replay;
       try {
-        replay = deps.workflow.replayContext(
-          actor.id,
-          project,
-          id.parse(runId),
-          ref,
-        );
+        replay = deps.workflow.replayContext(actor.id, project, id.parse(runId), ref);
       } catch (error) {
-        if (
-          !(error instanceof Error) ||
-          error.message !== "Workflow run is unavailable"
-        )
-          throw error;
+        if (!(error instanceof Error) || error.message !== "Workflow run is unavailable") throw error;
       }
-      if (!replay)
-        throw new LocalApiError(
-          "not_found",
-          "Historical workflow context is unavailable",
-        );
+      if (!replay) throw new LocalApiError("not_found", "Historical workflow context is unavailable");
       return replay;
     },
-    answerRun(
-      actor: Principal,
-      project: string,
-      runId: string,
-      input: unknown,
-    ) {
+    answerRun(actor: Principal, project: string, runId: string, input: unknown) {
       access(actor, project, "ticket.approve");
       const command = localRunAnswer.parse(input);
       if (command.checkpoint.runId !== runId)
-        throw new LocalApiError(
-          "invalid_input",
-          "Review checkpoint does not match the route",
-        );
+        throw new LocalApiError("invalid_input", "Review checkpoint does not match the route");
       inspect(actor, project, runId);
       return deps.workflow.answer(actor.id, command);
     },
-    cancelRun(
-      actor: Principal,
-      project: string,
-      runId: string,
-      input: unknown,
-    ) {
+    cancelRun(actor: Principal, project: string, runId: string, input: unknown) {
       access(actor, project, "workflow.start");
       const checkpoint = localRunCancel.parse(input);
       if (checkpoint.runId !== runId)
-        throw new LocalApiError(
-          "invalid_input",
-          "Cancellation checkpoint does not match the route",
-        );
+        throw new LocalApiError("invalid_input", "Cancellation checkpoint does not match the route");
       inspect(actor, project, runId);
       return deps.workflow.cancel(actor.id, checkpoint);
     },

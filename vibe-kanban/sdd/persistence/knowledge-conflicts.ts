@@ -1,12 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
-import {
-  claim,
-  contextBundle,
-  evidence,
-  knowledgeConflict,
-} from "../contracts/v0.ts";
+import { claim, contextBundle, evidence, knowledgeConflict } from "../contracts/v0.ts";
 import { visibleClaim, visibleEvidence } from "./knowledge-visibility.ts";
 
 type Conflict = z.output<typeof contextBundle>["potentialConflicts"][number];

@@ -4,12 +4,7 @@ import { statusTone, tone, typeTone } from "../lib/styles";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import {
-  MinusIcon,
-  PlusIcon,
-  RotateCcwIcon,
-  WaypointsIcon,
-} from "lucide-react";
+import { MinusIcon, PlusIcon, RotateCcwIcon, WaypointsIcon } from "lucide-react";
 import { projectTree, type TicketTreeNode } from "../lib/tree";
 import type { TicketListItem } from "../types/kanban";
 import { Badge } from "./Badge";
@@ -52,9 +47,7 @@ function toneFor(node: TicketTreeNode) {
 }
 
 function nodeKey(node: TicketTreeNode, path: string) {
-  return node.ticket
-    ? `${node.type}-${node.ticket.id}`
-    : `${node.type}-${path}`;
+  return node.ticket ? `${node.type}-${node.ticket.id}` : `${node.type}-${path}`;
 }
 
 function layoutTree(root: TicketTreeNode) {
@@ -64,9 +57,7 @@ function layoutTree(root: TicketTreeNode) {
 
   function visit(node: TicketTreeNode, depth: number, path: string): GraphNode {
     const children = node.children || [];
-    const childNodes = children.map((child, index) =>
-      visit(child, depth + 1, `${path}-${index}`),
-    );
+    const childNodes = children.map((child, index) => visit(child, depth + 1, `${path}-${index}`));
     const y = childNodes.length
       ? childNodes.reduce((sum, child) => sum + child.y, 0) / childNodes.length
       : leafIndex++ * yGap;
@@ -103,29 +94,20 @@ function layoutTree(root: TicketTreeNode) {
   };
 }
 
-function zoomConfigForGraph(
-  graph: ReturnType<typeof layoutTree>,
-  viewport: ViewportSize,
-) {
+function zoomConfigForGraph(graph: ReturnType<typeof layoutTree>, viewport: ViewportSize) {
   const heightFactor = Math.max(1, graph.height / Math.max(viewport.height, 1));
   const widthFactor = Math.max(1, graph.width / Math.max(viewport.width, 1));
   const sizeFactor = Math.max(heightFactor, widthFactor);
 
   return {
-    min: Math.max(
-      0.012,
-      Math.min(0.18, (viewport.height / Math.max(graph.height, 1)) * 0.72),
-    ),
+    min: Math.max(0.012, Math.min(0.18, (viewport.height / Math.max(graph.height, 1)) * 0.72)),
     max: Math.min(90, Math.max(10, 7 * Math.sqrt(sizeFactor))),
     wheelSpeed: Math.min(0.014, 0.0028 + heightFactor * 0.00038),
     stepFactor: Math.min(3.2, 1.45 + heightFactor * 0.08),
   };
 }
 
-function clampZoom(
-  value: number,
-  config: ReturnType<typeof zoomConfigForGraph>,
-) {
+function clampZoom(value: number, config: ReturnType<typeof zoomConfigForGraph>) {
   return Math.max(config.min, Math.min(value, config.max));
 }
 
@@ -136,15 +118,7 @@ function initialView(
   viewport: ViewportSize,
 ) {
   const readableZoom =
-    ticketCount <= 6
-      ? 1.7
-      : ticketCount <= 14
-        ? 1.15
-        : ticketCount <= 32
-          ? 0.82
-          : ticketCount <= 80
-            ? 0.56
-            : 0.42;
+    ticketCount <= 6 ? 1.7 : ticketCount <= 14 ? 1.15 : ticketCount <= 32 ? 0.82 : ticketCount <= 80 ? 0.56 : 0.42;
   const heightFitZoom = (viewport.height - 120) / Math.max(graph.height, 1);
   const widthFitZoom = (viewport.width - 180) / Math.max(graph.width, 1);
   const overviewZoom = Math.min(heightFitZoom, widthFitZoom) * 0.95;
@@ -156,17 +130,10 @@ function initialView(
   };
 }
 
-function GraphCard({
-  graphNode,
-  onOpen,
-}: {
-  graphNode: GraphNode;
-  onOpen: (id: number) => void;
-}) {
+function GraphCard({ graphNode, onOpen }: { graphNode: GraphNode; onOpen: (id: number) => void }) {
   const { node } = graphNode;
   const toneName = toneFor(node);
-  const statusToneValue =
-    node.status !== "project" ? statusTone[node.status] : "violet";
+  const statusToneValue = node.status !== "project" ? statusTone[node.status] : "violet";
   const typeToneValue = node.ticket ? typeTone[node.ticket.type] : toneName;
 
   return (
@@ -188,27 +155,18 @@ function GraphCard({
           <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wide text-primary">
             {node.code}
           </span>
-          <strong className="line-clamp-2 min-w-0 text-sm font-semibold leading-5">
-            {node.title}
-          </strong>
+          <strong className="line-clamp-2 min-w-0 text-sm font-semibold leading-5">{node.title}</strong>
           <span className="flex min-w-0 flex-wrap gap-1">
             <Badge tone={typeToneValue}>{node.typeLabel}</Badge>
             <Badge tone={statusToneValue}>
-              {node.status === "project"
-                ? node.statusLabel
-                : formatStatus(node.status)}
+              {node.status === "project" ? node.statusLabel : formatStatus(node.status)}
             </Badge>
           </span>
           <span className="mt-auto grid grid-cols-[34px_minmax(0,1fr)] items-center gap-2">
-            <span className="text-right text-xs text-muted-foreground tabular-nums">
-              {node.progress}%
-            </span>
+            <span className="text-right text-xs text-muted-foreground tabular-nums">{node.progress}%</span>
             <span className="h-1.5 overflow-hidden rounded-full bg-muted">
               <i
-                className={cn(
-                  "block h-full rounded-full",
-                  tone(statusToneValue).fill,
-                )}
+                className={cn("block h-full rounded-full", tone(statusToneValue).fill)}
                 style={{ width: `${node.progress}%` }}
               />
             </span>
@@ -222,10 +180,7 @@ function GraphCard({
 export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
   const graph = useMemo(() => layoutTree(projectTree(tickets)), [tickets]);
   const [viewport, setViewport] = useState<ViewportSize>(fallbackViewport);
-  const zoomConfig = useMemo(
-    () => zoomConfigForGraph(graph, viewport),
-    [graph, viewport],
-  );
+  const zoomConfig = useMemo(() => zoomConfigForGraph(graph, viewport), [graph, viewport]);
   const defaultView = useMemo(
     () => initialView(graph, tickets.length, zoomConfig, viewport),
     [graph, tickets.length, zoomConfig, viewport],
@@ -240,9 +195,7 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
     viewY: number;
   } | null>(null);
   const storyCount = tickets.filter((ticket) => ticket.type === "group").length;
-  const useCaseCount = tickets.filter(
-    (ticket) => ticket.type === "feature",
-  ).length;
+  const useCaseCount = tickets.filter((ticket) => ticket.type === "feature").length;
   const taskCount = tickets.filter((ticket) => ticket.type === "task").length;
 
   useEffect(() => {
@@ -275,10 +228,7 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
       const localX = event.clientX - rect.left;
       const localY = event.clientY - rect.top;
       setView((current) => {
-        const nextZoom = clampZoom(
-          current.zoom * Math.exp(-event.deltaY * zoomConfig.wheelSpeed),
-          zoomConfig,
-        );
+        const nextZoom = clampZoom(current.zoom * Math.exp(-event.deltaY * zoomConfig.wheelSpeed), zoomConfig);
         const graphX = (localX - current.x) / current.zoom;
         const graphY = (localY - current.y) / current.zoom;
         return {
@@ -298,9 +248,7 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
         <div className="flex min-w-0 items-center gap-2">
           <WaypointsIcon className="size-4 text-primary" />
           <h2 className="m-0 text-sm font-semibold">Hierarchy graph</h2>
-          <span className="text-xs text-muted-foreground">
-            drag to pan, scroll to zoom
-          </span>
+          <span className="text-xs text-muted-foreground">drag to pan, scroll to zoom</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           <Badge tone="indigo">{storyCount} groups</Badge>
@@ -324,20 +272,13 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
                 onClick={() =>
                   setView((current) => ({
                     ...current,
-                    zoom: clampZoom(
-                      current.zoom / zoomConfig.stepFactor,
-                      zoomConfig,
-                    ),
+                    zoom: clampZoom(current.zoom / zoomConfig.stepFactor, zoomConfig),
                   }))
                 }
               >
                 <MinusIcon />
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setView(defaultView)}
-              >
+              <Button variant="ghost" size="sm" onClick={() => setView(defaultView)}>
                 <RotateCcwIcon /> Reset
               </Button>
               <Button
@@ -347,10 +288,7 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
                 onClick={() =>
                   setView((current) => ({
                     ...current,
-                    zoom: clampZoom(
-                      current.zoom * zoomConfig.stepFactor,
-                      zoomConfig,
-                    ),
+                    zoom: clampZoom(current.zoom * zoomConfig.stepFactor, zoomConfig),
                   }))
                 }
               >
@@ -387,9 +325,7 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
                 dragRef.current = null;
               }}
             >
-              <g
-                transform={`translate(${view.x}, ${view.y}) scale(${view.zoom})`}
-              >
+              <g transform={`translate(${view.x}, ${view.y}) scale(${view.zoom})`}>
                 {graph.links.map((link) => (
                   <path
                     className="fill-none stroke-border stroke-[2.5]"
@@ -406,12 +342,9 @@ export function MindMapPage({ tickets, onOpen }: MindMapPageProps) {
         ) : (
           <div className="grid h-full place-items-center text-center">
             <div className="grid gap-1">
-              <strong className="text-base font-semibold">
-                No tickets to visualize
-              </strong>
+              <strong className="text-base font-semibold">No tickets to visualize</strong>
               <span className="text-sm text-muted-foreground">
-                Create a group ticket with use cases and tasks to populate the
-                map.
+                Create a group ticket with use cases and tasks to populate the map.
               </span>
             </div>
           </div>

@@ -1,19 +1,7 @@
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  realpathSync,
-} from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { isAlias, LineCounter, parseDocument, visit } from "yaml";
-import {
-  compileProjectConfig,
-  manifestFile,
-  parseProjectManifest,
-} from "../application/project-config.ts";
+import { compileProjectConfig, manifestFile, parseProjectManifest } from "../application/project-config.ts";
 import type { ConfigDiagnostic } from "../application/compile-workflow.ts";
 
 const maxBytes = 256 * 1024;
@@ -25,10 +13,7 @@ function diagnose(file: string, message: string): ConfigDiagnostic {
 function readConfigFile(directory: string, file: string): Buffer {
   const path = join(directory, file);
   if (realpathSync(path) !== path) throw new Error("Symlinked config file");
-  const fd = openSync(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
     if (!fstatSync(fd).isFile()) throw new Error("Expected a regular file");
     const buffer = Buffer.allocUnsafe(maxBytes + 1);
@@ -50,9 +35,7 @@ function loadDocument(directory: string, file: string) {
     bytes = readConfigFile(directory, file);
   } catch {
     return {
-      diagnostics: [
-        diagnose(file, "Unable to read a regular, non-symlinked config file"),
-      ],
+      diagnostics: [diagnose(file, "Unable to read a regular, non-symlinked config file")],
     };
   }
   if (bytes.length > maxBytes) {
@@ -70,20 +53,17 @@ function loadDocument(directory: string, file: string) {
       stringKeys: true,
       uniqueKeys: true,
     });
-    const diagnostics = [...document.errors, ...document.warnings].map(
-      (error) => {
-        const { line, col } = lineCounter.linePos(error.pos[0]);
-        return {
-          ...diagnose(file, `Invalid YAML (${error.code})`),
-          line,
-          column: col,
-        };
-      },
-    );
+    const diagnostics = [...document.errors, ...document.warnings].map((error) => {
+      const { line, col } = lineCounter.linePos(error.pos[0]);
+      return {
+        ...diagnose(file, `Invalid YAML (${error.code})`),
+        line,
+        column: col,
+      };
+    });
     if (diagnostics.length) return { diagnostics };
     visit(document, (_key, node, path) => {
-      if (isAlias(node) || path.length > 48)
-        throw new Error("YAML structural limit");
+      if (isAlias(node) || path.length > 48) throw new Error("YAML structural limit");
     });
     return {
       input: document.toJS({ maxAliasCount: 0 }) as unknown,
@@ -91,9 +71,7 @@ function loadDocument(directory: string, file: string) {
     };
   } catch {
     return {
-      diagnostics: [
-        diagnose(file, "YAML contains an alias or exceeds structural limits"),
-      ],
+      diagnostics: [diagnose(file, "YAML contains an alias or exceeds structural limits")],
     };
   }
 }
@@ -122,25 +100,16 @@ export function loadProjectConfig(start?: string) {
         diagnostics: [diagnose(manifestFile, "No .sdd/ workspace found")],
       };
     directory = join(root, ".sdd");
-    if (!lstatSync(directory).isDirectory())
-      throw new Error("Not a real directory");
+    if (!lstatSync(directory).isDirectory()) throw new Error("Not a real directory");
   } catch {
     return {
-      diagnostics: [
-        diagnose(
-          manifestFile,
-          "Unable to open a non-symlinked .sdd/ workspace",
-        ),
-      ],
+      diagnostics: [diagnose(manifestFile, "Unable to open a non-symlinked .sdd/ workspace")],
     };
   }
 
   const manifestFileResult = loadDocument(directory, manifestFile);
-  if (manifestFileResult.diagnostics.length)
-    return { diagnostics: manifestFileResult.diagnostics };
-  const { manifest, diagnostics } = parseProjectManifest(
-    manifestFileResult.input,
-  );
+  if (manifestFileResult.diagnostics.length) return { diagnostics: manifestFileResult.diagnostics };
+  const { manifest, diagnostics } = parseProjectManifest(manifestFileResult.input);
   if (!manifest) return { diagnostics };
 
   const files = new Map<string, unknown>();

@@ -29,14 +29,10 @@ export function createArtifactBlobs(directory: string) {
   }
 
   function read(hash: string) {
-    const fd = openSync(
-      key(hash),
-      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-    );
+    const fd = openSync(key(hash), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
-      if (!stat.isFile() || stat.size > maxArtifactBytes)
-        throw new Error("Artifact blob is invalid");
+      if (!stat.isFile() || stat.size > maxArtifactBytes) throw new Error("Artifact blob is invalid");
       const data = readFileSync(fd);
       if (data.byteLength > maxArtifactBytes || artifactDigest(data) !== hash) {
         throw new Error("Artifact content hash does not match");
@@ -49,8 +45,7 @@ export function createArtifactBlobs(directory: string) {
 
   return {
     put(bytes: Uint8Array) {
-      if (bytes.byteLength > maxArtifactBytes)
-        throw new Error("Artifact exceeds the size limit");
+      if (bytes.byteLength > maxArtifactBytes) throw new Error("Artifact exceeds the size limit");
       const hash = artifactDigest(bytes);
       const target = key(hash);
       const temporary = join(root, `.upload-${randomUUID()}`);
@@ -60,11 +55,15 @@ export function createArtifactBlobs(directory: string) {
         fsyncSync(fd);
         try {
           linkSync(temporary, target);
-          const directoryFd = openSync(root, "r");
-          try {
-            fsyncSync(directoryFd);
-          } finally {
-            closeSync(directoryFd);
+          // Node cannot flush directory handles on Windows. The blob itself
+          // was flushed before publishing the link.
+          if (process.platform !== "win32") {
+            const directoryFd = openSync(root, "r");
+            try {
+              fsyncSync(directoryFd);
+            } finally {
+              closeSync(directoryFd);
+            }
           }
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;

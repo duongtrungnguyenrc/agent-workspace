@@ -21,13 +21,7 @@ export type SourceChange = Readonly<{
 
 export class SourceConnectorError extends Error {
   readonly code:
-    | "unauthorized"
-    | "not_found"
-    | "restricted"
-    | "superseded"
-    | "rate_limited"
-    | "unavailable"
-    | "invalid_response";
+    "unauthorized" | "not_found" | "restricted" | "superseded" | "rate_limited" | "unavailable" | "invalid_response";
   readonly retryAfterMs?: number;
 
   constructor(code: SourceConnectorError["code"], retryAfterMs?: number) {
@@ -39,14 +33,7 @@ export class SourceConnectorError extends Error {
 
 export interface SourceConnector<Item> {
   fetch(key: string, signal: AbortSignal): Promise<Item>;
-  search(
-    query: string,
-    cursor: string | undefined,
-    signal: AbortSignal,
-  ): Promise<SourcePage<Item>>;
-  listChanges(
-    cursor: string | undefined,
-    signal: AbortSignal,
-  ): Promise<SourcePage<SourceChange>>;
+  search(query: string, cursor: string | undefined, signal: AbortSignal): Promise<SourcePage<Item>>;
+  listChanges(cursor: string | undefined, signal: AbortSignal): Promise<SourcePage<SourceChange>>;
   normalize(item: Item): z.input<typeof sourceItemInput>;
 }

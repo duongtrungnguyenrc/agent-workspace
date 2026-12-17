@@ -6,19 +6,13 @@ import test from "node:test";
 // @ts-expect-error production migrations intentionally live in JavaScript
 import { openDb } from "../../../cli/domain.mjs";
 import { createGatewayPersistence } from "../persistence/service.ts";
-import {
-  claudeRuntime,
-  codexBehaviourArgs,
-  codexProviderArgs,
-  codexRuntime,
-} from "./adapters.ts";
+import { claudeRuntime, codexBehaviourArgs, codexProviderArgs, codexRuntime } from "./adapters.ts";
 import { createRuntimeManager } from "./service.ts";
 
 const waitFor = async (check: () => boolean, timeout = 3000) => {
   const started = Date.now();
   while (!check()) {
-    if (Date.now() - started > timeout)
-      throw new Error("timed out waiting for runtime");
+    if (Date.now() - started > timeout) throw new Error("timed out waiting for runtime");
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 };
@@ -74,10 +68,7 @@ const fixtureRuntime: any = {
   },
   parseLine(line: string) {
     const event = JSON.parse(line);
-    if (event.type === "resume")
-      return [
-        { type: "runtime.resume", payload: { resumeId: event.resumeId } },
-      ];
+    if (event.type === "resume") return [{ type: "runtime.resume", payload: { resumeId: event.resumeId } }];
     if (event.type === "output")
       return [
         {
@@ -129,20 +120,13 @@ test("runtime manager detects, launches, normalizes, persists, and allowlists en
     await waitFor(() => persistence.session(session.id).status === "completed");
     assert.equal(persistence.session(session.id).resumeId, "fixture-resume");
     const events = persistence.events(session.runId);
-    assert.equal(
-      events.find((event: any) => event.type === "output.delta")?.payload.delta,
-      "safe",
-    );
+    assert.equal(events.find((event: any) => event.type === "output.delta")?.payload.delta, "safe");
     assert.equal(persistence.repository.usage(session.runId).totalTokens, 5);
-    assert.equal(
-      persistence.repository.tools(session.runId)[0].name,
-      "fixture",
-    );
+    assert.equal(persistence.repository.tools(session.runId)[0].name, "fixture");
   } finally {
     if (previousSecret === undefined) delete process.env.VK_RUNTIME_TEST_SECRET;
     else process.env.VK_RUNTIME_TEST_SECRET = previousSecret;
-    if (previousApiKey === undefined)
-      delete process.env.VK_RUNTIME_TEST_API_KEY;
+    if (previousApiKey === undefined) delete process.env.VK_RUNTIME_TEST_API_KEY;
     else process.env.VK_RUNTIME_TEST_API_KEY = previousApiKey;
     close();
   }
@@ -178,9 +162,7 @@ test("runtime environment accepts routed custom credentials without inheriting h
     });
     await waitFor(() => persistence.session(session.id).status === "completed");
     assert.equal(
-      persistence
-        .events(session.runId)
-        .find((event: any) => event.type === "output.delta")?.payload.delta,
+      persistence.events(session.runId).find((event: any) => event.type === "output.delta")?.payload.delta,
       JSON.stringify({ blocked: false, routed: true, host: false }),
     );
   } finally {
@@ -231,9 +213,7 @@ test("one-shot runtimes receive EOF so argument-based prompts can start", async 
     await manager.launch({ sessionId: session.id, prompt: "hello" });
     await waitFor(() => persistence.session(session.id).status === "completed");
     assert.equal(
-      persistence
-        .events(session.runId)
-        .find((event: any) => event.type === "output.delta")?.payload.delta,
+      persistence.events(session.runId).find((event: any) => event.type === "output.delta")?.payload.delta,
       "started",
     );
   } finally {
@@ -289,11 +269,7 @@ test("a thread the runtime no longer has is replaced by a fresh one carrying the
       runtimeId: "codex",
       workspaceId: workspace.id,
     });
-    assert.equal(
-      session.resumeId,
-      "thread-gone",
-      "the session inherits the thread before anything is launched",
-    );
+    assert.equal(session.resumeId, "thread-gone", "the session inherits the thread before anything is launched");
 
     const attempts: Array<string | undefined> = [];
     const prompts: string[] = [];
@@ -332,16 +308,10 @@ test("a thread the runtime no longer has is replaced by a fresh one carrying the
     });
     await waitFor(() => persistence.session(session.id).status === "completed");
 
-    assert.deepEqual(
-      attempts,
-      ["thread-gone", undefined],
-      "the stale thread is tried once, then dropped",
-    );
+    assert.deepEqual(attempts, ["thread-gone", undefined], "the stale thread is tried once, then dropped");
     assert.match(prompts[1], /Earlier in this conversation/);
     assert.match(prompts[1], /rename the toolbar[\s\S]*and now the sidebar/);
-    const notice = persistence
-      .events(next.id)
-      .find((event: any) => event.type === "runtime.context");
+    const notice = persistence.events(next.id).find((event: any) => event.type === "runtime.context");
     assert.match(notice.payload.reason, /could not be resumed/);
     assert.equal(
       persistence.session(session.id).resumeId,
@@ -388,9 +358,7 @@ test("runtime manager falls back only when the preferred backend fails before ou
     const session = createSession();
     await manager.launch({ sessionId: session.id, prompt: "finish" });
     await waitFor(() => persistence.session(session.id).status === "completed");
-    const backendEvents = persistence
-      .events(session.runId)
-      .filter((event: any) => event.type === "runtime.backend");
+    const backendEvents = persistence.events(session.runId).filter((event: any) => event.type === "runtime.backend");
     assert.deepEqual(
       backendEvents.map((event: any) => event.payload.backend),
       ["sdk", "cli"],
@@ -447,12 +415,7 @@ test("runtime manager does not replay a failed preferred backend after output", 
         .map((event: any) => event.payload.backend),
       ["sdk"],
     );
-    assert.equal(
-      persistence
-        .events(session.runId)
-        .filter((event: any) => event.type === "output.delta").length,
-      1,
-    );
+    assert.equal(persistence.events(session.runId).filter((event: any) => event.type === "output.delta").length, 1);
   } finally {
     close();
   }
@@ -506,9 +469,7 @@ test("runtime manager disposes a backend that finishes launching after cancellat
     assert.equal(closed, 1);
     assert.equal(manager.active().length, 0);
     assert.equal(
-      persistence
-        .events(session.runId)
-        .some((event: any) => event.type === "runtime.backend"),
+      persistence.events(session.runId).some((event: any) => event.type === "runtime.backend"),
       false,
     );
   } finally {
@@ -558,19 +519,12 @@ test("runtime manager routes backend input cancellation into durable cleanup", a
     });
     const session = createSession();
     await manager.launch({ sessionId: session.id, prompt: "wait" });
-    assert.equal(
-      persistence.repository.inputRequest(session.id, "request-1").status,
-      "cancelled",
-    );
+    assert.equal(persistence.repository.inputRequest(session.id, "request-1").status, "cancelled");
     assert.equal(persistence.session(session.id).status, "running");
     assert.equal(
       persistence
         .events(session.runId)
-        .some(
-          (event: any) =>
-            event.type === "input.cancelled" &&
-            event.payload.requestId === "request-1",
-        ),
+        .some((event: any) => event.type === "input.cancelled" && event.payload.requestId === "request-1"),
       true,
     );
     await manager.cancel(session.id);
@@ -585,17 +539,12 @@ test("a launch that resolved no provider records why, so a configured provider t
     const manager = createRuntimeManager(persistence, {
       runtimes: [fixtureRuntime],
       unroutedNotice: () => "No provider was applied",
-      withLaunchConfig: (_input, action) =>
-        action({ model: "configured-model" }),
+      withLaunchConfig: (_input, action) => action({ model: "configured-model" }),
     });
     const unrouted = createSession();
     await manager.launch({ sessionId: unrouted.id, prompt: "hello" });
-    await waitFor(
-      () => persistence.session(unrouted.id).status === "completed",
-    );
-    const notices = persistence
-      .events(unrouted.runId)
-      .filter((event: any) => event.type === "route.selected");
+    await waitFor(() => persistence.session(unrouted.id).status === "completed");
+    const notices = persistence.events(unrouted.runId).filter((event: any) => event.type === "route.selected");
     assert.equal(notices.length, 1);
     assert.match(notices[0].payload.reason, /No provider was applied/);
 
@@ -615,9 +564,7 @@ test("a launch that resolved no provider records why, so a configured provider t
     });
     await waitFor(() => persistence.session(routed.id).status === "completed");
     assert.equal(
-      persistence
-        .events(routed.runId)
-        .some((event: any) => event.type === "route.selected"),
+      persistence.events(routed.runId).some((event: any) => event.type === "route.selected"),
       false,
       "a routed run needs no warning",
     );
@@ -640,9 +587,7 @@ test("the agent settings a run carries reach Codex on the command line", () => {
     prompt: "work",
     workspace,
   } as any);
-  const overrides = args.filter(
-    (value, index) => args[index - 1] === "--config",
-  );
+  const overrides = args.filter((value, index) => args[index - 1] === "--config");
   assert.ok(overrides.includes('model_reasoning_effort="high"'));
   assert.ok(overrides.includes('web_search="live"'));
 
@@ -654,11 +599,7 @@ test("the agent settings a run carries reach Codex on the command line", () => {
   });
   assert.ok(restricted.includes('web_search="disabled"'));
   assert.ok(codexBehaviourArgs({}).includes('model_reasoning_effort="medium"'));
-  assert.ok(
-    codexBehaviourArgs({ reasoningEffort: "extreme" as any }).includes(
-      'model_reasoning_effort="medium"',
-    ),
-  );
+  assert.ok(codexBehaviourArgs({ reasoningEffort: "extreme" as any }).includes('model_reasoning_effort="medium"'));
 });
 
 test("a run routed to a configured provider tells Codex which provider to use instead of trusting the host config", () => {
@@ -688,19 +629,10 @@ test("a run routed to a configured provider tells Codex which provider to use in
     pairs.includes('model_provider="team_router"'),
     "the dotted provider id is turned into a usable config key",
   );
-  assert.ok(
-    pairs.includes(
-      'model_providers.team_router.base_url="https://router.test/v1"',
-    ),
-  );
-  assert.ok(
-    pairs.includes('model_providers.team_router.env_key="ROUTER_API_KEY"'),
-  );
+  assert.ok(pairs.includes('model_providers.team_router.base_url="https://router.test/v1"'));
+  assert.ok(pairs.includes('model_providers.team_router.env_key="ROUTER_API_KEY"'));
   assert.ok(pairs.includes('model_providers.team_router.wire_api="responses"'));
-  assert.ok(
-    args.indexOf("--model") < args.indexOf("work"),
-    "the prompt stays last",
-  );
+  assert.ok(args.indexOf("--model") < args.indexOf("work"), "the prompt stays last");
 
   const withoutCredential = codexRuntime.buildArgs({
     sessionId: "s",
@@ -709,18 +641,13 @@ test("a run routed to a configured provider tells Codex which provider to use in
     workspace,
   } as any);
   assert.equal(
-    withoutCredential.some((value) =>
-      value.startsWith("model_providers.team_router.env_key"),
-    ),
+    withoutCredential.some((value) => value.startsWith("model_providers.team_router.env_key")),
     false,
     "an unset credential must not ask Codex for a variable that is never injected",
   );
 
   // Codex cannot speak to an Anthropic endpoint, and an unrouted run keeps whatever the host config selects.
-  assert.deepEqual(
-    codexProviderArgs({ ...provider, protocol: "anthropic-compatible" }),
-    [],
-  );
+  assert.deepEqual(codexProviderArgs({ ...provider, protocol: "anthropic-compatible" }), []);
   assert.deepEqual(codexProviderArgs(undefined), []);
 });
 
@@ -752,9 +679,7 @@ test("Codex and Claude adapters build resumable commands and normalize structure
       .includes("--resume"),
   );
   assert.equal(
-    codexRuntime.parseLine(
-      JSON.stringify({ type: "thread.started", thread_id: "thread-1" }),
-    )[0].payload.resumeId,
+    codexRuntime.parseLine(JSON.stringify({ type: "thread.started", thread_id: "thread-1" }))[0].payload.resumeId,
     "thread-1",
   );
   assert.deepEqual(
@@ -810,15 +735,8 @@ test(
     const { persistence, close } = setup();
     try {
       const detected = createRuntimeManager(persistence).list();
-      assert.equal(
-        detected.find((runtime: any) => runtime.id === "codex")?.available,
-        true,
-      );
-      assert.equal(
-        detected.find((runtime: any) => runtime.id === "claude-code")
-          ?.available,
-        true,
-      );
+      assert.equal(detected.find((runtime: any) => runtime.id === "codex")?.available, true);
+      assert.equal(detected.find((runtime: any) => runtime.id === "claude-code")?.available, true);
     } finally {
       close();
     }
@@ -857,9 +775,7 @@ test("a provider-declared console environment reaches the CLI runtime", async ()
     });
     await waitFor(() => persistence.session(session.id).status === "completed");
     // The CLI echoed what it was given, and the recorded event shows the secret scrubbed on the way into storage.
-    const delta = persistence
-      .events(session.runId)
-      .find((event: any) => event.type === "output.delta")?.payload.delta;
+    const delta = persistence.events(session.runId).find((event: any) => event.type === "output.delta")?.payload.delta;
     assert.deepEqual(JSON.parse(String(delta)), {
       base: "https://router.test/v1",
       key: "[REDACTED]",
@@ -899,9 +815,7 @@ test("an undeclared variable is still dropped, so a provider cannot widen the ru
       model: "route",
     });
     await waitFor(() => persistence.session(session.id).status === "completed");
-    const delta = persistence
-      .events(session.runId)
-      .find((event: any) => event.type === "output.delta")?.payload.delta;
+    const delta = persistence.events(session.runId).find((event: any) => event.type === "output.delta")?.payload.delta;
     assert.deepEqual(JSON.parse(String(delta)), {
       declared: "https://router.test",
       undeclared: "",
@@ -944,12 +858,8 @@ test("tags a person wrote reach the runtime expanded, and the run records what t
     assert.ok(seen[0].root);
     assert.ok(prompts[0].includes("Run the documentation workflow."));
     // The transcript says which skill was pulled in, so the expansion is not invisible.
-    const tagged = persistence
-      .events(session.runId)
-      .find((event: any) => event.type === "context.tagged");
-    assert.deepEqual(tagged.payload.items, [
-      { kind: "skill", id: "documenter" },
-    ]);
+    const tagged = persistence.events(session.runId).find((event: any) => event.type === "context.tagged");
+    assert.deepEqual(tagged.payload.items, [{ kind: "skill", id: "documenter" }]);
     assert.equal(tagged.payload.reason, "documenter (skill)");
   } finally {
     close();
@@ -1014,18 +924,14 @@ test("an unrouted Codex run carries the one key its own configuration names, and
     await manager.launch({ sessionId: session.id, prompt: "go" });
     await waitFor(() => persistence.session(session.id).status === "completed");
     const events = persistence.events(session.runId);
-    const reported = JSON.parse(
-      events.find((event: any) => event.type === "output.delta")?.payload.delta,
-    );
+    const reported = JSON.parse(events.find((event: any) => event.type === "output.delta")?.payload.delta);
     assert.equal(reported.carried, true);
     // Only the variable that configuration names: the rest of the host environment stays out as before.
     assert.equal(reported.other, false);
     // The conversation says which credential the run actually used, so the fallback is not silent.
     assert.ok(
       events.some(
-        (event: any) =>
-          event.type === "runtime.credential" &&
-          /VK_CODEX_HOST_KEY/.test(event.payload.reason),
+        (event: any) => event.type === "runtime.credential" && /VK_CODEX_HOST_KEY/.test(event.payload.reason),
       ),
     );
   } finally {
@@ -1056,15 +962,8 @@ test("a run whose own configuration names a variable this machine lacks says so 
     await waitFor(() => persistence.session(session.id).status === "completed");
     const notice = persistence
       .events(session.runId)
-      .find(
-        (event: any) =>
-          event.type === "runtime.credential" &&
-          /VK_CODEX_ABSENT_KEY/.test(event.payload.reason),
-      );
-    assert.ok(
-      notice,
-      "the run should name the variable rather than leave it to the runtime",
-    );
+      .find((event: any) => event.type === "runtime.credential" && /VK_CODEX_ABSENT_KEY/.test(event.payload.reason));
+    assert.ok(notice, "the run should name the variable rather than leave it to the runtime");
     assert.match(notice.payload.reason, /Session settings/);
   } finally {
     close();
@@ -1112,9 +1011,7 @@ test("a routed run resolves its own credential and never reaches for the host's"
     });
     await waitFor(() => persistence.session(session.id).status === "completed");
     const reported = JSON.parse(
-      persistence
-        .events(session.runId)
-        .find((event: any) => event.type === "output.delta")?.payload.delta,
+      persistence.events(session.runId).find((event: any) => event.type === "output.delta")?.payload.delta,
     );
     assert.equal(reported.routed, true);
     assert.equal(reported.host, false);
@@ -1156,9 +1053,7 @@ test("a provider Codex cannot be told about is refused rather than left to the h
       /Codex cannot use the anthropic-compatible provider/,
     );
     // The run says which pairing is impossible, instead of Codex complaining about a variable nobody chose.
-    const failure = persistence
-      .events(session.runId)
-      .find((event: any) => event.type === "run.error");
+    const failure = persistence.events(session.runId).find((event: any) => event.type === "run.error");
     assert.match(failure.payload.message, /Anthropic Gateway/);
     assert.match(failure.payload.message, /switch the runtime to Claude/);
     assert.equal(persistence.session(session.id).status, "failed");
@@ -1174,10 +1069,7 @@ test("a Codex run is pointed at the home Vibe Kanban owns, not the one this mach
   delete process.env.CODEX_HOME;
   const reportingRuntime: any = {
     ...fixtureRuntime,
-    buildArgs: () => [
-      "-e",
-      `console.log(JSON.stringify({type:'output',text:process.env.CODEX_HOME||''}))`,
-    ],
+    buildArgs: () => ["-e", `console.log(JSON.stringify({type:'output',text:process.env.CODEX_HOME||''}))`],
   };
   try {
     const manager = createRuntimeManager(persistence, {
@@ -1187,15 +1079,11 @@ test("a Codex run is pointed at the home Vibe Kanban owns, not the one this mach
     const session = createSession();
     await manager.launch({ sessionId: session.id, prompt: "go" });
     await waitFor(() => persistence.session(session.id).status === "completed");
-    const reported = persistence
-      .events(session.runId)
-      .find((event: any) => event.type === "output.delta")?.payload.delta;
+    const reported = persistence.events(session.runId).find((event: any) => event.type === "output.delta")
+      ?.payload.delta;
     assert.equal(reported, managedRoot);
     // The home exists and says what it is, so a person who finds it knows why.
-    assert.match(
-      readFileSync(join(managedRoot, "config.toml"), "utf8"),
-      /Written by Vibe Kanban/,
-    );
+    assert.match(readFileSync(join(managedRoot, "config.toml"), "utf8"), /Written by Vibe Kanban/);
   } finally {
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;
@@ -1206,19 +1094,13 @@ test("a Codex run is pointed at the home Vibe Kanban owns, not the one this mach
 
 test("an operator who named a Codex home keeps it, and nothing is created behind their back", async () => {
   const { persistence, createSession, close } = setup();
-  const managedRoot = join(
-    mkdtempSync(join(tmpdir(), "vk-codex-home-")),
-    "managed",
-  );
+  const managedRoot = join(mkdtempSync(join(tmpdir(), "vk-codex-home-")), "managed");
   const chosen = mkdtempSync(join(tmpdir(), "vk-codex-chosen-"));
   const previous = process.env.CODEX_HOME;
   process.env.CODEX_HOME = chosen;
   const reportingRuntime: any = {
     ...fixtureRuntime,
-    buildArgs: () => [
-      "-e",
-      `console.log(JSON.stringify({type:'output',text:process.env.CODEX_HOME||''}))`,
-    ],
+    buildArgs: () => ["-e", `console.log(JSON.stringify({type:'output',text:process.env.CODEX_HOME||''}))`],
   };
   try {
     const manager = createRuntimeManager(persistence, {
@@ -1234,9 +1116,7 @@ test("an operator who named a Codex home keeps it, and nothing is created behind
     await manager.launch({ sessionId: session.id, prompt: "go" });
     await waitFor(() => persistence.session(session.id).status === "completed");
     assert.equal(
-      persistence
-        .events(session.runId)
-        .find((event: any) => event.type === "output.delta")?.payload.delta,
+      persistence.events(session.runId).find((event: any) => event.type === "output.delta")?.payload.delta,
       chosen,
     );
     assert.equal(existsSync(managedRoot), false);

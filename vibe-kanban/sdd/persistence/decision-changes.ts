@@ -1,10 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
-import {
-  decisionChange,
-  decisionLinkChange,
-} from "../contracts/source-changes.ts";
+import { decisionChange, decisionLinkChange } from "../contracts/source-changes.ts";
 import type { knowledgeRelationship } from "../contracts/knowledge.ts";
 import { contextBundle, type claim } from "../contracts/v0.ts";
 import { createContextDiscovery } from "./context-discovery.ts";
@@ -76,20 +73,11 @@ type Link = z.output<typeof knowledgeRelationship>;
 type Ref = Claim["ref"];
 
 function same(first: Ref, second: Ref) {
-  return (
-    first.id === second.id &&
-    first.revision === second.revision &&
-    first.contentHash === second.contentHash
-  );
+  return first.id === second.id && first.revision === second.revision && first.contentHash === second.contentHash;
 }
 
 function entries(bundle: Omit<z.output<typeof contextBundle>, "ref">) {
-  return [
-    ...bundle.mandatory,
-    ...bundle.relevant,
-    ...bundle.historical,
-    ...bundle.potentialConflicts,
-  ];
+  return [...bundle.mandatory, ...bundle.relevant, ...bundle.historical, ...bundle.potentialConflicts];
 }
 
 export function createDecisionChangeWriter(db: DatabaseSync) {
@@ -115,24 +103,13 @@ export function createDecisionChangeWriter(db: DatabaseSync) {
     INSERT INTO sdd_decision_changes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   function reviewer(project: string) {
-    const configured =
-      configurations.getActive(project)?.manifest.sourceChangeReviewer;
-    return configured &&
-      authority.authorize(configured, project, "knowledge.confirm")
-      ? configured
-      : undefined;
+    const configured = configurations.getActive(project)?.manifest.sourceChangeReviewer;
+    return configured && authority.authorize(configured, project, "knowledge.confirm") ? configured : undefined;
   }
 
-  function recordClaim(
-    project: string,
-    prior: Claim,
-    replacement: Claim,
-    at: string,
-  ) {
+  function recordClaim(project: string, prior: Claim, replacement: Claim, at: string) {
     const sameRevision = (ref: Claim["ref"]) =>
-      ref.id === prior.ref.id &&
-      ref.revision === prior.ref.revision &&
-      ref.contentHash === prior.ref.contentHash;
+      ref.id === prior.ref.id && ref.revision === prior.ref.revision && ref.contentHash === prior.ref.contentHash;
     const rows = contexts.all({
       $project: project,
       $id: prior.ref.id,
@@ -142,18 +119,14 @@ export function createDecisionChangeWriter(db: DatabaseSync) {
     const impacts = rows.slice(0, 100).flatMap((row) => {
       const bundle = contextBundle.parse(JSON.parse(String(row.bundle)));
       const entry =
-        [
-          ...bundle.mandatory,
-          ...bundle.relevant,
-          ...bundle.historical,
-          ...(bundle.suggestions ?? []),
-        ].find(({ ref }) => sameRevision(ref)) ??
+        [...bundle.mandatory, ...bundle.relevant, ...bundle.historical, ...(bundle.suggestions ?? [])].find(({ ref }) =>
+          sameRevision(ref),
+        ) ??
         bundle.potentialConflicts.find(
           ({ conflict }) =>
             conflict &&
             (sameRevision(conflict.claim) ||
-              (conflict.kind === "incompatible_claim_values" &&
-                sameRevision(conflict.conflictingClaim))),
+              (conflict.kind === "incompatible_claim_values" && sameRevision(conflict.conflictingClaim))),
         );
       return entry
         ? [
@@ -193,12 +166,7 @@ export function createDecisionChangeWriter(db: DatabaseSync) {
     );
   }
 
-  function recordLink(
-    project: string,
-    prior: Link | undefined,
-    replacement: Link,
-    at: string,
-  ) {
+  function recordLink(project: string, prior: Link | undefined, replacement: Link, at: string) {
     const candidates = db
       .prepare(
         `
@@ -233,9 +201,7 @@ export function createDecisionChangeWriter(db: DatabaseSync) {
       const previous =
         prior &&
         entries(bundle).find(
-          (entry) =>
-            same(entry.ref, prior.ref) ||
-            entry.relationshipPath.some((ref) => same(ref, prior.ref)),
+          (entry) => same(entry.ref, prior.ref) || entry.relationshipPath.some((ref) => same(ref, prior.ref)),
         );
       let current;
       const activeItem = entities.get(project, workItem.id);
@@ -249,8 +215,7 @@ export function createDecisionChangeWriter(db: DatabaseSync) {
         const updated = discovery.inSnapshot(project, workItem, configuration);
         current = entries(updated).find(
           (entry) =>
-            same(entry.ref, replacement.ref) ||
-            entry.relationshipPath.some((ref) => same(ref, replacement.ref)),
+            same(entry.ref, replacement.ref) || entry.relationshipPath.some((ref) => same(ref, replacement.ref)),
         );
       }
       const selected = previous ?? current;
@@ -282,9 +247,7 @@ export function createDecisionChangeWriter(db: DatabaseSync) {
       impacts,
       impactsTruncated: candidates.length > 100,
     });
-    db.prepare(
-      "INSERT INTO sdd_decision_link_changes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(
+    db.prepare("INSERT INTO sdd_decision_link_changes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
       project,
       change.id,
       replacement.ref.id,

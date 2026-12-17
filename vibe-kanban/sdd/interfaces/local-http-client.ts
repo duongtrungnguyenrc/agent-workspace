@@ -12,10 +12,7 @@ export class LocalClientError extends Error {
   }
 }
 
-export function createLocalHttpClient(
-  server: string,
-  session: { projectId: string; token: string },
-) {
+export function createLocalHttpClient(server: string, session: { projectId: string; token: string }) {
   const url = new URL(server);
   if (
     url.protocol !== "http:" ||
@@ -26,21 +23,12 @@ export function createLocalHttpClient(
     url.hash ||
     !["127.0.0.1", "[::1]", "localhost"].includes(url.hostname)
   ) {
-    throw new Error(
-      "Use an HTTP loopback server URL without credentials, path or query",
-    );
+    throw new Error("Use an HTTP loopback server URL without credentials, path or query");
   }
-  const hostname =
-    url.hostname === "localhost"
-      ? "127.0.0.1"
-      : url.hostname.replace(/^\[|\]$/g, "");
+  const hostname = url.hostname === "localhost" ? "127.0.0.1" : url.hostname.replace(/^\[|\]$/g, "");
   const prefix = `${localProjectApi}/${encodeURIComponent(id.parse(session.projectId))}`;
 
-  return function call(
-    method: "GET" | "POST",
-    resource = "",
-    input?: unknown,
-  ): Promise<unknown> {
+  return function call(method: "GET" | "POST", resource = "", input?: unknown): Promise<unknown> {
     const body = input === undefined ? undefined : JSON.stringify(input);
     return new Promise((resolve, reject) => {
       const outgoing = request(
@@ -72,14 +60,12 @@ export function createLocalHttpClient(
           response.once("end", () => {
             try {
               const text = Buffer.concat(chunks).toString("utf8");
-              if (text.includes(session.token))
-                throw new Error("Unexpected local API response");
+              if (text.includes(session.token)) throw new Error("Unexpected local API response");
               const data = JSON.parse(text);
               const status = response.statusCode ?? 500;
               if (status >= 200 && status < 300) return resolve(data);
               const failure = errorEnvelope.safeParse(data?.error);
-              if (!failure.success)
-                throw new Error("Unexpected local API response");
+              if (!failure.success) throw new Error("Unexpected local API response");
               reject(new LocalClientError(failure.data));
             } catch (error) {
               reject(error);
@@ -87,9 +73,7 @@ export function createLocalHttpClient(
           });
         },
       );
-      outgoing.setTimeout(15_000, () =>
-        outgoing.destroy(new Error("Local API request timed out")),
-      );
+      outgoing.setTimeout(15_000, () => outgoing.destroy(new Error("Local API request timed out")));
       outgoing.once("error", reject);
       outgoing.end(body);
     });

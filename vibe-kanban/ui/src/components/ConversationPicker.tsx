@@ -1,10 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ChevronsUpDownIcon,
-  MessageSquarePlusIcon,
-  SearchIcon,
-  TicketIcon,
-} from "lucide-react";
+import { ChevronsUpDownIcon, MessageSquarePlusIcon, SearchIcon, TicketIcon } from "lucide-react";
 import { formatDate } from "../lib/format";
 import type { GatewayConversation } from "../types/gateway";
 import { Badge } from "./Badge";
@@ -70,19 +65,9 @@ export function ConversationPicker({
     }
     return [...byTicket.entries()]
       .sort((a, b) =>
-        a[0] === "Standalone"
-          ? 1
-          : b[0] === "Standalone"
-            ? -1
-            : a[0].localeCompare(b[0], undefined, { numeric: true }),
+        a[0] === "Standalone" ? 1 : b[0] === "Standalone" ? -1 : a[0].localeCompare(b[0], undefined, { numeric: true }),
       )
-      .map(
-        ([label, items]) =>
-          [
-            label,
-            [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-          ] as const,
-      );
+      .map(([label, items]) => [label, [...items].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))] as const);
   }, [conversations, query]);
 
   return (
@@ -99,9 +84,7 @@ export function ConversationPicker({
         <span
           className={cn(
             "truncate",
-            compact
-              ? "max-w-40 text-xs text-muted-foreground"
-              : "text-base font-semibold tracking-tight",
+            compact ? "max-w-40 text-xs text-muted-foreground" : "text-base font-semibold tracking-tight",
           )}
         >
           {title}
@@ -141,9 +124,7 @@ export function ConversationPicker({
             {groups.map(([label, items]) => (
               <div key={label}>
                 <p className="m-0 flex items-center gap-1 px-2 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">
-                  {label === "Standalone" ? null : (
-                    <TicketIcon className="size-3" />
-                  )}
+                  {label === "Standalone" ? null : <TicketIcon className="size-3" />}
                   {label}
                 </p>
                 {items.map((item) => (
@@ -160,23 +141,15 @@ export function ConversationPicker({
                       onSelect(item.id);
                     }}
                   >
-                    <span className="min-w-0 flex-1 truncate">
-                      {item.title}
-                    </span>
-                    {waiting?.has(item.id) ? (
-                      <Badge tone="amber">waiting</Badge>
-                    ) : null}
-                    <span className="shrink-0 text-[11px] text-muted-foreground">
-                      {formatDate(item.updatedAt)}
-                    </span>
+                    <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                    {waiting?.has(item.id) ? <Badge tone="amber">waiting</Badge> : null}
+                    <span className="shrink-0 text-[11px] text-muted-foreground">{formatDate(item.updatedAt)}</span>
                   </button>
                 ))}
               </div>
             ))}
             {groups.length ? null : (
-              <p className="px-2 py-6 text-center text-sm text-muted-foreground">
-                Nothing matches.
-              </p>
+              <p className="px-2 py-6 text-center text-sm text-muted-foreground">Nothing matches.</p>
             )}
           </div>
         </div>

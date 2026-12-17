@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type {
-  GatewayEvent,
-  GatewayRequest,
-  PublicGatewayError,
-  RouteSelection,
-} from "./contracts.ts";
+import type { GatewayEvent, GatewayRequest, PublicGatewayError, RouteSelection } from "./contracts.ts";
 import { assertSafePublicValue } from "./security.ts";
 
 test("manual routes preserve the requested model and decision evidence", () => {
@@ -86,10 +81,7 @@ test("terminal usage events carry settled totals and estimated cost", () => {
     },
   } satisfies GatewayEvent;
 
-  assert.equal(
-    event.usage.totalTokens,
-    event.usage.inputTokens + event.usage.outputTokens,
-  );
+  assert.equal(event.usage.totalTokens, event.usage.inputTokens + event.usage.outputTokens);
   assert.equal(event.usage.final, true);
   assertSafePublicValue(event);
 });

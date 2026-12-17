@@ -2,16 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { z } from "zod";
+import { validateWorkflow, workflowValidationSchemas } from "../application/validate-workflow.ts";
+import { workflowValidationInterfaces, workflowValidationPath } from "../interfaces/workflow-validation.ts";
 import {
-  validateWorkflow,
-  workflowValidationSchemas,
-} from "../application/validate-workflow.ts";
-import {
-  workflowValidationInterfaces,
-  workflowValidationPath,
-} from "../interfaces/workflow-validation.ts";
-import {
+  contextBundle,
   errorEnvelope,
+  evidence,
   eventEnvelope,
   executableTicket,
   inferredClaimInput,
@@ -21,12 +17,7 @@ import {
   workItemInput,
 } from "./v0.ts";
 
-const fixture = JSON.parse(
-  readFileSync(
-    new URL("../fixtures/.sdd/ticket-to-delivery.json", import.meta.url),
-    "utf8",
-  ),
-);
+const fixture = JSON.parse(readFileSync(new URL("../fixtures/.sdd/ticket-to-delivery.json", import.meta.url), "utf8"));
 const ref = { id: "work-1", revision: 1, contentHash: "a".repeat(64) };
 
 test("workflow fixtures validate and report precise reference diagnostics", () => {
@@ -50,10 +41,7 @@ test("work items can be local or cite multiple exact source revisions", () => {
   const sources = [ref, { ...ref, revision: 2, contentHash: "b".repeat(64) }];
   assert.deepEqual(workItemInput.parse({ ...item, sources }).sources, sources);
   assert.equal(sourceTicket.safeParse(item).success, false);
-  assert.equal(
-    executableTicket.safeParse({ approvedAgentTicket: ref }).success,
-    false,
-  );
+  assert.equal(executableTicket.safeParse({ approvedAgentTicket: ref }).success, false);
 });
 
 test("inferred input cannot supply a trusted status", () => {
@@ -67,11 +55,7 @@ test("inferred input cannot supply a trusted status", () => {
     statement: "Possible requirement",
   };
   assert.equal(inferredClaimInput.safeParse(inference).success, true);
-  assert.equal(
-    inferredClaimInput.safeParse({ ...inference, epistemicStatus: "confirmed" })
-      .success,
-    false,
-  );
+  assert.equal(inferredClaimInput.safeParse({ ...inference, epistemicStatus: "confirmed" }).success, false);
 });
 
 test("transport schema shapes derive from the same versioned inputs", () => {
@@ -98,8 +82,52 @@ test("transport schema shapes derive from the same versioned inputs", () => {
     payload: {},
   };
   assert.deepEqual(eventEnvelope.parse(event), event);
+  assert.equal(eventEnvelope.safeParse({ ...event, schemaVersion: 1 }).success, false);
+});
+
+test("context keeps missing requirements separate from historical and refuting evidence", () => {
+  const claim = { ...ref, id: "retention-claim", revision: 2 };
+  const previous = { ...claim, revision: 1, contentHash: "b".repeat(64) };
+  const provenance = { snapshot: ref, locator: "#retention" };
+  const refutation = evidence.parse({
+    schemaVersion: 0,
+    ref: { ...ref, id: "retention-evidence" },
+    claim,
+    relation: "refutes",
+    provenance,
+    observedAt: "2026-12-14T12:00:00Z",
+    freshness: "current",
+  });
+  const bundle = {
+    schemaVersion: 0,
+    ref: { ...ref, id: "retention-context" },
+    workItem: ref,
+    mandatory: [],
+    relevant: [],
+    historical: [{ ref: previous, citations: [provenance], relationshipPath: [] }],
+    potentialConflicts: [
+      {
+        ref: claim,
+        citations: [provenance],
+        relationshipPath: [],
+        conflict: {
+          kind: "claim_refuted_by_evidence",
+          severity: "blocking",
+          status: "detected",
+          claim,
+          evidence: refutation.ref,
+        },
+      },
+    ],
+    missing: ["Approved retention requirement"],
+  };
+  assert.deepEqual(contextBundle.parse(bundle), bundle);
+  assert.equal(evidence.safeParse({ ...refutation, claim: { id: claim.id } }).success, false);
   assert.equal(
-    eventEnvelope.safeParse({ ...event, schemaVersion: 1 }).success,
+    contextBundle.safeParse({
+      ...bundle,
+      mandatory: [{ ...bundle.historical[0], citations: [] }],
+    }).success,
     false,
   );
 });
@@ -112,22 +140,14 @@ test("workflow validation pins normalized content independently of object key or
   assert.deepEqual(validateWorkflow(ordered), validateWorkflow(reordered));
   reordered.steps[0].inputs.z.reverse();
   assert.notDeepEqual(validateWorkflow(ordered), validateWorkflow(reordered));
-  assert.ok(
-    workflowValidationSchemas().input.required?.includes("schemaVersion"),
-  );
+  assert.ok(workflowValidationSchemas().input.required?.includes("schemaVersion"));
 });
 
 test("OpenAPI and MCP validation inputs use the same workflow schema", () => {
   const { openapi, mcpTool } = workflowValidationInterfaces();
   const { input, failure } = workflowValidationSchemas();
   const operation = openapi.paths[`/api${workflowValidationPath}`].post;
-  assert.deepEqual(
-    operation.requestBody.content["application/json"].schema,
-    input,
-  );
+  assert.deepEqual(operation.requestBody.content["application/json"].schema, input);
   assert.deepEqual(mcpTool.inputSchema, input);
-  assert.deepEqual(
-    operation.responses[400].content["application/json"].schema,
-    failure,
-  );
+  assert.deepEqual(operation.responses[400].content["application/json"].schema, failure);
 });

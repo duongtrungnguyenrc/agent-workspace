@@ -33,10 +33,7 @@ export function SpotlightCard({
   return (
     <div
       ref={ref}
-      className={cn(
-        "relative overflow-hidden rounded-xl border bg-card text-card-foreground",
-        className,
-      )}
+      className={cn("relative overflow-hidden rounded-xl border bg-card text-card-foreground", className)}
       onMouseMove={handleMove}
       onMouseEnter={(event) => {
         setOpacity(1);

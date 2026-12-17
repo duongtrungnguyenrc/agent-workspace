@@ -1,7 +1,4 @@
-import {
-  invariantComplianceResults,
-  requiredInvariantsPass,
-} from "../application/invariants.ts";
+import { invariantComplianceResults, requiredInvariantsPass } from "../application/invariants.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
@@ -15,15 +12,9 @@ import {
   localGitDelivery,
 } from "../contracts/artifacts.ts";
 import { contextBundle, id, revisionRef } from "../contracts/v0.ts";
-import {
-  artifactDigest,
-  maxArtifactBytes,
-} from "../filesystem/artifact-blobs.ts";
+import { artifactDigest, maxArtifactBytes } from "../filesystem/artifact-blobs.ts";
 import { createLocalProjectAuthority } from "./local-project-authority.ts";
-import {
-  createMachineCredentials,
-  machinePrincipal,
-} from "./machine-credentials.ts";
+import { createMachineCredentials, machinePrincipal } from "./machine-credentials.ts";
 import { createProjectConfigStore } from "./project-config.ts";
 import { writeTransaction } from "./transaction.ts";
 import { createWorkflowReadiness } from "./workflow-readiness.ts";
@@ -37,11 +28,7 @@ export interface ArtifactBlobs {
   read(hash: string): Uint8Array;
 }
 
-export function createArtifacts(
-  db: DatabaseSync,
-  blobs: ArtifactBlobs,
-  clock = () => new Date(),
-) {
+export function createArtifacts(db: DatabaseSync, blobs: ArtifactBlobs, clock = () => new Date()) {
   const authority = createLocalProjectAuthority(db);
   const credentials = createMachineCredentials(db);
   const configurations = createProjectConfigStore(db);
@@ -65,12 +52,8 @@ export function createArtifacts(
     INSERT INTO sdd_evidence (project_id, evidence_id, artifact_id, producer, document)
     VALUES (?, ?, ?, ?, ?)
   `);
-  const lookup = db.prepare(
-    "SELECT document FROM sdd_artifacts WHERE project_id = ? AND artifact_id = ?",
-  );
-  const lookupEvidence = db.prepare(
-    "SELECT document FROM sdd_evidence WHERE project_id = ? AND evidence_id = ?",
-  );
+  const lookup = db.prepare("SELECT document FROM sdd_artifacts WHERE project_id = ? AND artifact_id = ?");
+  const lookupEvidence = db.prepare("SELECT document FROM sdd_evidence WHERE project_id = ? AND evidence_id = ?");
   const verificationApproval = db.prepare(`
     SELECT executable_ref, session_id FROM sdd_workflow_effect_approvals
     WHERE run_id = ? AND ordinal < ? ORDER BY ordinal DESC LIMIT 1
@@ -88,8 +71,7 @@ export function createArtifacts(
       !approval ||
       !run ||
       hashJson(artifact.source ?? null) !== hashJson(expected) ||
-      hashJson(JSON.parse(String(approval.executable_ref))) !==
-        hashJson(expected)
+      hashJson(JSON.parse(String(approval.executable_ref))) !== hashJson(expected)
     )
       return false;
     return !!readiness.verification(
@@ -108,13 +90,8 @@ export function createArtifacts(
 
   function get(project: string, ref: Ref) {
     const row = lookup.get(project, ref.id);
-    const record =
-      row && artifactRecord.parse(JSON.parse(String(row.document)));
-    if (
-      !record ||
-      record.ref.contentHash !== ref.contentHash ||
-      record.ref.revision !== ref.revision
-    ) {
+    const record = row && artifactRecord.parse(JSON.parse(String(row.document)));
+    if (!record || record.ref.contentHash !== ref.contentHash || record.ref.revision !== ref.revision) {
       throw new Error("Artifact revision is unavailable in this project");
     }
     return record;
@@ -122,33 +99,22 @@ export function createArtifacts(
 
   function verify(record: z.infer<typeof artifactRecord>) {
     const data = blobs.read(record.ref.contentHash);
-    if (
-      artifactDigest(data) !== record.ref.contentHash ||
-      data.byteLength !== record.size
-    ) {
+    if (artifactDigest(data) !== record.ref.contentHash || data.byteLength !== record.size) {
       throw new Error("Artifact content hash or size does not match");
     }
     return data;
   }
 
   function authorizeWrite(actor: Principal, project: string) {
-    const capability =
-      actor.kind === "agent" ? "proposal.prepare" : "workflow.execute";
-    if (!credentials.canAct(actor, project, capability))
-      throw new Error("Artifact write is unauthorized");
+    const capability = actor.kind === "agent" ? "proposal.prepare" : "workflow.execute";
+    if (!credentials.canAct(actor, project, capability)) throw new Error("Artifact write is unauthorized");
   }
 
   function requireReader(actorId: string, project: string) {
-    if (!authority.authorize(actorId, project, "project.read"))
-      throw new Error("Artifact read is unauthorized");
+    if (!authority.authorize(actorId, project, "project.read")) throw new Error("Artifact read is unauthorized");
   }
 
-  function scopedArtifact(
-    project: string,
-    runId: string,
-    step: number,
-    ref: Ref,
-  ) {
+  function scopedArtifact(project: string, runId: string, step: number, ref: Ref) {
     const artifact = get(project, ref);
     if (artifact.runId !== runId || artifact.step > step)
       throw new Error("Artifact is unavailable for this workflow checkpoint");
@@ -162,24 +128,16 @@ export function createArtifacts(
       const { leaseId: _lease, ...metadata } = artifact;
       return metadata;
     },
-    inspectRunEvidence(
-      project: string,
-      runId: string,
-      step: number,
-      evidenceId: string,
-    ) {
+    inspectRunEvidence(project: string, runId: string, step: number, evidenceId: string) {
       const row = lookupEvidence.get(project, evidenceId);
-      if (!row)
-        throw new Error("Evidence is unavailable for this workflow checkpoint");
+      if (!row) throw new Error("Evidence is unavailable for this workflow checkpoint");
       const record = evidenceRecord.parse(JSON.parse(String(row.document)));
       const artifact = scopedArtifact(project, runId, step, record.artifact);
       const bytes = verify(artifact);
       const report =
         record.trust === "trusted_executor" &&
         record.method === "local-verification" &&
-        localVerificationReport.parse(
-          JSON.parse(Buffer.from(bytes).toString("utf8")),
-        );
+        localVerificationReport.parse(JSON.parse(Buffer.from(bytes).toString("utf8")));
       if (
         report &&
         (report.evidenceId !== record.id ||
@@ -192,8 +150,7 @@ export function createArtifacts(
       )
         throw new Error("Verification report does not match its receipt");
       const session = context.get(runId, artifact.step);
-      const bundle =
-        session && contextBundle.parse(JSON.parse(String(session.bundle)));
+      const bundle = session && contextBundle.parse(JSON.parse(String(session.bundle)));
       const { leaseId: _lease, ...metadata } = record;
       return {
         ...metadata,
@@ -214,23 +171,16 @@ export function createArtifacts(
           }),
       };
     },
-    publish(
-      principal: Principal,
-      projectId: string,
-      input: z.input<typeof artifactInput>,
-      bytes: Uint8Array,
-    ) {
+    publish(principal: Principal, projectId: string, input: z.input<typeof artifactInput>, bytes: Uint8Array) {
       const actor = machinePrincipal.parse(principal);
       const project = id.parse(projectId);
       const request = artifactInput.parse(input);
       authorizeWrite(actor, project);
       if (!checkpoint.get(project, request.runId, request.step))
         throw new Error("Artifact run step is unavailable in this project");
-      if (bytes.byteLength > maxArtifactBytes)
-        throw new Error("Artifact exceeds the size limit");
+      if (bytes.byteLength > maxArtifactBytes) throw new Error("Artifact exceeds the size limit");
       const hash = artifactDigest(bytes);
-      if (blobs.put(bytes) !== hash)
-        throw new Error("Artifact storage returned an invalid hash");
+      if (blobs.put(bytes) !== hash) throw new Error("Artifact storage returned an invalid hash");
       return writeTransaction(db, () => {
         authorizeWrite(actor, project);
         const active = checkpoint.get(project, request.runId, request.step);
@@ -244,9 +194,7 @@ export function createArtifacts(
         const existing = lookup.get(project, request.id);
         const ref = { id: request.id, revision: 1, contentHash: hash };
         if (existing) {
-          const known = artifactRecord.parse(
-            JSON.parse(String(existing.document)),
-          );
+          const known = artifactRecord.parse(JSON.parse(String(existing.document)));
           const { createdAt: _created, ...original } = known;
           if (
             hashJson(original) !==
@@ -258,9 +206,7 @@ export function createArtifacts(
               ...(leaseId && { leaseId }),
             })
           ) {
-            throw new Error(
-              "Artifact ID already refers to different content or provenance",
-            );
+            throw new Error("Artifact ID already refers to different content or provenance");
           }
           return known;
         }
@@ -290,19 +236,14 @@ export function createArtifacts(
       const artifact = get(project, revisionRef.parse(input));
       return { artifact, bytes: verify(artifact) };
     },
-    recordEvidence(
-      principal: Principal,
-      projectId: string,
-      input: z.input<typeof evidenceInput>,
-    ) {
+    recordEvidence(principal: Principal, projectId: string, input: z.input<typeof evidenceInput>) {
       const actor = machinePrincipal.parse(principal);
       const project = id.parse(projectId);
       const request = evidenceInput.parse(input);
       authorizeWrite(actor, project);
       if (
         request.trust === "trusted_executor" &&
-        (actor.kind !== "runner" ||
-          !credentials.canAct(actor, project, "evidence.verify"))
+        (actor.kind !== "runner" || !credentials.canAct(actor, project, "evidence.verify"))
       ) {
         throw new Error("Trusted evidence requires a credentialed verifier");
       }
@@ -318,20 +259,12 @@ export function createArtifacts(
           contentHash: run.config_hash,
         });
         const config = configurations.get(configuration);
-        const workflow = revisionRef.parse(
-          JSON.parse(String(run.workflow_ref)),
-        );
-        const definition = config?.workflows.find(
-          ({ ref }) => hashJson(ref) === hashJson(workflow),
-        )?.definition;
+        const workflow = revisionRef.parse(JSON.parse(String(run.workflow_ref)));
+        const definition = config?.workflows.find(({ ref }) => hashJson(ref) === hashJson(workflow))?.definition;
         const repositories = config?.manifest.repositories;
-        const repo = repositories?.find(
-          ({ id }) => id === request.binding.repository,
-        );
+        const repo = repositories?.find(({ id }) => id === request.binding.repository);
         if (!repo) {
-          throw new Error(
-            "Evidence repository is not part of the pinned configuration",
-          );
+          throw new Error("Evidence repository is not part of the pinned configuration");
         }
         if (request.trust === "trusted_executor") {
           const managed = config?.manifest.technologyProfiles.find(
@@ -340,33 +273,20 @@ export function createArtifacts(
           const executable = request.binding.executable;
           if (
             (managed && !executable) ||
-            (executable &&
-              !matchesVerificationApproval(
-                project,
-                artifact,
-                configuration,
-                executable,
-              ))
+            (executable && !matchesVerificationApproval(project, artifact, configuration, executable))
           )
-            throw new Error(
-              "Trusted report must pin the current approved ExecutableTicket",
-            );
+            throw new Error("Trusted report must pin the current approved ExecutableTicket");
         }
         const session = context.get(artifact.runId, artifact.step);
-        const bundle =
-          session && contextBundle.parse(JSON.parse(String(session.bundle)));
-        if (
-          !bundle ||
-          hashJson(bundle.ref) !== hashJson(request.binding.contextBundle)
-        ) {
+        const bundle = session && contextBundle.parse(JSON.parse(String(session.bundle)));
+        if (!bundle || hashJson(bundle.ref) !== hashJson(request.binding.contextBundle)) {
           throw new Error("Evidence must pin the run Context Bundle");
         }
         if (
           request.trust === "trusted_executor" &&
           (!request.binding.baseCommit ||
             artifact.kind !== "test_report" ||
-            definition?.steps.find(({ id }) => id === run.step_id)?.action !==
-              "verify-workspace" ||
+            definition?.steps.find(({ id }) => id === run.step_id)?.action !== "verify-workspace" ||
             artifact.producer !== actor.id ||
             !artifact.leaseId ||
             artifact.leaseId !== run.lease_id ||
@@ -377,9 +297,7 @@ export function createArtifacts(
             String(run.lease_until) <= clock().toISOString() ||
             !credentials.canAct(actor, project, "evidence.verify"))
         ) {
-          throw new Error(
-            "Trusted evidence requires the active verifier's report and lease",
-          );
+          throw new Error("Trusted evidence requires the active verifier's report and lease");
         }
         const record = evidenceRecord.parse({
           ...request,
@@ -395,13 +313,7 @@ export function createArtifacts(
           },
           observedAt: clock().toISOString(),
         });
-        insertEvidence.run(
-          project,
-          record.id,
-          artifact.id,
-          actor.id,
-          JSON.stringify(record),
-        );
+        insertEvidence.run(project, record.id, artifact.id, actor.id, JSON.stringify(record));
         return record;
       });
     },
@@ -415,9 +327,7 @@ export function createArtifacts(
     ) {
       const row = lookupEvidence.get(project, evidenceId);
       if (!row || !credentials.canAct(actor, project, "evidence.verify")) {
-        throw new Error(
-          "A trusted receipt for the active verification lease is required",
-        );
+        throw new Error("A trusted receipt for the active verification lease is required");
       }
       const record = evidenceRecord.parse(JSON.parse(String(row.document)));
       const artifact = get(project, record.artifact);
@@ -428,43 +338,26 @@ export function createArtifacts(
         artifact.runId !== runId ||
         artifact.step !== step
       ) {
-        throw new Error(
-          "A trusted receipt for the active verification lease is required",
-        );
+        throw new Error("A trusted receipt for the active verification lease is required");
       }
       verify(artifact);
       const session = context.get(runId, step);
-      const bundle =
-        session && contextBundle.parse(JSON.parse(String(session.bundle)));
+      const bundle = session && contextBundle.parse(JSON.parse(String(session.bundle)));
       if (
         !bundle ||
         hashJson(bundle.ref) !== hashJson(record.binding.contextBundle) ||
         (record.binding.executable &&
-          !matchesVerificationApproval(
-            project,
-            artifact,
-            record.configuration,
-            record.binding.executable,
-          ))
+          !matchesVerificationApproval(project, artifact, record.configuration, record.binding.executable))
       )
         return "failed";
       if (
         record.result === "passed" &&
-        !requiredInvariantsPass(
-          bundle.invariantMatrix,
-          record,
-          waivers.active(project, runId, record, clock()),
-        )
+        !requiredInvariantsPass(bundle.invariantMatrix, record, waivers.active(project, runId, record, clock()))
       )
         return "failed";
       return record.result;
     },
-    deliveryProof(
-      project: string,
-      runId: string,
-      evidenceId: string,
-      bundle: Ref,
-    ) {
+    deliveryProof(project: string, runId: string, evidenceId: string, bundle: Ref) {
       const row = lookupEvidence.get(project, evidenceId);
       if (!row) return undefined;
       const record = evidenceRecord.parse(JSON.parse(String(row.document)));
@@ -479,16 +372,11 @@ export function createArtifacts(
         const artifact = get(project, record.artifact);
         if (artifact.runId !== runId) return undefined;
         const session = context.get(runId, artifact.step);
-        const pinned =
-          session && contextBundle.parse(JSON.parse(String(session.bundle)));
+        const pinned = session && contextBundle.parse(JSON.parse(String(session.bundle)));
         if (
           !pinned ||
           hashJson(pinned.ref) !== hashJson(bundle) ||
-          !requiredInvariantsPass(
-            pinned.invariantMatrix,
-            record,
-            waivers.active(project, runId, record, clock()),
-          )
+          !requiredInvariantsPass(pinned.invariantMatrix, record, waivers.active(project, runId, record, clock()))
         )
           return undefined;
         verify(artifact);
@@ -513,9 +401,7 @@ export function createArtifacts(
       },
     ) {
       const artifact = get(project, ref);
-      const report = localGitDelivery.parse(
-        JSON.parse(Buffer.from(verify(artifact)).toString("utf8")),
-      );
+      const report = localGitDelivery.parse(JSON.parse(Buffer.from(verify(artifact)).toString("utf8")));
       if (
         artifact.kind !== "git_delivery" ||
         artifact.runId !== runId ||
@@ -531,16 +417,10 @@ export function createArtifacts(
         hashJson(report.configuration) !== hashJson(expected.configuration) ||
         hashJson(report.workItem) !== hashJson(expected.workItem)
       )
-        throw new Error(
-          "Git delivery artifact does not match the approved checkpoint",
-        );
+        throw new Error("Git delivery artifact does not match the approved checkpoint");
       return { artifact: artifact.ref, delivery: report };
     },
-    verifyEvidence(
-      actorId: string,
-      project: string,
-      expected: z.input<typeof inspectEvidenceInput>,
-    ) {
+    verifyEvidence(actorId: string, project: string, expected: z.input<typeof inspectEvidenceInput>) {
       requireReader(actorId, project);
       const request = inspectEvidenceInput.parse(expected);
       const row = lookupEvidence.get(project, request.id);

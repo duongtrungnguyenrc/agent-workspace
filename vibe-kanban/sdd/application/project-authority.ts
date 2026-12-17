@@ -1,13 +1,7 @@
 import { z } from "zod";
 
 export const actorKind = z.enum(["human", "agent", "service", "runner"]);
-export const projectRole = z.enum([
-  "viewer",
-  "developer",
-  "approver",
-  "project_admin",
-  "space_admin",
-]);
+export const projectRole = z.enum(["viewer", "developer", "approver", "project_admin", "space_admin"]);
 export const projectAction = z.enum([
   "project.read",
   "proposal.prepare",
@@ -30,12 +24,7 @@ type ActorKind = z.infer<typeof actorKind>;
 const rolePermissions: Record<Role, ReadonlySet<Action>> = {
   viewer: new Set(["project.read"]),
   developer: new Set(["project.read", "proposal.prepare", "workflow.start"]),
-  approver: new Set([
-    "project.read",
-    "ticket.approve",
-    "knowledge.confirm",
-    "delivery.approve",
-  ]),
+  approver: new Set(["project.read", "ticket.approve", "knowledge.confirm", "delivery.approve"]),
   project_admin: new Set([
     "project.read",
     "policy.configure",
@@ -52,10 +41,7 @@ const rolePermissions: Record<Role, ReadonlySet<Action>> = {
   ]),
 };
 
-const machinePermissions: Record<
-  Exclude<ActorKind, "human">,
-  ReadonlySet<Action>
-> = {
+const machinePermissions: Record<Exclude<ActorKind, "human">, ReadonlySet<Action>> = {
   agent: new Set(["project.read", "proposal.prepare"]),
   service: new Set(["project.read"]),
   runner: new Set(["project.read", "workflow.execute", "evidence.verify"]),

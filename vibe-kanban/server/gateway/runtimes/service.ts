@@ -1,17 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import {
-  codexAcceptsProvider,
-  codexRuntime,
-  claudeRuntime,
-} from "./adapters.ts";
+import { codexAcceptsProvider, codexRuntime, claudeRuntime } from "./adapters.ts";
 import { createCodexAppServerRuntimeBackend } from "./codex-app-server.ts";
 import { createClaudeSdkBackend } from "./claude-sdk.ts";
-import {
-  ensureManagedCodexHome,
-  inheritedCodexCredential,
-  unsetCredentialNotice,
-} from "./codex-config.ts";
+import { ensureManagedCodexHome, inheritedCodexCredential, unsetCredentialNotice } from "./codex-config.ts";
 import type {
   RuntimeBackend,
   RuntimeDefinition,
@@ -54,8 +46,7 @@ const RUNTIME_ENV = new Set([
 // What a runtime says when the thread it was asked to resume is gone.
 const STALE_THREAD =
   /(thread|session|conversation|rollout)[^.]{0,40}(not found|unknown|missing|invalid|does not exist|no such)|(not found|unknown|missing|invalid|no such)[^.]{0,20}(thread|session|conversation)/i;
-const CREDENTIAL_ENV =
-  /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS)$/;
+const CREDENTIAL_ENV = /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS)$/;
 
 /**
  * Builds the environment a runtime is launched with. Beyond the always-safe host variables, a value passes when it is
@@ -69,13 +60,11 @@ function runtimeEnvironment(
   const safe: Record<string, string> = {};
   const allow = new Set(declared.allow || []);
   const secrets = new Set(declared.secret || []);
-  for (const key of SAFE_ENV)
-    if (process.env[key]) safe[key] = String(process.env[key]);
+  for (const key of SAFE_ENV) if (process.env[key]) safe[key] = String(process.env[key]);
   for (const [key, value] of Object.entries(extra))
     if (RUNTIME_ENV.has(key) || CREDENTIAL_ENV.test(key) || allow.has(key)) {
       safe[key] = value;
-      if (CREDENTIAL_ENV.test(key) || secrets.has(key))
-        registerSensitiveValue(value);
+      if (CREDENTIAL_ENV.test(key) || secrets.has(key)) registerSensitiveValue(value);
     }
   const built: Record<string, string> = {
     ...safe,
@@ -85,10 +74,7 @@ function runtimeEnvironment(
   return built;
 }
 
-function cliDetection(
-  definition: RuntimeDefinition,
-  env: Record<string, string>,
-): RuntimeDetection {
+function cliDetection(definition: RuntimeDefinition, env: Record<string, string>): RuntimeDetection {
   const result = spawnSync(definition.executable, definition.detectArgs, {
     encoding: "utf8",
     timeout: 3000,
@@ -111,10 +97,7 @@ function responseText(value: RuntimeInputResponse) {
   if (typeof value.decision === "string") return value.decision;
   if (value.answers && typeof value.answers === "object")
     return Object.entries(value.answers as Record<string, unknown>)
-      .map(
-        ([key, answer]) =>
-          `${key}: ${Array.isArray(answer) ? answer.join(", ") : String(answer)}`,
-      )
+      .map(([key, answer]) => `${key}: ${Array.isArray(answer) ? answer.join(", ") : String(answer)}`)
       .join("\n");
   return JSON.stringify(value);
 }
@@ -129,15 +112,11 @@ function launchCli(
   },
 ): Promise<RuntimeHandle> {
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      definition.executable,
-      definition.buildArgs({ ...input, workspace: input.workspace }),
-      {
-        cwd: input.workspace.root,
-        env: input.environment,
-        stdio: ["pipe", "pipe", "pipe"],
-      },
-    );
+    const child = spawn(definition.executable, definition.buildArgs({ ...input, workspace: input.workspace }), {
+      cwd: input.workspace.root,
+      env: input.environment,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
     let stopping = false;
@@ -218,9 +197,7 @@ function launchCli(
         });
     });
     child.once("close", (code) => {
-      if (stdout.trim())
-        for (const event of definition.parseLine(stdout.trim()))
-          input.emit(event);
+      if (stdout.trim()) for (const event of definition.parseLine(stdout.trim())) input.emit(event);
       if (stderr.trim())
         input.emit({
           type: "output.delta",
@@ -230,9 +207,7 @@ function launchCli(
         status: stopping ? "cancelled" : code === 0 ? "completed" : "failed",
         ...(code && !stopping
           ? {
-              error: new Error(
-                `${definition.name} CLI exited with code ${code}`,
-              ),
+              error: new Error(`${definition.name} CLI exited with code ${code}`),
             }
           : {}),
       });
@@ -312,12 +287,9 @@ export function createRuntimeManager(
   } = {},
 ) {
   const legacyDefinitions = options.runtimes || [codexRuntime, claudeRuntime];
-  const cli = new Map(
-    legacyDefinitions.map((item) => [item.id, cliBackend(item)]),
-  );
+  const cli = new Map(legacyDefinitions.map((item) => [item.id, cliBackend(item)]));
   const primary = new Map<RuntimeBackend["id"], RuntimeBackend>();
-  if (options.backends)
-    for (const backend of options.backends) primary.set(backend.id, backend);
+  if (options.backends) for (const backend of options.backends) primary.set(backend.id, backend);
   else if (!options.runtimes) {
     primary.set("codex", createCodexAppServerRuntimeBackend());
     primary.set("claude-code", {
@@ -325,10 +297,7 @@ export function createRuntimeManager(
       detect: () => claudeSdkDetection(),
     });
   }
-  const running = new Map<
-    string,
-    { handle: RuntimeHandle; detach(): void; heartbeat: NodeJS.Timeout }
-  >();
+  const running = new Map<string, { handle: RuntimeHandle; detach(): void; heartbeat: NodeJS.Timeout }>();
   const emit = (session: any, event: RuntimeEvent) => {
     const { type, payload } = event;
     options.onHeartbeat?.(session);
@@ -371,8 +340,7 @@ export function createRuntimeManager(
       );
       return;
     }
-    if (type !== "runtime.terminal")
-      persistence.appendEvent(session.runId, type, payload);
+    if (type !== "runtime.terminal") persistence.appendEvent(session.runId, type, payload);
   };
   /**
    * A message on its way to a runtime, with whatever the person tagged carried alongside it. The conversation keeps
@@ -386,9 +354,7 @@ export function createRuntimeManager(
       if (resolved.length)
         persistence.appendEvent(session.runId, "context.tagged", {
           items: resolved.map((item) => ({ kind: item.kind, id: item.id })),
-          reason: resolved
-            .map((item) => `${item.id} (${item.kind})`)
-            .join(", "),
+          reason: resolved.map((item) => `${item.id} (${item.kind})`).join(", "),
         });
       return prompt;
     } catch {
@@ -406,9 +372,7 @@ export function createRuntimeManager(
     if (fallback?.available)
       return {
         ...fallback,
-        degradedReason:
-          preferredResult?.degradedReason ||
-          `${preferred?.backend || "preferred"} backend unavailable`,
+        degradedReason: preferredResult?.degradedReason || `${preferred?.backend || "preferred"} backend unavailable`,
       };
     return preferredResult || fallback!;
   };
@@ -420,8 +384,7 @@ export function createRuntimeManager(
       return [...running.keys()].map((id) => persistence.session(id));
     },
     async launch(input: RuntimeLaunch) {
-      if (running.has(input.sessionId))
-        throw new Error("runtime session is already active");
+      if (running.has(input.sessionId)) throw new Error("runtime session is already active");
       const session = persistence.session(input.sessionId);
       const workspace = persistence.workspace(session.workspaceId);
       const fallback = cli.get(session.runtimeId);
@@ -450,8 +413,7 @@ export function createRuntimeManager(
             });
         }
         const failLaunch = (error: unknown) => {
-          const failure =
-            error instanceof Error ? error : new Error(String(error));
+          const failure = error instanceof Error ? error : new Error(String(error));
           emit(session, {
             type: "run.error",
             payload: {
@@ -472,11 +434,7 @@ export function createRuntimeManager(
          * host's own configuration and bill whatever that names, or fail for a variable nobody chose. Refusing here
          * says which pairing is impossible while the person still has the settings open.
          */
-        if (
-          session.runtimeId === "codex" &&
-          routed &&
-          !codexAcceptsProvider(provider)
-        )
+        if (session.runtimeId === "codex" && routed && !codexAcceptsProvider(provider))
           throw failLaunch(
             new Error(
               `Codex cannot use the ${provider?.protocol || "selected"} provider "${provider?.name || provider?.id}". Pick an OpenAI-compatible model or route for this run, or switch the runtime to Claude.`,
@@ -495,9 +453,7 @@ export function createRuntimeManager(
         const codexRun = session.runtimeId === "codex";
         const codexHome =
           process.env.CODEX_HOME ||
-          (codexRun && options.codexHomeRoot
-            ? ensureManagedCodexHome(options.codexHomeRoot)
-            : "");
+          (codexRun && options.codexHomeRoot ? ensureManagedCodexHome(options.codexHomeRoot) : "");
         const inherited =
           !routed && codexRun
             ? (options.inheritedCredential || inheritedCodexCredential)({
@@ -510,10 +466,7 @@ export function createRuntimeManager(
             type: "runtime.credential",
             payload: { reason: unsetCredentialNotice(inherited.config) },
           });
-        const carried =
-          inherited.status === "inherited"
-            ? { [inherited.config.envKey]: inherited.value }
-            : {};
+        const carried = inherited.status === "inherited" ? { [inherited.config.envKey]: inherited.value } : {};
         const env = runtimeEnvironment(
           { ...carried, ...(resolved.environment || input.environment) },
           {
@@ -530,29 +483,20 @@ export function createRuntimeManager(
             },
           });
         const preferred = primary.get(session.runtimeId);
-        const forceCli =
-          session.runtimeId === "codex" &&
-          workspace.approvalMode === "on-failure";
+        const forceCli = session.runtimeId === "codex" && workspace.approvalMode === "on-failure";
         let selected = forceCli || !preferred ? fallback : preferred;
         let reason = forceCli
           ? "Codex App Server does not support on-failure approvals"
           : !preferred
             ? "no preferred backend configured"
             : "";
-        const preferredDetection =
-          selected === preferred ? preferred?.detect(env) : null;
+        const preferredDetection = selected === preferred ? preferred?.detect(env) : null;
         if (preferredDetection && !preferredDetection.available) {
           selected = fallback;
-          reason =
-            preferredDetection.degradedReason ||
-            "preferred backend unavailable";
+          reason = preferredDetection.degradedReason || "preferred backend unavailable";
         }
         if (!selected || !selected.detect(env).available)
-          throw failLaunch(
-            new Error(
-              `${selected?.name || session.runtimeId} runtime is unavailable`,
-            ),
-          );
+          throw failLaunch(new Error(`${selected?.name || session.runtimeId} runtime is unavailable`));
         let runErrorEmitted = false;
         const backendInput = {
           ...input,
@@ -571,12 +515,8 @@ export function createRuntimeManager(
          * A thread the agent no longer has is not a reason to lose the message. The run starts over on a fresh thread,
          * carrying a summary of what was already said, and the conversation records why.
          */
-        const relaunchWithoutThread = async (
-          backend: RuntimeBackend,
-          why: string,
-        ) => {
-          const digest =
-            persistence.conversationDigestForRun?.(session.runId) || "";
+        const relaunchWithoutThread = async (backend: RuntimeBackend, why: string) => {
+          const digest = persistence.conversationDigestForRun?.(session.runId) || "";
           persistence.clearSessionResume?.(session.id);
           emit(session, {
             type: "runtime.context",
@@ -594,14 +534,9 @@ export function createRuntimeManager(
         try {
           handle = await selected.launch(backendInput);
         } catch (error) {
-          if (
-            ["completed", "failed", "cancelled"].includes(
-              persistence.session(session.id).status,
-            )
-          )
+          if (["completed", "failed", "cancelled"].includes(persistence.session(session.id).status))
             return persistence.session(session.id);
-          const message =
-            error instanceof Error ? error.message : String(error);
+          const message = error instanceof Error ? error.message : String(error);
           if (selected !== fallback && (error as any)?.fallbackEligible) {
             reason = message;
             selected = fallback;
@@ -612,9 +547,7 @@ export function createRuntimeManager(
               try {
                 handle = await relaunchWithoutThread(
                   fallback,
-                  fallbackError instanceof Error
-                    ? fallbackError.message
-                    : String(fallbackError),
+                  fallbackError instanceof Error ? fallbackError.message : String(fallbackError),
                 );
               } catch (freshError) {
                 throw failLaunch(freshError);
@@ -628,11 +561,7 @@ export function createRuntimeManager(
             }
           } else throw failLaunch(error);
         }
-        if (
-          ["completed", "failed", "cancelled"].includes(
-            persistence.session(session.id).status,
-          )
-        ) {
+        if (["completed", "failed", "cancelled"].includes(persistence.session(session.id).status)) {
           try {
             await handle.cancel();
           } catch {}
@@ -641,11 +570,7 @@ export function createRuntimeManager(
           } catch {}
           return persistence.session(session.id);
         }
-        const activate = (
-          activeHandle: RuntimeHandle,
-          activeBackend: RuntimeBackend,
-          activeReason = "",
-        ) => {
+        const activate = (activeHandle: RuntimeHandle, activeBackend: RuntimeBackend, activeReason = "") => {
           persistence.appendEvent(session.runId, "runtime.backend", {
             backend: activeBackend.backend,
             fallback: activeBackend === fallback,
@@ -660,16 +585,11 @@ export function createRuntimeManager(
             persistence.updateSession(session.id, {
               processId: activeHandle.processId,
             });
-          const heartbeat = setInterval(
-            () => options.onHeartbeat?.(session),
-            30_000,
-          );
+          const heartbeat = setInterval(() => options.onHeartbeat?.(session), 30_000);
           heartbeat.unref();
           const detach = persistence.attachRuntime(session.id, {
             input: (value: RuntimeInputResponse, requestId: string) =>
-              activeHandle.answer
-                ? activeHandle.answer(requestId, value)
-                : activeHandle.input(responseText(value)),
+              activeHandle.answer ? activeHandle.answer(requestId, value) : activeHandle.input(responseText(value)),
             cancel: () => activeHandle.cancel(),
           });
           running.set(session.id, { handle: activeHandle, detach, heartbeat });
@@ -689,11 +609,7 @@ export function createRuntimeManager(
             ) {
               try {
                 const fallbackHandle = await fallback.launch(backendInput);
-                if (
-                  ["completed", "failed", "cancelled"].includes(
-                    persistence.session(session.id).status,
-                  )
-                ) {
+                if (["completed", "failed", "cancelled"].includes(persistence.session(session.id).status)) {
                   try {
                     await fallbackHandle.cancel();
                   } catch {}
@@ -702,41 +618,23 @@ export function createRuntimeManager(
                   } catch {}
                   return;
                 }
-                activate(
-                  fallbackHandle,
-                  fallback,
-                  terminal.error?.message ||
-                    "preferred backend failed before output",
-                );
+                activate(fallbackHandle, fallback, terminal.error?.message || "preferred backend failed before output");
                 return;
               } catch (fallbackError) {
                 terminal = {
                   status: "failed",
-                  error:
-                    fallbackError instanceof Error
-                      ? fallbackError
-                      : new Error(String(fallbackError)),
+                  error: fallbackError instanceof Error ? fallbackError : new Error(String(fallbackError)),
                 };
               }
             }
             persistence.cancelPendingInputs?.(
               session.id,
-              terminal.status === "cancelled"
-                ? "runtime_cancelled"
-                : "runtime_terminal",
+              terminal.status === "cancelled" ? "runtime_cancelled" : "runtime_terminal",
             );
             const latest = persistence.session(session.id);
-            if (
-              terminal.status === "failed" &&
-              terminal.error &&
-              STALE_THREAD.test(terminal.error.message)
-            )
+            if (terminal.status === "failed" && terminal.error && STALE_THREAD.test(terminal.error.message))
               persistence.clearSessionResume?.(session.id);
-            if (
-              terminal.status === "failed" &&
-              terminal.error &&
-              !runErrorEmitted
-            )
+            if (terminal.status === "failed" && terminal.error && !runErrorEmitted)
               emit(session, {
                 type: "run.error",
                 payload: {
@@ -753,21 +651,16 @@ export function createRuntimeManager(
         return persistence.session(session.id);
       };
       return input.model && options.withLaunchConfig
-        ? options.withLaunchConfig(
-            { runtimeId: session.runtimeId, model: input.model },
-            launchWith,
-          )
+        ? options.withLaunchConfig({ runtimeId: session.runtimeId, model: input.model }, launchWith)
         : launchWith();
     },
     async cancel(sessionId: string) {
       const active = running.get(sessionId);
-      if (!active)
-        return persistence.cancelRun(persistence.session(sessionId).runId);
+      if (!active) return persistence.cancelRun(persistence.session(sessionId).runId);
       const session = persistence.session(sessionId);
       if (["running", "waiting_for_input"].includes(session.status))
         persistence.transitionSession(sessionId, "stopping");
-      else if (session.status === "starting")
-        persistence.transitionSession(sessionId, "cancelled");
+      else if (session.status === "starting") persistence.transitionSession(sessionId, "cancelled");
       await active.handle.cancel();
       return persistence.session(sessionId);
     },
@@ -775,9 +668,7 @@ export function createRuntimeManager(
       const active = running.get(sessionId);
       if (!active) throw new Error("runtime session is not connected");
       const session = persistence.session(sessionId);
-      active.handle.input(
-        expand(session, persistence.workspace(session.workspaceId), value),
-      );
+      active.handle.input(expand(session, persistence.workspace(session.workspaceId), value));
       return { delivered: true };
     },
     close: async () => {
@@ -786,8 +677,7 @@ export function createRuntimeManager(
           const session = persistence.session(sessionId);
           if (["running", "waiting_for_input"].includes(session.status))
             persistence.transitionSession(sessionId, "stopping");
-          else if (session.status === "starting")
-            persistence.transitionSession(sessionId, "cancelled");
+          else if (session.status === "starting") persistence.transitionSession(sessionId, "cancelled");
           await active.handle.cancel();
           await active.handle.close?.();
         }),

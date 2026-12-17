@@ -19,11 +19,7 @@ async function* sse(response: Response, signal: AbortSignal) {
     while (true) {
       const { done, value } = await reader.read();
       if (done) {
-        if (signal.aborted)
-          throw (
-            signal.reason ||
-            new DOMException("The operation was aborted", "AbortError")
-          );
+        if (signal.aborted) throw signal.reason || new DOMException("The operation was aborted", "AbortError");
         break;
       }
       buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n");
@@ -43,8 +39,7 @@ async function* sse(response: Response, signal: AbortSignal) {
     }
   } finally {
     signal.removeEventListener("abort", cancel);
-    if (signal.aborted)
-      await reader.cancel(signal.reason).catch(() => undefined);
+    if (signal.aborted) await reader.cancel(signal.reason).catch(() => undefined);
     reader.releaseLock();
   }
 }
@@ -55,8 +50,7 @@ function headers(config: ProviderConfig) {
     ...(config.secret ? { authorization: `Bearer ${config.secret}` } : {}),
   };
 }
-const endpoint = (baseUrl: string, path: string) =>
-  new URL(path, baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
+const endpoint = (baseUrl: string, path: string) => new URL(path, baseUrl.endsWith("/") ? baseUrl : `${baseUrl}/`);
 
 export async function* streamProvider(
   config: ProviderConfig,
@@ -84,16 +78,13 @@ export async function* streamProvider(
             .filter((item: any) => item.role === "system")
             .map((item: any) => item.content)
             .join("\n"),
-          messages: input.messages.filter(
-            (item: any) => item.role !== "system",
-          ),
+          messages: input.messages.filter((item: any) => item.role !== "system"),
           ...(input.tools
             ? {
                 tools: input.tools.map((tool: any) => ({
                   name: tool.function?.name || tool.name,
                   description: tool.function?.description || tool.description,
-                  input_schema: tool.function?.parameters ||
-                    tool.inputSchema || { type: "object", properties: {} },
+                  input_schema: tool.function?.parameters || tool.inputSchema || { type: "object", properties: {} },
                 })),
               }
             : {}),
@@ -111,10 +102,7 @@ export async function* streamProvider(
             type: "output.delta",
             payload: { channel: "answer", delta: event.delta.text },
           };
-        if (
-          event.type === "content_block_start" &&
-          event.content_block?.type === "tool_use"
-        )
+        if (event.type === "content_block_start" && event.content_block?.type === "tool_use")
           yield {
             type: "tool.activity",
             payload: {
@@ -137,8 +125,7 @@ export async function* streamProvider(
             type: "usage.updated",
             payload: {
               inputTokens: event.message.usage.input_tokens || 0,
-              cachedInputTokens:
-                event.message.usage.cache_read_input_tokens || 0,
+              cachedInputTokens: event.message.usage.cache_read_input_tokens || 0,
               final: false,
             },
           };
@@ -152,21 +139,18 @@ export async function* streamProvider(
       idempotency_key: _idempotency,
       ...request
     } = input;
-    const response = await fetcher(
-      endpoint(config.baseUrl, "chat/completions"),
-      {
-        method: "POST",
-        headers: headers(config),
-        body: JSON.stringify({
-          ...request,
-          model: config.upstreamId,
-          stream: true,
-          stream_options: { include_usage: true },
-        }),
-        signal: combined,
-        redirect: "error",
-      },
-    );
+    const response = await fetcher(endpoint(config.baseUrl, "chat/completions"), {
+      method: "POST",
+      headers: headers(config),
+      body: JSON.stringify({
+        ...request,
+        model: config.upstreamId,
+        stream: true,
+        stream_options: { include_usage: true },
+      }),
+      signal: combined,
+      redirect: "error",
+    });
     if (!response.ok)
       throw Object.assign(new Error(`upstream returned ${response.status}`), {
         status: response.status,
@@ -193,8 +177,7 @@ export async function* streamProvider(
           type: "usage.updated",
           payload: {
             inputTokens: chunk.usage.prompt_tokens || 0,
-            cachedInputTokens:
-              chunk.usage.prompt_tokens_details?.cached_tokens || 0,
+            cachedInputTokens: chunk.usage.prompt_tokens_details?.cached_tokens || 0,
             outputTokens: chunk.usage.completion_tokens || 0,
             final: true,
           },

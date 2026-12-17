@@ -38,10 +38,7 @@ type ClaudeQuery = AsyncIterable<any> & {
 };
 
 type ClaudeSdkModule = {
-  query(input: {
-    prompt: AsyncIterable<any>;
-    options: Record<string, unknown>;
-  }): ClaudeQuery;
+  query(input: { prompt: AsyncIterable<any>; options: Record<string, unknown> }): ClaudeQuery;
 };
 
 type PendingRequest = {
@@ -78,8 +75,7 @@ const PROVIDER_ENV = new Set([
   "CLOUD_ML_REGION",
   "ANTHROPIC_VERTEX_PROJECT_ID",
 ]);
-const CREDENTIAL_ENV =
-  /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS)$/;
+const CREDENTIAL_ENV = /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(?:_ACCESS)?_KEY|CREDENTIALS)$/;
 const WRITE_TOOLS = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
 
 /**
@@ -101,13 +97,7 @@ function safeEnvironment(input: Record<string, string> = {}) {
     if (value) output[key] = value;
   }
   for (const [key, value] of Object.entries(input)) {
-    if (
-      !value ||
-      (!HOST_ENV.has(key) &&
-        !PROVIDER_ENV.has(key) &&
-        !CREDENTIAL_ENV.test(key))
-    )
-      continue;
+    if (!value || (!HOST_ENV.has(key) && !PROVIDER_ENV.has(key) && !CREDENTIAL_ENV.test(key))) continue;
     output[key] = value;
     if (CREDENTIAL_ENV.test(key)) registerSensitiveValue(value);
   }
@@ -120,39 +110,26 @@ function safeEnvironment(input: Record<string, string> = {}) {
 }
 
 function permissionMode(workspace: ClaudeSdkLaunch["workspace"]) {
-  if (
-    workspace.permissionMode === "read-only" ||
-    workspace.approvalMode === "untrusted"
-  )
-    return "plan";
+  if (workspace.permissionMode === "read-only" || workspace.approvalMode === "untrusted") return "plan";
   if (workspace.approvalMode === "never") return "bypassPermissions";
   return "default";
 }
 
-export function claudeSdkOptions(
-  input: ClaudeSdkLaunch,
-  canUseTool: (...args: any[]) => Promise<any>,
-) {
+export function claudeSdkOptions(input: ClaudeSdkLaunch, canUseTool: (...args: any[]) => Promise<any>) {
   const mode = permissionMode(input.workspace);
   const restrictedNetwork = input.workspace.networkMode === "restricted";
-  const sandboxRequired =
-    restrictedNetwork || input.workspace.permissionMode !== "full-workspace";
+  const sandboxRequired = restrictedNetwork || input.workspace.permissionMode !== "full-workspace";
   const sandbox: Record<string, unknown> = {
     enabled: sandboxRequired,
     failIfUnavailable: sandboxRequired,
     autoAllowBashIfSandboxed:
-      input.workspace.approvalMode === "never" &&
-      input.workspace.permissionMode !== "read-only",
+      input.workspace.approvalMode === "never" && input.workspace.permissionMode !== "read-only",
   };
-  if (input.workspace.permissionMode === "full-workspace")
-    sandbox.filesystem = { disabled: true };
+  if (input.workspace.permissionMode === "full-workspace") sandbox.filesystem = { disabled: true };
   else
     sandbox.filesystem = {
       allowRead: [input.workspace.root],
-      allowWrite:
-        input.workspace.permissionMode === "read-only"
-          ? []
-          : [input.workspace.root],
+      allowWrite: input.workspace.permissionMode === "read-only" ? [] : [input.workspace.root],
     };
   if (restrictedNetwork)
     sandbox.network = {
@@ -163,11 +140,8 @@ export function claudeSdkOptions(
     };
 
   // The web tools follow the same rule as the sandbox: reachable only when the run is allowed out, and only when asked for.
-  const searchAllowed =
-    Boolean(input.workspace.webSearch) && !restrictedNetwork;
-  const effort = ["low", "medium", "high"].includes(
-    String(input.workspace.reasoningEffort),
-  )
+  const searchAllowed = Boolean(input.workspace.webSearch) && !restrictedNetwork;
+  const effort = ["low", "medium", "high"].includes(String(input.workspace.reasoningEffort))
     ? input.workspace.reasoningEffort
     : "medium";
 
@@ -214,17 +188,14 @@ class AsyncInputQueue implements AsyncIterable<any> {
   close() {
     if (this.closed) return;
     this.closed = true;
-    for (const waiter of this.waiters.splice(0))
-      waiter({ value: undefined, done: true });
+    for (const waiter of this.waiters.splice(0)) waiter({ value: undefined, done: true });
   }
 
   [Symbol.asyncIterator]() {
     return {
       next: (): Promise<IteratorResult<any>> => {
-        if (this.values.length)
-          return Promise.resolve({ value: this.values.shift(), done: false });
-        if (this.closed)
-          return Promise.resolve({ value: undefined, done: true });
+        if (this.values.length) return Promise.resolve({ value: this.values.shift(), done: false });
+        if (this.closed) return Promise.resolve({ value: undefined, done: true });
         return new Promise((resolve) => this.waiters.push(resolve));
       },
     };
@@ -249,21 +220,11 @@ function usage(message: any) {
   const models = Object.values(message.modelUsage || {}) as any[];
   if (models.length)
     return {
-      inputTokens: models.reduce(
-        (total, item) => total + Number(item.inputTokens || 0),
-        0,
-      ),
-      cachedInputTokens: models.reduce(
-        (total, item) => total + Number(item.cacheReadInputTokens || 0),
-        0,
-      ),
-      outputTokens: models.reduce(
-        (total, item) => total + Number(item.outputTokens || 0),
-        0,
-      ),
+      inputTokens: models.reduce((total, item) => total + Number(item.inputTokens || 0), 0),
+      cachedInputTokens: models.reduce((total, item) => total + Number(item.cacheReadInputTokens || 0), 0),
+      outputTokens: models.reduce((total, item) => total + Number(item.outputTokens || 0), 0),
       estimatedCostUsd: Number(
-        message.total_cost_usd ||
-          models.reduce((total, item) => total + Number(item.costUSD || 0), 0),
+        message.total_cost_usd || models.reduce((total, item) => total + Number(item.costUSD || 0), 0),
       ),
       latencyMs: Number(message.duration_ms || 0),
       final: true,
@@ -281,34 +242,19 @@ function usage(message: any) {
 function questionPrompt(input: Record<string, any>) {
   const questions = Array.isArray(input.questions) ? input.questions : [];
   return (
-    questions
-      .map((item: any) =>
-        String(item.question || item.header || "Claude requires input"),
-      )
-      .join("\n") || "Claude requires input"
+    questions.map((item: any) => String(item.question || item.header || "Claude requires input")).join("\n") ||
+    "Claude requires input"
   );
 }
 
-function permissionPrompt(
-  toolName: string,
-  input: Record<string, unknown>,
-  detail: Record<string, any>,
-) {
-  return String(
-    detail.title ||
-      detail.description ||
-      `Claude wants to use ${toolName}: ${summary(input)}`,
-  );
+function permissionPrompt(toolName: string, input: Record<string, unknown>, detail: Record<string, any>) {
+  return String(detail.title || detail.description || `Claude wants to use ${toolName}: ${summary(input)}`);
 }
 
-function permissionAnswer(
-  response: ClaudeSdkInputResponse,
-  input: Record<string, any>,
-) {
+function permissionAnswer(response: ClaudeSdkInputResponse, input: Record<string, any>) {
   const normalized = typeof response === "string" ? response.trim() : response;
   if (typeof normalized === "string") {
-    if (/^(allow|approve|approved|yes|y)$/i.test(normalized))
-      return { behavior: "allow", updatedInput: input };
+    if (/^(allow|approve|approved|yes|y)$/i.test(normalized)) return { behavior: "allow", updatedInput: input };
     return {
       behavior: "deny",
       message: normalized || "User denied this action",
@@ -319,21 +265,15 @@ function permissionAnswer(
     return {
       behavior: "allow",
       updatedInput: normalized.updatedInput || input,
-      ...(normalized.updatedPermissions
-        ? { updatedPermissions: normalized.updatedPermissions }
-        : {}),
+      ...(normalized.updatedPermissions ? { updatedPermissions: normalized.updatedPermissions } : {}),
     };
   return {
     behavior: "deny",
-    message:
-      normalized.message || normalized.response || "User denied this action",
+    message: normalized.message || normalized.response || "User denied this action",
   };
 }
 
-function questionAnswer(
-  response: ClaudeSdkInputResponse,
-  input: Record<string, any>,
-) {
+function questionAnswer(response: ClaudeSdkInputResponse, input: Record<string, any>) {
   if (typeof response === "string")
     return {
       behavior: "allow",
@@ -356,18 +296,11 @@ function questionAnswer(
 
 function changedPaths(toolName: string, input: Record<string, any>) {
   if (!WRITE_TOOLS.has(toolName)) return [];
-  return [input.file_path, input.path, input.notebook_path].filter(
-    (item): item is string => typeof item === "string",
-  );
+  return [input.file_path, input.path, input.notebook_path].filter((item): item is string => typeof item === "string");
 }
 
-export function createClaudeSdkBackend(
-  options: { loadSdk?: () => Promise<ClaudeSdkModule> } = {},
-) {
-  const loadSdk =
-    options.loadSdk ||
-    (async () =>
-      import("@anthropic-ai/claude-agent-sdk") as Promise<ClaudeSdkModule>);
+export function createClaudeSdkBackend(options: { loadSdk?: () => Promise<ClaudeSdkModule> } = {}) {
+  const loadSdk = options.loadSdk || (async () => import("@anthropic-ai/claude-agent-sdk") as Promise<ClaudeSdkModule>);
   return {
     id: "claude-code" as const,
     name: "Claude Agent",
@@ -391,8 +324,7 @@ export function createClaudeSdkBackend(
           available: false,
           version: "",
           backend: "sdk",
-          degradedReason:
-            error instanceof Error ? error.message : String(error),
+          degradedReason: error instanceof Error ? error.message : String(error),
           supportsResume: true,
           supportsStructuredEvents: true,
         };
@@ -407,20 +339,14 @@ export function createClaudeSdkBackend(
       let settled = false;
       let sideEffects = false;
       let lastResumeId = input.resumeId;
-      let resolveDone!: (value: {
-        status: "completed" | "failed" | "cancelled";
-        error?: Error;
-      }) => void;
+      let resolveDone!: (value: { status: "completed" | "failed" | "cancelled"; error?: Error }) => void;
       const done = new Promise<{
         status: "completed" | "failed" | "cancelled";
         error?: Error;
       }>((resolve) => {
         resolveDone = resolve;
       });
-      const settle = (value: {
-        status: "completed" | "failed" | "cancelled";
-        error?: Error;
-      }) => {
+      const settle = (value: { status: "completed" | "failed" | "cancelled"; error?: Error }) => {
         if (settled) return;
         settled = true;
         resolveDone(value);
@@ -429,81 +355,61 @@ export function createClaudeSdkBackend(
         input.emit({ type, payload });
       };
       const rejectPending = (message: string) => {
-        for (const request of pending.values())
-          request.settle({ behavior: "deny", message });
+        for (const request of pending.values()) request.settle({ behavior: "deny", message });
         pending.clear();
       };
-      const canUseTool = async (
-        toolName: string,
-        toolInput: Record<string, any>,
-        detail: Record<string, any>,
-      ) => {
-        if (
-          input.workspace.permissionMode === "read-only" &&
-          (WRITE_TOOLS.has(toolName) || toolName === "Bash")
-        ) {
+      const canUseTool = async (toolName: string, toolInput: Record<string, any>, detail: Record<string, any>) => {
+        if (input.workspace.permissionMode === "read-only" && (WRITE_TOOLS.has(toolName) || toolName === "Bash")) {
           return {
             behavior: "deny",
             message: "This Vibe Kanban session is read-only",
           };
         }
-        const requestId = String(
-          detail.requestId || detail.toolUseID || randomUUID(),
-        );
+        const requestId = String(detail.requestId || detail.toolUseID || randomUUID());
         const kind = toolName === "AskUserQuestion" ? "question" : "permission";
-        const response = await new Promise<ClaudeSdkInputResponse>(
-          (resolve) => {
-            let resolved = false;
-            const settle = (value: ClaudeSdkInputResponse) => {
-              if (resolved) return;
-              resolved = true;
-              detail.signal?.removeEventListener("abort", onAbort);
-              resolve(value);
-            };
-            const onAbort = () => {
-              emit("input.cancelled", { requestId, reason: "request_aborted" });
-              settle({ behavior: "deny", message: "Request cancelled" });
-            };
-            pending.set(requestId, { kind, input: toolInput, settle });
-            const metadata =
-              kind === "question"
-                ? {
-                    kind,
-                    questions: redactSensitiveValue(
-                      (toolInput.questions || []).map(
-                        (question: any, index: number) => ({
-                          ...question,
-                          id: question.id || question.question || String(index),
-                        }),
-                      ),
-                    ),
-                  }
-                : {
-                    kind,
-                    toolName,
-                    toolUseId: detail.toolUseID,
-                    inputSummary: summary(toolInput),
-                    suggestions: redactSensitiveValue(detail.suggestions || []),
-                  };
-            emit("input.requested", {
-              requestId,
-              prompt:
-                kind === "question"
-                  ? questionPrompt(toolInput)
-                  : permissionPrompt(toolName, toolInput, detail),
-              sensitive: false,
-              kind,
-              metadata,
-            });
-            if (detail.signal?.aborted) onAbort();
-            else
-              detail.signal?.addEventListener("abort", onAbort, { once: true });
-          },
-        );
+        const response = await new Promise<ClaudeSdkInputResponse>((resolve) => {
+          let resolved = false;
+          const settle = (value: ClaudeSdkInputResponse) => {
+            if (resolved) return;
+            resolved = true;
+            detail.signal?.removeEventListener("abort", onAbort);
+            resolve(value);
+          };
+          const onAbort = () => {
+            emit("input.cancelled", { requestId, reason: "request_aborted" });
+            settle({ behavior: "deny", message: "Request cancelled" });
+          };
+          pending.set(requestId, { kind, input: toolInput, settle });
+          const metadata =
+            kind === "question"
+              ? {
+                  kind,
+                  questions: redactSensitiveValue(
+                    (toolInput.questions || []).map((question: any, index: number) => ({
+                      ...question,
+                      id: question.id || question.question || String(index),
+                    })),
+                  ),
+                }
+              : {
+                  kind,
+                  toolName,
+                  toolUseId: detail.toolUseID,
+                  inputSummary: summary(toolInput),
+                  suggestions: redactSensitiveValue(detail.suggestions || []),
+                };
+          emit("input.requested", {
+            requestId,
+            prompt: kind === "question" ? questionPrompt(toolInput) : permissionPrompt(toolName, toolInput, detail),
+            sensitive: false,
+            kind,
+            metadata,
+          });
+          if (detail.signal?.aborted) onAbort();
+          else detail.signal?.addEventListener("abort", onAbort, { once: true });
+        });
         pending.delete(requestId);
-        return kind === "question"
-          ? questionAnswer(response, toolInput)
-          : permissionAnswer(response, toolInput);
+        return kind === "question" ? questionAnswer(response, toolInput) : permissionAnswer(response, toolInput);
       };
 
       let sdk: ClaudeSdkModule;
@@ -515,8 +421,7 @@ export function createClaudeSdkBackend(
           options: { ...claudeSdkOptions(input, canUseTool), abortController },
         });
       } catch (error) {
-        const failure =
-          error instanceof Error ? error : new Error(String(error));
+        const failure = error instanceof Error ? error : new Error(String(error));
         Object.assign(failure, { fallbackEligible: true });
         throw failure;
       }
@@ -546,11 +451,7 @@ export function createClaudeSdkBackend(
                 emit("run.error", {
                   code: "runtime_failed",
                   message: String(message.error),
-                  retryable: [
-                    "rate_limit",
-                    "overloaded",
-                    "server_error",
-                  ].includes(message.error),
+                  retryable: ["rate_limit", "overloaded", "server_error"].includes(message.error),
                 });
               for (const block of message.message?.content || []) {
                 if (block.type === "text" && !partialTextSeen && block.text)
@@ -558,21 +459,14 @@ export function createClaudeSdkBackend(
                     channel: "answer",
                     delta: block.text,
                   });
-                if (
-                  block.type === "thinking" &&
-                  !partialTextSeen &&
-                  block.thinking
-                )
+                if (block.type === "thinking" && !partialTextSeen && block.thinking)
                   emit("output.delta", {
                     channel: "reasoning",
                     delta: block.thinking,
                   });
                 if (block.type === "tool_use") {
                   sideEffects = true;
-                  const todos =
-                    block.name === "TodoWrite"
-                      ? (block.input?.todos as any[]) || []
-                      : [];
+                  const todos = block.name === "TodoWrite" ? (block.input?.todos as any[]) || [] : [];
                   if (todos.length)
                     emit("plan.updated", {
                       steps: todos.map((todo: any) => ({
@@ -595,11 +489,8 @@ export function createClaudeSdkBackend(
               continue;
             }
             if (message.type === "user") {
-              for (const block of Array.isArray(message.message?.content)
-                ? message.message.content
-                : []) {
-                if (block.type !== "tool_result" || !block.tool_use_id)
-                  continue;
+              for (const block of Array.isArray(message.message?.content) ? message.message.content : []) {
+                if (block.type !== "tool_result" || !block.tool_use_id) continue;
                 emit("tool.activity", {
                   id: block.tool_use_id,
                   name: "claude-tool",
@@ -610,28 +501,19 @@ export function createClaudeSdkBackend(
               }
               continue;
             }
-            if (
-              message.type === "system" &&
-              message.subtype === "permission_denied"
-            ) {
+            if (message.type === "system" && message.subtype === "permission_denied") {
               emit("tool.activity", {
                 id: message.tool_use_id,
                 name: message.tool_name,
                 status: "failed",
-                summary:
-                  message.message ||
-                  message.decision_reason ||
-                  "Permission denied",
+                summary: message.message || message.decision_reason || "Permission denied",
               });
               continue;
             }
             if (message.type === "result") {
               emit("usage.updated", usage(message));
               if (message.subtype !== "success" || message.is_error) {
-                const detail =
-                  (message.errors || []).join("\n") ||
-                  message.result ||
-                  message.subtype;
+                const detail = (message.errors || []).join("\n") || message.result || message.subtype;
                 emit("run.error", {
                   code: "runtime_failed",
                   message: detail,
@@ -659,8 +541,7 @@ export function createClaudeSdkBackend(
           }
           settle({ status: stopped ? "cancelled" : "completed" });
         } catch (error) {
-          const failure =
-            error instanceof Error ? error : new Error(String(error));
+          const failure = error instanceof Error ? error : new Error(String(error));
           if (!stopped)
             emit("run.error", {
               code: "runtime_failed",
@@ -697,8 +578,7 @@ export function createClaudeSdkBackend(
         },
         answer(requestId: string, response: ClaudeSdkInputResponse) {
           const request = pending.get(requestId);
-          if (!request)
-            throw new Error("pending Claude SDK input request not found");
+          if (!request) throw new Error("pending Claude SDK input request not found");
           request.settle(response);
         },
         cancel,

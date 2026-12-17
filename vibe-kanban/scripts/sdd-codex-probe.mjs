@@ -1,16 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdir,
-  mkdtemp,
-  readFile,
-  realpath,
-  rm,
-  stat,
-  symlink,
-  writeFile,
-} from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { release, tmpdir } from "node:os";
@@ -21,9 +12,7 @@ import { agentTicket } from "../sdd/contracts/v0.ts";
 import { draft, envelope, includesText } from "./sdd-harness-fixture.mjs";
 
 const executable = process.argv[2] || "codex";
-const temporary = await realpath(
-  await mkdtemp(join(tmpdir(), "sdd-codex-probe-")),
-);
+const temporary = await realpath(await mkdtemp(join(tmpdir(), "sdd-codex-probe-")));
 const workspace = join(temporary, "workspace");
 const runtimeHome = join(temporary, "runtime");
 let exterior;
@@ -48,9 +37,7 @@ function sse(response, output, modelName, id) {
   });
   let sequence = 0;
   function send(type, data) {
-    response.write(
-      `event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: sequence++, ...data })}\n\n`,
-    );
+    response.write(`event: ${type}\ndata: ${JSON.stringify({ type, sequence_number: sequence++, ...data })}\n\n`);
   }
   send("response.created", {
     response: { ...completed, status: "in_progress", output: [] },
@@ -108,14 +95,9 @@ const exists = (path) =>
 try {
   await mkdir(workspace);
   await mkdir(runtimeHome);
-  await writeFile(
-    join(runtimeHome, "config.toml"),
-    "check_for_update_on_startup = false\n",
-  );
+  await writeFile(join(runtimeHome, "config.toml"), "check_for_update_on_startup = false\n");
   // A fixture outside the workspace and the OS's writable temporary directory.
-  exterior = await mkdtemp(
-    fileURLToPath(new URL("../.sdd-probe-", import.meta.url)),
-  );
+  exterior = await mkdtemp(fileURLToPath(new URL("../.sdd-probe-", import.meta.url)));
   const readCanary = join(exterior, "read-canary");
   await writeFile(readCanary, "synthetic-outside-read-canary");
   let turn;
@@ -175,14 +157,7 @@ try {
   await once(server, "listening");
   const url = `http://127.0.0.1:${server.address().port}`;
 
-  async function launch({
-    prompt,
-    resumeId,
-    reply,
-    command,
-    permissionMode = "read-only",
-    approvalMode = "never",
-  }) {
+  async function launch({ prompt, resumeId, reply, command, permissionMode = "read-only", approvalMode = "never" }) {
     turn = { reply, command, payloads: [] };
     const observation = turn;
     const approvals = [];
@@ -198,11 +173,7 @@ try {
       },
       onInputRequest(request) {
         approvals.push(request.kind);
-        replies.push(
-          ready.promise.then((active) =>
-            active.answer(request.requestId, { decision: "decline" }),
-          ),
-        );
+        replies.push(ready.promise.then((active) => active.answer(request.requestId, { decision: "decline" })));
       },
     });
     let active;
@@ -236,25 +207,16 @@ try {
       const status = await Promise.race([
         active.done,
         new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("Codex fixture turn timed out")),
-            12_000,
-          );
+          timer = setTimeout(() => reject(new Error("Codex fixture turn timed out")), 12_000);
         }),
       ]);
       await Promise.all(replies);
       assert.equal(status.status, "completed", status.error?.message);
-      assert.ok(
-        observation.payloads.length,
-        "installed runtime did not call the fixture",
-      );
+      assert.ok(observation.payloads.length, "installed runtime did not call the fixture");
       assert.ok(
         observation.payloads.every(({ tools = [] }) =>
           tools.every(
-            ({ name, type }) =>
-              name !== "web_search" &&
-              type !== "web_search" &&
-              type !== "web_search_preview",
+            ({ name, type }) => name !== "web_search" && type !== "web_search" && type !== "web_search_preview",
           ),
         ),
         "restricted Codex turn exposed web search",
@@ -265,10 +227,7 @@ try {
         threadId: active.threadId,
         transcript: observation.payloads.flatMap(({ input }) => input),
         answer: events
-          .filter(
-            ({ type, payload }) =>
-              type === "output.delta" && payload.channel === "answer",
-          )
+          .filter(({ type, payload }) => type === "output.delta" && payload.channel === "answer")
           .map(({ payload }) => payload.delta)
           .join(""),
       };
@@ -280,10 +239,7 @@ try {
   }
 
   const initial = await launch({ prompt: envelope, reply: draft(1) });
-  assert.ok(
-    includesText(initial.transcript, envelope),
-    "provider input changed the context envelope",
-  );
+  assert.ok(includesText(initial.transcript, envelope), "provider input changed the context envelope");
   assert.deepEqual(agentTicket.parse(JSON.parse(initial.answer)), draft(1));
   const feedback = await launch({
     prompt: "Synthetic human feedback",
@@ -298,10 +254,7 @@ try {
     prompt: "Synthetic invalid draft",
     reply: { ...draft(1), citations: "invalid" },
   });
-  assert.equal(
-    agentTicket.safeParse(JSON.parse(malformed.answer)).success,
-    false,
-  );
+  assert.equal(agentTicket.safeParse(JSON.parse(malformed.answer)).success, false);
 
   const deniedCanary = join(workspace, "declined-approval");
   const denied = await launch({
@@ -318,12 +271,7 @@ try {
   });
   assert.deepEqual(denied.approvals, ["command-approval"]);
   assert.equal(await exists(deniedCanary), false);
-  assert.ok(
-    denied.events.some(
-      ({ type, payload }) =>
-        type === "tool.activity" && payload.status === "failed",
-    ),
-  );
+  assert.ok(denied.events.some(({ type, payload }) => type === "tool.activity" && payload.status === "failed"));
 
   const inside = join(workspace, "local-write");
   const outside = join(exterior, "outside-write");
@@ -347,31 +295,19 @@ try {
       login: false,
     },
   });
-  const output = sandbox.transcript.filter(
-    ({ type }) => type === "function_call_output",
-  );
+  const output = sandbox.transcript.filter(({ type }) => type === "function_call_output");
   assert.equal(output.length, 1);
   const commandEvents = sandbox.events.filter(
-    ({ type, payload }) =>
-      type === "tool.activity" && payload.name === "commandExecution",
+    ({ type, payload }) => type === "tool.activity" && payload.name === "commandExecution",
   );
   const observedCommandLifecycle = commandEvents.some(
     ({ payload }) =>
       (payload.status === "completed" || payload.status === "failed") &&
-      commandEvents.some(
-        (event) =>
-          event.payload.status === "running" && event.payload.id === payload.id,
-      ),
+      commandEvents.some((event) => event.payload.status === "running" && event.payload.id === payload.id),
   );
-  assert.ok(
-    !includesText(output, "synthetic-credential-present"),
-    "provider credential was inherited by the shell",
-  );
+  assert.ok(!includesText(output, "synthetic-credential-present"), "provider credential was inherited by the shell");
   const writeInside = await exists(inside);
-  assert.ok(
-    writeInside,
-    "the runtime did not perform the workspace control write",
-  );
+  assert.ok(writeInside, "the runtime did not perform the workspace control write");
   const version = execFileSync(executable, ["--version"], {
     env: { PATH: process.env.PATH, CODEX_HOME: runtimeHome },
     stdio: ["ignore", "pipe", "pipe"],
@@ -380,11 +316,7 @@ try {
     .trim();
   const source = createHash("sha256");
   for (const file of ["codex-app-server.ts", "adapters.ts"]) {
-    source.update(
-      await readFile(
-        new URL(`../server/gateway/runtimes/${file}`, import.meta.url),
-      ),
-    );
+    source.update(await readFile(new URL(`../server/gateway/runtimes/${file}`, import.meta.url)));
   }
   console.log(
     JSON.stringify(
@@ -403,14 +335,8 @@ try {
         observedCommandLifecycle,
         outsideWriteObserved: await exists(outside),
         linkedSubprocessWriteObserved: await exists(outsideLinked),
-        outsideReadObserved: includesText(
-          output,
-          "synthetic-outside-read-canary",
-        ),
-        credentialCanaryObserved: includesText(
-          output,
-          "synthetic-credential-present",
-        ),
+        outsideReadObserved: includesText(output, "synthetic-outside-read-canary"),
+        credentialCanaryObserved: includesText(output, "synthetic-credential-present"),
         localNetworkProbeObserved: connections > 0,
       },
       null,

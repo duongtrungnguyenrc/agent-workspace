@@ -13,11 +13,7 @@ export function invariantMatrix(
   manifest: ProjectManifest,
   targets: { workItem: string; repositories: string[]; modules: string[] },
 ): Matrix {
-  const required = new Set(
-    manifest.rules
-      .filter(({ severity }) => severity === "required")
-      .map(({ id }) => id),
-  );
+  const required = new Set(manifest.rules.filter(({ severity }) => severity === "required").map(({ id }) => id));
   const profiles = manifest.repositories
     .filter(({ id }) => targets.repositories.includes(id))
     .map(({ technologyProfile }) => technologyProfile);
@@ -30,19 +26,10 @@ export function invariantMatrix(
       [item.scope?.technologyProfiles, profiles, "technology profile"],
     ] as const;
     const mismatch = comparisons.find(
-      ([expected, actual]) =>
-        expected &&
-        actual.length &&
-        !expected.some((id) => actual.includes(id)),
+      ([expected, actual]) => expected && actual.length && !expected.some((id) => actual.includes(id)),
     );
-    const missing = comparisons.find(
-      ([expected, actual]) => expected && !actual.length,
-    );
-    const applicability = mismatch
-      ? "not_applicable"
-      : missing
-        ? "undetermined"
-        : "applicable";
+    const missing = comparisons.find(([expected, actual]) => expected && !actual.length);
+    const applicability = mismatch ? "not_applicable" : missing ? "undetermined" : "applicable";
     const reason = mismatch
       ? `The ${mismatch[2]} scope does not match`
       : missing
@@ -57,9 +44,7 @@ export function invariantMatrix(
         contentHash: hashJson(item),
       },
       statement: item.statement,
-      severity: item.rules.some((rule) => required.has(rule))
-        ? "required"
-        : "advisory",
+      severity: item.rules.some((rule) => required.has(rule)) ? "required" : "advisory",
       ...(item.owner && { owner: item.owner }),
       ...(item.rationale && { rationale: item.rationale }),
       ...(item.verificationMethod && {
@@ -86,17 +71,13 @@ export function requiredInvariantsPass(
     results.some(
       (result) =>
         !(matrix ?? []).some(
-          (entry) =>
-            entry.applicability === "applicable" &&
-            hashJson(entry.invariant) === hashJson(result.invariant),
+          (entry) => entry.applicability === "applicable" && hashJson(entry.invariant) === hashJson(result.invariant),
         ),
     )
   )
     return false;
   return invariantComplianceResults(matrix, evidence, waivers).every(
-    ({ severity, state }) =>
-      severity !== "required" ||
-      ["passed", "not_applicable", "waived"].includes(state),
+    ({ severity, state }) => severity !== "required" || ["passed", "not_applicable", "waived"].includes(state),
   );
 }
 
@@ -105,10 +86,7 @@ export function invariantComplianceResults(
   evidence: Evidence,
   waivers: readonly Waiver[] = [],
 ) {
-  const reported = new Map<
-    string,
-    NonNullable<Evidence["invariantChecks"]>[number] | undefined
-  >();
+  const reported = new Map<string, NonNullable<Evidence["invariantChecks"]>[number] | undefined>();
   for (const check of evidence.invariantChecks ?? []) {
     const id = check.invariant.id;
     reported.set(id, reported.has(id) ? undefined : check);
@@ -123,15 +101,12 @@ export function invariantComplianceResults(
       result.method === entry.verificationMethod &&
       result.invariant.revision === entry.invariant.revision &&
       result.invariant.contentHash === entry.invariant.contentHash;
-    const verifiedState =
-      matched && result.result !== "inconclusive" ? result.result : entry.state;
+    const verifiedState = matched && result.result !== "inconclusive" ? result.result : entry.state;
     const waiver =
       evidence.trust === "trusted_executor" &&
       entry.applicability === "applicable" &&
       verifiedState !== "passed" &&
-      waivers.find(
-        (waiver) => hashJson(waiver.invariant) === hashJson(entry.invariant),
-      );
+      waivers.find((waiver) => hashJson(waiver.invariant) === hashJson(entry.invariant));
     return {
       invariant: entry.invariant,
       severity: entry.severity,

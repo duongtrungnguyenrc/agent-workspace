@@ -11,9 +11,23 @@ import { fileURLToPath } from "node:url";
 const cli = fileURLToPath(new URL("../cli/index.mjs", import.meta.url));
 const sdd = fileURLToPath(new URL("../sdd/cli.mjs", import.meta.url));
 
+async function assertPrivatePosixMode(path) {
+  // Windows stat modes do not represent the file's ACL.
+  if (process.platform !== "win32") {
+    assert.equal((await stat(path)).mode & 0o077, 0);
+  }
+}
+
+function request(url, options = {}) {
+  // Synchronous CLI calls can outlive the server's idle keep-alive timeout.
+  const headers = new Headers(options.headers);
+  headers.set("Connection", "close");
+  return fetch(url, { ...options, headers });
+}
+
 test(
   "the installed CLI, local API and built Kanban share a SQLite workspace",
-  { timeout: 30_000 },
+  { timeout: process.platform === "win32" ? 240_000 : 120_000 },
   async (t) => {
     const workspace = await mkdtemp(join(tmpdir(), "vk-smoke-"));
     const env = {
@@ -23,14 +37,10 @@ test(
       VIBE_KANBAN_MASTER_KEY_FILE: join(workspace, "master.key"),
     };
 
-    const server = spawn(
-      process.execPath,
-      [cli, "serve", "--host", "127.0.0.1", "--port", "0"],
-      {
-        cwd: workspace,
-        env,
-      },
-    );
+    const server = spawn(process.execPath, [cli, "serve", "--host", "127.0.0.1", "--port", "0"], {
+      cwd: workspace,
+      env,
+    });
     const closed = once(server, "close");
     t.after(async () => {
       server.kill();
@@ -48,9 +58,7 @@ test(
     const url = await new Promise((resolve, reject) => {
       server.stdout.on("data", (chunk) => {
         output += chunk;
-        const match = output.match(
-          /Vibe Kanban running at (http:\/\/127\.0\.0\.1:\d+)/,
-        );
+        const match = output.match(/Vibe Kanban running at (http:\/\/127\.0\.0\.1:\d+)/);
         if (match) resolve(match[1]);
       });
       server.once("error", reject);
@@ -67,31 +75,37 @@ test(
         encoding: "utf8",
       });
 
-    const health = await fetch(new URL("/api/health", url), {
+    const health = await request(new URL("/api/health", url), {
       signal: t.signal,
     });
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: "ready" });
 
     const title = "Local SDD baseline smoke ticket";
-    run("create", "--title", title, "--type", "group", "--json");
-    const tickets = await fetch(new URL("/api/tickets", url), {
+    const ticket = JSON.parse(run("create", "--title", title, "--type", "group", "--json"));
+    const query = `vk-${ticket.id}`;
+    const cliSearch = JSON.parse(run("smart-search", query, "--json"));
+    assert.equal(cliSearch.results[0].ticket.id, ticket.id);
+    const searchUrl = new URL("/api/search", url);
+    searchUrl.searchParams.set("q", query);
+    const search = await request(searchUrl, { signal: t.signal });
+    assert.equal(search.status, 200);
+    assert.deepEqual(await search.json(), cliSearch);
+    const tickets = await request(new URL("/api/tickets", url), {
       signal: t.signal,
     });
     assert.equal(tickets.status, 200);
     assert.match(await tickets.text(), new RegExp(title));
 
-    const kanban = await fetch(url, { signal: t.signal });
+    const kanban = await request(url, { signal: t.signal });
     assert.equal(kanban.status, 200);
     assert.match(await kanban.text(), /<div id="root">/);
 
-    const fixture = fileURLToPath(
-      new URL("../sdd/fixtures/.sdd/ticket-to-delivery.json", import.meta.url),
-    );
+    const fixture = fileURLToPath(new URL("../sdd/fixtures/.sdd/ticket-to-delivery.json", import.meta.url));
     const definition = await readFile(fixture, "utf8");
     const validator = new URL("/api/sdd/v0/workflows/validate", url);
     const postDefinition = (body) =>
-      fetch(validator, {
+      request(validator, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body,
@@ -112,13 +126,7 @@ test(
     assert.equal(result.valid, false);
     assert.equal(result.error.code, "invalid_input");
     assert.match(result.error.correlationId, /^[0-9a-f-]{36}$/);
-    assert.deepEqual(result.error.details[0].path, [
-      "steps",
-      0,
-      "transitions",
-      0,
-      "to",
-    ]);
+    assert.deepEqual(result.error.details[0].path, ["steps", 0, "transitions", 0, "to"]);
 
     const malformed = await postDefinition("{");
     assert.equal(malformed.status, 400);
@@ -133,43 +141,23 @@ test(
       });
     const offline = (...args) => {
       const result = sddCommand(...args);
-      assert.equal(
-        result.status,
-        0,
-        result.error?.message || result.stderr || result.stdout.slice(0, 2000),
-      );
+      assert.equal(result.status, 0, result.error?.message || result.stderr || result.stdout.slice(0, 2000));
       return JSON.parse(result.stdout);
     };
     const credentialFile = join(workspace, "test-session.json");
     const online = (command, ...args) =>
-      offline(
-        command,
-        "--server",
-        url,
-        "--credential-file",
-        credentialFile,
-        ...args,
-      );
+      offline(command, "--server", url, "--credential-file", credentialFile, ...args);
     const project = "smoke-project";
     const schema = offline("api-schema");
     assert.equal(schema.openapi, "3.1.0");
-    assert.equal(
-      schema.paths["/api/sdd/v0/projects/{projectId}/runs"].post.operationId,
-      "startRun",
-    );
-    assert.equal(
-      schema.components.securitySchemes.LocalBearer.scheme,
-      "bearer",
-    );
+    assert.equal(schema.paths["/api/sdd/v0/projects/{projectId}/runs"].post.operationId, "startRun");
+    assert.equal(schema.components.securitySchemes.LocalBearer.scheme, "bearer");
     const route = new URL(`/api/sdd/v0/projects/${project}`, url);
-    const unauthenticated = await fetch(route, { signal: t.signal });
+    const unauthenticated = await request(route, { signal: t.signal });
     assert.equal(unauthenticated.status, 401);
     const denied = await unauthenticated.json();
     assert.equal(denied.error.code, "unauthenticated");
-    assert.equal(
-      denied.error.correlationId,
-      unauthenticated.headers.get("x-correlation-id"),
-    );
+    assert.equal(denied.error.correlationId, unauthenticated.headers.get("x-correlation-id"));
 
     offline("init", "--project", project);
     // Exercise an actual human wait/answer through HTTP. The full starter
@@ -194,16 +182,11 @@ steps:
 `,
     );
     const owner = offline("bootstrap", "--credential-file", credentialFile);
-    assert.deepEqual(Object.keys(owner).sort(), [
-      "actorId",
-      "credentialFile",
-      "expiresAt",
-      "projectId",
-    ]);
-    assert.equal((await stat(owner.credentialFile)).mode & 0o077, 0);
+    assert.deepEqual(Object.keys(owner).sort(), ["actorId", "credentialFile", "expiresAt", "projectId"]);
+    await assertPrivatePosixMode(owner.credentialFile);
     const { token } = JSON.parse(await readFile(owner.credentialFile, "utf8"));
     const headers = { Authorization: `Bearer ${token}` };
-    const missingArtifact = await fetch(`${route.href}/artifacts/inspect`, {
+    const missingArtifact = await request(`${route.href}/artifacts/inspect`, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -215,15 +198,12 @@ steps:
     });
     assert.equal(missingArtifact.status, 404);
     assert.equal((await missingArtifact.json()).error.code, "not_found");
-    const wrongOrigin = await fetch(route, {
+    const wrongOrigin = await request(route, {
       headers: { ...headers, Origin: "https://untrusted.invalid" },
       signal: t.signal,
     });
     assert.equal(wrongOrigin.status, 403);
-    const wrongProject = await fetch(
-      new URL("/api/sdd/v0/projects/other", url),
-      { headers, signal: t.signal },
-    );
+    const wrongProject = await request(new URL("/api/sdd/v0/projects/other", url), { headers, signal: t.signal });
     assert.equal(wrongProject.status, 403);
     assert.equal(online("login").active, null);
     const staged = online("sync");
@@ -235,28 +215,16 @@ steps:
     await writeInput({ key: "pilot-source", title: "Pilot source" });
     const sourceFile = join(workspace, "pilot.txt");
     await writeFile(sourceFile, "Original requirement.\n");
-    const source = online(
-      "source-import",
-      "--input",
-      input,
-      "--source-file",
-      sourceFile,
-    );
+    const source = online("source-import", "--input", input, "--source-file", sourceFile);
     assert.equal(source.changed, true);
     assert.equal(source.snapshot.locator, "file:pilot.txt");
     assert.equal(source.trust, "source_observation");
-    assert.deepEqual(
-      online("source-import", "--input", input, "--source-file", sourceFile),
-      { ...source, changed: false },
-    );
+    assert.deepEqual(online("source-import", "--input", input, "--source-file", sourceFile), {
+      ...source,
+      changed: false,
+    });
     await writeFile(sourceFile, "Revised requirement.\n");
-    const revisedSource = online(
-      "source-import",
-      "--input",
-      input,
-      "--source-file",
-      sourceFile,
-    );
+    const revisedSource = online("source-import", "--input", input, "--source-file", sourceFile);
     assert.equal(revisedSource.snapshot.ref.revision, 2);
     await writeInput(source.snapshot.ref);
     const inspected = online("source-inspect", "--input", input);
@@ -267,31 +235,18 @@ steps:
     assert.deepEqual(change.after, revisedSource.snapshot.ref);
     assert.equal(change.canReview, true);
     assert.deepEqual(online("change-attention"), { pending: 1 });
-    assert.deepEqual(online("changes", "--filter", "reviewable").changes, [
-      change,
-    ]);
+    assert.deepEqual(online("changes", "--filter", "reviewable").changes, [change]);
     await writeInput({
       after: change.after,
       decision: "reviewed",
       rationale: "Reviewed the source update",
     });
-    const reviewedChange = online(
-      "review-change",
-      "--change",
-      change.id,
-      "--input",
-      input,
-    );
+    const reviewedChange = online("review-change", "--change", change.id, "--input", input);
     assert.equal(reviewedChange.canReview, false);
-    assert.equal(
-      reviewedChange.resolution.rationale,
-      "Reviewed the source update",
-    );
+    assert.equal(reviewedChange.resolution.rationale, "Reviewed the source update");
     assert.deepEqual(online("change-attention"), { pending: 0 });
     assert.deepEqual(online("changes", "--filter", "open").changes, []);
-    assert.deepEqual(online("changes", "--filter", "resolved").changes, [
-      reviewedChange,
-    ]);
+    assert.deepEqual(online("changes", "--filter", "resolved").changes, [reviewedChange]);
     await writeInput({
       id: "smoke-work",
       title: "Local Work Item",
@@ -315,15 +270,12 @@ steps:
       type: "entity",
       entity: work,
     });
-    const wrongRetrieval = await fetch(
-      new URL("/api/sdd/v0/projects/other/knowledge/retrieve", url),
-      {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify({ query: "authenticated" }),
-        signal: t.signal,
-      },
-    );
+    const wrongRetrieval = await request(new URL("/api/sdd/v0/projects/other/knowledge/retrieve", url), {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "authenticated" }),
+      signal: t.signal,
+    });
     assert.equal(wrongRetrieval.status, 403);
     await writeInput({
       start: work.ref.id,
@@ -355,16 +307,12 @@ steps:
       },
     });
     const draft = online("draft", "--input", input);
-    const waitingBoard = await fetch(`${route.href}/reviews`, {
+    const waitingBoard = await request(`${route.href}/reviews`, {
       headers,
       signal: t.signal,
     });
     assert.equal(waitingBoard.status, 200);
-    assert.ok(
-      (await waitingBoard.json()).unstarted.some(
-        ({ ref }) => ref.id === work.ref.id,
-      ),
-    );
+    assert.ok((await waitingBoard.json()).unstarted.some(({ ref }) => ref.id === work.ref.id));
     await writeInput({ decision: "approve", reviewed: draft.ref });
     const executable = online("approve", "--input", input);
     assert.deepEqual(executable.approvedAgentTicket, draft.ref);
@@ -377,23 +325,20 @@ steps:
     const started = online("run", "--input", input);
     assert.equal(started.state, "waiting_human");
     assert.equal(online("run", "--input", input).id, started.id);
-    const missingContext = await fetch(
-      `${route.href}/runs/${started.id}/context/replay`,
-      {
-        method: "POST",
-        headers: { ...headers, "Content-Type": "application/json" },
-        body: JSON.stringify(revisedSource.snapshot.ref),
-        signal: t.signal,
-      },
-    );
+    const missingContext = await request(`${route.href}/runs/${started.id}/context/replay`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify(revisedSource.snapshot.ref),
+      signal: t.signal,
+    });
     assert.equal(missingContext.status, 404);
     assert.equal((await missingContext.json()).error.code, "not_found");
-    const reviewShell = await fetch(new URL("/sdd/reviews", url), {
+    const reviewShell = await request(new URL("/sdd/reviews", url), {
       signal: t.signal,
     });
     assert.equal(reviewShell.status, 200);
     assert.match(await reviewShell.text(), /<div id="root">/);
-    const inboxResponse = await fetch(`${route.href}/reviews`, {
+    const inboxResponse = await request(`${route.href}/reviews`, {
       headers,
       signal: t.signal,
     });
@@ -405,10 +350,7 @@ steps:
       inbox.unstarted.some(({ ref }) => ref.id === work.ref.id),
       false,
     );
-    const reviewResponse = await fetch(
-      `${route.href}/runs/${started.id}/review`,
-      { headers, signal: t.signal },
-    );
+    const reviewResponse = await request(`${route.href}/runs/${started.id}/review`, { headers, signal: t.signal });
     assert.equal(reviewResponse.status, 200);
     const reviewed = await reviewResponse.json();
     assert.equal(reviewed.canAnswer, false);
@@ -433,14 +375,10 @@ steps:
     const developerMember = issueMember("dev", "developer", developerFile);
     assert.equal(reviewerMember.actorId, reviewed.assignment.assignee);
     assert.equal(developerMember.role, "developer");
-    assert.equal((await stat(reviewerFile)).mode & 0o077, 0);
+    await assertPrivatePosixMode(reviewerFile);
     assert.equal(Object.hasOwn(reviewerMember, "token"), false);
-    const reviewerToken = JSON.parse(
-      await readFile(reviewerFile, "utf8"),
-    ).token;
-    const developerToken = JSON.parse(
-      await readFile(developerFile, "utf8"),
-    ).token;
+    const reviewerToken = JSON.parse(await readFile(reviewerFile, "utf8")).token;
+    const developerToken = JSON.parse(await readFile(developerFile, "utf8")).token;
     const memberHeaders = (bearer) => ({
       Authorization: `Bearer ${bearer}`,
       "Content-Type": "application/json",
@@ -457,10 +395,7 @@ steps:
       join(workspace, "denied.json"),
     );
     assert.notEqual(memberDenied.status, 0);
-    assert.match(
-      memberDenied.stdout,
-      /requires a current project administrator/,
-    );
+    assert.match(memberDenied.stdout, /requires a current project administrator/);
     const cannotChangeRole = sddCommand(
       "member-session",
       "--credential-file",
@@ -473,10 +408,7 @@ steps:
       join(workspace, "new-developer.json"),
     );
     assert.notEqual(cannotChangeRole.status, 0);
-    assert.match(
-      cannotChangeRole.stdout,
-      /must be active and have the requested role/,
-    );
+    assert.match(cannotChangeRole.stdout, /must be active and have the requested role/);
     const confirmation = {
       id: "smoke-claim",
       proposal: {
@@ -489,13 +421,11 @@ steps:
           basis: "local-pilot",
           value: true,
         },
-        provenance: [
-          { snapshot: revisedSource.snapshot.ref, locator: "pilot.txt" },
-        ],
+        provenance: [{ snapshot: revisedSource.snapshot.ref, locator: "pilot.txt" }],
       },
     };
     const confirmRequest = (bearer) =>
-      fetch(`${route.href}/knowledge/claims/confirm`, {
+      request(`${route.href}/knowledge/claims/confirm`, {
         method: "POST",
         headers: memberHeaders(bearer),
         body: JSON.stringify(confirmation),
@@ -508,13 +438,10 @@ steps:
     assert.equal(confirmed.epistemicStatus, "confirmed");
     assert.equal(confirmed.comparison.value, true);
 
-    const memberReview = await fetch(
-      `${route.href}/runs/${started.id}/review`,
-      {
-        headers: memberHeaders(reviewerToken),
-        signal: t.signal,
-      },
-    );
+    const memberReview = await request(`${route.href}/runs/${started.id}/review`, {
+      headers: memberHeaders(reviewerToken),
+      signal: t.signal,
+    });
     assert.equal((await memberReview.json()).canAnswer, true);
 
     const before = online("status", "--run", started.id);
@@ -532,7 +459,7 @@ steps:
       rationale: "Checked the run and its review checkpoint",
     });
     const answerRequest = (bearer) =>
-      fetch(`${route.href}/runs/${started.id}/answer`, {
+      request(`${route.href}/runs/${started.id}/answer`, {
         method: "POST",
         headers: memberHeaders(bearer),
         body: answerPayload,
@@ -544,14 +471,14 @@ steps:
     const auditUrl = `${route.href}/runs/${started.id}/policy/decisions`;
     assert.equal(
       (
-        await fetch(auditUrl, {
+        await request(auditUrl, {
           headers: memberHeaders(developerToken),
           signal: t.signal,
         })
       ).status,
       403,
     );
-    const policyAudit = await fetch(auditUrl, { headers, signal: t.signal });
+    const policyAudit = await request(auditUrl, { headers, signal: t.signal });
     assert.equal(policyAudit.status, 200);
     assert.deepEqual(await policyAudit.json(), {
       decisions: [],
@@ -561,24 +488,12 @@ steps:
     assert.equal(memberAnswer.status, 200);
     const answered = await memberAnswer.json();
     assert.equal(answered.state, "succeeded");
-    assert.deepEqual(
-      await (await answerRequest(reviewerToken)).json(),
-      answered,
-    );
+    assert.deepEqual(await (await answerRequest(reviewerToken)).json(), answered);
     const events = online("status", "--run", started.id).events;
-    assert.equal(
-      events.find(({ type }) => type === "approval.approve")?.actorId,
-      reviewerMember.actorId,
-    );
+    assert.equal(events.find(({ type }) => type === "approval.approve")?.actorId, reviewerMember.actorId);
 
     assert.equal(
-      offline(
-        "member-revoke",
-        "--credential-file",
-        credentialFile,
-        "--member",
-        "reviewer",
-      ).revokedSessions,
+      offline("member-revoke", "--credential-file", credentialFile, "--member", "reviewer").revokedSessions,
       1,
     );
     assert.equal((await answerRequest(reviewerToken)).status, 401);
@@ -598,31 +513,14 @@ steps:
         ],
       );
       assert.equal(entries[0].actor, owner.actorId);
-      assert.equal(
-        JSON.parse(entries[0].detail).memberActorId,
-        reviewerMember.actorId,
-      );
-      assert.ok(
-        !entries.some(
-          ({ detail }) =>
-            detail.includes(reviewerToken) || detail.includes(developerToken),
-        ),
-      );
+      assert.equal(JSON.parse(entries[0].detail).memberActorId, reviewerMember.actorId);
+      assert.ok(!entries.some(({ detail }) => detail.includes(reviewerToken) || detail.includes(developerToken)));
     } finally {
       auditDb.close();
     }
-    assert.equal(
-      online(
-        "status",
-        "--run",
-        started.id,
-        "--after",
-        String(before.events[0].sequence),
-      ).events.length,
-      1,
-    );
+    assert.equal(online("status", "--run", started.id, "--after", String(before.events[0].sequence)).events.length, 1);
 
-    const kind = await fetch(new URL(`${route.href}/work-items`), {
+    const kind = await request(new URL(`${route.href}/work-items`), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -635,9 +533,6 @@ steps:
     assert.equal(kind.status, 400);
     assert.ok(!(await kind.text()).includes(token));
     assert.deepEqual(online("logout"), { revoked: true });
-    assert.equal(
-      (await fetch(route, { headers, signal: t.signal })).status,
-      401,
-    );
+    assert.equal((await request(route, { headers, signal: t.signal })).status, 401);
   },
 );

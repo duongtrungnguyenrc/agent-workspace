@@ -1,10 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
-import {
-  knowledgeEntity,
-  knowledgeSearchInput,
-} from "../contracts/knowledge.ts";
+import { knowledgeEntity, knowledgeSearchInput } from "../contracts/knowledge.ts";
 import { id, revisionRef } from "../contracts/v0.ts";
 import { entitySourcesAreVisible } from "./knowledge-visibility.ts";
 import { writeTransaction } from "./transaction.ts";
@@ -72,10 +69,7 @@ export function createKnowledgeEntityStore(db: DatabaseSync) {
     return entity;
   }
 
-  function createInSnapshot(
-    projectId: string,
-    input: z.input<typeof entityInput>,
-  ) {
+  function createInSnapshot(projectId: string, input: z.input<typeof entityInput>) {
     const { id: entityId, ...fields } = entityInput.parse(input);
     const project = id.parse(projectId);
     createIdentity.run(project, entityId, fields.kind);
@@ -87,11 +81,7 @@ export function createKnowledgeEntityStore(db: DatabaseSync) {
     create(projectId: string, input: z.input<typeof entityInput>) {
       return writeTransaction(db, () => createInSnapshot(projectId, input));
     },
-    revise(
-      projectId: string,
-      expected: z.input<typeof revisionRef>,
-      input: z.input<typeof reviseEntityInput>,
-    ) {
+    revise(projectId: string, expected: z.input<typeof revisionRef>, input: z.input<typeof reviseEntityInput>) {
       const project = id.parse(projectId);
       const ref = revisionRef.parse(expected);
       const fields = reviseEntityInput.parse(input);
@@ -99,17 +89,10 @@ export function createKnowledgeEntityStore(db: DatabaseSync) {
         const row = latest.get(project, ref.id);
         if (!row) return undefined;
         const current = knowledgeEntity.parse(JSON.parse(String(row.document)));
-        if (
-          current.ref.revision !== ref.revision ||
-          current.ref.contentHash !== ref.contentHash
-        ) {
+        if (current.ref.revision !== ref.revision || current.ref.contentHash !== ref.contentHash) {
           return undefined;
         }
-        return save(
-          project,
-          { id: ref.id, revision: ref.revision + 1 },
-          { ...current, ...fields },
-        );
+        return save(project, { id: ref.id, revision: ref.revision + 1 }, { ...current, ...fields });
       });
     },
     get(projectId: string, entityId: string) {
@@ -125,9 +108,7 @@ export function createKnowledgeEntityStore(db: DatabaseSync) {
       const { query, kind, limit } = knowledgeSearchInput.parse(input);
       return search
         .all(id.parse(projectId), kind ?? null, kind ?? null, query, limit)
-        .map(({ document }) =>
-          knowledgeEntity.parse(JSON.parse(String(document))),
-        );
+        .map(({ document }) => knowledgeEntity.parse(JSON.parse(String(document))));
     },
   };
 }

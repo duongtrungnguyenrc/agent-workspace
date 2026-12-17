@@ -1,14 +1,5 @@
 import { z } from "zod";
-import {
-  claim,
-  contextBundle,
-  entity,
-  evidence,
-  id,
-  relationship,
-  revisionRef,
-  sourceSnapshot,
-} from "./v0.ts";
+import { claim, contextBundle, entity, evidence, id, relationship, revisionRef, sourceSnapshot } from "./v0.ts";
 
 export const entityKind = z.enum([
   "work_item",
@@ -63,19 +54,12 @@ export const knowledgeSearchInput = z.strictObject({
   limit: z.int().min(1).max(100).default(25),
 });
 export const knowledgeSearchQuery = knowledgeSearchInput.extend({
-  limit: z
-    .string()
-    .regex(/^\d+$/)
-    .transform(Number)
-    .pipe(z.int().min(1).max(100))
-    .optional(),
+  limit: z.string().regex(/^\d+$/).transform(Number).pipe(z.int().min(1).max(100)).optional(),
 });
 
 export const localGraphInput = graphRequest.omit({ scopes: true });
 
-export const knowledgeSearchResult = z
-  .array(knowledgeEntity.omit({ description: true, sources: true }))
-  .max(100);
+export const knowledgeSearchResult = z.array(knowledgeEntity.omit({ description: true, sources: true })).max(100);
 export const knowledgeGraphResult = z.strictObject({
   truncated: z.boolean(),
   matches: z
@@ -88,12 +72,7 @@ export const knowledgeGraphResult = z.strictObject({
     .max(500),
 });
 
-export const knowledgeRecordType = z.enum([
-  "entity",
-  "claim",
-  "source",
-  "evidence",
-]);
+export const knowledgeRecordType = z.enum(["entity", "claim", "source", "evidence"]);
 export const knowledgeLookupInput = z.strictObject({
   recordType: knowledgeRecordType,
   ref: revisionRef,
@@ -115,13 +94,7 @@ export const knowledgeRetrievalResult = z.strictObject({
   matches: z
     .array(
       z.strictObject({
-        rank: z.enum([
-          "exact_id",
-          "exact_title",
-          "title_prefix",
-          "full_text",
-          "graph",
-        ]),
+        rank: z.enum(["exact_id", "exact_title", "title_prefix", "full_text", "graph"]),
         related: z
           .strictObject({
             path: z.array(revisionRef).min(1).max(10),

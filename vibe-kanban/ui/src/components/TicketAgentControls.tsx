@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { acquireSocket } from "../lib/socket";
-import {
-  BotIcon,
-  CircleStopIcon,
-  PlayIcon,
-  RefreshCwIcon,
-  RotateCcwIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { BotIcon, CircleStopIcon, PlayIcon, RefreshCwIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import { agentDrawerHref, openAgentDrawer } from "../lib/agent-drawer";
 import { api } from "../lib/api";
 import type {
@@ -23,21 +16,9 @@ import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-export function TicketAgentControls({
-  ticketId,
-  onError,
-}: {
-  ticketId: number;
-  onError: (message: string) => void;
-}) {
+export function TicketAgentControls({ ticketId, onError }: { ticketId: number; onError: (message: string) => void }) {
   const [executions, setExecutions] = useState<GatewayExecutionLease[]>([]);
   const [runtimes, setRuntimes] = useState<GatewayRuntime[]>([]);
   const [registry, setRegistry] = useState<GatewayRegistry | null>(null);
@@ -63,13 +44,12 @@ export function TicketAgentControls({
 
   const load = useCallback(async () => {
     try {
-      const [items, runtimeItems, gatewayRegistry, policyItems] =
-        await Promise.all([
-          api.ticketExecutions(ticketId),
-          api.gatewayRuntimes(),
-          api.gatewayRegistry(),
-          api.gatewayPolicies(),
-        ]);
+      const [items, runtimeItems, gatewayRegistry, policyItems] = await Promise.all([
+        api.ticketExecutions(ticketId),
+        api.gatewayRuntimes(),
+        api.gatewayRegistry(),
+        api.gatewayPolicies(),
+      ]);
       setExecutions(items);
       setRuntimes(runtimeItems);
       setRegistry(gatewayRegistry);
@@ -83,25 +63,17 @@ export function TicketAgentControls({
             gatewayRegistry.models.find((item) => item.enabled)?.id ||
             "default",
       );
-      const live = items.filter(
-        (item) => item.sessionId && ["leased", "running"].includes(item.state),
-      );
+      const live = items.filter((item) => item.sessionId && ["leased", "running"].includes(item.state));
       const requests = await Promise.all(
         live.map(async (execution) => ({
           execution,
           sessionId: execution.sessionId as string,
-          requests: await api
-            .pendingAgentInputs(execution.sessionId as string)
-            .catch(() => []),
+          requests: await api.pendingAgentInputs(execution.sessionId as string).catch(() => []),
         })),
       );
       setWaiting(requests.filter((entry) => entry.requests.length > 0));
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : "Failed to load ticket executions",
-      );
+      onError(error instanceof Error ? error.message : "Failed to load ticket executions");
     }
   }, [onError, ticketId]);
 
@@ -164,21 +136,14 @@ export function TicketAgentControls({
       await api.answerAgentInput(sessionId, request.requestId, response);
       await load();
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : "The reply may have been delivered; refresh before retrying",
-      );
+      onError(error instanceof Error ? error.message : "The reply may have been delivered; refresh before retrying");
       await load();
     } finally {
       setBusy(false);
     }
   };
 
-  const control = async (
-    execution: GatewayExecutionLease,
-    action: "cancel" | "retry" | "resume",
-  ) => {
+  const control = async (execution: GatewayExecutionLease, action: "cancel" | "retry" | "resume") => {
     setBusy(true);
     try {
       await api.controlExecution(
@@ -203,11 +168,7 @@ export function TicketAgentControls({
   const unrouted = Boolean(enabledProvider) && targetCount === 0;
   // Dispatch needs somewhere to send the work. With no reachable provider these controls are noise, but they stay
   // while an execution exists, because that is where its approvals and its cancel button live.
-  const reachable = Boolean(
-    registry?.providers.some(
-      (item) => item.enabled && item.health.status !== "unavailable",
-    ),
-  );
+  const reachable = Boolean(registry?.providers.some((item) => item.enabled && item.health.status !== "unavailable"));
 
   if (!reachable && !executions.length && !waiting.length) return null;
 
@@ -228,22 +189,16 @@ export function TicketAgentControls({
           <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs">
             <TriangleAlertIcon className="size-4 shrink-0 text-amber-600" />
             <span>
-              {enabledProvider?.name} has no model yet, so a dispatch runs with
-              the agent's own configuration instead of this provider.
+              {enabledProvider?.name} has no model yet, so a dispatch runs with the agent's own configuration instead of
+              this provider.
             </span>
-            <a
-              className="font-medium underline underline-offset-2"
-              href="/settings?tab=providers"
-            >
+            <a className="font-medium underline underline-offset-2" href="/settings?tab=providers">
               Add a model
             </a>
           </div>
         ) : null}
         {waiting.map((entry) => (
-          <div
-            key={entry.sessionId}
-            className="overflow-hidden rounded-xl border border-amber-500/40"
-          >
+          <div key={entry.sessionId} className="overflow-hidden rounded-xl border border-amber-500/40">
             <div className="flex flex-wrap items-center justify-between gap-2 bg-amber-500/10 px-3 py-2">
               <span className="flex items-center gap-2 text-sm font-medium">
                 <BotIcon className="size-4 text-amber-600" />
@@ -251,16 +206,8 @@ export function TicketAgentControls({
               </span>
               <Button variant="outline" size="sm" asChild>
                 <a
-                  href={agentDrawerHref(
-                    ticketId,
-                    entry.execution.conversationId,
-                  )}
-                  onClick={(event) =>
-                    openAgentDrawer(
-                      event,
-                      agentDrawerHref(ticketId, entry.execution.conversationId),
-                    )
-                  }
+                  href={agentDrawerHref(ticketId, entry.execution.conversationId)}
+                  onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticketId, entry.execution.conversationId))}
                 >
                   Open console
                 </a>
@@ -274,12 +221,8 @@ export function TicketAgentControls({
               canStart={false}
               placeholder="Answer the agent"
               suggestions={consoleSuggestions([], entry.requests[0])}
-              onAnswer={(response) =>
-                void answer(entry.sessionId, entry.requests[0], response)
-              }
-              onSend={(text) =>
-                void answer(entry.sessionId, entry.requests[0], text)
-              }
+              onAnswer={(response) => void answer(entry.sessionId, entry.requests[0], response)}
+              onSend={(text) => void answer(entry.sessionId, entry.requests[0], text)}
             />
           </div>
         ))}
@@ -290,11 +233,7 @@ export function TicketAgentControls({
             </SelectTrigger>
             <SelectContent>
               {runtimes.map((item) => (
-                <SelectItem
-                  key={item.id}
-                  value={item.id}
-                  disabled={!item.available}
-                >
+                <SelectItem key={item.id} value={item.id} disabled={!item.available}>
                   {item.name}
                   {item.available ? "" : " (missing)"}
                 </SelectItem>
@@ -307,9 +246,7 @@ export function TicketAgentControls({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="default">
-                {targetCount
-                  ? "Runtime default"
-                  : "Runtime default (no provider applied)"}
+                {targetCount ? "Runtime default" : "Runtime default (no provider applied)"}
               </SelectItem>
               {policies
                 .filter((item) => item.enabled)
@@ -405,14 +342,10 @@ export function TicketAgentControls({
             <PlayIcon />
             Dispatch approved task
           </Button>
-          <Badge tone={permissionMode === "full-workspace" ? "rose" : "amber"}>
-            {permissionMode}
-          </Badge>
+          <Badge tone={permissionMode === "full-workspace" ? "rose" : "amber"}>{permissionMode}</Badge>
           <Badge tone="sky">Network {networkMode}</Badge>
           <Badge tone="amber">Approval {approvalMode}</Badge>
-          {specialists.trim() ? (
-            <Badge tone="neutral">Specialists use read-only workspace</Badge>
-          ) : null}
+          {specialists.trim() ? <Badge tone="neutral">Specialists use read-only workspace</Badge> : null}
         </div>
         {executions.length ? (
           <div className="grid gap-2">
@@ -425,43 +358,28 @@ export function TicketAgentControls({
                   <div className="flex items-center gap-2">
                     <Badge
                       tone={
-                        execution.state === "completed"
-                          ? "emerald"
-                          : execution.state === "failed"
-                            ? "rose"
-                            : "violet"
+                        execution.state === "completed" ? "emerald" : execution.state === "failed" ? "rose" : "violet"
                       }
                     >
                       {execution.state}
                     </Badge>
                     <span className="font-medium">
                       {execution.role}
-                      {execution.specialistKey
-                        ? ` · ${execution.specialistKey}`
-                        : ""}
+                      {execution.specialistKey ? ` · ${execution.specialistKey}` : ""}
                     </span>
                   </div>
-                  <code className="mt-1 block text-[10px] text-muted-foreground">
-                    {execution.runId}
-                  </code>
+                  <code className="mt-1 block text-[10px] text-muted-foreground">{execution.runId}</code>
                 </div>
                 <div className="flex gap-2">
                   <Button variant="outline" size="sm" asChild>
                     <a
                       href={agentDrawerHref(ticketId, execution.conversationId)}
-                      onClick={(event) =>
-                        openAgentDrawer(
-                          event,
-                          agentDrawerHref(ticketId, execution.conversationId),
-                        )
-                      }
+                      onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticketId, execution.conversationId))}
                     >
                       Open console
                     </a>
                   </Button>
-                  {["pending", "leased", "running"].includes(
-                    execution.state,
-                  ) ? (
+                  {["pending", "leased", "running"].includes(execution.state) ? (
                     <Button
                       variant="destructive"
                       size="sm"
@@ -472,26 +390,14 @@ export function TicketAgentControls({
                       Cancel
                     </Button>
                   ) : null}
-                  {["failed", "cancelled", "completed"].includes(
-                    execution.state,
-                  ) ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => control(execution, "retry")}
-                      disabled={busy}
-                    >
+                  {["failed", "cancelled", "completed"].includes(execution.state) ? (
+                    <Button variant="outline" size="sm" onClick={() => control(execution, "retry")} disabled={busy}>
                       <RotateCcwIcon />
                       Retry
                     </Button>
                   ) : null}
                   {execution.state === "expired" ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => control(execution, "resume")}
-                      disabled={busy}
-                    >
+                    <Button variant="outline" size="sm" onClick={() => control(execution, "resume")} disabled={busy}>
                       <RotateCcwIcon />
                       Resume
                     </Button>
@@ -502,8 +408,7 @@ export function TicketAgentControls({
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
-            No executions yet. Dispatch is allowed only while the current
-            execution plan remains approved.
+            No executions yet. Dispatch is allowed only while the current execution plan remains approved.
           </p>
         )}
       </CardContent>

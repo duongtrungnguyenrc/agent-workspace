@@ -7,12 +7,7 @@ import { createArtifactBlobs } from "../sdd/filesystem/artifact-blobs.ts";
 import { createArtifacts } from "../sdd/persistence/artifacts.ts";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import express, {
-  Router,
-  type ErrorRequestHandler,
-  type Request,
-  type RequestHandler,
-} from "express";
+import express, { Router, type ErrorRequestHandler, type Request, type RequestHandler } from "express";
 import { z } from "zod";
 import { createLocalApi, LocalApiError } from "../sdd/application/local-api.ts";
 import { localRoutes, localTimelineQuery } from "../sdd/contracts/local-api.ts";
@@ -26,10 +21,7 @@ import { createLocalHumanCredentials } from "../sdd/persistence/local-human-cred
 import { createLocalProjectAuthority } from "../sdd/persistence/local-project-authority.ts";
 import { createProjectConfigStore } from "../sdd/persistence/project-config.ts";
 import { createWorkflowRuns } from "../sdd/persistence/workflow-runs.ts";
-import {
-  containsSensitiveKey,
-  redactSensitiveValue,
-} from "./gateway/security.ts";
+import { containsSensitiveKey, redactSensitiveValue } from "./gateway/security.ts";
 import { isLoopbackHost } from "./security/config.ts";
 
 const statusFor = {
@@ -53,8 +45,7 @@ function isLocalRequest(request: Request) {
       host.pathname === "/" &&
       !host.search &&
       !host.hash &&
-      (request.headers.origin === undefined ||
-        request.headers.origin === host.origin)
+      (request.headers.origin === undefined || request.headers.origin === host.origin)
     );
   } catch {
     return false;
@@ -63,11 +54,7 @@ function isLocalRequest(request: Request) {
 
 function hasInlineSecret(value: unknown): boolean {
   if (typeof value === "string") return redactSensitiveValue(value) !== value;
-  return (
-    !!value &&
-    typeof value === "object" &&
-    Object.values(value).some(hasInlineSecret)
-  );
+  return !!value && typeof value === "object" && Object.values(value).some(hasInlineSecret);
 }
 
 // Only fixed domain messages are exposed. Driver exceptions, payloads, and
@@ -103,11 +90,7 @@ const conflicts = new Set([
   "The runtime assigns the ExecutableTicket output",
 ]);
 
-export function createLocalSddRouter(
-  db: DatabaseSync,
-  artifactDirectory: string,
-  workspace: string,
-) {
+export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string, workspace: string) {
   const artifacts = createArtifacts(db, createArtifactBlobs(artifactDirectory));
   const service = createLocalApi({
     diagnostics: createLocalDiagnostics(db),
@@ -135,21 +118,13 @@ export function createLocalSddRouter(
     res.locals.correlationId = randomUUID();
     res.set("X-Correlation-Id", res.locals.correlationId);
     if (!isLocalRequest(req)) {
-      throw new LocalApiError(
-        "forbidden",
-        "The local API requires a loopback address and matching Origin",
-      );
+      throw new LocalApiError("forbidden", "The local API requires a loopback address and matching Origin");
     }
-    const authorization = req.headers.authorization?.match(
-      /^Bearer (sddh_[A-Za-z0-9_-]{43})$/,
-    );
+    const authorization = req.headers.authorization?.match(/^Bearer (sddh_[A-Za-z0-9_-]{43})$/);
     const actor = authorization && service.authenticate(authorization[1]);
     if (!actor) {
       res.set("WWW-Authenticate", "Bearer");
-      throw new LocalApiError(
-        "unauthenticated",
-        "A current SDD local credential is required",
-      );
+      throw new LocalApiError("unauthenticated", "A current SDD local credential is required");
     }
     res.locals.actor = actor;
     next();
@@ -158,139 +133,64 @@ export function createLocalSddRouter(
   const projectJson = express.json({ limit: "1mb" });
   const bundleJson = express.json({ limit: "10mb" });
 
-  function register(
-    name: keyof typeof localRoutes,
-    handler: (actor: Actor, project: string, req: Request) => unknown,
-  ) {
+  function register(name: keyof typeof localRoutes, handler: (actor: Actor, project: string, req: Request) => unknown) {
     const definition = localRoutes[name];
     const route: RequestHandler = (req, res) => {
       const actor: Actor = res.locals.actor;
       const project = id.parse(req.params.projectId);
 
       if (containsSensitiveKey(req.body) || hasInlineSecret(req.body)) {
-        throw new LocalApiError(
-          "invalid_input",
-          "Use credential references instead of inline secrets",
-        );
+        throw new LocalApiError("invalid_input", "Use credential references instead of inline secrets");
       }
 
-      const response = definition.output.safeParse(
-        handler(actor, project, req),
-      );
+      const response = definition.output.safeParse(handler(actor, project, req));
 
-      if (!response.success)
-        throw new Error("Local API response violated its contract");
+      if (!response.success) throw new Error("Local API response violated its contract");
 
       res.json(response.data);
     };
-    const parsers =
-      "body" in definition
-        ? ["large" in definition ? bundleJson : projectJson]
-        : [];
+    const parsers = "body" in definition ? ["large" in definition ? bundleJson : projectJson] : [];
     router[definition.method](definition.path, ...parsers, route);
   }
 
-  register("importSource", (actor, project, req) =>
-    service.importSource(actor, project, req.body),
-  );
-  register("inspectSource", (actor, project, req) =>
-    service.inspectSource(actor, project, req.body),
-  );
-  register("listSourceChanges", (actor, project, req) =>
-    service.listSourceChanges(actor, project, req.query),
-  );
-  register("sourceChangeAttention", (actor, project) =>
-    service.sourceChangeAttention(actor, project),
-  );
+  register("importSource", (actor, project, req) => service.importSource(actor, project, req.body));
+  register("inspectSource", (actor, project, req) => service.inspectSource(actor, project, req.body));
+  register("listSourceChanges", (actor, project, req) => service.listSourceChanges(actor, project, req.query));
+  register("sourceChangeAttention", (actor, project) => service.sourceChangeAttention(actor, project));
   register("resolveSourceChange", (actor, project, req) =>
-    service.resolveSourceChange(
-      actor,
-      project,
-      id.parse(req.params.changeId),
-      req.body,
-    ),
+    service.resolveSourceChange(actor, project, id.parse(req.params.changeId), req.body),
   );
-  register("inspectArtifact", (actor, project, req) =>
-    service.inspectArtifact(actor, project, req.body),
-  );
-  register("verifyEvidence", (actor, project, req) =>
-    service.verifyEvidence(actor, project, req.body),
-  );
-  register("confirmClaim", (actor, project, req) =>
-    service.confirmClaim(actor, project, req.body),
-  );
-  register("confirmDecisionLink", (actor, project, req) =>
-    service.confirmDecisionLink(actor, project, req.body),
-  );
-  register("searchKnowledge", (actor, project, req) =>
-    service.searchKnowledge(actor, project, req.query),
-  );
-  register("retrieveKnowledge", (actor, project, req) =>
-    service.retrieveKnowledge(actor, project, req.body),
-  );
-  register("traverseKnowledge", (actor, project, req) =>
-    service.traverseKnowledge(actor, project, req.body),
-  );
+  register("inspectArtifact", (actor, project, req) => service.inspectArtifact(actor, project, req.body));
+  register("verifyEvidence", (actor, project, req) => service.verifyEvidence(actor, project, req.body));
+  register("confirmClaim", (actor, project, req) => service.confirmClaim(actor, project, req.body));
+  register("confirmDecisionLink", (actor, project, req) => service.confirmDecisionLink(actor, project, req.body));
+  register("searchKnowledge", (actor, project, req) => service.searchKnowledge(actor, project, req.query));
+  register("retrieveKnowledge", (actor, project, req) => service.retrieveKnowledge(actor, project, req.body));
+  register("traverseKnowledge", (actor, project, req) => service.traverseKnowledge(actor, project, req.body));
   register("status", (actor, project) => service.status(actor, project));
-  register("diagnostics", (actor, project) =>
-    service.diagnostics(actor, project),
-  );
+  register("diagnostics", (actor, project) => service.diagnostics(actor, project));
   register("logout", (actor, project) => service.logout(actor, project));
-  register("stageConfig", (actor, project, req) =>
-    service.stageConfig(actor, project, req.body),
-  );
-  register("activateConfig", (actor, project, req) =>
-    service.activateConfig(actor, project, req.body),
-  );
-  register("createWorkItem", (actor, project, req) =>
-    service.createWorkItem(actor, project, req.body),
-  );
-  register("stageDraft", (actor, project, req) =>
-    service.stageDraft(actor, project, req.body),
-  );
-  register("approveDraft", (actor, project, req) =>
-    service.approveDraft(actor, project, req.body),
-  );
-  register("reviewInbox", (actor, project, req) =>
-    service.reviewInbox(actor, project, req.query),
-  );
+  register("stageConfig", (actor, project, req) => service.stageConfig(actor, project, req.body));
+  register("activateConfig", (actor, project, req) => service.activateConfig(actor, project, req.body));
+  register("createWorkItem", (actor, project, req) => service.createWorkItem(actor, project, req.body));
+  register("stageDraft", (actor, project, req) => service.stageDraft(actor, project, req.body));
+  register("approveDraft", (actor, project, req) => service.approveDraft(actor, project, req.body));
+  register("reviewInbox", (actor, project, req) => service.reviewInbox(actor, project, req.query));
   register("inspectRunReview", (actor, project, req) =>
     service.inspectRunReview(actor, project, id.parse(req.params.runId)),
   );
-  register("startRun", (actor, project, req) =>
-    service.startRun(actor, project, req.body),
-  );
+  register("startRun", (actor, project, req) => service.startRun(actor, project, req.body));
   register("inspectRun", (actor, project, req) =>
-    service.inspectRun(
-      actor,
-      project,
-      id.parse(req.params.runId),
-      localTimelineQuery.parse(req.query).after,
-    ),
+    service.inspectRun(actor, project, id.parse(req.params.runId), localTimelineQuery.parse(req.query).after),
   );
   register("inspectPriorDraft", (actor, project, req) =>
-    service.inspectPriorDraft(
-      actor,
-      project,
-      id.parse(req.params.runId),
-      id.parse(req.params.draftId),
-    ),
+    service.inspectPriorDraft(actor, project, id.parse(req.params.runId), id.parse(req.params.draftId)),
   );
   register("inspectRunEvidence", (actor, project, req) =>
-    service.inspectRunEvidence(
-      actor,
-      project,
-      id.parse(req.params.runId),
-      id.parse(req.params.evidenceId),
-    ),
+    service.inspectRunEvidence(actor, project, id.parse(req.params.runId), id.parse(req.params.evidenceId)),
   );
   register("inspectPolicyAudit", (actor, project, req) =>
-    service.inspectPolicyAudit(
-      actor,
-      project,
-      id.parse(req.params.runId),
-      localTimelineQuery.parse(req.query).after,
-    ),
+    service.inspectPolicyAudit(actor, project, id.parse(req.params.runId), localTimelineQuery.parse(req.query).after),
   );
   register("previewRunPolicy", (actor, project, req) =>
     service.previewRunPolicy(actor, project, id.parse(req.params.runId)),
@@ -299,12 +199,7 @@ export function createLocalSddRouter(
     service.inspectRunContext(actor, project, id.parse(req.params.runId)),
   );
   register("replayRunContext", (actor, project, req) =>
-    service.replayRunContext(
-      actor,
-      project,
-      id.parse(req.params.runId),
-      req.body,
-    ),
+    service.replayRunContext(actor, project, id.parse(req.params.runId), req.body),
   );
   register("answerRun", (actor, project, req) =>
     service.answerRun(actor, project, id.parse(req.params.runId), req.body),
@@ -321,10 +216,7 @@ export function createLocalSddRouter(
     let message = "Local request failed";
     if (error instanceof LocalApiError) {
       ({ code, message } = error);
-    } else if (
-      error instanceof z.ZodError ||
-      error?.type === "entity.parse.failed"
-    ) {
+    } else if (error instanceof z.ZodError || error?.type === "entity.parse.failed") {
       code = "invalid_input";
       message = "Invalid request body or parameters";
     } else if (error?.type === "entity.too.large") {

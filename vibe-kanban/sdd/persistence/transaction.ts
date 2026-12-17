@@ -1,10 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-function transaction<T>(
-  db: DatabaseSync,
-  mode: "DEFERRED" | "IMMEDIATE",
-  action: () => T,
-): T {
+function transaction<T>(db: DatabaseSync, mode: "DEFERRED" | "IMMEDIATE", action: () => T): T {
   db.exec(`BEGIN ${mode}`);
   try {
     const result = action();

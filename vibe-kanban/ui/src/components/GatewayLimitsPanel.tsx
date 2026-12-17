@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  GaugeIcon,
-  LoaderCircleIcon,
-  SaveIcon,
-  Trash2Icon,
-  TimerResetIcon,
-} from "lucide-react";
+import { GaugeIcon, LoaderCircleIcon, SaveIcon, Trash2Icon, TimerResetIcon } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "../lib/api";
 import { Badge } from "./Badge";
@@ -13,13 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
 type Limit = {
   id: string;
@@ -36,11 +24,7 @@ const SCOPES = ["global", "provider", "model", "runtime", "policy"];
 const money = (value: unknown) => `$${Number(value || 0).toFixed(4)}`;
 const optional = (value: string) => (value === "" ? null : Number(value));
 
-export function GatewayLimitsPanel({
-  onError,
-}: {
-  onError: (message: string | null) => void;
-}) {
+export function GatewayLimitsPanel({ onError }: { onError: (message: string | null) => void }) {
   const [limits, setLimits] = useState<Limit[] | null>(null);
   const [form, setForm] = useState({
     scopeType: "global",
@@ -59,11 +43,7 @@ export function GatewayLimitsPanel({
       setLimits((summary.limits || []) as Limit[]);
       onError(null);
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : "Failed to load gateway limits",
-      );
+      onError(error instanceof Error ? error.message : "Failed to load gateway limits");
     }
   }, [onError]);
 
@@ -103,12 +83,7 @@ export function GatewayLimitsPanel({
         });
         return;
       }
-      if (
-        !window.confirm(
-          `Remove ${preview.count} expired conversation(s)? This cannot be undone.`,
-        )
-      )
-        return;
+      if (!window.confirm(`Remove ${preview.count} expired conversation(s)? This cannot be undone.`)) return;
       const result = await api.applyRetention(Number(retention));
       toast.success(`Removed ${result.deletedConversations} conversation(s)`);
       await load();
@@ -127,8 +102,7 @@ export function GatewayLimitsPanel({
             <GaugeIcon className="size-4 text-primary" /> Budgets and throttles
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            A limit applies to everything in its scope. Leave a field blank to
-            inherit the default.
+            A limit applies to everything in its scope. Leave a field blank to inherit the default.
           </p>
         </div>
         <div className="grid gap-4 rounded-xl border bg-muted/20 p-4">
@@ -137,9 +111,7 @@ export function GatewayLimitsPanel({
               <Label htmlFor="limit-scope">Scope</Label>
               <Select
                 value={form.scopeType}
-                onValueChange={(value) =>
-                  setForm((current) => ({ ...current, scopeType: value }))
-                }
+                onValueChange={(value) => setForm((current) => ({ ...current, scopeType: value }))}
               >
                 <SelectTrigger id="limit-scope" className="w-full">
                   <SelectValue />
@@ -240,16 +212,9 @@ export function GatewayLimitsPanel({
           <Button
             className="justify-self-start"
             onClick={saveLimit}
-            disabled={
-              busy || (form.scopeType !== "global" && !form.scopeId.trim())
-            }
+            disabled={busy || (form.scopeType !== "global" && !form.scopeId.trim())}
           >
-            {busy ? (
-              <LoaderCircleIcon className="animate-spin" />
-            ) : (
-              <SaveIcon />
-            )}{" "}
-            Save limit
+            {busy ? <LoaderCircleIcon className="animate-spin" /> : <SaveIcon />} Save limit
           </Button>
         </div>
         <div className="mt-4 grid gap-2">
@@ -257,24 +222,15 @@ export function GatewayLimitsPanel({
             <p className="text-sm text-muted-foreground">Loading limits…</p>
           ) : limits.length ? (
             limits.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-start justify-between gap-3 rounded-xl border px-4 py-3"
-              >
+              <div key={item.id} className="flex items-start justify-between gap-3 rounded-xl border px-4 py-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <Badge tone="violet">{item.scopeType}</Badge>
-                    {item.scopeId ? (
-                      <code className="truncate text-xs">{item.scopeId}</code>
-                    ) : null}
+                    {item.scopeId ? <code className="truncate text-xs">{item.scopeId}</code> : null}
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    {item.budgetUsd !== null
-                      ? money(item.budgetUsd)
-                      : "No budget"}{" "}
-                    · {item.maxConcurrency ?? "∞"} concurrent ·{" "}
-                    {item.timeoutMs ?? "default"} ms ·{" "}
-                    {item.maxRetries ?? "default"} retries
+                    {item.budgetUsd !== null ? money(item.budgetUsd) : "No budget"} · {item.maxConcurrency ?? "∞"}{" "}
+                    concurrent · {item.timeoutMs ?? "default"} ms · {item.maxRetries ?? "default"} retries
                   </p>
                 </div>
                 <Button
@@ -305,8 +261,7 @@ export function GatewayLimitsPanel({
             <TimerResetIcon className="size-4 text-primary" /> History retention
           </h2>
           <p className="mt-1 text-sm text-muted-foreground">
-            The window is stored with the next limit you save and drives the
-            cleanup below.
+            The window is stored with the next limit you save and drives the cleanup below.
           </p>
         </div>
         <div className="grid gap-3">
@@ -321,12 +276,10 @@ export function GatewayLimitsPanel({
             />
           </div>
           <Button variant="outline" onClick={applyRetention} disabled={busy}>
-            {busy ? <LoaderCircleIcon className="animate-spin" /> : null}{" "}
-            Preview and remove expired history
+            {busy ? <LoaderCircleIcon className="animate-spin" /> : null} Preview and remove expired history
           </Button>
           <p className="text-xs text-muted-foreground">
-            Only terminal conversations older than the window are removed.
-            Active history and ticket summaries remain.
+            Only terminal conversations older than the window are removed. Active history and ticket summaries remain.
           </p>
         </div>
       </Card>

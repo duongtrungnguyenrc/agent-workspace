@@ -16,10 +16,7 @@ export function createGatewayPersistence(
   usageObserver: (run: any, usage: any) => void = () => undefined,
 ) {
   const repository = createGatewayRepository(db);
-  const inputHandlers = new Map<
-    string,
-    (response: unknown, requestId: string) => void | Promise<void>
-  >();
+  const inputHandlers = new Map<string, (response: unknown, requestId: string) => void | Promise<void>>();
   const cancelHandlers = new Map<string, () => void | Promise<void>>();
   const runCancelHandlers = new Map<string, () => void | Promise<void>>();
   const requireConversation = (id: string) => {
@@ -40,20 +37,8 @@ export function createGatewayPersistence(
   const transitionRun = (id: string, to: string) => {
     const current = requireRun(id);
     if (current.status === to) return current;
-    if (current.kind === "proxy")
-      assertTransition(
-        "proxy run",
-        current.status,
-        to,
-        canTransitionProxyRun as any,
-      );
-    else
-      assertTransition(
-        "agent run",
-        current.status,
-        to,
-        canTransitionAgentSession as any,
-      );
+    if (current.kind === "proxy") assertTransition("proxy run", current.status, to, canTransitionProxyRun as any);
+    else assertTransition("agent run", current.status, to, canTransitionAgentSession as any);
     const updated = repository.transitionRun(id, to);
     appendEvent(id, "run.status", { status: to });
     return updated;
@@ -118,11 +103,7 @@ export function createGatewayPersistence(
     transitionRun,
     retryRun(id: string, input: any = {}) {
       const original = requireRun(id);
-      if (
-        !(original.kind === "proxy"
-          ? isProxyRunTerminal(original.status)
-          : isAgentSessionTerminal(original.status))
-      )
+      if (!(original.kind === "proxy" ? isProxyRunTerminal(original.status) : isAgentSessionTerminal(original.status)))
         throw new Error("only terminal runs can be retried");
       return this.startRun({
         ...original,
@@ -153,10 +134,7 @@ export function createGatewayPersistence(
       const agentSession = repository.sessionForRun(id);
       const handler = agentSession ? cancelHandlers.get(agentSession.id) : null;
       if (handler && agentSession) {
-        if (
-          agentSession.status !== "stopping" &&
-          canTransitionAgentSession(agentSession.status, "stopping")
-        )
+        if (agentSession.status !== "stopping" && canTransitionAgentSession(agentSession.status, "stopping"))
           this.transitionSession(agentSession.id, "stopping");
         Promise.resolve(handler()).catch(() => undefined);
         return requireRun(id);
@@ -165,8 +143,7 @@ export function createGatewayPersistence(
         if (canTransitionAgentSession(agentSession.status, "cancelled"))
           this.transitionSession(agentSession.id, "cancelled");
         else {
-          if (agentSession.status !== "stopping")
-            this.transitionSession(agentSession.id, "stopping");
+          if (agentSession.status !== "stopping") this.transitionSession(agentSession.id, "stopping");
           this.transitionSession(agentSession.id, "cancelled");
         }
         return requireRun(id);
@@ -180,23 +157,13 @@ export function createGatewayPersistence(
     appendEvent,
     saveUsage(runId: string, value: any) {
       const run = requireRun(runId);
-      for (const field of [
-        "inputTokens",
-        "cachedInputTokens",
-        "outputTokens",
-        "estimatedCostUsd",
-        "latencyMs",
-      ]) {
-        if (
-          value[field] !== undefined &&
-          (!Number.isFinite(Number(value[field])) || Number(value[field]) < 0)
-        )
+      for (const field of ["inputTokens", "cachedInputTokens", "outputTokens", "estimatedCostUsd", "latencyMs"]) {
+        if (value[field] !== undefined && (!Number.isFinite(Number(value[field])) || Number(value[field]) < 0))
           throw new Error(`${field} must be a non-negative number`);
       }
       const normalized = {
         ...value,
-        totalTokens:
-          Number(value.inputTokens || 0) + Number(value.outputTokens || 0),
+        totalTokens: Number(value.inputTokens || 0) + Number(value.outputTokens || 0),
       };
       const usage = repository.saveUsage(runId, normalized);
       appendEvent(runId, "usage.updated", usage);
@@ -218,29 +185,18 @@ export function createGatewayPersistence(
       const permissionMode = input.permissionMode || "workspace-write";
       const networkMode = input.networkMode || "restricted";
       const approvalMode = input.approvalMode || "on-request";
-      if (
-        !["read-only", "workspace-write", "full-workspace"].includes(
-          permissionMode,
-        )
-      )
+      if (!["read-only", "workspace-write", "full-workspace"].includes(permissionMode))
         throw new Error("invalid workspace permission mode");
-      if (!["restricted", "enabled"].includes(networkMode))
-        throw new Error("invalid workspace network mode");
-      if (
-        !["untrusted", "on-failure", "on-request", "never"].includes(
-          approvalMode,
-        )
-      )
+      if (!["restricted", "enabled"].includes(networkMode)) throw new Error("invalid workspace network mode");
+      if (!["untrusted", "on-failure", "on-request", "never"].includes(approvalMode))
         throw new Error("invalid workspace approval mode");
       // How hard the agent thinks and whether it may search the web are part of how a run behaves, so they travel with it.
       const reasoningEffort = input.reasoningEffort || "medium";
-      if (!["low", "medium", "high"].includes(reasoningEffort))
-        throw new Error("invalid workspace reasoning effort");
+      if (!["low", "medium", "high"].includes(reasoningEffort)) throw new Error("invalid workspace reasoning effort");
       const webSearch = Boolean(input.webSearch) && networkMode === "enabled";
       const raw = resolve(String(input.root || ""));
       const root = realpathSync(raw);
-      if (!statSync(root).isDirectory())
-        throw new Error("workspace root must be a directory");
+      if (!statSync(root).isDirectory()) throw new Error("workspace root must be a directory");
       return repository.saveWorkspace({
         ...input,
         root,
@@ -253,17 +209,13 @@ export function createGatewayPersistence(
     },
     startSession(input: any) {
       const run = requireRun(input.runId);
-      if (run.kind !== "agent")
-        throw new Error("agent session requires an agent run");
+      if (run.kind !== "agent") throw new Error("agent session requires an agent run");
       // A conversation is one thread of work. Unless a caller says otherwise, a new session continues the thread the
       // previous run of this conversation left behind, so the agent remembers what was already said to it.
       const inherited =
         input.resumeId || input.fresh
           ? null
-          : repository.lastSessionForConversation(
-              run.conversationId,
-              input.runtimeId,
-            )?.resumeId || null;
+          : repository.lastSessionForConversation(run.conversationId, input.runtimeId)?.resumeId || null;
       const created = repository.createSession({
         ...input,
         resumeId: input.resumeId || inherited,
@@ -284,10 +236,7 @@ export function createGatewayPersistence(
     conversationDigestForRun(runId: string, limit = 12) {
       const run = repository.run(runId);
       if (!run) return "";
-      const messages = repository.conversationMessages(
-        run.conversationId,
-        limit,
-      );
+      const messages = repository.conversationMessages(run.conversationId, limit);
       if (!messages.length) return "";
       const lines = messages.map(
         (message: any) =>
@@ -312,15 +261,9 @@ export function createGatewayPersistence(
     transitionSession(id: string, to: string, extra: any = {}) {
       const current = this.session(id);
       if (current.status === to) return current;
-      assertTransition(
-        "agent session",
-        current.status,
-        to as any,
-        canTransitionAgentSession as any,
-      );
+      assertTransition("agent session", current.status, to as any, canTransitionAgentSession as any);
       const clearProcessId =
-        ["interrupted", "orphaned"].includes(to) ||
-        (to === "starting" && extra.processId === undefined);
+        ["interrupted", "orphaned"].includes(to) || (to === "starting" && extra.processId === undefined);
       const updated = repository.transitionSession(id, to, {
         ...extra,
         clearProcessId,
@@ -333,8 +276,7 @@ export function createGatewayPersistence(
       const session = this.session(sessionId);
       const existing = repository.inputRequest(sessionId, input.requestId);
       if (existing) return existing;
-      if (session.status === "running")
-        this.transitionSession(sessionId, "waiting_for_input");
+      if (session.status === "running") this.transitionSession(sessionId, "waiting_for_input");
       const request = repository.createInput({ ...input, sessionId });
       appendEvent(session.runId, "input.requested", {
         requestId: request.requestId,
@@ -348,17 +290,14 @@ export function createGatewayPersistence(
     async answerInput(sessionId: string, requestId: string, response: unknown) {
       const session = this.session(sessionId);
       const request = repository.inputRequest(sessionId, requestId);
-      if (!request || request.status !== "pending")
-        throw new Error("pending input request not found");
+      if (!request || request.status !== "pending") throw new Error("pending input request not found");
       const handler = inputHandlers.get(sessionId);
-      if (request.sensitive && !handler)
-        throw new Error("sensitive input requires a connected runtime");
+      if (request.sensitive && !handler) throw new Error("sensitive input requires a connected runtime");
       if (request.sensitive && handler) await handler(response, requestId);
       const answered = repository.answerInput(sessionId, requestId, response);
       if (handler && !request.sensitive) await handler(response, requestId);
       if (handler) repository.markInputDelivered(sessionId, requestId);
-      if (session.status === "waiting_for_input")
-        this.transitionSession(sessionId, "running");
+      if (session.status === "waiting_for_input") this.transitionSession(sessionId, "running");
       appendEvent(session.runId, "input.answered", {
         requestId,
         kind: request.kind,
@@ -374,19 +313,12 @@ export function createGatewayPersistence(
       this.session(sessionId);
       return repository.pendingInputs(sessionId);
     },
-    cancelInput(
-      sessionId: string,
-      requestId: string,
-      reason = "runtime_cancelled",
-    ) {
+    cancelInput(sessionId: string, requestId: string, reason = "runtime_cancelled") {
       const session = this.session(sessionId);
       const cancelled = repository.cancelInput(sessionId, requestId);
       if (!cancelled) return false;
       appendEvent(session.runId, "input.cancelled", { requestId, reason });
-      if (
-        this.session(sessionId).status === "waiting_for_input" &&
-        repository.pendingInputs(sessionId).length === 0
-      )
+      if (this.session(sessionId).status === "waiting_for_input" && repository.pendingInputs(sessionId).length === 0)
         this.transitionSession(sessionId, "running");
       return true;
     },
@@ -397,8 +329,7 @@ export function createGatewayPersistence(
         this.transitionSession(sessionId, "running");
         session = this.session(sessionId);
       }
-      if (count)
-        appendEvent(session.runId, "input.cancelled", { count, reason });
+      if (count) appendEvent(session.runId, "input.cancelled", { count, reason });
       return count;
     },
     attachRuntime(
@@ -415,8 +346,7 @@ export function createGatewayPersistence(
           Promise.resolve(handlers.input(item.response, item.requestId))
             .then(() => {
               repository.markInputDelivered(sessionId, item.requestId);
-              if (this.session(sessionId).status === "waiting_for_input")
-                this.transitionSession(sessionId, "running");
+              if (this.session(sessionId).status === "waiting_for_input") this.transitionSession(sessionId, "running");
               appendEvent(session.runId, "input.answered", {
                 requestId: item.requestId,
                 delivered: true,
@@ -445,13 +375,11 @@ export function createGatewayPersistence(
         const recoveredSession = repository.session(item.id);
         if (!recoveredSession) continue;
         const run = repository.run(recoveredSession.runId);
-        if (run && !isAgentSessionTerminal(run.status))
-          repository.transitionRun(run.id, next);
-        const event = repository.appendEvent(
-          recoveredSession.runId,
-          "run.status",
-          { status: next, reason: "server_restart" },
-        );
+        if (run && !isAgentSessionTerminal(run.status)) repository.transitionRun(run.id, next);
+        const event = repository.appendEvent(recoveredSession.runId, "run.status", {
+          status: next,
+          reason: "server_restart",
+        });
         emit(event);
         if (cancelledInputs)
           repository.appendEvent(recoveredSession.runId, "input.cancelled", {

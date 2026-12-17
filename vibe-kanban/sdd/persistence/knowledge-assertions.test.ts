@@ -85,16 +85,7 @@ function fixture() {
 }
 
 test("claim revisions and supporting and refuting evidence preserve exact project provenance", (t) => {
-  const {
-    db,
-    agent,
-    credentials,
-    source,
-    snapshots,
-    assertions,
-    module,
-    assertion,
-  } = fixture();
+  const { db, agent, credentials, source, snapshots, assertions, module, assertion } = fixture();
   t.after(() => db.close());
   const subject = module("ledger").ref;
   const claim = {
@@ -102,24 +93,13 @@ test("claim revisions and supporting and refuting evidence preserve exact projec
     subject,
     statement: "Reconciliation is required",
   };
-  assert.throws(
-    () => assertions.saveClaim(project, agent, "claim-1", claim),
-    /authorized human/,
-  );
-  assert.throws(
-    () => assertions.saveClaim("project-2", human, "claim-1", claim),
-    /lacks permission/,
-  );
+  assert.throws(() => assertions.saveClaim(project, agent, "claim-1", claim), /authorized human/);
+  assert.throws(() => assertions.saveClaim("project-2", human, "claim-1", claim), /lacks permission/);
   const missing = {
     ...claim,
-    provenance: [
-      { snapshot: { ...source.ref, revision: 2 }, locator: "missing" },
-    ],
+    provenance: [{ snapshot: { ...source.ref, revision: 2 }, locator: "missing" }],
   };
-  assert.throws(
-    () => assertions.saveClaim(project, human, "claim-1", missing),
-    /FOREIGN KEY/,
-  );
+  assert.throws(() => assertions.saveClaim(project, human, "claim-1", missing), /FOREIGN KEY/);
 
   assert.throws(
     () =>
@@ -150,10 +130,7 @@ test("claim revisions and supporting and refuting evidence preserve exact projec
   assert.deepEqual(next.supersedes, first.ref);
   assert.deepEqual(assertions.getRevision(project, first.ref), first);
   assert.equal(assertions.getRevision("project-2", first.ref), undefined);
-  assert.throws(
-    () => assertions.saveClaim(project, human, "claim-1", claim, first.ref),
-    /changed/,
-  );
+  assert.throws(() => assertions.saveClaim(project, human, "claim-1", claim, first.ref), /changed/);
 
   for (const relation of ["supports", "refutes"] as const) {
     snapshots.linkEvidence(project, {
@@ -167,9 +144,7 @@ test("claim revisions and supporting and refuting evidence preserve exact projec
     });
   }
   assert.deepEqual(
-    snapshots
-      .evidenceForClaim(project, first.ref)
-      .map(({ relation }) => relation),
+    snapshots.evidenceForClaim(project, first.ref).map(({ relation }) => relation),
     ["refutes", "supports"],
   );
   assert.deepEqual(snapshots.evidenceForClaim(project, next.ref), []);
@@ -177,17 +152,7 @@ test("claim revisions and supporting and refuting evidence preserve exact projec
 });
 
 test("graph traversal is deterministic, bounded, and excludes restricted or stale pins", (t) => {
-  const {
-    db,
-    agent,
-    source,
-    snapshots,
-    entities,
-    assertions,
-    module,
-    graph,
-    assertion,
-  } = fixture();
+  const { db, agent, source, snapshots, entities, assertions, module, graph, assertion } = fixture();
   t.after(() => db.close());
   const start = module("start");
   const middle = module("middle");
@@ -238,23 +203,12 @@ test("graph traversal is deterministic, bounded, and excludes restricted or stal
     [[first.ref], [first.ref, second.ref]],
   );
   assert.deepEqual(graph.traverse(project, options), result);
-  assert.equal(
-    graph.traverse(project, { ...options, depth: 1 }).matches.length,
-    1,
-  );
-  assert.equal(
-    graph.traverse(project, { ...options, limit: 1 }).truncated,
-    true,
-  );
-  assert.deepEqual(
-    graph.traverse(project, { ...options, scopes: [] }).matches,
-    [],
-  );
+  assert.equal(graph.traverse(project, { ...options, depth: 1 }).matches.length, 1);
+  assert.equal(graph.traverse(project, { ...options, limit: 1 }).truncated, true);
+  assert.deepEqual(graph.traverse(project, { ...options, scopes: [] }).matches, []);
   assert.deepEqual(graph.traverse("project-2", options).matches, []);
   assert.equal(
-    graph
-      .traverse(project, { ...options, includeInferred: true })
-      .matches.at(-1)?.relationship.ref.id,
+    graph.traverse(project, { ...options, includeInferred: true }).matches.at(-1)?.relationship.ref.id,
     hypothesis.ref.id,
   );
 
@@ -274,8 +228,7 @@ test("graph traversal is deterministic, bounded, and excludes restricted or stal
 });
 
 test("retrieval applies project, revision, citation and evidence scopes before ranking", (t) => {
-  const { db, source, snapshots, entities, assertions, module, assertion } =
-    fixture();
+  const { db, source, snapshots, entities, assertions, module, assertion } = fixture();
   t.after(() => db.close());
   const retrieve = createKnowledgeRetrieval(db);
   const publicSource = snapshots.addSnapshot(project, {
@@ -369,48 +322,27 @@ test("retrieval applies project, revision, citation and evidence scopes before r
     entity: entities.get("project-2", subject.ref.id),
   });
   assert.equal(retrieve(project, { query: "confidential" }).matches.length, 0);
-  assert.deepEqual(
-    retrieve(project, { query: "confidential" }, ["engineering"]).matches[0]
-      .record,
-    { type: "claim", claim: hidden, evidence: [], evidenceTruncated: false },
-  );
-  assert.equal(
-    retrieve(project, { query: "reconciliation OR confidential*" }).matches
-      .length,
-    0,
-  );
-  assert.equal(
-    retrieve(project, { ...input, truthDomain: "verification" }).matches.length,
-    0,
-  );
+  assert.deepEqual(retrieve(project, { query: "confidential" }, ["engineering"]).matches[0].record, {
+    type: "claim",
+    claim: hidden,
+    evidence: [],
+    evidenceTruncated: false,
+  });
+  assert.equal(retrieve(project, { query: "reconciliation OR confidential*" }).matches.length, 0);
+  assert.equal(retrieve(project, { ...input, truthDomain: "verification" }).matches.length, 0);
   assert.throws(() => retrieve(project, { ...input, limit: 101 }));
   const expanded = retrieve(project, {
     ...input,
     graph: { start: root.ref.id, predicates: ["depends_on"], depth: 1 },
   });
-  assert.equal(
-    expanded.graph?.matches[0].relationship.object.id,
-    subject.ref.id,
-  );
+  assert.equal(expanded.graph?.matches[0].relationship.object.id, subject.ref.id);
 
   const revised = entities.revise(project, subject.ref, { name: "Clearing" });
   assert.ok(revised);
-  assert.equal(
-    retrieve(project, { query: "ledger", recordType: "entity" }).matches[0]
-      .rank,
-    "exact_id",
-  );
+  assert.equal(retrieve(project, { query: "ledger", recordType: "entity" }).matches[0].rank, "exact_id");
   assert.equal(retrieve(project, { query: "clearing" }).matches.length, 1);
-  assert.equal(
-    retrieve(project, { query: "reconciliation", recordType: "claim" }).matches
-      .length,
-    0,
-  );
-  assert.equal(
-    retrieve(project, { query: "reconciliation", recordType: "evidence" })
-      .matches.length,
-    0,
-  );
+  assert.equal(retrieve(project, { query: "reconciliation", recordType: "claim" }).matches.length, 0);
+  assert.equal(retrieve(project, { query: "reconciliation", recordType: "evidence" }).matches.length, 0);
 
   snapshots.addSnapshot(project, {
     ...publicSource,
@@ -418,11 +350,7 @@ test("retrieval applies project, revision, citation and evidence scopes before r
     permissionScope: ["engineering"],
   });
   assert.equal(retrieve(project, { query: "clearing" }).matches.length, 0);
-  assert.equal(
-    retrieve(project, { query: "reconciliation", recordType: "source" }).matches
-      .length,
-    0,
-  );
+  assert.equal(retrieve(project, { query: "reconciliation", recordType: "source" }).matches.length, 0);
 });
 
 test("full text migration backfills current records and reapplying migrations preserves a single index entry", (t) => {
@@ -462,19 +390,10 @@ test("full text migration backfills current records and reapplying migrations pr
   }
   const retrieve = createKnowledgeRetrieval(db);
   assert.deepEqual(
-    retrieve(project, { query: "scheduling" }).matches.map(
-      ({ record }) => record,
-    ),
+    retrieve(project, { query: "scheduling" }).matches.map(({ record }) => record),
     [{ type: "entity", entity: current }],
   );
-  assert.equal(
-    db
-      .prepare(
-        "SELECT count(*) AS count FROM sdd_knowledge_fts WHERE kind = 'entity'",
-      )
-      .get()?.count,
-    1,
-  );
+  assert.equal(db.prepare("SELECT count(*) AS count FROM sdd_knowledge_fts WHERE kind = 'entity'").get()?.count, 1);
 });
 
 test("conflict detection uses only reachable current claim and refutation pins", (t) => {
@@ -534,10 +453,7 @@ test("conflict detection uses only reachable current claim and refutation pins",
     evidence: refutation.ref,
   });
   assert.deepEqual(results[0].relationshipPath, path);
-  assert.deepEqual(results[0].citations, [
-    ...claim.provenance,
-    refutation.provenance,
-  ]);
+  assert.deepEqual(results[0].citations, [...claim.provenance, refutation.provenance]);
   assert.deepEqual(detect(project, paths, fetchedAt, 10), results);
 
   snapshots.addSnapshot(project, {
@@ -596,12 +512,7 @@ test("hybrid retrieval ranks graph constraints without treating an inferred shor
   edge("inferred-shortcut", origin, central, "relates_to", true);
   const first = edge("trusted-bridge", origin, bridge, "depends_on");
   const second = edge("trusted-central", bridge, central, "depends_on");
-  const third = edge(
-    "trusted-invariant",
-    central,
-    required.ref,
-    "constrained_by",
-  );
+  const third = edge("trusted-invariant", central, required.ref, "constrained_by");
   edge("inferred-node", origin, guessed, "relates_to", true);
   edge("suggestion", guessed, suggestion.ref, "constrained_by");
 
@@ -619,24 +530,18 @@ test("hybrid retrieval ranks graph constraints without treating an inferred shor
   });
   assert.equal(result.matches[0].related?.required, true);
   const match = result.matches.find(
-    ({ record }) =>
-      record.type === "entity" && record.entity.ref.id === required.ref.id,
+    ({ record }) => record.type === "entity" && record.entity.ref.id === required.ref.id,
   );
   assert.equal(match?.rank, "graph");
   assert.deepEqual(match?.related?.path, [first.ref, second.ref, third.ref]);
   assert.equal(match?.related?.trust, "confirmed");
   const guessedRecord = result.matches.find(
-    ({ record }) =>
-      record.type === "entity" && record.entity.ref.id === suggestion.ref.id,
+    ({ record }) => record.type === "entity" && record.entity.ref.id === suggestion.ref.id,
   );
   assert.equal(guessedRecord?.related?.required, false);
   assert.equal(guessedRecord?.related?.trust, "inferred");
   assert.deepEqual(result.blockingConflicts, []);
-  assert.deepEqual(
-    retrieve("project-2", { query: "invoice extra tokens", matchMode: "any" })
-      .matches,
-    [],
-  );
+  assert.deepEqual(retrieve("project-2", { query: "invoice extra tokens", matchMode: "any" }).matches, []);
 });
 
 test("typed comparisons keep different applicability scopes and inferred observations from blocking", (t) => {
@@ -677,16 +582,10 @@ test("typed comparisons keep different applicability scopes and inferred observa
   const paths = new Map([[subject.id, []]]);
   assert.deepEqual(detect(project, paths, fetchedAt, 10), []);
   assert.deepEqual(detect(project, paths, fetchedAt, 10, ["west"]), []);
-  const inspected = detect(project, paths, fetchedAt, 10, [
-    "west",
-    "east",
-    "test",
-  ]);
+  const inspected = detect(project, paths, fetchedAt, 10, ["west", "east", "test"]);
   assert.deepEqual(
     inspected.map(({ conflict }) =>
-      conflict?.kind === "incompatible_claim_values"
-        ? conflict.classification
-        : undefined,
+      conflict?.kind === "incompatible_claim_values" ? conflict.classification : undefined,
     ),
     ["implementation_implementation", "intent_intent"],
   );
@@ -743,9 +642,7 @@ test("confirmation can refresh stale public provenance but cannot republish rest
         proposal: {
           ...input.proposal,
           statement: "An unqualified public revision",
-          provenance: [
-            { snapshot: otherPublic.ref, locator: "policy#timeout" },
-          ],
+          provenance: [{ snapshot: otherPublic.ref, locator: "policy#timeout" }],
         },
       }),
     /source is unavailable/,

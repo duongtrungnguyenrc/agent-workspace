@@ -74,11 +74,7 @@ export function AssistCard({
       if (decision === "accept") onAccept?.(suggestion);
       setSuggestion(null);
     } catch (error) {
-      onError?.(
-        error instanceof Error
-          ? error.message
-          : "Could not close the suggestion",
-      );
+      onError?.(error instanceof Error ? error.message : "Could not close the suggestion");
     } finally {
       setBusy(false);
     }
@@ -88,19 +84,8 @@ export function AssistCard({
 
   if (!suggestion) {
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        className={cn("justify-self-start", className)}
-        disabled={busy}
-        onClick={ask}
-      >
-        {busy ? (
-          <LoaderCircleIcon className="animate-spin" />
-        ) : (
-          <SparklesIcon />
-        )}{" "}
-        {label}
+      <Button variant="outline" size="sm" className={cn("justify-self-start", className)} disabled={busy} onClick={ask}>
+        {busy ? <LoaderCircleIcon className="animate-spin" /> : <SparklesIcon />} {label}
       </Button>
     );
   }
@@ -111,37 +96,19 @@ export function AssistCard({
     file?: string;
     stage?: string;
     change?: string;
-  }> = Array.isArray(suggestion.payload.findings)
-    ? suggestion.payload.findings
-    : [];
-  const missing: string[] = Array.isArray(suggestion.payload.missing)
-    ? suggestion.payload.missing
-    : [];
-  const evidence: string[] = Array.isArray(suggestion.payload.evidence)
-    ? suggestion.payload.evidence
-    : [];
-  const confidence =
-    typeof suggestion.payload.confidence === "string"
-      ? suggestion.payload.confidence
-      : "";
+  }> = Array.isArray(suggestion.payload.findings) ? suggestion.payload.findings : [];
+  const missing: string[] = Array.isArray(suggestion.payload.missing) ? suggestion.payload.missing : [];
+  const evidence: string[] = Array.isArray(suggestion.payload.evidence) ? suggestion.payload.evidence : [];
+  const confidence = typeof suggestion.payload.confidence === "string" ? suggestion.payload.confidence : "";
 
   return (
-    <div
-      className={cn(
-        "grid gap-2 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3",
-        className,
-      )}
-    >
+    <div className={cn("grid gap-2 rounded-xl border border-violet-500/30 bg-violet-500/5 p-3", className)}>
       <div className="flex items-start gap-2">
         <SparklesIcon className="mt-0.5 size-4 shrink-0 text-violet-600 dark:text-violet-400" />
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-sm leading-6 break-words">
-            {suggestion.title}
-          </p>
+          <p className="m-0 text-sm leading-6 break-words">{suggestion.title}</p>
           {suggestion.body ? (
-            <p className="m-0 mt-1 text-sm leading-6 text-muted-foreground break-words">
-              {suggestion.body}
-            </p>
+            <p className="m-0 mt-1 text-sm leading-6 text-muted-foreground break-words">{suggestion.body}</p>
           ) : null}
         </div>
         <button
@@ -158,28 +125,16 @@ export function AssistCard({
       {findings.length ? (
         <ul className="m-0 grid list-none gap-1 p-0 pl-6">
           {findings.map((finding, index) => (
-            <li
-              className="flex items-start gap-2 text-xs"
-              key={`${finding.text}-${index}`}
-            >
+            <li className="flex items-start gap-2 text-xs" key={`${finding.text}-${index}`}>
               {finding.severity ? (
-                <Badge tone={SEVERITY[finding.severity] || "neutral"}>
-                  {finding.severity}
-                </Badge>
+                <Badge tone={SEVERITY[finding.severity] || "neutral"}>{finding.severity}</Badge>
               ) : null}
               <span className="min-w-0 break-words">
                 {finding.file || finding.stage ? (
-                  <code className="mr-1 text-[11px]">
-                    {finding.file || finding.stage}
-                  </code>
+                  <code className="mr-1 text-[11px]">{finding.file || finding.stage}</code>
                 ) : null}
                 {finding.text}
-                {finding.change ? (
-                  <span className="text-muted-foreground">
-                    {" "}
-                    · {finding.change}
-                  </span>
-                ) : null}
+                {finding.change ? <span className="text-muted-foreground"> · {finding.change}</span> : null}
               </span>
             </li>
           ))}
@@ -196,23 +151,12 @@ export function AssistCard({
 
       <div className="flex flex-wrap items-center gap-2 pl-6">
         {confidence ? (
-          <Badge
-            tone={
-              confidence === "high"
-                ? "emerald"
-                : confidence === "medium"
-                  ? "amber"
-                  : "neutral"
-            }
-          >
+          <Badge tone={confidence === "high" ? "emerald" : confidence === "medium" ? "amber" : "neutral"}>
             {confidence} confidence
           </Badge>
         ) : null}
         {evidence.map((item) => (
-          <code
-            className="rounded bg-muted px-1.5 py-0.5 text-[11px]"
-            key={item}
-          >
+          <code className="rounded bg-muted px-1.5 py-0.5 text-[11px]" key={item}>
             {item}
           </code>
         ))}
@@ -223,14 +167,12 @@ export function AssistCard({
             </Button>
           ) : null}
           <Button size="sm" variant="ghost" disabled={busy} onClick={ask}>
-            {busy ? <LoaderCircleIcon className="animate-spin" /> : null} Ask
-            again
+            {busy ? <LoaderCircleIcon className="animate-spin" /> : null} Ask again
           </Button>
         </span>
       </div>
       <span className="pl-6 text-[11px] text-muted-foreground">
-        Suggested by {suggestion.modelId || "the configured model"}. Nothing
-        changes until you act on it.
+        Suggested by {suggestion.modelId || "the configured model"}. Nothing changes until you act on it.
       </span>
     </div>
   );

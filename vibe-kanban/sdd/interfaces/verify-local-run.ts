@@ -14,9 +14,7 @@ import { writeTransaction } from "../persistence/transaction.ts";
 const localOptions = z.strictObject({
   repository: id,
   baseCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
-  programs: z
-    .record(id.max(100), z.string().min(1).max(4096))
-    .refine((programs) => Object.keys(programs).length <= 16),
+  programs: z.record(id.max(100), z.string().min(1).max(4096)).refine((programs) => Object.keys(programs).length <= 16),
 });
 
 export async function verifyLocalRun(
@@ -30,8 +28,7 @@ export async function verifyLocalRun(
   const runId = id.parse(run);
   const input = localOptions.parse(options);
   const location = db.location();
-  if (!location)
-    throw new Error("Local verification requires a persistent workspace");
+  if (!location) throw new Error("Local verification requires a persistent workspace");
   const humans = createLocalHumanCredentials(db);
   const authority = createLocalProjectAuthority(db);
   const machines = createMachineCredentials(db);
@@ -43,15 +40,10 @@ export async function verifyLocalRun(
       actor.projectId !== session.projectId ||
       !authority.authorize(actor.id, session.projectId, "policy.configure")
     )
-      throw new Error(
-        "Local verification requires a current project administrator session",
-      );
-    const existing = db
-      .prepare("SELECT kind FROM sdd_local_actors WHERE id = ?")
-      .get(actorId);
+      throw new Error("Local verification requires a current project administrator session");
+    const existing = db.prepare("SELECT kind FROM sdd_local_actors WHERE id = ?").get(actorId);
     if (!existing) authority.createActor({ id: actorId, kind: "runner" });
-    else if (existing.kind !== "runner")
-      throw new Error("Local verifier identity is unavailable");
+    else if (existing.kind !== "runner") throw new Error("Local verifier identity is unavailable");
     const issued = machines.issue({
       actorId,
       projectId: session.projectId,
@@ -67,10 +59,7 @@ export async function verifyLocalRun(
     return issued;
   });
   try {
-    const artifacts = createArtifacts(
-      db,
-      createArtifactBlobs(join(dirname(location), "sdd-artifacts")),
-    );
+    const artifacts = createArtifacts(db, createArtifactBlobs(join(dirname(location), "sdd-artifacts")));
     const worker = createLocalWorkflowWorker(
       db,
       workspace,

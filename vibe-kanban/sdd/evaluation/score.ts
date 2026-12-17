@@ -45,8 +45,7 @@ export const datasetSchema = z
           ctx.addIssue({
             code: "custom",
             path: ["cases", caseIndex, "facts", factIndex],
-            message:
-              "Fact ID must be unique in the scenario and match the end of its path",
+            message: "Fact ID must be unique in the scenario and match the end of its path",
           });
         }
         ids.add(item.id);
@@ -73,9 +72,7 @@ export function evaluateContext(
     .filter((entry) => entry.split === split)
     .map((entry) => {
       const prediction = predictionSchema.parse(
-        Object.hasOwn(predictions, entry.id)
-          ? predictions[entry.id]
-          : { facts: [], missing: [] },
+        Object.hasOwn(predictions, entry.id) ? predictions[entry.id] : { facts: [], missing: [] },
       );
       const actual = new Map(prediction.facts.map((item) => [item.id, item]));
       if (actual.size !== prediction.facts.length) {
@@ -83,45 +80,26 @@ export function evaluateContext(
       }
 
       const found = entry.facts.filter((expected) => actual.has(expected.id));
-      const grouped = found.filter(
-        (expected) => actual.get(expected.id)?.group === expected.group,
-      );
+      const grouped = found.filter((expected) => actual.get(expected.id)?.group === expected.group);
       const cited = found.filter((expected) => {
         const item = actual.get(expected.id);
-        return (
-          item?.source === expected.source &&
-          item.revision === expected.revision
-        );
+        return item?.source === expected.source && item.revision === expected.revision;
       });
-      const fresh = found.filter(
-        (expected) => actual.get(expected.id)?.freshness === expected.freshness,
-      );
+      const fresh = found.filter((expected) => actual.get(expected.id)?.freshness === expected.freshness);
       const missing = new Set(prediction.missing);
-      const count = (
-        items: z.infer<typeof candidate>[],
-        label: z.infer<typeof group>,
-      ) => items.filter((item) => item.group === label).length;
+      const count = (items: z.infer<typeof candidate>[], label: z.infer<typeof group>) =>
+        items.filter((item) => item.group === label).length;
 
       return {
         id: entry.id,
-        mandatoryRecall: ratio(
-          count(grouped, "mandatory"),
-          count(entry.facts, "mandatory"),
-        ),
+        mandatoryRecall: ratio(count(grouped, "mandatory"), count(entry.facts, "mandatory")),
         precision: ratio(grouped.length, actual.size),
         provenanceCoverage: ratio(cited.length, entry.facts.length),
         citationCorrectness: ratio(cited.length, actual.size),
         freshnessAccuracy: ratio(fresh.length, found.length),
-        conflictRecall: ratio(
-          count(grouped, "conflict"),
-          count(entry.facts, "conflict"),
-        ),
-        falseBlocking:
-          count(prediction.facts, "conflict") - count(grouped, "conflict"),
-        missingRecall: ratio(
-          entry.missing.filter((item) => missing.has(item)).length,
-          entry.missing.length,
-        ),
+        conflictRecall: ratio(count(grouped, "conflict"), count(entry.facts, "conflict")),
+        falseBlocking: count(prediction.facts, "conflict") - count(grouped, "conflict"),
+        missingRecall: ratio(entry.missing.filter((item) => missing.has(item)).length, entry.missing.length),
       };
     });
 

@@ -1,12 +1,6 @@
 import { ChevronRightIcon, FolderTreeIcon } from "lucide-react";
 import { formatKind, formatStatus, formatType } from "../lib/format";
-import {
-  kindTone,
-  statusTone,
-  ticketCodeClass,
-  tone,
-  typeTone,
-} from "../lib/styles";
+import { kindTone, statusTone, ticketCodeClass, tone, typeTone } from "../lib/styles";
 import { projectTree, type TicketTreeNode } from "../lib/tree";
 import type { TicketListItem } from "../types/kanban";
 import { Card } from "@/components/ui/card";
@@ -36,10 +30,7 @@ function markerFor(node: TicketTreeNode) {
   return "PR";
 }
 
-function visibleWithAncestors(
-  allTickets: TicketListItem[],
-  visibleTickets: TicketListItem[],
-) {
+function visibleWithAncestors(allTickets: TicketListItem[], visibleTickets: TicketListItem[]) {
   const byId = new Map(allTickets.map((ticket) => [ticket.id, ticket]));
   const included = new Set<number>();
   for (const ticket of visibleTickets) {
@@ -52,15 +43,7 @@ function visibleWithAncestors(
   return allTickets.filter((ticket) => included.has(ticket.id));
 }
 
-function TreeRow({
-  node,
-  isMatch,
-  onOpen,
-}: {
-  node: TicketTreeNode;
-  isMatch: boolean;
-  onOpen: (id: number) => void;
-}) {
+function TreeRow({ node, isMatch, onOpen }: { node: TicketTreeNode; isMatch: boolean; onOpen: (id: number) => void }) {
   const ticket = node.ticket;
   const status = ticket?.status ?? null;
   const type = ticket?.type ?? null;
@@ -87,19 +70,13 @@ function TreeRow({
         >
           {markerFor(node)}
         </span>
-        <span className={cn(ticketCodeClass, "min-w-[68px] shrink-0")}>
-          {node.code}
-        </span>
+        <span className={cn(ticketCodeClass, "min-w-[68px] shrink-0")}>{node.code}</span>
         <span className="min-w-0 truncate text-sm font-medium text-foreground/90 group-hover:text-foreground">
           {node.title}
         </span>
       </button>
       <div className="flex flex-wrap gap-1 max-lg:pl-8">
-        {type ? (
-          <Badge tone={typeTone[type]}>{formatType(type)}</Badge>
-        ) : (
-          <Badge tone={name}>{node.typeLabel}</Badge>
-        )}
+        {type ? <Badge tone={typeTone[type]}>{formatType(type)}</Badge> : <Badge tone={name}>{node.typeLabel}</Badge>}
         {kind ? <Badge tone={kindTone[kind]}>{formatKind(kind)}</Badge> : null}
         {status ? (
           <Badge tone={statusTone[status]} className="capitalize">
@@ -109,20 +86,12 @@ function TreeRow({
           <Badge tone="neutral">{node.statusLabel}</Badge>
         )}
         {ticket ? (
-          <Badge tone={node.reviewed ? "emerald" : "orange"}>
-            {node.reviewed ? "Approved" : "Needs review"}
-          </Badge>
+          <Badge tone={node.reviewed ? "emerald" : "orange"}>{node.reviewed ? "Approved" : "Needs review"}</Badge>
         ) : null}
       </div>
       <div className="grid grid-cols-[32px_minmax(0,1fr)] items-center gap-2 max-lg:w-full max-lg:pl-8">
-        <span className="text-right text-xs text-muted-foreground tabular-nums">
-          {node.progress}%
-        </span>
-        <ProgressBar
-          percent={node.progress}
-          tone={status ? statusTone[status] : "violet"}
-          className="h-1.5"
-        />
+        <span className="text-right text-xs text-muted-foreground tabular-nums">{node.progress}%</span>
+        <ProgressBar percent={node.progress} tone={status ? statusTone[status] : "violet"} className="h-1.5" />
       </div>
     </div>
   );
@@ -165,9 +134,7 @@ function TreeNode({
         </details>
       ) : (
         <div className="grid grid-cols-[18px_minmax(0,1fr)] items-center gap-1">
-          <span className="text-center text-xs text-muted-foreground/60">
-            ·
-          </span>
+          <span className="text-center text-xs text-muted-foreground/60">·</span>
           {row}
         </div>
       )}
@@ -175,11 +142,7 @@ function TreeNode({
   );
 }
 
-export function HierarchyPage({
-  tickets,
-  allTickets,
-  onOpen,
-}: HierarchyPageProps) {
+export function HierarchyPage({ tickets, allTickets, onOpen }: HierarchyPageProps) {
   const visibleIds = new Set(tickets.map((ticket) => ticket.id));
   const tree = projectTree(visibleWithAncestors(allTickets, tickets));
   const topLevel = tree.children || [];
@@ -190,30 +153,18 @@ export function HierarchyPage({
         <div className="flex items-center gap-2">
           <FolderTreeIcon className="size-4 text-primary" />
           <h2 className="m-0 text-sm font-semibold">Ticket tree</h2>
-          <span className="text-xs text-muted-foreground">
-            group → feature → task
-          </span>
+          <span className="text-xs text-muted-foreground">group → feature → task</span>
         </div>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {tickets.length} shown
-        </span>
+        <span className="text-xs text-muted-foreground tabular-nums">{tickets.length} shown</span>
       </header>
       {topLevel.length ? (
         <ol className="m-0 grid list-none gap-0.5 p-2">
           {topLevel.map((node, index) => (
-            <TreeNode
-              node={node}
-              depth={0}
-              visibleIds={visibleIds}
-              onOpen={onOpen}
-              key={`${node.code}-${index}`}
-            />
+            <TreeNode node={node} depth={0} visibleIds={visibleIds} onOpen={onOpen} key={`${node.code}-${index}`} />
           ))}
         </ol>
       ) : (
-        <p className="m-0 p-6 text-center text-sm text-muted-foreground">
-          No tickets match the current filters.
-        </p>
+        <p className="m-0 p-6 text-center text-sm text-muted-foreground">No tickets match the current filters.</p>
       )}
     </Card>
   );

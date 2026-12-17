@@ -1,8 +1,7 @@
 export type Id = string;
 export type Timestamp = string;
 
-export type ProviderProtocol =
-  "openai-compatible" | "anthropic-compatible" | "custom";
+export type ProviderProtocol = "openai-compatible" | "anthropic-compatible" | "custom";
 export type AgentRuntimeKind = "codex" | "claude-code" | "custom";
 export type RouteMode = "manual" | "automatic";
 

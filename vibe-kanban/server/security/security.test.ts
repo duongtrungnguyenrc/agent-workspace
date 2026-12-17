@@ -9,17 +9,10 @@ import express from "express";
 import { Server as SocketServer } from "socket.io";
 import { io as socketClient } from "socket.io-client";
 import { createAuthService, hashPassword } from "./auth.ts";
-import {
-  isLoopbackHost,
-  resolveServerHost,
-  type NetworkSecurityConfig,
-} from "./config.ts";
+import { isLoopbackHost, resolveServerHost, type NetworkSecurityConfig } from "./config.ts";
 import { createSecurity } from "./index.ts";
 import { createCredentialVault } from "./vault.ts";
-import {
-  redactSensitiveValue,
-  registerSensitiveValue,
-} from "../gateway/security.ts";
+import { redactSensitiveValue, registerSensitiveValue } from "../gateway/security.ts";
 
 function database() {
   const db = new DatabaseSync(":memory:");
@@ -51,9 +44,7 @@ test("credential vault encrypts at rest and returns masked metadata only", () =>
       label: "OpenAI",
       secret: "sk-sensitive-secret-value",
     });
-    const row = db
-      .prepare("SELECT * FROM gateway_credentials WHERE id = 'openai'")
-      .get() as any;
+    const row = db.prepare("SELECT * FROM gateway_credentials WHERE id = 'openai'").get() as any;
     assert.equal(metadata.hint, "sk-...alue");
     assert.equal("secret" in metadata, false);
     assert.doesNotMatch(JSON.stringify(row), /sensitive-secret-value/);
@@ -117,14 +108,8 @@ test("LAN binding fails closed without both explicit mode and authentication", (
     }),
     "127.0.0.1",
   );
-  assert.throws(
-    () => resolveServerHost("0.0.0.0", { ...lanConfig, lanEnabled: false }),
-    /requires LAN mode/,
-  );
-  assert.throws(
-    () => resolveServerHost("0.0.0.0", { ...lanConfig, authConfigured: false }),
-    /configured password/,
-  );
+  assert.throws(() => resolveServerHost("0.0.0.0", { ...lanConfig, lanEnabled: false }), /requires LAN mode/);
+  assert.throws(() => resolveServerHost("0.0.0.0", { ...lanConfig, authConfigured: false }), /configured password/);
   assert.equal(resolveServerHost(undefined, lanConfig), "0.0.0.0");
 });
 
@@ -140,14 +125,9 @@ test("failed login, session authentication, and revocation are enforced", () => 
   assert.ok(session);
   assert.ok(auth.authenticateSocket({ cookie: `vk_session=${session.token}` }));
   auth.revoke(session.id);
-  assert.equal(
-    auth.authenticateSocket({ cookie: `vk_session=${session.token}` }),
-    null,
-  );
+  assert.equal(auth.authenticateSocket({ cookie: `vk_session=${session.token}` }), null);
   const failures = db
-    .prepare(
-      "SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action = 'auth.login' AND status = 'failed'",
-    )
+    .prepare("SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action = 'auth.login' AND status = 'failed'")
     .get() as { count: number };
   assert.equal(failures.count, 1);
 });
@@ -184,8 +164,7 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
     ["gateway_bind_host", "0.0.0.0"],
     ["gateway_password_hash", hashPassword("correct horse battery staple")],
   ]);
-  const setting = (_db: any, key: string, fallback: string | null = null) =>
-    values.get(key) ?? fallback;
+  const setting = (_db: any, key: string, fallback: string | null = null) => values.get(key) ?? fallback;
   const setSetting = (_db: any, key: string, value: string) => {
     values.set(key, value);
   };
@@ -199,9 +178,7 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
   const server = createServer(app);
   const io = new SocketServer(server);
   io.use((socket, next) =>
-    security.auth.authenticateSocket(
-      socket.handshake.headers as Record<string, string | string[] | undefined>,
-    )
+    security.auth.authenticateSocket(socket.handshake.headers as Record<string, string | string[] | undefined>)
       ? next()
       : next(new Error("authentication required")),
   );
@@ -230,10 +207,7 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
     });
     assert.equal(login.status, 200);
     const cookie = login.headers.get("set-cookie") || "";
-    assert.equal(
-      (await fetch(`${base}/api/private`, { headers: { cookie } })).status,
-      200,
-    );
+    assert.equal((await fetch(`${base}/api/private`, { headers: { cookie } })).status, 200);
     assert.equal(
       (
         await fetch(`${base}/api/security/settings`, {

@@ -49,10 +49,7 @@ test("a two-file git patch keeps its counts and numbers each line from the hunk 
     ],
   );
   assert.equal(lines[2].text, "  return <New />;");
-  assert.equal(
-    files[0].hunks[0].header,
-    "@@ -12,4 +12,5 @@ export function App() {",
-  );
+  assert.equal(files[0].hunks[0].header, "@@ -12,4 +12,5 @@ export function App() {");
 
   // A new file has no previous path, so the header has nothing to point away from.
   assert.equal(files[1].oldPath, null);
@@ -95,17 +92,11 @@ test("a binary file is flagged rather than rendered", () => {
 });
 
 test("markers without a git header still yield one file, and a bare hunk yields a nameless one", () => {
-  const plain = parseUnifiedDiff(
-    ["--- a/notes.txt", "+++ b/notes.txt", "@@ -1 +1 @@", "-one", "+two"].join(
-      "\n",
-    ),
-  );
+  const plain = parseUnifiedDiff(["--- a/notes.txt", "+++ b/notes.txt", "@@ -1 +1 @@", "-one", "+two"].join("\n"));
   assert.equal(plain.length, 1);
   assert.equal(plain[0].path, "notes.txt");
 
-  const bare = parseUnifiedDiff(
-    ["@@ -5,2 +5,2 @@", "-gone", "+kept"].join("\n"),
-  );
+  const bare = parseUnifiedDiff(["@@ -5,2 +5,2 @@", "-gone", "+kept"].join("\n"));
   assert.equal(bare.length, 1);
   assert.equal(bare[0].path, "");
   assert.equal(bare[0].oldPath, null);
@@ -133,9 +124,7 @@ test("malformed input returns what it can instead of throwing", () => {
   assert.deepEqual(parseUnifiedDiff(undefined as unknown as string), []);
   assert.deepEqual(parseUnifiedDiff("@@ -x,y +z @@\n+orphan"), []);
 
-  const truncated = parseUnifiedDiff(
-    "diff --git a/a.ts b/a.ts\n@@ -1,9 +1,9 @@\n+added\n",
-  );
+  const truncated = parseUnifiedDiff("diff --git a/a.ts b/a.ts\n@@ -1,9 +1,9 @@\n+added\n");
   assert.equal(truncated.length, 1);
   assert.equal(truncated[0].added, 1);
 });
@@ -143,8 +132,7 @@ test("malformed input returns what it can instead of throwing", () => {
 test("the parser stops rather than walking a runaway payload", () => {
   const huge = Array.from(
     { length: 500 },
-    (_, index) =>
-      `diff --git a/f${index}.ts b/f${index}.ts\n@@ -1 +1 @@\n+line`,
+    (_, index) => `diff --git a/f${index}.ts b/f${index}.ts\n@@ -1 +1 @@\n+line`,
   ).join("\n");
   assert.equal(parseUnifiedDiff(huge).length, 400);
 });

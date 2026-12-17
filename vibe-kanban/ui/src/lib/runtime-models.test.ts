@@ -1,11 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  choiceStillOffered,
-  hiddenModelNotice,
-  modelChoicesFor,
-  runtimeAcceptsProvider,
-} from "./runtime-models.ts";
+import { choiceStillOffered, hiddenModelNotice, modelChoicesFor, runtimeAcceptsProvider } from "./runtime-models.ts";
 
 const provider = (id: string, protocol: string, baseUrlVar: string) =>
   ({
@@ -97,23 +92,15 @@ test("the picker offers only what the selected agent will really use", () => {
 });
 
 test("a model says which provider it came from, so two of the same name are tellable apart", () => {
-  const gpt = modelChoicesFor("codex", registry, policies).choices.find(
-    (choice) => choice.id === "gpt",
-  );
+  const gpt = modelChoicesFor("codex", registry, policies).choices.find((choice) => choice.id === "gpt");
   assert.equal(gpt?.hint, "openai provider");
-  const route = modelChoicesFor("codex", registry, policies).choices.find(
-    (choice) => choice.id === "fast",
-  );
+  const route = modelChoicesFor("codex", registry, policies).choices.find((choice) => choice.id === "fast");
   assert.equal(route?.hint, "Route to GPT");
 });
 
 test("a policy is offered whatever the agent, because it chooses at launch", () => {
   for (const runtime of ["codex", "claude-code"])
-    assert.ok(
-      modelChoicesFor(runtime, registry, policies).choices.some(
-        (choice) => choice.kind === "policy",
-      ),
-    );
+    assert.ok(modelChoicesFor(runtime, registry, policies).choices.some((choice) => choice.kind === "policy"));
   assert.deepEqual(
     modelChoicesFor("codex", null, policies).choices.map((c) => c.id),
     ["auto"],
@@ -131,14 +118,8 @@ test("switching agent does not leave an unusable target selected", () => {
 
 test("the notice says what is missing, not just that something is", () => {
   assert.equal(hiddenModelNotice("codex", 0), "");
-  assert.match(
-    hiddenModelNotice("codex", 2),
-    /2 configured targets are hidden/,
-  );
+  assert.match(hiddenModelNotice("codex", 2), /2 configured targets are hidden/);
   assert.match(hiddenModelNotice("codex", 2), /OpenAI-compatible/);
-  assert.match(
-    hiddenModelNotice("claude-code", 1),
-    /1 configured target is hidden/,
-  );
+  assert.match(hiddenModelNotice("claude-code", 1), /1 configured target is hidden/);
   assert.match(hiddenModelNotice("claude-code", 1), /Anthropic-compatible/);
 });

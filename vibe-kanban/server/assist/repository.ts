@@ -29,8 +29,7 @@ const SELECT = `SELECT id, kind, subject_type AS subjectType, subject_id AS subj
 
 /** Suggestions are rows, not side effects: each one is attached to what it is about and can be dismissed. */
 export function createAssistRepository(db: any) {
-  const hydrate = (row: any) =>
-    row ? ({ ...row, payload: json(row.payload) } as SuggestionRow) : null;
+  const hydrate = (row: any) => (row ? ({ ...row, payload: json(row.payload) } as SuggestionRow) : null);
   return {
     save(
       input: Partial<SuggestionRow> & {
@@ -73,16 +72,12 @@ export function createAssistRepository(db: any) {
             )
             .all(subjectType, String(subjectId), kind)
         : db
-            .prepare(
-              `${SELECT} WHERE subject_type = ? AND subject_id = ? AND status = 'open' ORDER BY created_at DESC`,
-            )
+            .prepare(`${SELECT} WHERE subject_type = ? AND subject_id = ? AND status = 'open' ORDER BY created_at DESC`)
             .all(subjectType, String(subjectId));
       return rows.map(hydrate) as SuggestionRow[];
     },
     setStatus(id: string, status: SuggestionRow["status"]) {
-      db.prepare(
-        "UPDATE assist_suggestions SET status = ?, updated_at = ? WHERE id = ?",
-      ).run(status, now(), id);
+      db.prepare("UPDATE assist_suggestions SET status = ?, updated_at = ? WHERE id = ?").run(status, now(), id);
       return this.get(id);
     },
     /** A fresh suggestion replaces the one it supersedes rather than stacking another card on the same subject. */

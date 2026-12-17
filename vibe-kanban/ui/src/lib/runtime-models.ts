@@ -1,8 +1,4 @@
-import type {
-  GatewayProvider,
-  GatewayRegistry,
-  GatewayRoutingPolicy,
-} from "../types/gateway";
+import type { GatewayProvider, GatewayRegistry, GatewayRoutingPolicy } from "../types/gateway";
 
 /**
  * Which configured models a given agent can actually be pointed at.
@@ -24,10 +20,7 @@ export type ModelChoice = {
 
 const ANTHROPIC = /^ANTHROPIC/i;
 
-export function runtimeAcceptsProvider(
-  runtimeId: string,
-  provider: Pick<GatewayProvider, "protocol" | "runtimeEnv">,
-) {
+export function runtimeAcceptsProvider(runtimeId: string, provider: Pick<GatewayProvider, "protocol" | "runtimeEnv">) {
   const baseUrlVar = String(provider.runtimeEnv?.baseUrlVar || "");
   const anthropic =
     provider.protocol === "anthropic-compatible" ||
@@ -59,15 +52,11 @@ export function modelChoicesFor(
     }));
   if (!registry) return { choices, hidden: 0 };
 
-  const providers = new Map(
-    registry.providers.map((provider) => [provider.id, provider]),
-  );
+  const providers = new Map(registry.providers.map((provider) => [provider.id, provider]));
   const usable = (modelId: string) => {
     const model = registry.models.find((item) => item.id === modelId);
     const provider = model ? providers.get(model.providerId) : undefined;
-    return model && provider
-      ? runtimeAcceptsProvider(runtimeId, provider)
-      : false;
+    return model && provider ? runtimeAcceptsProvider(runtimeId, provider) : false;
   };
   let hidden = 0;
 
@@ -111,9 +100,6 @@ export function choiceStillOffered(selected: string, choices: ModelChoice[]) {
 export function hiddenModelNotice(runtimeId: string, hidden: number) {
   if (!hidden) return "";
   const agent = runtimeId === "claude-code" ? "Claude" : "Codex";
-  const wants =
-    runtimeId === "claude-code"
-      ? "an Anthropic-compatible provider"
-      : "an OpenAI-compatible provider";
+  const wants = runtimeId === "claude-code" ? "an Anthropic-compatible provider" : "an OpenAI-compatible provider";
   return `${hidden} configured ${hidden === 1 ? "target is" : "targets are"} hidden: ${agent} needs ${wants}.`;
 }

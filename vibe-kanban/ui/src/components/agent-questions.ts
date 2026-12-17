@@ -28,19 +28,14 @@ export type QuestionDraft = { picked: string[]; other: string };
 export const emptyDraft: QuestionDraft = { picked: [], other: "" };
 
 function optionOf(raw: unknown): QuestionOption | null {
-  if (typeof raw === "string")
-    return raw.trim() ? { label: raw, description: "" } : null;
+  if (typeof raw === "string") return raw.trim() ? { label: raw, description: "" } : null;
   if (!raw || typeof raw !== "object") return null;
   const option = raw as Record<string, unknown>;
   const label = String(option.label || option.value || "");
-  return label
-    ? { label, description: String(option.description || "") }
-    : null;
+  return label ? { label, description: String(option.description || "") } : null;
 }
 
-export function composerQuestions(
-  metadata: Record<string, any> | undefined,
-): ComposerQuestion[] {
+export function composerQuestions(metadata: Record<string, any> | undefined): ComposerQuestion[] {
   const raw = Array.isArray(metadata?.questions) ? metadata!.questions : [];
   return raw.map((item: any, index: number) => {
     const options = (Array.isArray(item?.options) ? item.options : [])
@@ -60,58 +55,29 @@ export function composerQuestions(
 }
 
 /** One question's answer as the runtime reads it: the chosen labels, with a written answer counted among them. */
-export function answerValue(
-  question: ComposerQuestion,
-  draft: QuestionDraft = emptyDraft,
-) {
+export function answerValue(question: ComposerQuestion, draft: QuestionDraft = emptyDraft) {
   const chosen = draft.picked
     .filter((value) => value !== OTHER)
-    .filter((value) =>
-      question.options.some((option) => option.label === value),
-    );
-  const other =
-    draft.picked.includes(OTHER) || !question.options.length
-      ? draft.other.trim()
-      : "";
+    .filter((value) => question.options.some((option) => option.label === value));
+  const other = draft.picked.includes(OTHER) || !question.options.length ? draft.other.trim() : "";
   return [...chosen, other].filter(Boolean).join(", ");
 }
 
-export function questionAnswers(
-  questions: ComposerQuestion[],
-  drafts: Record<string, QuestionDraft>,
-) {
-  return Object.fromEntries(
-    questions.map((question) => [
-      question.id,
-      answerValue(question, drafts[question.id]),
-    ]),
-  );
+export function questionAnswers(questions: ComposerQuestion[], drafts: Record<string, QuestionDraft>) {
+  return Object.fromEntries(questions.map((question) => [question.id, answerValue(question, drafts[question.id])]));
 }
 
 /** How far through a question set someone is, so a list long enough to scroll still says how much is left. */
-export function answeredCount(
-  questions: ComposerQuestion[],
-  drafts: Record<string, QuestionDraft>,
-) {
-  return questions.filter((question) =>
-    Boolean(answerValue(question, drafts[question.id])),
-  ).length;
+export function answeredCount(questions: ComposerQuestion[], drafts: Record<string, QuestionDraft>) {
+  return questions.filter((question) => Boolean(answerValue(question, drafts[question.id]))).length;
 }
 
-export function questionsAnswered(
-  questions: ComposerQuestion[],
-  drafts: Record<string, QuestionDraft>,
-) {
-  return questions.every((question) =>
-    Boolean(answerValue(question, drafts[question.id])),
-  );
+export function questionsAnswered(questions: ComposerQuestion[], drafts: Record<string, QuestionDraft>) {
+  return questions.every((question) => Boolean(answerValue(question, drafts[question.id])));
 }
 
 /** What the conversation records the person as having said, so the transcript reads as a reply rather than a receipt. */
-export function answerSummary(
-  questions: ComposerQuestion[],
-  drafts: Record<string, QuestionDraft>,
-) {
+export function answerSummary(questions: ComposerQuestion[], drafts: Record<string, QuestionDraft>) {
   const lines = questions
     .map((question) => {
       const value = answerValue(question, drafts[question.id]);
@@ -134,9 +100,7 @@ export function toggleChoice(
       other: draft.other,
     };
   return {
-    picked: draft.picked.includes(value)
-      ? draft.picked.filter((item) => item !== value)
-      : [...draft.picked, value],
+    picked: draft.picked.includes(value) ? draft.picked.filter((item) => item !== value) : [...draft.picked, value],
     other: draft.other,
   };
 }

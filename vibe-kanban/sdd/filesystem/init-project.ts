@@ -1,18 +1,7 @@
-import {
-  closeSync,
-  mkdirSync,
-  openSync,
-  realpathSync,
-  rmdirSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { closeSync, mkdirSync, openSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stringify } from "yaml";
-import {
-  compileProjectConfig,
-  manifestFile,
-} from "../application/project-config.ts";
+import { compileProjectConfig, manifestFile } from "../application/project-config.ts";
 import type { ProjectManifest } from "../contracts/project-config.ts";
 
 const workflowFile = "workflows/ticket-to-delivery.yaml";
@@ -100,10 +89,7 @@ const delivery = {
       id: "review-delivery",
       action: "review-delivery",
       control: { kind: "human_review" },
-      transitions: [
-        { to: "deliver", condition: "approvalAccepted" },
-        { to: "blocked" },
-      ],
+      transitions: [{ to: "deliver", condition: "approvalAccepted" }, { to: "blocked" }],
     },
     {
       id: "deliver",
@@ -182,10 +168,7 @@ export function initProject(
     },
     retrieval: { maxDepth: 2, maxResults: 100, includeInferred: false },
   };
-  const result = compileProjectConfig(
-    starter,
-    new Map([[workflowFile, delivery]]),
-  );
+  const result = compileProjectConfig(starter, new Map([[workflowFile, delivery]]));
   if (!result.bundle) return result;
 
   // Reserve the target directory so a concurrent init cannot overwrite an

@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { appendLegacyTicketEvent } from "./legacy-ticket-history.ts";
 
 export function persistLegacyApproval(
   db: DatabaseSync,
@@ -23,15 +24,12 @@ export function persistLegacyApproval(
     WHERE id = ?
   `,
   ).run(approvedRevision, createdAt, ticketId);
-  db.prepare(
-    `
-    INSERT INTO ticket_events (ticket_id, type, actor, payload, created_at)
-    VALUES (?, 'ticket.approved', ?, ?, ?)
-  `,
-  ).run(
+  appendLegacyTicketEvent(
+    db,
     ticketId,
+    "ticket.approved",
+    { approved_revision_id: approvedRevision, description },
     actor,
-    JSON.stringify({ approved_revision_id: approvedRevision, description }),
     createdAt,
   );
 }

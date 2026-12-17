@@ -46,11 +46,7 @@ export function SddSourceChanges({
   }
 
   function reviewed(change: SourceChange) {
-    setMessage(
-      change.resolution?.decision === "dismissed"
-        ? "Change dismissed."
-        : "Review saved.",
-    );
+    setMessage(change.resolution?.decision === "dismissed" ? "Change dismissed." : "Review saved.");
     onQueueChange();
     if (filter === "reviewable" || filter === "open") {
       setOffset(0);
@@ -61,9 +57,7 @@ export function SddSourceChanges({
       (current) =>
         current && {
           ...current,
-          changes: current.changes.map((entry) =>
-            entry.id === change.id ? change : entry,
-          ),
+          changes: current.changes.map((entry) => (entry.id === change.id ? change : entry)),
         },
     );
   }
@@ -110,36 +104,18 @@ export function SddSourceChanges({
       ) : null}
       {page && !page.changes.length ? (
         <p className="text-sm text-muted-foreground">
-          {filter === "reviewable"
-            ? "No changes are waiting for your review."
-            : "No visible changes on this page."}
+          {filter === "reviewable" ? "No changes are waiting for your review." : "No visible changes on this page."}
         </p>
       ) : null}
       {page?.changes.map((change) => (
-        <ChangeCard
-          key={change.id}
-          change={change}
-          client={client}
-          onRun={onRun}
-          onReviewed={reviewed}
-        />
+        <ChangeCard key={change.id} change={change} client={client} onRun={onRun} onReviewed={reviewed} />
       ))}
       {offset || page?.hasMore ? (
         <nav aria-label="Change Ticket pages" className="flex gap-2">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!offset}
-            onClick={() => setOffset(offset - 50)}
-          >
+          <Button size="sm" variant="outline" disabled={!offset} onClick={() => setOffset(offset - 50)}>
             Previous
           </Button>
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={!page?.hasMore}
-            onClick={() => setOffset(offset + 50)}
-          >
+          <Button size="sm" variant="outline" disabled={!page?.hasMore} onClick={() => setOffset(offset + 50)}>
             Next
           </Button>
         </nav>
@@ -160,21 +136,14 @@ function ChangeCard({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [snapshots, setSnapshots] = useState<[SourceView, SourceView]>();
-  const decisionChange =
-    "kind" in change && change.kind === "decision" ? change : undefined;
-  const linkChange =
-    "kind" in change && change.kind === "decision_link" ? change : undefined;
+  const decisionChange = "kind" in change && change.kind === "decision" ? change : undefined;
+  const linkChange = "kind" in change && change.kind === "decision_link" ? change : undefined;
   async function openSources() {
     if ("kind" in change) return;
     setBusy(true);
     setError("");
     try {
-      setSnapshots(
-        await Promise.all([
-          client.source(change.before),
-          client.source(change.after),
-        ]),
-      );
+      setSnapshots(await Promise.all([client.source(change.before), client.source(change.after)]));
     } catch (error) {
       setError((error as Error).message);
     } finally {
@@ -183,12 +152,8 @@ function ChangeCard({
   }
   async function review(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(
-      event.currentTarget,
-      (event.nativeEvent as SubmitEvent).submitter,
-    );
-    const decision =
-      form.get("decision") === "dismissed" ? "dismissed" : "reviewed";
+    const form = new FormData(event.currentTarget, (event.nativeEvent as SubmitEvent).submitter);
+    const decision = form.get("decision") === "dismissed" ? "dismissed" : "reviewed";
     setBusy(true);
     setError("");
     try {
@@ -216,18 +181,10 @@ function ChangeCard({
             : `${decisionChange ? "Decision" : "Source"} revision ${change.before?.revision} → ${change.after.revision}`}
         </h3>
         <p className="text-muted-foreground">
-          {change.resolution
-            ? change.resolution.decision === "reviewed"
-              ? "Reviewed"
-              : "Dismissed"
-            : "Needs review"}{" "}
+          {change.resolution ? (change.resolution.decision === "reviewed" ? "Reviewed" : "Dismissed") : "Needs review"}{" "}
           · {new Date(change.detectedAt).toLocaleString()}
         </p>
-        {change.reviewer ? (
-          <p className="break-all text-muted-foreground">
-            Assigned to {change.reviewer}
-          </p>
-        ) : null}
+        {change.reviewer ? <p className="break-all text-muted-foreground">Assigned to {change.reviewer}</p> : null}
       </header>
       {linkChange ? (
         <dl className="grid min-w-0 gap-2">
@@ -261,25 +218,17 @@ function ChangeCard({
       ) : (
         <div className="grid min-w-0 gap-3 sm:grid-cols-2">
           <div>
-            <h4 className="font-medium">
-              {decisionChange ? "Previous decision" : "Previous source"}
-            </h4>
+            <h4 className="font-medium">{decisionChange ? "Previous decision" : "Previous source"}</h4>
             {change.before ? <Pin value={change.before} /> : null}
             {decisionChange ? (
-              <p className="mt-2 whitespace-pre-wrap break-words">
-                {decisionChange.previousDecision}
-              </p>
+              <p className="mt-2 whitespace-pre-wrap break-words">{decisionChange.previousDecision}</p>
             ) : null}
           </div>
           <div>
-            <h4 className="font-medium">
-              {decisionChange ? "Replacement decision" : "Replacement source"}
-            </h4>
+            <h4 className="font-medium">{decisionChange ? "Replacement decision" : "Replacement source"}</h4>
             <Pin value={change.after} />
             {decisionChange ? (
-              <p className="mt-2 whitespace-pre-wrap break-words">
-                {decisionChange.replacementDecision}
-              </p>
+              <p className="mt-2 whitespace-pre-wrap break-words">{decisionChange.replacementDecision}</p>
             ) : null}
           </div>
         </div>
@@ -292,32 +241,20 @@ function ChangeCard({
               className="min-w-0 rounded-md border p-3"
               aria-label={index ? "Replacement snapshot" : "Previous snapshot"}
             >
-              <h4 className="break-words font-medium">
-                {snapshot.title ?? snapshot.locator}
-              </h4>
+              <h4 className="break-words font-medium">{snapshot.title ?? snapshot.locator}</h4>
               <p className="text-xs text-muted-foreground">{freshness}</p>
-              <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words text-xs">
-                {text}
-              </pre>
+              <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-words text-xs">{text}</pre>
             </section>
           ))}
         </div>
       ) : (
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          className="justify-self-start"
-          onClick={openSources}
-        >
+        <Button size="sm" variant="outline" disabled={busy} className="justify-self-start" onClick={openSources}>
           Compare snapshots
         </Button>
       )}
       {change.impacts.length ? (
         <details>
-          <summary className="cursor-pointer font-medium">
-            Affected references
-          </summary>
+          <summary className="cursor-pointer font-medium">Affected references</summary>
           <ul className="mt-2 grid gap-2">
             {change.impacts.map((impact) => (
               <li
@@ -326,9 +263,7 @@ function ChangeCard({
               >
                 {impact.kind === "entity" ? (
                   <>
-                    <p className="capitalize">
-                      {impact.entityKind.replaceAll("_", " ")}
-                    </p>
+                    <p className="capitalize">{impact.entityKind.replaceAll("_", " ")}</p>
                     <Pin value={impact.ref} />
                   </>
                 ) : (
@@ -337,9 +272,7 @@ function ChangeCard({
                     <Pin value={impact.context} />
                     {impact.relationshipPath.length ? (
                       <details>
-                        <summary className="cursor-pointer">
-                          Relationship path
-                        </summary>
+                        <summary className="cursor-pointer">Relationship path</summary>
                         {impact.relationshipPath.map((ref) => (
                           <Pin key={ref.id} value={ref} />
                         ))}
@@ -353,17 +286,11 @@ function ChangeCard({
                     >
                       Open affected run
                     </Button>
-                    <ArchivedContext
-                      client={client}
-                      runId={impact.runId}
-                      reference={impact.context}
-                    />
+                    <ArchivedContext client={client} runId={impact.runId} reference={impact.context} />
                   </>
                 )}
                 {"pinnedSource" in impact ? (
-                  <p className="text-xs text-muted-foreground">
-                    Cited source revision {impact.pinnedSource.revision}
-                  </p>
+                  <p className="text-xs text-muted-foreground">Cited source revision {impact.pinnedSource.revision}</p>
                 ) : null}
               </li>
             ))}
@@ -371,19 +298,14 @@ function ChangeCard({
         </details>
       ) : null}
       {change.impactsTruncated ? (
-        <p className="text-muted-foreground">
-          Additional impacts exceed the report limit.
-        </p>
+        <p className="text-muted-foreground">Additional impacts exceed the report limit.</p>
       ) : null}
       {change.resolution ? (
         <div className="grid gap-1 border-t pt-2">
           <p className="break-all text-muted-foreground">
-            {change.resolution.reviewer} ·{" "}
-            {new Date(change.resolution.reviewedAt).toLocaleString()}
+            {change.resolution.reviewer} · {new Date(change.resolution.reviewedAt).toLocaleString()}
           </p>
-          <p className="whitespace-pre-wrap break-words">
-            {change.resolution.rationale}
-          </p>
+          <p className="whitespace-pre-wrap break-words">{change.resolution.rationale}</p>
         </div>
       ) : change.canReview ? (
         <form onSubmit={review} className="grid gap-2 border-t pt-3">
@@ -398,23 +320,10 @@ function ChangeCard({
             />
           </label>
           <div className="flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              type="submit"
-              name="decision"
-              value="reviewed"
-              disabled={busy}
-            >
+            <Button size="sm" type="submit" name="decision" value="reviewed" disabled={busy}>
               Mark reviewed
             </Button>
-            <Button
-              size="sm"
-              type="submit"
-              name="decision"
-              value="dismissed"
-              variant="outline"
-              disabled={busy}
-            >
+            <Button size="sm" type="submit" name="decision" value="dismissed" variant="outline" disabled={busy}>
               Dismiss change
             </Button>
           </div>
@@ -433,20 +342,11 @@ const unavailableReanalysis = {
   legacy_context: "Graph inputs were not archived for this run.",
   capture_limit: "The discovery graph exceeded the archive limits.",
   unsupported_format: "This version cannot read the discovery archive.",
-  archive_integrity:
-    "The discovery archive is missing or failed its integrity check.",
+  archive_integrity: "The discovery archive is missing or failed its integrity check.",
   reanalysis_failed: "Discovery could not run against the archived inputs.",
 };
 
-function ArchivedContext({
-  client,
-  runId,
-  reference,
-}: {
-  client: ReviewClient;
-  runId: string;
-  reference: SddRef;
-}) {
+function ArchivedContext({ client, runId, reference }: { client: ReviewClient; runId: string; reference: SddRef }) {
   const [replay, setReplay] = useState<HistoricalContext>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -462,20 +362,9 @@ function ArchivedContext({
     }
   }
   return replay ? (
-    <section
-      className="grid gap-2 rounded-md border p-3"
-      aria-label="Archived context"
-    >
-      <p className="font-medium">
-        Captured {new Date(replay.capturedAt).toLocaleString()}
-      </p>
-      <p
-        className={
-          replay.reanalysis.status === "mismatch"
-            ? "text-destructive"
-            : "text-muted-foreground"
-        }
-      >
+    <section className="grid gap-2 rounded-md border p-3" aria-label="Archived context">
+      <p className="font-medium">Captured {new Date(replay.capturedAt).toLocaleString()}</p>
+      <p className={replay.reanalysis.status === "mismatch" ? "text-destructive" : "text-muted-foreground"}>
         {replay.reanalysis.status === "matched"
           ? "Reanalysis reproduced the captured context."
           : replay.reanalysis.status === "mismatch"
@@ -504,19 +393,13 @@ function ArchivedContext({
         <details>
           <summary className="cursor-pointer">
             Captured sources ({replay.sources.length})
-            {replay.staleSources.length
-              ? ` · ${replay.staleSources.length} superseded`
-              : ""}
+            {replay.staleSources.length ? ` · ${replay.staleSources.length} superseded` : ""}
           </summary>
           <ul className="mt-2 grid gap-1">
             {replay.sources.map((source) => (
               <li key={`${source.id}:${source.revision}`}>
                 <Pin value={source} />
-                {replay.staleSources.some(
-                  (stale) =>
-                    stale.id === source.id &&
-                    stale.revision === source.revision,
-                ) ? (
+                {replay.staleSources.some((stale) => stale.id === source.id && stale.revision === source.revision) ? (
                   <p className="text-xs text-muted-foreground">Superseded</p>
                 ) : null}
               </li>
@@ -533,13 +416,7 @@ function ArchivedContext({
     </section>
   ) : (
     <>
-      <Button
-        size="sm"
-        variant="outline"
-        className="justify-self-start"
-        disabled={loading}
-        onClick={inspect}
-      >
+      <Button size="sm" variant="outline" className="justify-self-start" disabled={loading} onClick={inspect}>
         {loading ? "Loading archived context…" : "Inspect archived context"}
       </Button>
       {error ? (

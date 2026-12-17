@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { acquireSocket } from "../lib/socket";
-import {
-  BotIcon,
-  CircleStopIcon,
-  RotateCcwIcon,
-  SettingsIcon,
-  TicketIcon,
-  TriangleAlertIcon,
-} from "lucide-react";
+import { BotIcon, CircleStopIcon, RotateCcwIcon, SettingsIcon, TicketIcon, TriangleAlertIcon } from "lucide-react";
 import { api } from "../lib/api";
 import type { TicketListItem } from "../types/kanban";
 import type {
@@ -24,23 +17,13 @@ import { AgentComposer } from "./AgentComposer";
 import { AgentTranscript } from "./AgentTranscript";
 import { ConversationPicker } from "./ConversationPicker";
 import { useWaitingAgents } from "../hooks/useWaitingAgents";
-import {
-  choiceStillOffered,
-  hiddenModelNotice,
-  modelChoicesFor,
-} from "../lib/runtime-models";
+import { choiceStillOffered, hiddenModelNotice, modelChoicesFor } from "../lib/runtime-models";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import {
   activeConsoleRun,
@@ -66,13 +49,7 @@ const PERMISSION_TONE: Record<string, string> = {
   "full-workspace": "rose",
 };
 // Events that change what the composer must offer, so they are worth a round trip.
-const RELOAD_ON = new Set([
-  "input.requested",
-  "input.cancelled",
-  "run.error",
-  "runtime.terminal",
-  "runtime.resume",
-]);
+const RELOAD_ON = new Set(["input.requested", "input.cancelled", "run.error", "runtime.terminal", "runtime.resume"]);
 
 export function AgentConsole({
   onError,
@@ -87,13 +64,9 @@ export function AgentConsole({
   const params = new URLSearchParams(window.location.search);
   const [tickets, setTickets] = useState<TicketListItem[]>([]);
   const [ticketId, setTicketId] = useState(Number(params.get("ticket")) || 0);
-  const [includeTicketContext, setIncludeTicketContext] = useState(
-    Boolean(Number(params.get("ticket"))),
-  );
+  const [includeTicketContext, setIncludeTicketContext] = useState(Boolean(Number(params.get("ticket"))));
   const [conversations, setConversations] = useState<GatewayConversation[]>([]);
-  const [conversationId, setConversationId] = useState(
-    params.get("conversation") || "",
-  );
+  const [conversationId, setConversationId] = useState(params.get("conversation") || "");
   const [history, setHistory] = useState<GatewayHistory | null>(null);
   const [runtimes, setRuntimes] = useState<GatewayRuntime[]>([]);
   const [registry, setRegistry] = useState<GatewayRegistry | null>(null);
@@ -101,12 +74,10 @@ export function AgentConsole({
   const [runtimeId, setRuntimeId] = useState("codex");
   const [route, setRoute] = useState("");
   const [workspace, setWorkspace] = useState(".");
-  const [permissionMode, setPermissionMode] =
-    useState<PermissionMode>("workspace-write");
+  const [permissionMode, setPermissionMode] = useState<PermissionMode>("workspace-write");
   const [networkMode, setNetworkMode] = useState<NetworkMode>("enabled");
   const [approvalMode, setApprovalMode] = useState<ApprovalMode>("on-request");
-  const [reasoningEffort, setReasoningEffort] =
-    useState<ReasoningEffort>("medium");
+  const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>("medium");
   const [webSearch, setWebSearch] = useState(false);
   const [pending, setPending] = useState<GatewayInputRequest[]>([]);
   const [busy, setBusy] = useState(false);
@@ -116,13 +87,7 @@ export function AgentConsole({
 
   const load = useCallback(async () => {
     try {
-      const [
-        conversationItems,
-        runtimeItems,
-        gatewayRegistry,
-        policyItems,
-        ticketCollection,
-      ] = await Promise.all([
+      const [conversationItems, runtimeItems, gatewayRegistry, policyItems, ticketCollection] = await Promise.all([
         api.conversations(),
         api.gatewayRuntimes(),
         api.gatewayRegistry(),
@@ -132,18 +97,13 @@ export function AgentConsole({
       // A conversation the workspace opened to ask a model something is not one you are having: it stays out of the picker.
       setConversations(
         conversationItems.filter(
-          (item) =>
-            item.agentRuns === undefined ||
-            item.agentRuns > 0 ||
-            item.id === conversationId,
+          (item) => item.agentRuns === undefined || item.agentRuns > 0 || item.id === conversationId,
         ),
       );
       setRuntimes(runtimeItems);
       setRegistry(gatewayRegistry);
       setPolicies(policyItems);
-      setTickets(
-        ticketCollection.tickets.filter((item) => item.type === "task"),
-      );
+      setTickets(ticketCollection.tickets.filter((item) => item.type === "task"));
       setRuntimeId((current) =>
         runtimeItems.some((item) => item.id === current && item.available)
           ? current
@@ -158,9 +118,7 @@ export function AgentConsole({
           "",
       );
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : "Failed to load agent console",
-      );
+      onError(error instanceof Error ? error.message : "Failed to load agent console");
     }
   }, [conversationId, onError, ticketId]);
 
@@ -173,15 +131,9 @@ export function AgentConsole({
         const active = activeConsoleRun(value);
         const latest = active || resumableConsoleRun(value);
         liveRun.current = active?.id || null;
-        setPending(
-          active?.session
-            ? await api.pendingAgentInputs(active.session.id)
-            : [],
-        );
+        setPending(active?.session ? await api.pendingAgentInputs(active.session.id) : []);
         if (latest?.session) {
-          const selected = await api.gatewayWorkspace(
-            latest.session.workspaceId,
-          );
+          const selected = await api.gatewayWorkspace(latest.session.workspaceId);
           setWorkspace(selected.root);
           setPermissionMode(selected.permissionMode);
           setNetworkMode(selected.networkMode);
@@ -190,11 +142,7 @@ export function AgentConsole({
           setApprovalMode(selected.approvalMode);
         }
       } catch (error) {
-        onError(
-          error instanceof Error
-            ? error.message
-            : "Failed to load conversation",
-        );
+        onError(error instanceof Error ? error.message : "Failed to load conversation");
       }
     },
     [conversationId, onError],
@@ -248,11 +196,7 @@ export function AgentConsole({
     const catchUp = () => {
       setConnected(true);
       if (liveRun.current)
-        socket.emit(
-          "gateway:catch-up",
-          { runId: liveRun.current, after: 0 },
-          () => void refreshHistory(),
-        );
+        socket.emit("gateway:catch-up", { runId: liveRun.current, after: 0 }, () => void refreshHistory());
     };
     const onDisconnect = () => setConnected(false);
     setConnected(socket.connected);
@@ -294,13 +238,10 @@ export function AgentConsole({
           : route
             ? { id: route, kind: "model" as const }
             : { id: "", kind: "default" as const };
-      const target = await resolveConsoleTarget(
-        runtimeId,
-        selection,
-        (policyId) => api.previewGatewayRoute({ policyId }),
+      const target = await resolveConsoleTarget(runtimeId, selection, (policyId) =>
+        api.previewGatewayRoute({ policyId }),
       );
-      const ticket =
-        includeTicketContext && ticketId ? await api.ticket(ticketId) : null;
+      const ticket = includeTicketContext && ticketId ? await api.ticket(ticketId) : null;
       let id = conversationId;
       if (!id) {
         const created = await api.createConversation({
@@ -365,19 +306,11 @@ export function AgentConsole({
     }
   };
 
-  const answer = async (
-    response: string | Record<string, unknown>,
-    display: string,
-  ) => {
+  const answer = async (response: string | Record<string, unknown>, display: string) => {
     if (!active?.session || !history) return;
     setBusy(true);
     try {
-      if (pending[0])
-        await api.answerAgentInput(
-          active.session.id,
-          pending[0].requestId,
-          response,
-        );
+      if (pending[0]) await api.answerAgentInput(active.session.id, pending[0].requestId, response);
       else await api.sendGatewayRuntimeInput(active.session.id, display);
       await api.appendMessage(history.conversation.id, {
         runId: active.id,
@@ -386,11 +319,7 @@ export function AgentConsole({
       });
       await refreshHistory();
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : "The reply may have been delivered; refresh before retrying",
-      );
+      onError(error instanceof Error ? error.message : "The reply may have been delivered; refresh before retrying");
       await refreshHistory();
     } finally {
       setBusy(false);
@@ -475,22 +404,10 @@ export function AgentConsole({
     } catch {
       return null;
     }
-  }, [
-    active,
-    resumable,
-    workspace,
-    permissionMode,
-    networkMode,
-    approvalMode,
-    reasoningEffort,
-    webSearch,
-  ]);
+  }, [active, resumable, workspace, permissionMode, networkMode, approvalMode, reasoningEffort, webSearch]);
 
   // What the agent offered as choices, so a question can be answered with a click rather than retyped.
-  const suggestions = useMemo(
-    () => consoleSuggestions(transcript, pending[0]),
-    [transcript, pending],
-  );
+  const suggestions = useMemo(() => consoleSuggestions(transcript, pending[0]), [transcript, pending]);
 
   // Only what the selected agent can actually be pointed at: the rest would be silently ignored at launch.
   const { choices: modelChoices, hidden: hiddenModels } = useMemo(
@@ -510,11 +427,7 @@ export function AgentConsole({
     <div className="grid gap-1.5">
       <Label className="text-xs text-muted-foreground">{label}</Label>
       {control}
-      {note ? (
-        <span className="text-[11px] leading-4 text-muted-foreground">
-          {note}
-        </span>
-      ) : null}
+      {note ? <span className="text-[11px] leading-4 text-muted-foreground">{note}</span> : null}
     </div>
   );
 
@@ -524,9 +437,7 @@ export function AgentConsole({
    */
   const group = (title: string, children: React.ReactNode) => (
     <section className="grid gap-2.5 border-t pt-3">
-      <h4 className="m-0 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">
-        {title}
-      </h4>
+      <h4 className="m-0 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase">{title}</h4>
       {children}
     </section>
   );
@@ -534,8 +445,7 @@ export function AgentConsole({
   const sessionSettings = (
     <div className="grid gap-3.5">
       <p className="m-0 text-[11px] text-muted-foreground">
-        These apply to the next run. A running agent keeps the workspace it
-        started with.
+        These apply to the next run. A running agent keeps the workspace it started with.
       </p>
       {group(
         "Session",
@@ -605,21 +515,13 @@ export function AgentConsole({
           {setting(
             "Runtime",
             <>
-              <Select
-                value={runtimeId}
-                onValueChange={setRuntimeId}
-                disabled={Boolean(active)}
-              >
+              <Select value={runtimeId} onValueChange={setRuntimeId} disabled={Boolean(active)}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
                   {runtimes.map((item) => (
-                    <SelectItem
-                      key={item.id}
-                      value={item.id}
-                      disabled={!item.available}
-                    >
+                    <SelectItem key={item.id} value={item.id} disabled={!item.available}>
                       {item.name}
                       {item.available ? ` · ${item.backend}` : " (unavailable)"}
                     </SelectItem>
@@ -627,9 +529,7 @@ export function AgentConsole({
                 </SelectContent>
               </Select>
               {runtime?.degradedReason ? (
-                <span className="text-xs text-amber-600">
-                  {runtime.degradedReason}
-                </span>
+                <span className="text-xs text-amber-600">{runtime.degradedReason}</span>
               ) : null}
             </>,
           )}
@@ -637,9 +537,7 @@ export function AgentConsole({
             "Model or policy",
             <Select
               value={route || "default"}
-              onValueChange={(value) =>
-                setRoute(value === "default" ? "" : value)
-              }
+              onValueChange={(value) => setRoute(value === "default" ? "" : value)}
               disabled={Boolean(active)}
             >
               <SelectTrigger className="w-full">
@@ -647,18 +545,14 @@ export function AgentConsole({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="default">
-                  {targetCount
-                    ? "Runtime default"
-                    : "Runtime default (no provider applied)"}
+                  {targetCount ? "Runtime default" : "Runtime default (no provider applied)"}
                 </SelectItem>
                 {modelChoices.map((choice) => (
                   <SelectItem key={choice.id} value={choice.id}>
                     <span className="flex min-w-0 items-baseline gap-1.5">
                       <span className="truncate">{choice.label}</span>
                       {choice.hint ? (
-                        <span className="truncate text-xs text-muted-foreground">
-                          {choice.hint}
-                        </span>
+                        <span className="truncate text-xs text-muted-foreground">{choice.hint}</span>
                       ) : null}
                     </span>
                   </SelectItem>
@@ -671,9 +565,7 @@ export function AgentConsole({
             "Reasoning effort",
             <Select
               value={reasoningEffort}
-              onValueChange={(value) =>
-                setReasoningEffort(value as ReasoningEffort)
-              }
+              onValueChange={(value) => setReasoningEffort(value as ReasoningEffort)}
               disabled={Boolean(active)}
             >
               <SelectTrigger className="w-full">
@@ -723,9 +615,7 @@ export function AgentConsole({
             "Workspace access",
             <Select
               value={permissionMode}
-              onValueChange={(value) =>
-                setPermissionMode(value as PermissionMode)
-              }
+              onValueChange={(value) => setPermissionMode(value as PermissionMode)}
               disabled={Boolean(active)}
             >
               <SelectTrigger className="w-full">
@@ -780,12 +670,7 @@ export function AgentConsole({
         </>,
       )}
       {ticketId ? (
-        <Button
-          variant="outline"
-          size="sm"
-          className="justify-self-start"
-          asChild
-        >
+        <Button variant="outline" size="sm" className="justify-self-start" asChild>
           <a href={`/tickets/${ticketId}`}>
             <TicketIcon /> Open VK-{ticketId}
           </a>
@@ -799,9 +684,7 @@ export function AgentConsole({
       <header className="grid gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <BotIcon className="size-5 shrink-0 text-primary" />
-          <span className="truncate text-base font-semibold tracking-tight">
-            Agent
-          </span>
+          <span className="truncate text-base font-semibold tracking-tight">Agent</span>
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {active && working ? (
               <Button
@@ -815,17 +698,9 @@ export function AgentConsole({
               </Button>
             ) : null}
             {!active && resumable && consoleRunAction(resumable.status) ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 gap-1 px-2 text-xs"
-                onClick={retry}
-                disabled={busy}
-              >
+              <Button variant="outline" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={retry} disabled={busy}>
                 <RotateCcwIcon className="size-3.5" />{" "}
-                {consoleRunAction(resumable.status) === "resume"
-                  ? "Resume"
-                  : "Retry"}
+                {consoleRunAction(resumable.status) === "resume" ? "Resume" : "Retry"}
               </Button>
             ) : null}
             <ConversationPicker
@@ -852,9 +727,7 @@ export function AgentConsole({
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Badge tone={connected ? "emerald" : "amber"}>
-            {connected ? "Live" : "Reconnecting"}
-          </Badge>
+          <Badge tone={connected ? "emerald" : "amber"}>{connected ? "Live" : "Reconnecting"}</Badge>
           {active ? (
             // A session that has answered and is holding the conversation open reads as ready, not as still running.
             <Badge tone={waiting ? "amber" : working ? "violet" : "neutral"}>
@@ -862,14 +735,10 @@ export function AgentConsole({
             </Badge>
           ) : null}
           <Badge tone="neutral">{shownRuntime?.name || shownRuntimeId}</Badge>
-          <Badge tone={PERMISSION_TONE[permissionMode] || "neutral"}>
-            {permissionMode}
-          </Badge>
+          <Badge tone={PERMISSION_TONE[permissionMode] || "neutral"}>{permissionMode}</Badge>
           {ticketId ? <Badge tone="teal">VK-{ticketId}</Badge> : null}
           {usage.inputTokens || usage.outputTokens ? (
-            <Badge tone="sky">
-              {usage.inputTokens + usage.outputTokens} tokens
-            </Badge>
+            <Badge tone="sky">{usage.inputTokens + usage.outputTokens} tokens</Badge>
           ) : null}
         </div>
       </header>
@@ -882,10 +751,7 @@ export function AgentConsole({
               ? `No model here can be used by ${shownRuntime?.name || shownRuntimeId}, so a run uses the agent's own configuration instead.`
               : `${enabledProvider?.name} has no model yet, so a run here uses the agent's own configuration instead of this provider.`}
           </span>
-          <a
-            className="font-medium underline underline-offset-2"
-            href="/settings?tab=providers"
-          >
+          <a className="font-medium underline underline-offset-2" href="/settings?tab=providers">
             Add a model
           </a>
         </div>
@@ -902,8 +768,7 @@ export function AgentConsole({
                   Ask for something and the agent starts working in {workspace}.
                 </p>
                 <p className="m-0 text-xs text-muted-foreground">
-                  It answers here, asks before anything that needs your
-                  approval, and every step is kept on the run.
+                  It answers here, asks before anything that needs your approval, and every step is kept on the run.
                 </p>
               </div>
             </div>

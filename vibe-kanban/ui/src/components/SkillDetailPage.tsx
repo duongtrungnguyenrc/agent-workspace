@@ -13,11 +13,7 @@ import { api } from "../lib/api";
 import { formatDate } from "../lib/format";
 import { Markdown } from "../lib/markdown";
 import { mutedTextClass } from "../lib/styles";
-import type {
-  SkillAgent,
-  SkillDetail,
-  WorkflowCollection,
-} from "../types/workspace";
+import type { SkillAgent, SkillDetail, WorkflowCollection } from "../types/workspace";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,21 +27,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Badge } from "./Badge";
 import { AGENT_LABELS, SkillLinks, roleTone } from "./SkillsPage";
@@ -85,14 +71,9 @@ function MarkdownPreview({ value }: { value: string }) {
           {frontmatter.map((line, index) => {
             const [key, ...rest] = line.split(":");
             return (
-              <div
-                className="grid grid-cols-[120px_minmax(0,1fr)] gap-2 max-sm:grid-cols-1"
-                key={`${key}-${index}`}
-              >
+              <div className="grid grid-cols-[120px_minmax(0,1fr)] gap-2 max-sm:grid-cols-1" key={`${key}-${index}`}>
                 <dt className="truncate text-muted-foreground">{key.trim()}</dt>
-                <dd className="m-0 break-words text-foreground/85">
-                  {rest.join(":").trim()}
-                </dd>
+                <dd className="m-0 break-words text-foreground/85">{rest.join(":").trim()}</dd>
               </div>
             );
           })}
@@ -103,13 +84,7 @@ function MarkdownPreview({ value }: { value: string }) {
   );
 }
 
-export function SkillDetailPage({
-  name,
-  refreshKey,
-  onBack,
-  onOpenWorkflow,
-  onError,
-}: SkillDetailPageProps) {
+export function SkillDetailPage({ name, refreshKey, onBack, onOpenWorkflow, onError }: SkillDetailPageProps) {
   const [skill, setSkill] = useState<SkillDetail | null>(null);
   const [selected, setSelected] = useState("SKILL.md");
   const [draft, setDraft] = useState("");
@@ -121,10 +96,7 @@ export function SkillDetailPage({
   const [newFile, setNewFile] = useState("");
   const [workflows, setWorkflows] = useState<WorkflowCollection | null>(null);
 
-  const document = useMemo(
-    () => skill?.documents.find((doc) => doc.path === selected) || null,
-    [skill, selected],
-  );
+  const document = useMemo(() => skill?.documents.find((doc) => doc.path === selected) || null, [skill, selected]);
   const dirty = document !== null && draft !== document.content;
 
   const load = useCallback(
@@ -132,18 +104,10 @@ export function SkillDetailPage({
       try {
         const next = await api.skill(name);
         setSkill((current) => {
-          const currentDoc = current?.documents.find(
-            (doc) => doc.path === selected,
-          );
+          const currentDoc = current?.documents.find((doc) => doc.path === selected);
           const nextDoc = next.documents.find((doc) => doc.path === selected);
           const editing = currentDoc && draft !== currentDoc.content;
-          if (
-            current &&
-            editing &&
-            !force &&
-            nextDoc &&
-            nextDoc.content !== currentDoc.content
-          ) {
+          if (current && editing && !force && nextDoc && nextDoc.content !== currentDoc.content) {
             // Keep the unsaved edit; the banner offers to reload.
             setStale(true);
             return { ...next, documents: current.documents };
@@ -153,8 +117,7 @@ export function SkillDetailPage({
         });
         onError(null);
       } catch (err) {
-        const message =
-          err instanceof Error ? err.message : "Failed to load skill";
+        const message = err instanceof Error ? err.message : "Failed to load skill";
         onError(message);
         if (message.includes("not found")) onBack();
       }
@@ -205,9 +168,7 @@ export function SkillDetailPage({
       if (!skill) return;
       try {
         const updated = await api.linkSkill(skill.name, { [agent]: linked });
-        setSkill((current) =>
-          current ? { ...current, links: updated.links } : current,
-        );
+        setSkill((current) => (current ? { ...current, links: updated.links } : current));
         onError(null);
       } catch (err) {
         onError(err instanceof Error ? err.message : "Link failed");
@@ -224,9 +185,7 @@ export function SkillDetailPage({
       const updated = await api.saveSkillFile(
         skill.name,
         path,
-        isMarkdown(path)
-          ? `# ${path.split("/").pop()?.replace(/\.md$/i, "") || "Reference"}\n\n`
-          : "",
+        isMarkdown(path) ? `# ${path.split("/").pop()?.replace(/\.md$/i, "") || "Reference"}\n\n` : "",
       );
       setSkill(updated);
       setSelected(path);
@@ -276,37 +235,24 @@ export function SkillDetailPage({
     );
   }
 
-  const linkedAgents = (Object.keys(AGENT_LABELS) as SkillAgent[]).filter(
-    (agent) => skill.links[agent],
-  );
+  const linkedAgents = (Object.keys(AGENT_LABELS) as SkillAgent[]).filter((agent) => skill.links[agent]);
 
   return (
     <section className="grid gap-4">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 h-7 px-2"
-            onClick={onBack}
-          >
+          <Button variant="ghost" size="sm" className="-ml-2 h-7 px-2" onClick={onBack}>
             <ArrowLeftIcon /> Skills
           </Button>
           <span className="mt-3 block font-mono text-[11px] font-semibold tracking-wide text-primary">
             {skill.path}
           </span>
-          <h1 className="my-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-            {skill.title}
-          </h1>
+          <h1 className="my-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{skill.title}</h1>
           <p className="m-0 max-w-3xl text-sm leading-6 text-foreground/80">
-            {skill.description || (
-              <span className="text-muted-foreground">No description.</span>
-            )}
+            {skill.description || <span className="text-muted-foreground">No description.</span>}
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Badge tone={roleTone(skill.role)}>
-              {skill.role === "core" ? "Flow" : "Standalone"}
-            </Badge>
+            <Badge tone={roleTone(skill.role)}>{skill.role === "core" ? "Flow" : "Standalone"}</Badge>
             {linkedAgents.length ? (
               linkedAgents.map((agent) => (
                 <Badge tone="emerald" key={agent}>
@@ -319,12 +265,7 @@ export function SkillDetailPage({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-3 lg:justify-end">
-          <SkillLinks
-            skill={skill}
-            targets={skill.targets}
-            onChange={link}
-            compact
-          />
+          <SkillLinks skill={skill} targets={skill.targets} onChange={link} compact />
           <Tooltip>
             <TooltipTrigger asChild>
               <span>
@@ -350,10 +291,7 @@ export function SkillDetailPage({
       {skill.warnings.length ? (
         <Card className="gap-1 border-amber-500/30 bg-amber-500/5 px-4 py-3">
           {skill.warnings.map((warning) => (
-            <p
-              className="m-0 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-300"
-              key={warning}
-            >
+            <p className="m-0 flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-300" key={warning}>
               <AlertTriangleIcon className="mt-1 size-3.5 shrink-0" /> {warning}
             </p>
           ))}
@@ -364,15 +302,11 @@ export function SkillDetailPage({
         <aside className="grid content-start gap-4">
           <Card className="gap-3 py-4">
             <CardHeader className="px-4">
-              <CardTitle className="text-sm font-semibold">
-                Files · {skill.files.length}
-              </CardTitle>
+              <CardTitle className="text-sm font-semibold">Files · {skill.files.length}</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-1 px-2">
               {skill.files.map((file) => {
-                const editable = skill.documents.some(
-                  (doc) => doc.path === file.path,
-                );
+                const editable = skill.documents.some((doc) => doc.path === file.path);
                 return (
                   <button
                     className={cn(
@@ -381,22 +315,15 @@ export function SkillDetailPage({
                     )}
                     disabled={!editable}
                     key={file.path}
-                    title={
-                      editable
-                        ? file.path
-                        : `${file.path} is not an editable text file`
-                    }
+                    title={editable ? file.path : `${file.path} is not an editable text file`}
                     type="button"
                     onClick={() => {
-                      if (dirty && !window.confirm("Discard unsaved changes?"))
-                        return;
+                      if (dirty && !window.confirm("Discard unsaved changes?")) return;
                       setSelected(file.path);
                     }}
                   >
                     <FileTextIcon className="size-4 text-muted-foreground" />
-                    <span className="truncate font-mono text-xs">
-                      {file.path}
-                    </span>
+                    <span className="truncate font-mono text-xs">{file.path}</span>
                   </button>
                 );
               })}
@@ -413,13 +340,7 @@ export function SkillDetailPage({
                   className="h-8 font-mono text-xs"
                   onChange={(event) => setNewFile(event.target.value)}
                 />
-                <Button
-                  type="submit"
-                  variant="outline"
-                  size="icon-sm"
-                  aria-label="Add file"
-                  disabled={!newFile.trim()}
-                >
+                <Button type="submit" variant="outline" size="icon-sm" aria-label="Add file" disabled={!newFile.trim()}>
                   <FilePlusIcon />
                 </Button>
               </form>
@@ -434,26 +355,14 @@ export function SkillDetailPage({
                 value={skill.workflow || NO_WORKFLOW}
                 onValueChange={async (value) => {
                   try {
-                    setSkill(
-                      await api.setSkillWorkflow(
-                        skill.name,
-                        value === NO_WORKFLOW ? null : value,
-                      ),
-                    );
+                    setSkill(await api.setSkillWorkflow(skill.name, value === NO_WORKFLOW ? null : value));
                     onError(null);
                   } catch (err) {
-                    onError(
-                      err instanceof Error
-                        ? err.message
-                        : "Could not set the workflow",
-                    );
+                    onError(err instanceof Error ? err.message : "Could not set the workflow");
                   }
                 }}
               >
-                <SelectTrigger
-                  className="w-full"
-                  aria-label="Workflow this skill runs"
-                >
+                <SelectTrigger className="w-full" aria-label="Workflow this skill runs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -464,33 +373,17 @@ export function SkillDetailPage({
                       {item.default ? " · default" : ""}
                     </SelectItem>
                   ))}
-                  {skill.workflow &&
-                  workflows &&
-                  !workflows.workflows.some(
-                    (item) => item.name === skill.workflow,
-                  ) ? (
-                    <SelectItem value={skill.workflow}>
-                      {skill.workflow} · missing
-                    </SelectItem>
+                  {skill.workflow && workflows && !workflows.workflows.some((item) => item.name === skill.workflow) ? (
+                    <SelectItem value={skill.workflow}>{skill.workflow} · missing</SelectItem>
                   ) : null}
                 </SelectContent>
               </Select>
               <p className="m-0 text-xs text-muted-foreground">
-                Written to the skill's{" "}
-                <code className="font-mono text-[11px]">workflow</code>{" "}
-                frontmatter. An agent using this skill follows that workflow
-                instead of the workspace default.
+                Written to the skill's <code className="font-mono text-[11px]">workflow</code> frontmatter. An agent
+                using this skill follows that workflow instead of the workspace default.
               </p>
-              {skill.workflow &&
-              workflows?.workflows.some(
-                (item) => item.name === skill.workflow,
-              ) ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="w-fit"
-                  onClick={() => onOpenWorkflow(skill.workflow!)}
-                >
+              {skill.workflow && workflows?.workflows.some((item) => item.name === skill.workflow) ? (
+                <Button variant="outline" size="sm" className="w-fit" onClick={() => onOpenWorkflow(skill.workflow!)}>
                   <ExternalLinkIcon /> Open {skill.workflow}
                 </Button>
               ) : null}
@@ -502,26 +395,16 @@ export function SkillDetailPage({
             </CardHeader>
             <CardContent className="grid gap-1 px-4 text-sm">
               <div className="flex justify-between gap-3">
-                <span className="text-xs leading-5 text-muted-foreground">
-                  Updated
-                </span>
-                <span className="text-xs leading-5">
-                  {formatDate(skill.updated_at)}
-                </span>
+                <span className="text-xs leading-5 text-muted-foreground">Updated</span>
+                <span className="text-xs leading-5">{formatDate(skill.updated_at)}</span>
               </div>
               <div className="flex justify-between gap-3">
-                <span className="text-xs leading-5 text-muted-foreground">
-                  Content hash
-                </span>
-                <span className="font-mono text-xs leading-5">
-                  {skill.hash}
-                </span>
+                <span className="text-xs leading-5 text-muted-foreground">Content hash</span>
+                <span className="font-mono text-xs leading-5">{skill.hash}</span>
               </div>
               {Object.entries(skill.metadata).map(([key, value]) => (
                 <div className="flex justify-between gap-3" key={key}>
-                  <span className="text-xs leading-5 text-muted-foreground">
-                    {key}
-                  </span>
+                  <span className="text-xs leading-5 text-muted-foreground">{key}</span>
                   <span className="truncate text-xs leading-5">{value}</span>
                 </div>
               ))}
@@ -549,18 +432,13 @@ export function SkillDetailPage({
                 <TabsTrigger value="source" className="flex-none">
                   Source
                   {dirty ? (
-                    <Badge
-                      tone="orange"
-                      className="ml-1 px-1.5 py-0 text-[10px]"
-                    >
+                    <Badge tone="orange" className="ml-1 px-1.5 py-0 text-[10px]">
                       unsaved
                     </Badge>
                   ) : null}
                 </TabsTrigger>
               </TabsList>
-              <span className="truncate font-mono text-xs text-muted-foreground">
-                {selected}
-              </span>
+              <span className="truncate font-mono text-xs text-muted-foreground">{selected}</span>
             </div>
             <TabsContent value="preview">
               <Card className="gap-0 px-5 py-4">
@@ -573,9 +451,7 @@ export function SkillDetailPage({
                     </pre>
                   )
                 ) : (
-                  <p className={mutedTextClass}>
-                    Select a text file to preview it.
-                  </p>
+                  <p className={mutedTextClass}>Select a text file to preview it.</p>
                 )}
               </Card>
             </TabsContent>
@@ -614,11 +490,7 @@ export function SkillDetailPage({
                     >
                       Revert
                     </Button>
-                    <Button
-                      type="button"
-                      disabled={!dirty || saving}
-                      onClick={save}
-                    >
+                    <Button type="button" disabled={!dirty || saving} onClick={save}>
                       <SaveIcon /> {saving ? "Saving…" : "Save"}
                     </Button>
                   </div>
@@ -634,9 +506,8 @@ export function SkillDetailPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete skill {skill.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes {skill.path} with its {skill.files.length} file(s)
-              and unlinks it from every agent folder. Agents that already loaded
-              it keep using it until their session restarts.
+              This removes {skill.path} with its {skill.files.length} file(s) and unlinks it from every agent folder.
+              Agents that already loaded it keep using it until their session restarts.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -653,8 +524,7 @@ export function SkillDetailPage({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {document?.path}?</AlertDialogTitle>
             <AlertDialogDescription>
-              The file is removed from the skill directory. This cannot be
-              undone from here.
+              The file is removed from the skill directory. This cannot be undone from here.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

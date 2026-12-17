@@ -1,20 +1,8 @@
 import { useEffect, useRef } from "react";
 import { ArrowLeftIcon, HistoryIcon } from "lucide-react";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
-import {
-  formatDate,
-  formatKind,
-  formatStatus,
-  formatType,
-  ticketCode,
-} from "../lib/format";
-import {
-  kindTone,
-  statusTone,
-  ticketCodeClass,
-  tone,
-  typeTone,
-} from "../lib/styles";
+import { formatDate, formatKind, formatStatus, formatType, ticketCode } from "../lib/format";
+import { kindTone, statusTone, ticketCodeClass, tone, typeTone } from "../lib/styles";
 import type { ActivityEvent } from "../types/kanban";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -32,14 +20,7 @@ interface ActivityPageProps {
   onOpen: (id: number) => void;
 }
 
-export function ActivityPage({
-  events,
-  hasMore,
-  loading,
-  onLoadMore,
-  onBack,
-  onOpen,
-}: ActivityPageProps) {
+export function ActivityPage({ events, hasMore, loading, onLoadMore, onBack, onOpen }: ActivityPageProps) {
   const sentinelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -66,8 +47,7 @@ export function ActivityPage({
             <HistoryIcon className="size-5 text-primary" /> Activity
           </h1>
           <p className="m-0 max-w-2xl text-sm text-muted-foreground">
-            Every ticket event recorded by the API and CLI. Newest first; older
-            entries load as you scroll.
+            Every ticket event recorded by the API and CLI. Newest first; older entries load as you scroll.
           </p>
         </div>
         <span className="text-sm text-muted-foreground tabular-nums">
@@ -87,22 +67,14 @@ export function ActivityPage({
                   className="grid grid-cols-[14px_minmax(0,1fr)] gap-3 border-b px-4 py-3 last:border-b-0"
                 >
                   <span
-                    className={cn(
-                      "mt-1.5 size-2.5 rounded-full ring-4 ring-muted",
-                      tone(eventTone(event.type)).fill,
-                    )}
+                    className={cn("mt-1.5 size-2.5 rounded-full ring-4 ring-muted", tone(eventTone(event.type)).fill)}
                   />
                   <div className="grid min-w-0 gap-1.5">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                        <span className="text-sm font-semibold">
-                          {eventLabel(event.type)}
-                        </span>
+                        <span className="text-sm font-semibold">{eventLabel(event.type)}</span>
                         <button
-                          className={cn(
-                            ticketCodeClass,
-                            "hover:underline disabled:no-underline disabled:opacity-60",
-                          )}
+                          className={cn(ticketCodeClass, "hover:underline disabled:no-underline disabled:opacity-60")}
                           disabled={!event.ticket_exists}
                           type="button"
                           onClick={() => onOpen(event.ticket_id)}
@@ -132,26 +104,17 @@ export function ActivityPage({
                     ) : null}
                     <div className="flex flex-wrap gap-1.5">
                       {event.ticket_type ? (
-                        <Badge tone={typeTone[event.ticket_type]}>
-                          {formatType(event.ticket_type)}
-                        </Badge>
+                        <Badge tone={typeTone[event.ticket_type]}>{formatType(event.ticket_type)}</Badge>
                       ) : null}
                       {event.ticket_kind ? (
-                        <Badge tone={kindTone[event.ticket_kind]}>
-                          {formatKind(event.ticket_kind)}
-                        </Badge>
+                        <Badge tone={kindTone[event.ticket_kind]}>{formatKind(event.ticket_kind)}</Badge>
                       ) : null}
                       {event.ticket_status ? (
-                        <Badge
-                          tone={statusTone[event.ticket_status]}
-                          className="capitalize"
-                        >
+                        <Badge tone={statusTone[event.ticket_status]} className="capitalize">
                           {formatStatus(event.ticket_status)}
                         </Badge>
                       ) : null}
-                      {!event.ticket_exists ? (
-                        <Badge tone="rose">Deleted</Badge>
-                      ) : null}
+                      {!event.ticket_exists ? <Badge tone="rose">Deleted</Badge> : null}
                     </div>
                   </div>
                 </li>
@@ -161,10 +124,7 @@ export function ActivityPage({
         ) : loading ? (
           <div className="grid gap-3 p-4">
             {[0, 1, 2].map((index) => (
-              <div
-                className="grid grid-cols-[14px_minmax(0,1fr)] gap-3"
-                key={index}
-              >
+              <div className="grid grid-cols-[14px_minmax(0,1fr)] gap-3" key={index}>
                 <Skeleton className="mt-1.5 size-2.5 rounded-full" />
                 <div className="grid gap-2">
                   <Skeleton className="h-4 w-1/3" />
@@ -174,19 +134,12 @@ export function ActivityPage({
             ))}
           </div>
         ) : (
-          <p className="m-0 p-6 text-center text-sm text-muted-foreground">
-            No activity recorded yet.
-          </p>
+          <p className="m-0 p-6 text-center text-sm text-muted-foreground">No activity recorded yet.</p>
         )}
         {events.length && (hasMore || loading) ? (
           <div className="flex items-center justify-center border-t p-3">
             <div aria-hidden="true" className="h-px w-px" ref={sentinelRef} />
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={loading}
-              onClick={onLoadMore}
-            >
+            <Button variant="outline" size="sm" disabled={loading} onClick={onLoadMore}>
               {loading ? "Loading older activity…" : "Load older activity"}
             </Button>
           </div>

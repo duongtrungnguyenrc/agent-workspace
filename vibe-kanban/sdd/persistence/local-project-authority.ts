@@ -1,12 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
 import type { ApprovalAuthority } from "../application/approve-agent-ticket.ts";
-import {
-  actorKind,
-  humanMay,
-  projectAction,
-  projectRole,
-} from "../application/project-authority.ts";
+import { actorKind, humanMay, projectAction, projectRole } from "../application/project-authority.ts";
 import { id, revisionRef } from "../contracts/v0.ts";
 
 const project = z.strictObject({
@@ -21,12 +16,8 @@ export function createLocalProjectAuthority(db: DatabaseSync) {
     INSERT INTO sdd_projects (id, policy, configuration) VALUES (?, ?, ?)
     ON CONFLICT(id) DO UPDATE SET policy = excluded.policy, configuration = excluded.configuration
   `);
-  const createActor = db.prepare(
-    "INSERT INTO sdd_local_actors (id, kind) VALUES (?, ?)",
-  );
-  const disableActor = db.prepare(
-    "UPDATE sdd_local_actors SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL",
-  );
+  const createActor = db.prepare("INSERT INTO sdd_local_actors (id, kind) VALUES (?, ?)");
+  const disableActor = db.prepare("UPDATE sdd_local_actors SET disabled_at = ? WHERE id = ? AND disabled_at IS NULL");
   const grantRole = db.prepare(`
     INSERT INTO sdd_project_memberships (project_id, actor_id, role)
     SELECT ?, id, ? FROM sdd_local_actors
@@ -44,11 +35,7 @@ export function createLocalProjectAuthority(db: DatabaseSync) {
     WHERE m.actor_id = ? AND m.project_id = ? AND a.kind = 'human' AND a.disabled_at IS NULL
   `);
 
-  function authorize(
-    actorId: string,
-    projectId: string,
-    action: z.infer<typeof projectAction>,
-  ) {
+  function authorize(actorId: string, projectId: string, action: z.infer<typeof projectAction>) {
     const decision = memberships.all(actorId, projectId).find((membership) => {
       const role = projectRole.safeParse(membership.role);
       return role.success && humanMay(role.data, action);
@@ -56,34 +43,25 @@ export function createLocalProjectAuthority(db: DatabaseSync) {
     if (!decision) return undefined;
     return {
       policy: revisionRef.parse(JSON.parse(String(decision.policy))),
-      configuration: revisionRef.parse(
-        JSON.parse(String(decision.configuration)),
-      ),
+      configuration: revisionRef.parse(JSON.parse(String(decision.configuration))),
     };
   }
 
   const approvalAuthority: ApprovalAuthority = {
-    resolve: (actorId, projectId) =>
-      authorize(actorId, projectId, "ticket.approve"),
+    resolve: (actorId, projectId) => authorize(actorId, projectId, "ticket.approve"),
   };
 
   return {
     approvalAuthority,
     authorize,
     roles(actorId: string, projectId: string) {
-      return memberships
-        .all(actorId, projectId)
-        .map(({ role }) => projectRole.parse(role));
+      return memberships.all(actorId, projectId).map(({ role }) => projectRole.parse(role));
     },
     // These operations are for trusted provisioning code. User-facing
     // adapters must check administration rights before invoking them.
     putProject(input: z.input<typeof project>) {
       const record = project.parse(input);
-      putProject.run(
-        record.id,
-        JSON.stringify(record.policy),
-        JSON.stringify(record.configuration),
-      );
+      putProject.run(record.id, JSON.stringify(record.policy), JSON.stringify(record.configuration));
     },
     createActor(input: z.input<typeof actor>) {
       const record = actor.parse(input);
@@ -92,31 +70,11 @@ export function createLocalProjectAuthority(db: DatabaseSync) {
     disableActor(actorId: string) {
       disableActor.run(new Date().toISOString(), id.parse(actorId));
     },
-    grantRole(
-      actorId: string,
-      projectId: string,
-      role: z.infer<typeof projectRole>,
-    ) {
-      return (
-        grantRole.run(
-          id.parse(projectId),
-          projectRole.parse(role),
-          id.parse(actorId),
-        ).changes === 1
-      );
+    grantRole(actorId: string, projectId: string, role: z.infer<typeof projectRole>) {
+      return grantRole.run(id.parse(projectId), projectRole.parse(role), id.parse(actorId)).changes === 1;
     },
-    revokeRole(
-      actorId: string,
-      projectId: string,
-      role: z.infer<typeof projectRole>,
-    ) {
-      return (
-        revokeRole.run(
-          id.parse(projectId),
-          id.parse(actorId),
-          projectRole.parse(role),
-        ).changes === 1
-      );
+    revokeRole(actorId: string, projectId: string, role: z.infer<typeof projectRole>) {
+      return revokeRole.run(id.parse(projectId), id.parse(actorId), projectRole.parse(role)).changes === 1;
     },
   };
 }

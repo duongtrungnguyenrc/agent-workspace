@@ -55,13 +55,10 @@ type Ref = z.output<typeof revisionRef>;
 type Impact = z.output<typeof sourceChangeImpact>;
 type Change = z.output<typeof sourceChange>;
 type ContextImpact = z.output<typeof contextChangeImpact>;
-const resolutionSchema =
-  sourceChangeReview.options[0].shape.resolution.unwrap();
+const resolutionSchema = sourceChangeReview.options[0].shape.resolution.unwrap();
 const impactLimit = 100;
 const pageSize = 50;
-const reviewerRoles = JSON.stringify(
-  projectRole.options.filter((role) => humanMay(role, "knowledge.confirm")),
-);
+const reviewerRoles = JSON.stringify(projectRole.options.filter((role) => humanMay(role, "knowledge.confirm")));
 
 function decode<T>(schema: z.ZodType<T>, value: unknown) {
   return schema.parse(JSON.parse(String(value)));
@@ -237,19 +234,11 @@ export function createSourceChanges(db: DatabaseSync) {
     END
     ORDER BY detected_at DESC, id LIMIT 51 OFFSET $offset`,
   );
-  const attention = db.prepare(
-    `SELECT count(*) AS pending FROM ${publicChanges} pending WHERE ${reviewable}`,
-  );
+  const attention = db.prepare(`SELECT count(*) AS pending FROM ${publicChanges} pending WHERE ${reviewable}`);
   const inspect = db.prepare(`SELECT * FROM ${publicChanges} WHERE id = $id`);
-  const recordReview = db.prepare(
-    "INSERT INTO sdd_source_change_reviews VALUES (?, ?, ?)",
-  );
-  const recordDecisionReview = db.prepare(
-    "INSERT INTO sdd_decision_change_reviews VALUES (?, ?, ?)",
-  );
-  const recordDecisionLinkReview = db.prepare(
-    "INSERT INTO sdd_decision_link_change_reviews VALUES (?, ?, ?)",
-  );
+  const recordReview = db.prepare("INSERT INTO sdd_source_change_reviews VALUES (?, ?, ?)");
+  const recordDecisionReview = db.prepare("INSERT INTO sdd_decision_change_reviews VALUES (?, ?, ?)");
+  const recordDecisionLinkReview = db.prepare("INSERT INTO sdd_decision_link_change_reviews VALUES (?, ?, ?)");
 
   function findImpacts(project: string, after: Ref) {
     const byEntity = new Map<string, Impact>();
@@ -298,15 +287,13 @@ export function createSourceChanges(db: DatabaseSync) {
     }
     for (const row of sessions) {
       const bundle = decode(contextBundle, row.bundle);
-      const replaces = (ref: Ref) =>
-        ref.id === after.id && ref.revision < after.revision;
+      const replaces = (ref: Ref) => ref.id === after.id && ref.revision < after.revision;
       const relationship = bundleEntries(bundle).find((entry) =>
         entry.citations.some(({ snapshot }) => replaces(snapshot)),
       );
       const item = decode(knowledgeEntity, row.work_item);
       const pinnedSource =
-        relationship?.citations.find(({ snapshot }) => replaces(snapshot))
-          ?.snapshot ?? item.sources?.find(replaces);
+        relationship?.citations.find(({ snapshot }) => replaces(snapshot))?.snapshot ?? item.sources?.find(replaces);
       if (!pinnedSource) continue;
       byContext.push({
         kind: "context",
@@ -322,23 +309,15 @@ export function createSourceChanges(db: DatabaseSync) {
     const impacts = [...byEntity.values(), ...byContext];
     return {
       impacts: impacts.slice(0, impactLimit),
-      impactsTruncated: [
-        rows.length,
-        linked.length,
-        sessions.length,
-        impacts.length,
-      ].some((count) => count > impactLimit),
+      impactsTruncated: [rows.length, linked.length, sessions.length, impacts.length].some(
+        (count) => count > impactLimit,
+      ),
     };
   }
 
   function entityIsPublic(project: string, ref: Ref) {
     const entity = entities.getRevision(project, ref);
-    return (
-      !!entity &&
-      (entity.sources ?? []).every((source) =>
-        provenance.isPublicHistory(project, source),
-      )
-    );
+    return !!entity && (entity.sources ?? []).every((source) => provenance.isPublicHistory(project, source));
   }
 
   function assertionIsPublic(project: string, ref: Ref) {
@@ -353,9 +332,7 @@ export function createSourceChanges(db: DatabaseSync) {
       current.freshness !== "restricted" &&
       entityIsPublic(project, assertion.subject) &&
       (!("object" in assertion) || entityIsPublic(project, assertion.object)) &&
-      assertion.provenance.every(({ snapshot }) =>
-        provenance.isPublicHistory(project, snapshot),
-      )
+      assertion.provenance.every(({ snapshot }) => provenance.isPublicHistory(project, snapshot))
     );
   }
 
@@ -372,20 +349,12 @@ export function createSourceChanges(db: DatabaseSync) {
   function contextIsPublic(project: string, impact: ContextImpact) {
     if (!entityIsPublic(project, impact.workItem)) return false;
     const { id, revision, contentHash } = impact.context;
-    const row = contextByRef.get(
-      project,
-      impact.runId,
-      id,
-      revision,
-      contentHash,
-    );
+    const row = contextByRef.get(project, impact.runId, id, revision, contentHash);
     return (
       !!row &&
       impact.relationshipPath.every((ref) => assertionIsPublic(project, ref)) &&
       bundleEntries(decode(contextBundle, row.bundle)).every(({ citations }) =>
-        citations.every(({ snapshot }) =>
-          provenance.isPublicHistory(project, snapshot),
-        ),
+        citations.every(({ snapshot }) => provenance.isPublicHistory(project, snapshot)),
       )
     );
   }
@@ -393,9 +362,7 @@ export function createSourceChanges(db: DatabaseSync) {
   function mayReview(project: string, actor: string, assignment?: string) {
     return (
       !!authority.authorize(actor, project, "knowledge.confirm") &&
-      (!assignment ||
-        assignment === actor ||
-        !authority.authorize(assignment, project, "knowledge.confirm"))
+      (!assignment || assignment === actor || !authority.authorize(assignment, project, "knowledge.confirm"))
     );
   }
 
@@ -408,11 +375,7 @@ export function createSourceChanges(db: DatabaseSync) {
     };
   }
 
-  function view(
-    project: string,
-    actor: string,
-    row: { kind?: unknown; document?: unknown; resolution?: unknown },
-  ) {
+  function view(project: string, actor: string, row: { kind?: unknown; document?: unknown; resolution?: unknown }) {
     const item =
       row.kind === "decision"
         ? decode(decisionChange, row.document)
@@ -439,22 +402,16 @@ export function createSourceChanges(db: DatabaseSync) {
       ...decision,
       canReview: !row.resolution && mayReview(project, actor, item.reviewer),
       impacts: items,
-      ...(row.resolution
-        ? { resolution: decode(resolutionSchema, row.resolution) }
-        : {}),
+      ...(row.resolution ? { resolution: decode(resolutionSchema, row.resolution) } : {}),
     });
   }
 
   return {
     // Called in the same write transaction that inserts the replacement snapshot.
     record(project: string, before: Ref, after: Ref, detectedAt: string) {
-      const configured =
-        configurations.getActive(project)?.manifest.sourceChangeReviewer;
+      const configured = configurations.getActive(project)?.manifest.sourceChangeReviewer;
       const reviewer =
-        configured &&
-        authority.authorize(configured, project, "knowledge.confirm")
-          ? configured
-          : undefined;
+        configured && authority.authorize(configured, project, "knowledge.confirm") ? configured : undefined;
       const change = sourceChange.parse({
         id: `change-${hashJson({ project, after })}`,
         before,
@@ -475,25 +432,17 @@ export function createSourceChanges(db: DatabaseSync) {
         JSON.stringify(change),
       );
     },
-    list(
-      project: string,
-      actor: string,
-      offset: number,
-      filter: z.output<typeof sourceChangeFilter> = "all",
-    ) {
+    list(project: string, actor: string, offset: number, filter: z.output<typeof sourceChangeFilter> = "all") {
       return readTransaction(db, () => {
         const queue = queueParameters(project, actor);
-        if (filter === "reviewable" && !queue.$canReview)
-          return { changes: [], hasMore: false };
+        if (filter === "reviewable" && !queue.$canReview) return { changes: [], hasMore: false };
         const rows = list.all({
           ...queue,
           $filter: filter,
           $offset: offset,
         });
         return {
-          changes: rows
-            .slice(0, pageSize)
-            .map((row) => view(project, actor, row)),
+          changes: rows.slice(0, pageSize).map((row) => view(project, actor, row)),
           hasMore: rows.length > pageSize && offset < 10_000,
         };
       });
@@ -502,29 +451,19 @@ export function createSourceChanges(db: DatabaseSync) {
       return readTransaction(db, () => {
         const queue = queueParameters(project, actor);
         return {
-          pending: queue.$canReview
-            ? Number(attention.get(queue)?.pending ?? 0)
-            : 0,
+          pending: queue.$canReview ? Number(attention.get(queue)?.pending ?? 0) : 0,
         };
       });
     },
-    resolve(
-      project: string,
-      actor: string,
-      changeId: string,
-      input: z.input<typeof sourceChangeDecision>,
-    ) {
+    resolve(project: string, actor: string, changeId: string, input: z.input<typeof sourceChangeDecision>) {
       const decision = sourceChangeDecision.parse(input);
       return writeTransaction(db, () => {
-        if (!authority.authorize(actor, project, "knowledge.confirm"))
-          return { status: "forbidden" as const };
+        if (!authority.authorize(actor, project, "knowledge.confirm")) return { status: "forbidden" as const };
         const row = inspect.get({ $project: project, $id: id.parse(changeId) });
         if (!row) return { status: "not_found" as const };
         const change = view(project, actor, row);
-        if (!mayReview(project, actor, change.reviewer))
-          return { status: "forbidden" as const };
-        if (hashJson(change.after) !== hashJson(decision.after))
-          return { status: "conflict" as const };
+        if (!mayReview(project, actor, change.reviewer)) return { status: "forbidden" as const };
+        if (hashJson(change.after) !== hashJson(decision.after)) return { status: "conflict" as const };
         const sanitized = {
           ...decision,
           rationale: String(redactSensitiveValue(decision.rationale)),

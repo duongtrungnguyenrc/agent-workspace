@@ -49,10 +49,7 @@ test("a kind or a checklist that belongs to nothing is dropped", () => {
 });
 
 test("a type or kind the workspace does not have is not taken on trust", () => {
-  const draft = ticketDraft.shape(
-    { title: "Something", type: "epic", kind: "invented" },
-    context,
-  );
+  const draft = ticketDraft.shape({ title: "Something", type: "epic", kind: "invented" }, context);
   assert.equal(draft?.type, "task");
   assert.equal(draft?.kind, "");
 });

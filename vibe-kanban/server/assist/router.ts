@@ -31,28 +31,17 @@ export function createAssistRouter(
   router.get("/assist", (req, res) => {
     const subjectType = String(req.query.subjectType || "");
     const subjectId = String(req.query.subjectId || "");
-    if (!subjectType || !subjectId)
-      return res
-        .status(400)
-        .json({ error: "subjectType and subjectId are required" });
+    if (!subjectType || !subjectId) return res.status(400).json({ error: "subjectType and subjectId are required" });
     res.json({
       available: assist.available(),
-      suggestions: assist.list(
-        subjectType,
-        subjectId,
-        req.query.kind ? String(req.query.kind) : undefined,
-      ),
+      suggestions: assist.list(subjectType, subjectId, req.query.kind ? String(req.query.kind) : undefined),
     });
   });
 
   router.post("/assist/:id/:decision", (req, res, next) => {
     try {
       const decision =
-        req.params.decision === "accept"
-          ? "accepted"
-          : req.params.decision === "dismiss"
-            ? "dismissed"
-            : null;
+        req.params.decision === "accept" ? "accepted" : req.params.decision === "dismiss" ? "dismissed" : null;
       if (!decision) return res.status(404).json({ error: "unknown decision" });
       res.json(assist.resolve(req.params.id, decision));
     } catch (error) {
@@ -62,10 +51,7 @@ export function createAssistRouter(
 
   router.post("/assist/run-triage", async (req, res, next) => {
     try {
-      const digest = runDigest(
-        assist.persistence,
-        String(req.body.runId || ""),
-      );
+      const digest = runDigest(assist.persistence, String(req.body.runId || ""));
       res.status(201).json(
         await assist.suggest({
           kind: triage.kind,
@@ -89,10 +75,7 @@ export function createAssistRouter(
   router.post("/assist/ticket-draft", async (req, res, next) => {
     try {
       const request = String(req.body.request || "").trim();
-      if (!request)
-        return res
-          .status(400)
-          .json({ error: "say what the ticket should be about" });
+      if (!request) return res.status(400).json({ error: "say what the ticket should be about" });
       const context = {
         types: (req.body.types as string[]) || ["group", "feature", "task"],
         kinds: (req.body.kinds as string[]) || [],
@@ -120,9 +103,7 @@ export function createAssistRouter(
     try {
       const ticket = deps.ticket(Number(req.body.ticketId));
       if (!String(ticket.execution_plan || "").trim())
-        return res
-          .status(400)
-          .json({ error: "the ticket has no execution plan to review" });
+        return res.status(400).json({ error: "the ticket has no execution plan to review" });
       res.status(201).json(
         await assist.suggest({
           kind: planReview.kind,
@@ -166,8 +147,7 @@ export function createAssistRouter(
     try {
       const ticket = deps.ticket(Number(req.body.ticketId));
       const question = String(req.body.question || "").trim();
-      if (!question)
-        return res.status(400).json({ error: "question is required" });
+      if (!question) return res.status(400).json({ error: "question is required" });
       const category = String(req.body.category || "");
       const position = Number(req.body.position || 0);
       res.status(201).json(
@@ -177,11 +157,7 @@ export function createAssistRouter(
           subjectId: `${ticket.id}:${category}:${position}`,
           ticketId: ticket.id,
           system: questionAnswer.system,
-          prompt: questionAnswer.prompt(
-            ticket,
-            question,
-            relatedFiles(deps.workspaceRoot(), question, ticket),
-          ),
+          prompt: questionAnswer.prompt(ticket, question, relatedFiles(deps.workspaceRoot(), question, ticket)),
           expectJson: true,
           shape: questionAnswer.shape,
         }),
@@ -206,15 +182,13 @@ export function createAssistRouter(
     try {
       const name = String(req.body.name || "");
       const workflow = deps.workflow(name);
-      if (!workflow)
-        return res.status(404).json({ error: "workflow not found" });
+      if (!workflow) return res.status(404).json({ error: "workflow not found" });
       const telemetry = workflowTelemetry(deps.db, {
         since: Number(req.body.since) || 90,
       });
       if (!telemetry.tickets)
         return res.status(400).json({
-          error:
-            "no tickets in this window, so there is nothing to learn from yet",
+          error: "no tickets in this window, so there is nothing to learn from yet",
         });
       res.status(201).json(
         await assist.suggest({
@@ -222,11 +196,7 @@ export function createAssistRouter(
           subjectType: "workflow",
           subjectId: name,
           system: workflowReview.system,
-          prompt: workflowReview.prompt(
-            name,
-            workflow.document,
-            telemetrySummary(telemetry),
-          ),
+          prompt: workflowReview.prompt(name, workflow.document, telemetrySummary(telemetry)),
           expectJson: true,
           shape: workflowReview.shape,
         }),
@@ -244,19 +214,11 @@ export function createAssistRouter(
     try {
       const query = String(req.body.query || "").trim();
       if (!query) return res.status(400).json({ error: "query is required" });
-      if (!deps.embeddings.available())
-        return res.json({ available: false, matches: [] });
+      if (!deps.embeddings.available()) return res.json({ available: false, matches: [] });
       await deps.embeddings.index(
-        deps.db
-          .prepare(
-            "SELECT id, title, kind, raw_requirement, specification FROM tickets",
-          )
-          .all(),
+        deps.db.prepare("SELECT id, title, kind, raw_requirement, specification FROM tickets").all(),
       );
-      const matches = await deps.embeddings.search(
-        query,
-        Number(req.body.limit) || 10,
-      );
+      const matches = await deps.embeddings.search(query, Number(req.body.limit) || 10);
       res.json({ available: true, matches: matches || [] });
     } catch (error) {
       next(error);
@@ -266,14 +228,9 @@ export function createAssistRouter(
   router.post("/search/duplicates", async (req, res, next) => {
     try {
       const ticket = deps.ticket(Number(req.body.ticketId));
-      if (!deps.embeddings.available())
-        return res.json({ available: false, matches: [] });
+      if (!deps.embeddings.available()) return res.json({ available: false, matches: [] });
       await deps.embeddings.index(
-        deps.db
-          .prepare(
-            "SELECT id, title, kind, raw_requirement, specification FROM tickets",
-          )
-          .all(),
+        deps.db.prepare("SELECT id, title, kind, raw_requirement, specification FROM tickets").all(),
       );
       const matches = (await deps.embeddings.similarTo(ticket)) || [];
       const titles = new Map(

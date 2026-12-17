@@ -1,8 +1,4 @@
-import type {
-  StageGate,
-  WorkflowInput,
-  WorkflowNodeInput,
-} from "../types/workspace";
+import type { StageGate, WorkflowInput, WorkflowNodeInput } from "../types/workspace";
 
 /**
  * What the workflow editor draws, and what dragging or wiring in it means back in the document.
@@ -33,11 +29,7 @@ export const gateLabel: Record<StageGate, string> = {
 };
 
 export function nodeTargets(node: WorkflowNodeInput): string[] {
-  return node.type === "branch"
-    ? node.branches.map((branch) => branch.next)
-    : node.next
-      ? [node.next]
-      : [];
+  return node.type === "branch" ? node.branches.map((branch) => branch.next) : node.next ? [node.next] : [];
 }
 
 export function uniqueKey(prefix: string, taken: Set<string>) {
@@ -60,21 +52,17 @@ export function handleBranchIndex(handle: string | null | undefined) {
 export function autoLayout(workflow: WorkflowInput, endKey: string) {
   const byKey = new Map(workflow.nodes.map((node) => [node.key, node]));
   const depth = new Map<string, number>();
-  const queue: Array<[string, number]> = byKey.has(workflow.start)
-    ? [[workflow.start, 0]]
-    : [];
+  const queue: Array<[string, number]> = byKey.has(workflow.start) ? [[workflow.start, 0]] : [];
   while (queue.length) {
     const [key, level] = queue.shift()!;
     if (depth.has(key)) continue;
     depth.set(key, level);
     for (const target of nodeTargets(byKey.get(key)!)) {
-      if (target !== endKey && byKey.has(target) && !depth.has(target))
-        queue.push([target, level + 1]);
+      if (target !== endKey && byKey.has(target) && !depth.has(target)) queue.push([target, level + 1]);
     }
   }
   const orphanLevel = Math.max(-1, ...[...depth.values()]) + 1;
-  for (const node of workflow.nodes)
-    if (!depth.has(node.key)) depth.set(node.key, orphanLevel);
+  for (const node of workflow.nodes) if (!depth.has(node.key)) depth.set(node.key, orphanLevel);
   const columns = new Map<number, string[]>();
   for (const node of workflow.nodes) {
     const level = depth.get(node.key) ?? 0;
@@ -95,8 +83,7 @@ export function autoLayout(workflow: WorkflowInput, endKey: string) {
 export function nodePositions(workflow: WorkflowInput, endKey: string) {
   const auto = autoLayout(workflow, endKey);
   const result: Record<string, { x: number; y: number }> = {};
-  for (const node of workflow.nodes)
-    result[node.key] = node.position || auto[node.key] || { x: 0, y: 0 };
+  for (const node of workflow.nodes) result[node.key] = node.position || auto[node.key] || { x: 0, y: 0 };
   return result;
 }
 
@@ -110,12 +97,7 @@ export function endPosition(workflow: WorkflowInput, endKey: string) {
     .map((node) => positions[node.key]);
   const anchor = leadingIn.length ? leadingIn : values;
   return {
-    x:
-      Math.round(
-        anchor.reduce((sum, position) => sum + position.x, 0) / anchor.length,
-      ) +
-      NODE_W / 2 -
-      48,
+    x: Math.round(anchor.reduce((sum, position) => sum + position.x, 0) / anchor.length) + NODE_W / 2 - 48,
     y: Math.max(...values.map((position) => position.y)) + ROW_GAP,
   };
 }
@@ -159,16 +141,10 @@ export function workflowEdges(workflow: WorkflowInput): FlowEdge[] {
   );
 }
 
-function patch(
-  workflow: WorkflowInput,
-  key: string,
-  change: Partial<WorkflowNodeInput>,
-): WorkflowInput {
+function patch(workflow: WorkflowInput, key: string, change: Partial<WorkflowNodeInput>): WorkflowInput {
   return {
     ...workflow,
-    nodes: workflow.nodes.map((node) =>
-      node.key === key ? { ...node, ...change } : node,
-    ),
+    nodes: workflow.nodes.map((node) => (node.key === key ? { ...node, ...change } : node)),
   };
 }
 
@@ -186,15 +162,12 @@ export function connectNodes(
 ): WorkflowInput {
   const node = workflow.nodes.find((item) => item.key === from);
   if (!node || !to || to === from) return workflow;
-  if (to !== endKey && !workflow.nodes.some((item) => item.key === to))
-    return workflow;
+  if (to !== endKey && !workflow.nodes.some((item) => item.key === to)) return workflow;
   const branch = handleBranchIndex(handle);
   if (node.type === "branch") {
     if (branch === null || !node.branches[branch]) return workflow;
     return patch(workflow, from, {
-      branches: node.branches.map((item, index) =>
-        index === branch ? { ...item, next: to } : item,
-      ),
+      branches: node.branches.map((item, index) => (index === branch ? { ...item, next: to } : item)),
     });
   }
   return patch(workflow, from, { next: to });
@@ -212,29 +185,20 @@ export function disconnectEdge(
   if (node.type === "branch") {
     if (branch === null || !node.branches[branch]) return workflow;
     return patch(workflow, from, {
-      branches: node.branches.map((item, index) =>
-        index === branch ? { ...item, next: "" } : item,
-      ),
+      branches: node.branches.map((item, index) => (index === branch ? { ...item, next: "" } : item)),
     });
   }
   return patch(workflow, from, { next: null });
 }
 
-export function moveNode(
-  workflow: WorkflowInput,
-  key: string,
-  position: { x: number; y: number },
-): WorkflowInput {
+export function moveNode(workflow: WorkflowInput, key: string, position: { x: number; y: number }): WorkflowInput {
   return patch(workflow, key, {
     position: { x: Math.round(position.x), y: Math.round(position.y) },
   });
 }
 
 /** Lays every node out again, discarding positions that were dragged by hand. */
-export function tidyWorkflow(
-  workflow: WorkflowInput,
-  endKey: string,
-): WorkflowInput {
+export function tidyWorkflow(workflow: WorkflowInput, endKey: string): WorkflowInput {
   const auto = autoLayout(
     {
       ...workflow,
@@ -258,18 +222,10 @@ export function newNode(
   at: { x: number; y: number },
 ): { workflow: WorkflowInput; key: string } {
   const taken = new Set(workflow.nodes.map((node) => node.key));
-  const key = uniqueKey(
-    type === "branch" ? "decision" : type === "workflow" ? "run" : "stage",
-    taken,
-  );
+  const key = uniqueKey(type === "branch" ? "decision" : type === "workflow" ? "run" : "stage", taken);
   const node: WorkflowNodeInput = {
     key,
-    title:
-      type === "branch"
-        ? "New decision?"
-        : type === "workflow"
-          ? "Run another workflow"
-          : "New stage",
+    title: type === "branch" ? "New decision?" : type === "workflow" ? "Run another workflow" : "New stage",
     type,
     gate: "none",
     next: type === "branch" ? null : endKey,

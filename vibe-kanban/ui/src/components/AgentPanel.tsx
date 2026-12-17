@@ -11,9 +11,7 @@ const STORAGE_KEY = "vibe-kanban:agent-panel-width";
 export function readPanelWidth() {
   try {
     const stored = Number(window.localStorage.getItem(STORAGE_KEY));
-    return Number.isFinite(stored) && stored >= MIN_WIDTH
-      ? Math.min(stored, MAX_WIDTH)
-      : 460;
+    return Number.isFinite(stored) && stored >= MIN_WIDTH ? Math.min(stored, MAX_WIDTH) : 460;
   } catch {
     return 460;
   }
@@ -50,12 +48,7 @@ export function AgentPanel({
       if (frame.current !== null) return;
       frame.current = window.requestAnimationFrame(() => {
         frame.current = null;
-        onWidth(
-          Math.min(
-            MAX_WIDTH,
-            Math.max(MIN_WIDTH, window.innerWidth - event.clientX),
-          ),
-        );
+        onWidth(Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, window.innerWidth - event.clientX)));
       });
     },
     [onWidth],

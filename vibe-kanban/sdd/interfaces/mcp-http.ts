@@ -23,9 +23,7 @@ export async function serveWorkflowMcpHttp(
       res.status(403).json({ error: "MCP loopback origin required" });
       return;
     }
-    const match = req.headers.authorization?.match(
-      /^Bearer ([A-Za-z0-9_-]{43})$/,
-    );
+    const match = req.headers.authorization?.match(/^Bearer ([A-Za-z0-9_-]{43})$/);
     if (!match || !authenticate(match[1])) {
       res.set("WWW-Authenticate", "Bearer");
       res.status(401).json({ error: "MCP credential is missing or invalid" });
@@ -33,27 +31,23 @@ export async function serveWorkflowMcpHttp(
     }
     next();
   });
-  app.post(
-    "/mcp",
-    express.json({ limit: "128kb", inflate: false }),
-    async (req, res) => {
-      if (!req.is("application/json")) {
-        res.status(415).json({ error: "MCP requires JSON requests" });
-        return;
-      }
-      const mcp = createServer();
-      const transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: undefined,
-        enableJsonResponse: true,
-      });
-      try {
-        await mcp.connect(transport);
-        await transport.handleRequest(req, res, req.body);
-      } finally {
-        await mcp.close();
-      }
-    },
-  );
+  app.post("/mcp", express.json({ limit: "128kb", inflate: false }), async (req, res) => {
+    if (!req.is("application/json")) {
+      res.status(415).json({ error: "MCP requires JSON requests" });
+      return;
+    }
+    const mcp = createServer();
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+    });
+    try {
+      await mcp.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    } finally {
+      await mcp.close();
+    }
+  });
   app.all("/mcp", (_req, res) => {
     res.set("Allow", "POST");
     res.status(405).end();
@@ -73,8 +67,7 @@ export async function serveWorkflowMcpHttp(
   listener.requestTimeout = 15_000;
   listener.headersTimeout = 10_000;
   const address = listener.address();
-  if (!address || typeof address === "string")
-    throw new Error("Missing MCP address");
+  if (!address || typeof address === "string") throw new Error("Missing MCP address");
   const stop = () => {
     listener.close();
     listener.closeIdleConnections();

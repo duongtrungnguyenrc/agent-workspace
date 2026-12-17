@@ -11,11 +11,7 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
-import {
-  agentDrawerHref,
-  openAgentDrawer,
-  sendToAgentConsole,
-} from "../lib/agent-drawer";
+import { agentDrawerHref, openAgentDrawer, sendToAgentConsole } from "../lib/agent-drawer";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
 import {
   formatDate,
@@ -27,21 +23,8 @@ import {
   ticketCode,
 } from "../lib/format";
 import { Markdown } from "../lib/markdown";
-import {
-  kindTone,
-  mutedTextClass,
-  statusTone,
-  ticketCodeClass,
-  tone,
-  typeTone,
-} from "../lib/styles";
-import type {
-  TicketDetail,
-  TicketKind,
-  TicketListItem,
-  TicketStatus,
-  TicketType,
-} from "../types/kanban";
+import { kindTone, mutedTextClass, statusTone, ticketCodeClass, tone, typeTone } from "../lib/styles";
+import type { TicketDetail, TicketKind, TicketListItem, TicketStatus, TicketType } from "../types/kanban";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -55,28 +38,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { Badge } from "./Badge";
 import { ExternalLink } from "./ExternalLink";
@@ -98,15 +64,8 @@ interface TicketDetailPageProps {
   onBack: () => void;
   onOpen: (id: number) => void;
   onMove: (id: number, status: TicketStatus) => Promise<void>;
-  onAction: (
-    id: number,
-    action: string,
-    body?: Record<string, unknown>,
-  ) => Promise<void>;
-  onSave: (
-    id: number,
-    data: Record<string, FormDataEntryValue | string>,
-  ) => Promise<void>;
+  onAction: (id: number, action: string, body?: Record<string, unknown>) => Promise<void>;
+  onSave: (id: number, data: Record<string, FormDataEntryValue | string>) => Promise<void>;
   onDelete: (id: number) => Promise<void>;
 }
 
@@ -146,9 +105,7 @@ function SectionCard({
 }
 
 function derivedCommitUrl(prUrl: string | null, hash: string) {
-  const match = prUrl?.match(
-    /^(https?:\/\/(?:github\.com|gitlab\.com)\/[^/]+\/[^/]+)\//i,
-  );
+  const match = prUrl?.match(/^(https?:\/\/(?:github\.com|gitlab\.com)\/[^/]+\/[^/]+)\//i);
   return match ? `${match[1]}/commit/${hash}` : null;
 }
 
@@ -173,9 +130,7 @@ export function TicketDetailPage({
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [editType, setEditType] = useState<TicketType>(ticket.type);
   const [editKind, setEditKind] = useState<string>(ticket.kind || NONE);
-  const [editParent, setEditParent] = useState<string>(
-    ticket.parent_id ? String(ticket.parent_id) : NONE,
-  );
+  const [editParent, setEditParent] = useState<string>(ticket.parent_id ? String(ticket.parent_id) : NONE);
   const [comment, setComment] = useState("");
   const [reviewNote, setReviewNote] = useState("");
   const [dispatchError, setDispatchError] = useState("");
@@ -194,9 +149,7 @@ export function TicketDetailPage({
   const planSteps = ticket.plan_steps || [];
   const hasExecutionPlan = executionPlan.trim().length > 0;
   const canApprove = hasExecutionPlan && planSteps.length > 0;
-  const completedSteps = planSteps.filter(
-    (step) => step.status === "completed",
-  ).length;
+  const completedSteps = planSteps.filter((step) => step.status === "completed").length;
   const localReview = ticket.local_review || "pending";
   const reviewRequested = isTask && localReview === "requested";
   const localReviewTone =
@@ -227,16 +180,8 @@ export function TicketDetailPage({
     <section className="grid gap-4">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0">
-          <nav
-            className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground"
-            aria-label="Breadcrumb"
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="-ml-2 h-7 px-2"
-              onClick={onBack}
-            >
+          <nav className="flex flex-wrap items-center gap-1 text-xs text-muted-foreground" aria-label="Breadcrumb">
+            <Button variant="ghost" size="sm" className="-ml-2 h-7 px-2" onClick={onBack}>
               <ArrowLeftIcon /> Board
             </Button>
             {ticket.parent ? (
@@ -252,21 +197,11 @@ export function TicketDetailPage({
               </>
             ) : null}
           </nav>
-          <span className={cn(ticketCodeClass, "mt-3 block")}>
-            {ticketCode(ticket)}
-          </span>
-          <h1 className="my-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">
-            {ticket.title}
-          </h1>
+          <span className={cn(ticketCodeClass, "mt-3 block")}>{ticketCode(ticket)}</span>
+          <h1 className="my-1 break-words text-2xl font-semibold tracking-tight sm:text-3xl">{ticket.title}</h1>
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Badge tone={typeTone[ticket.type]}>
-              {formatType(ticket.type)}
-            </Badge>
-            {ticket.kind ? (
-              <Badge tone={kindTone[ticket.kind]}>
-                {formatKind(ticket.kind)}
-              </Badge>
-            ) : null}
+            <Badge tone={typeTone[ticket.type]}>{formatType(ticket.type)}</Badge>
+            {ticket.kind ? <Badge tone={kindTone[ticket.kind]}>{formatKind(ticket.kind)}</Badge> : null}
             <Badge tone={statusTone[ticket.status]} className="capitalize">
               {formatStatus(ticket.status)}
             </Badge>
@@ -276,32 +211,19 @@ export function TicketDetailPage({
               </Badge>
             ) : null}
             {isTask && localReview !== "pending" ? (
-              <Badge tone={localReviewTone}>
-                {formatLocalReview(localReview)}
-              </Badge>
+              <Badge tone={localReviewTone}>{formatLocalReview(localReview)}</Badge>
             ) : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-          <Select
-            value={ticket.status}
-            onValueChange={(value) => onMove(ticket.id, value as TicketStatus)}
-          >
-            <SelectTrigger
-              className="w-40 capitalize"
-              aria-label="Ticket status"
-            >
+          <Select value={ticket.status} onValueChange={(value) => onMove(ticket.id, value as TicketStatus)}>
+            <SelectTrigger className="w-40 capitalize" aria-label="Ticket status">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {statuses.map((status) => (
                 <SelectItem key={status} value={status} className="capitalize">
-                  <span
-                    className={cn(
-                      "size-2 rounded-full",
-                      tone(statusTone[status]).fill,
-                    )}
-                  />
+                  <span className={cn("size-2 rounded-full", tone(statusTone[status]).fill)} />
                   {formatStatus(status)}
                 </SelectItem>
               ))}
@@ -311,10 +233,7 @@ export function TicketDetailPage({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span>
-                  <Button
-                    disabled={!canApprove}
-                    onClick={() => onAction(ticket.id, "approve")}
-                  >
+                  <Button disabled={!canApprove} onClick={() => onAction(ticket.id, "approve")}>
                     <CheckIcon /> Approve
                   </Button>
                 </span>
@@ -342,9 +261,7 @@ export function TicketDetailPage({
             <Button variant="outline" asChild>
               <a
                 href={agentDrawerHref(ticket.id)}
-                onClick={(event) =>
-                  openAgentDrawer(event, agentDrawerHref(ticket.id))
-                }
+                onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticket.id))}
               >
                 <BotIcon />
                 Open agent
@@ -367,18 +284,14 @@ export function TicketDetailPage({
       <Card className="gap-2 px-4 py-3">
         <div className="flex items-center justify-between gap-3">
           <div>
-            <span className="text-sm font-semibold">
-              {isTask ? "Implementation progress" : "Progress"}
-            </span>
+            <span className="text-sm font-semibold">{isTask ? "Implementation progress" : "Progress"}</span>
             <p className="m-0 text-xs text-muted-foreground">
               {isTask && planSteps.length
                 ? `${completedSteps} of ${planSteps.length} plan steps completed`
                 : "Derived from status and recorded progress"}
             </p>
           </div>
-          <span className="text-xl font-semibold tabular-nums">
-            {progress}%
-          </span>
+          <span className="text-xl font-semibold tabular-nums">{progress}%</span>
         </div>
         <ProgressBar percent={progress} tone={statusTone[ticket.status]} />
       </Card>
@@ -387,10 +300,7 @@ export function TicketDetailPage({
         <aside className="grid content-start gap-4">
           <SectionCard title="Properties">
             <Property label="Type" value={formatType(ticket.type)} />
-            <Property
-              label="Kind"
-              value={ticket.kind ? formatKind(ticket.kind) : null}
-            />
+            <Property label="Kind" value={ticket.kind ? formatKind(ticket.kind) : null} />
             <Property
               label="Parent"
               value={
@@ -407,11 +317,7 @@ export function TicketDetailPage({
             />
             <Property
               label="Branch"
-              value={
-                ticket.branch ? (
-                  <code className="font-mono text-xs">{ticket.branch}</code>
-                ) : null
-              }
+              value={ticket.branch ? <code className="font-mono text-xs">{ticket.branch}</code> : null}
             />
             <Property
               label="Base commit"
@@ -441,12 +347,7 @@ export function TicketDetailPage({
               label="PR"
               value={
                 ticket.pr_url ? (
-                  <ExternalLink
-                    url={ticket.pr_url}
-                    label={
-                      ticket.pr_number ? `PR #${ticket.pr_number}` : undefined
-                    }
-                  />
+                  <ExternalLink url={ticket.pr_url} label={ticket.pr_number ? `PR #${ticket.pr_number}` : undefined} />
                 ) : (
                   ticket.pr_number
                 )
@@ -457,9 +358,7 @@ export function TicketDetailPage({
             <Property label="Updated" value={formatDate(ticket.updated_at)} />
           </SectionCard>
 
-          <SectionCard
-            title={`Child tickets${ticket.children.length ? ` · ${ticket.children.length}` : ""}`}
-          >
+          <SectionCard title={`Child tickets${ticket.children.length ? ` · ${ticket.children.length}` : ""}`}>
             {ticket.children.length ? (
               <div className="grid gap-1.5">
                 {ticket.children.map((child) => (
@@ -470,19 +369,12 @@ export function TicketDetailPage({
                     onClick={() => onOpen(child.id)}
                   >
                     <span className="flex items-center justify-between gap-2">
-                      <span className={ticketCodeClass}>
-                        {ticketCode(child)}
-                      </span>
-                      <Badge
-                        tone={statusTone[child.status]}
-                        className="capitalize"
-                      >
+                      <span className={ticketCodeClass}>{ticketCode(child)}</span>
+                      <Badge tone={statusTone[child.status]} className="capitalize">
                         {formatStatus(child.status)}
                       </Badge>
                     </span>
-                    <strong className="min-w-0 truncate text-sm font-medium">
-                      {child.title}
-                    </strong>
+                    <strong className="min-w-0 truncate text-sm font-medium">{child.title}</strong>
                   </button>
                 ))}
               </div>
@@ -494,17 +386,12 @@ export function TicketDetailPage({
           <SectionCard title="Source ticket">
             <Property label="System" value={ticket.source_type} />
             <Property label="Id" value={ticket.source_id} />
-            <Property
-              label="URL"
-              value={<ExternalLink url={ticket.source_url} />}
-            />
+            <Property label="URL" value={<ExternalLink url={ticket.source_url} />} />
             <div className="mt-3 max-h-72 overflow-auto rounded-lg bg-muted/60 p-3">
               {sourceSnapshot ? (
                 <Markdown value={sourceSnapshot} />
               ) : (
-                <span className="text-sm text-muted-foreground">
-                  No source snapshot.
-                </span>
+                <span className="text-sm text-muted-foreground">No source snapshot.</span>
               )}
             </div>
             {sourceEvidence.length ? (
@@ -526,18 +413,11 @@ export function TicketDetailPage({
                     ) : null}
                     <figcaption className="grid gap-0.5 p-2.5 text-sm">
                       <span className="flex items-center gap-1.5">
-                        {evidence.type === "image" ? (
-                          <ImageIcon className="size-3.5 text-muted-foreground" />
-                        ) : null}
-                        <ExternalLink
-                          url={evidence.url}
-                          label={evidence.label || `Evidence ${index + 1}`}
-                        />
+                        {evidence.type === "image" ? <ImageIcon className="size-3.5 text-muted-foreground" /> : null}
+                        <ExternalLink url={evidence.url} label={evidence.label || `Evidence ${index + 1}`} />
                       </span>
                       {evidence.description ? (
-                        <span className="text-xs leading-5 text-muted-foreground">
-                          {evidence.description}
-                        </span>
+                        <span className="text-xs leading-5 text-muted-foreground">{evidence.description}</span>
                       ) : null}
                     </figcaption>
                   </figure>
@@ -549,10 +429,7 @@ export function TicketDetailPage({
 
         <div className="min-w-0">
           <Tabs value={tab} onValueChange={setTab}>
-            <TabsList
-              variant="line"
-              className="mb-1 w-full justify-start overflow-x-auto"
-            >
+            <TabsList variant="line" className="mb-1 w-full justify-start overflow-x-auto">
               <TabsTrigger value="overview" className="flex-none">
                 Overview
               </TabsTrigger>
@@ -561,11 +438,7 @@ export function TicketDetailPage({
                   Plan
                   {planSteps.length ? (
                     <Badge
-                      tone={
-                        completedSteps === planSteps.length
-                          ? "emerald"
-                          : "neutral"
-                      }
+                      tone={completedSteps === planSteps.length ? "emerald" : "neutral"}
                       className="ml-1 px-1.5 py-0 text-[10px]"
                     >
                       {completedSteps}/{planSteps.length}
@@ -576,10 +449,7 @@ export function TicketDetailPage({
               <TabsTrigger value="delivery" className="flex-none">
                 Delivery
                 {ticket.commits.length ? (
-                  <Badge
-                    tone="neutral"
-                    className="ml-1 px-1.5 py-0 text-[10px]"
-                  >
+                  <Badge tone="neutral" className="ml-1 px-1.5 py-0 text-[10px]">
                     {ticket.commits.length}
                   </Badge>
                 ) : null}
@@ -587,10 +457,7 @@ export function TicketDetailPage({
               <TabsTrigger value="activity" className="flex-none">
                 Activity
                 {ticket.events.length ? (
-                  <Badge
-                    tone="neutral"
-                    className="ml-1 px-1.5 py-0 text-[10px]"
-                  >
+                  <Badge tone="neutral" className="ml-1 px-1.5 py-0 text-[10px]">
                     {ticket.events.length}
                   </Badge>
                 ) : null}
@@ -602,18 +469,11 @@ export function TicketDetailPage({
               {isTask && localReview !== "pending" ? (
                 <SectionCard
                   title={
-                    <span
-                      className={cn(
-                        reviewRequested &&
-                          "text-orange-600 dark:text-orange-400",
-                      )}
-                    >
+                    <span className={cn(reviewRequested && "text-orange-600 dark:text-orange-400")}>
                       {formatLocalReview(localReview)}
                     </span>
                   }
-                  className={cn(
-                    reviewRequested && "border-orange-500/30 bg-orange-500/5",
-                  )}
+                  className={cn(reviewRequested && "border-orange-500/30 bg-orange-500/5")}
                 >
                   {ticket.local_review_note ? (
                     <Markdown value={ticket.local_review_note} />
@@ -639,16 +499,14 @@ export function TicketDetailPage({
                         await onAction(ticket.id, "local-review", {
                           status: "changes_requested",
                           actor: "user",
-                          description:
-                            reviewNote.trim() ||
-                            "Changes requested during local review",
+                          description: reviewNote.trim() || "Changes requested during local review",
                         });
                         setReviewNote("");
                       }}
                     >
                       <p className="m-0 text-xs text-muted-foreground">
-                        Review the change locally first. Confirm to let the
-                        agent commit and open a PR, or send it back with notes.
+                        Review the change locally first. Confirm to let the agent commit and open a PR, or send it back
+                        with notes.
                       </p>
                       <Textarea
                         value={reviewNote}
@@ -692,11 +550,7 @@ export function TicketDetailPage({
               ) : null}
               {openQuestions.trim() ? (
                 <SectionCard
-                  title={
-                    <span className="text-amber-600 dark:text-amber-400">
-                      Questions and answers
-                    </span>
-                  }
+                  title={<span className="text-amber-600 dark:text-amber-400">Questions and answers</span>}
                   className="border-amber-500/30 bg-amber-500/5"
                 >
                   <TicketQuestions
@@ -716,13 +570,8 @@ export function TicketDetailPage({
               ) : null}
               {isTask ? (
                 <>
-                  <TicketAgentControls
-                    ticketId={ticket.id}
-                    onError={setDispatchError}
-                  />
-                  {dispatchError ? (
-                    <p className="text-sm text-destructive">{dispatchError}</p>
-                  ) : null}
+                  <TicketAgentControls ticketId={ticket.id} onError={setDispatchError} />
+                  {dispatchError ? <p className="text-sm text-destructive">{dispatchError}</p> : null}
                 </>
               ) : null}
               {linkedRuns.length ? (
@@ -732,9 +581,7 @@ export function TicketDetailPage({
                     <Button variant="outline" size="sm" asChild>
                       <a
                         href={agentDrawerHref(ticket.id)}
-                        onClick={(event) =>
-                          openAgentDrawer(event, agentDrawerHref(ticket.id))
-                        }
+                        onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticket.id))}
                       >
                         <BotIcon />
                         Open console
@@ -748,12 +595,9 @@ export function TicketDetailPage({
                         className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
                         key={event.id}
                       >
-                        <span className="font-mono text-xs">
-                          {String(event.payload.run_id || "run")}
-                        </span>
+                        <span className="font-mono text-xs">{String(event.payload.run_id || "run")}</span>
                         <span className="text-xs text-muted-foreground">
-                          {String(event.payload.kind || "agent")} ·{" "}
-                          {formatDate(event.created_at)}
+                          {String(event.payload.kind || "agent")} · {formatDate(event.created_at)}
                         </span>
                       </div>
                     ))}
@@ -799,11 +643,7 @@ export function TicketDetailPage({
                       >
                         <BotIcon /> Send to the agent
                       </Button>
-                      <Button
-                        type="submit"
-                        variant="secondary"
-                        disabled={!comment.trim()}
-                      >
+                      <Button type="submit" variant="secondary" disabled={!comment.trim()}>
                         <MessageSquareTextIcon /> Add comment
                       </Button>
                     </div>
@@ -852,23 +692,14 @@ export function TicketDetailPage({
                         <div className="grid min-w-0 gap-0.5">
                           <span className="flex flex-wrap items-baseline gap-x-2">
                             <ExternalLink
-                              url={
-                                commit.url ||
-                                derivedCommitUrl(
-                                  ticket.pr_url,
-                                  commit.commit_hash,
-                                )
-                              }
+                              url={commit.url || derivedCommitUrl(ticket.pr_url, commit.commit_hash)}
                               label={commit.commit_hash.slice(0, 12)}
                               className="font-mono text-xs"
                             />
-                            <span className="min-w-0 break-words text-sm">
-                              {commit.message || "No message"}
-                            </span>
+                            <span className="min-w-0 break-words text-sm">{commit.message || "No message"}</span>
                           </span>
                           <span className="text-xs text-muted-foreground">
-                            {commit.author || "Unknown"} ·{" "}
-                            {commit.branch || "no branch"} ·{" "}
+                            {commit.author || "Unknown"} · {commit.branch || "no branch"} ·{" "}
                             {formatDate(commit.created_at)}
                           </span>
                         </div>
@@ -880,17 +711,11 @@ export function TicketDetailPage({
                 )}
               </SectionCard>
               <SectionCard title="Pull request and pipeline">
-                <Property
-                  label="PR URL"
-                  value={<ExternalLink url={ticket.pr_url} />}
-                />
+                <Property label="PR URL" value={<ExternalLink url={ticket.pr_url} />} />
                 <Property label="PR number" value={ticket.pr_number} />
                 <Property label="PR status" value={ticket.pr_status} />
                 <Property label="Pipeline" value={ticket.pipeline_status} />
-                <Property
-                  label="Pipeline URL"
-                  value={<ExternalLink url={ticket.pipeline_url} />}
-                />
+                <Property label="Pipeline URL" value={<ExternalLink url={ticket.pipeline_url} />} />
                 {actionItems.trim() ? (
                   <div className="mt-3 rounded-lg bg-muted/60 p-3">
                     <h3 className="m-0 mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -928,9 +753,7 @@ export function TicketDetailPage({
                             />
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-                                <strong className="text-sm font-semibold">
-                                  {eventLabel(event.type)}
-                                </strong>
+                                <strong className="text-sm font-semibold">{eventLabel(event.type)}</strong>
                                 <span className="text-xs text-muted-foreground tabular-nums">
                                   {event.actor} · {formatDate(event.created_at)}
                                 </span>
@@ -955,24 +778,21 @@ export function TicketDetailPage({
       </div>
 
       <Sheet open={editOpen} onOpenChange={setEditOpen}>
-        <SheetContent
-          side="right"
-          className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
-        >
+        <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
           <SheetHeader>
             <SheetTitle>Edit {ticketCode(ticket)}</SheetTitle>
             <SheetDescription>
-              Changing the specification or execution plan of an approved task
-              invalidates its approval.
+              Changing the specification or execution plan of an approved task invalidates its approval.
             </SheetDescription>
           </SheetHeader>
           <form
             className="grid gap-4 px-4 pb-4"
             onSubmit={async (event) => {
               event.preventDefault();
-              const data = Object.fromEntries(
-                new FormData(event.currentTarget).entries(),
-              ) as Record<string, FormDataEntryValue | string>;
+              const data = Object.fromEntries(new FormData(event.currentTarget).entries()) as Record<
+                string,
+                FormDataEntryValue | string
+              >;
               data.type = editType;
               data.kind = editKind === NONE ? "" : editKind;
               data.parent_id = editParent === NONE ? "" : editParent;
@@ -1021,21 +841,14 @@ export function TicketDetailPage({
                 </Select>
               </Field>
               <Field label="Parent">
-                <Select
-                  value={editParent}
-                  onValueChange={setEditParent}
-                  disabled={editType === "group"}
-                >
+                <Select value={editParent} onValueChange={setEditParent} disabled={editType === "group"}>
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={NONE}>None</SelectItem>
                     {parents.map((candidate) => (
-                      <SelectItem
-                        key={candidate.id}
-                        value={String(candidate.id)}
-                      >
+                      <SelectItem key={candidate.id} value={String(candidate.id)}>
                         {ticketCode(candidate)} · {candidate.title}
                       </SelectItem>
                     ))}
@@ -1053,45 +866,26 @@ export function TicketDetailPage({
               </Field>
             </div>
             <Field label="Specification">
-              <Textarea
-                name="specification"
-                rows={10}
-                defaultValue={specification}
-              />
+              <Textarea name="specification" rows={10} defaultValue={specification} />
             </Field>
             {editType === "task" ? (
               <Field label="Execution plan">
-                <Textarea
-                  name="execution_plan"
-                  rows={10}
-                  defaultValue={executionPlan}
-                  className="font-mono text-xs"
-                />
+                <Textarea name="execution_plan" rows={10} defaultValue={executionPlan} className="font-mono text-xs" />
               </Field>
             ) : null}
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Source type">
-                <Input
-                  name="source_type"
-                  defaultValue={ticket.source_type || ""}
-                />
+                <Input name="source_type" defaultValue={ticket.source_type || ""} />
               </Field>
               <Field label="Source id">
                 <Input name="source_id" defaultValue={ticket.source_id || ""} />
               </Field>
               <Field label="Source URL">
-                <Input
-                  name="source_url"
-                  defaultValue={ticket.source_url || ""}
-                />
+                <Input name="source_url" defaultValue={ticket.source_url || ""} />
               </Field>
             </div>
             <Field label="Source snapshot">
-              <Textarea
-                name="source_snapshot"
-                rows={4}
-                defaultValue={sourceSnapshot}
-              />
+              <Textarea name="source_snapshot" rows={4} defaultValue={sourceSnapshot} />
             </Field>
             <Field label="Source evidence (JSON)">
               <Textarea
@@ -1115,48 +909,26 @@ export function TicketDetailPage({
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="Pipeline status">
-                <Input
-                  name="pipeline_status"
-                  defaultValue={ticket.pipeline_status || ""}
-                />
+                <Input name="pipeline_status" defaultValue={ticket.pipeline_status || ""} />
               </Field>
               <Field label="Pipeline URL">
-                <Input
-                  name="pipeline_url"
-                  defaultValue={ticket.pipeline_url || ""}
-                />
+                <Input name="pipeline_url" defaultValue={ticket.pipeline_url || ""} />
               </Field>
             </div>
             <Field label="Action items">
-              <Textarea
-                name="action_items"
-                rows={3}
-                defaultValue={actionItems}
-              />
+              <Textarea name="action_items" rows={3} defaultValue={actionItems} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="User comments">
-                <Textarea
-                  name="user_comments"
-                  rows={4}
-                  defaultValue={userComments}
-                />
+                <Textarea name="user_comments" rows={4} defaultValue={userComments} />
               </Field>
               <Field label="Open questions">
-                <Textarea
-                  name="open_questions"
-                  rows={4}
-                  defaultValue={openQuestions}
-                />
+                <Textarea name="open_questions" rows={4} defaultValue={openQuestions} />
               </Field>
             </div>
             <SheetFooter className="flex-row justify-end px-0">
               <Button type="submit">Save changes</Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setEditOpen(false)}
-              >
+              <Button type="button" variant="outline" onClick={() => setEditOpen(false)}>
                 Cancel
               </Button>
             </SheetFooter>
@@ -1177,10 +949,7 @@ export function TicketDetailPage({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              onClick={() => onDelete(ticket.id)}
-            >
+            <AlertDialogAction variant="destructive" onClick={() => onDelete(ticket.id)}>
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

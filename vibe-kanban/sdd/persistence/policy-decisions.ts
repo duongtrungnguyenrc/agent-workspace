@@ -1,9 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
-import {
-  policyAuditEntry,
-  type managedPolicyDecision,
-} from "../contracts/policy.ts";
+import { policyAuditEntry, type managedPolicyDecision } from "../contracts/policy.ts";
 import type { revisionRef } from "../contracts/v0.ts";
 import type { workflowRunView } from "../contracts/workflow-runtime.ts";
 
@@ -77,10 +74,7 @@ export function createPolicyDecisions(db: DatabaseSync) {
       );
       return {
         decisions,
-        nextAfter:
-          rows.length > decisions.length
-            ? (decisions.at(-1)?.sequence ?? null)
-            : null,
+        nextAfter: rows.length > decisions.length ? (decisions.at(-1)?.sequence ?? null) : null,
       };
     },
   };

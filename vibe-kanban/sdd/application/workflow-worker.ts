@@ -42,9 +42,7 @@ export type WorkflowExecutor = {
   execute(
     input: Readonly<LeasedWork>,
     signal: AbortSignal,
-  ):
-    | Extract<Completion["result"], { kind: "success" }>
-    | Promise<Extract<Completion["result"], { kind: "success" }>>;
+  ): Extract<Completion["result"], { kind: "success" }> | Promise<Extract<Completion["result"], { kind: "success" }>>;
 };
 
 // Trusted local adapters bind these operations to an authenticated runner in
@@ -53,10 +51,7 @@ export async function runNextWorkflowStep<T>(
   operations: {
     claim(): LeasedWork | undefined;
     authorizeEffect(work: LeasedWork, capability: string): EffectAuthorization;
-    verifyDelivery?(
-      work: LeasedWork,
-      binding: z.infer<typeof verificationBinding>,
-    ): void;
+    verifyDelivery?(work: LeasedWork, binding: z.infer<typeof verificationBinding>): void;
     complete(command: Completion): T;
   },
   executors: ReadonlyMap<string, WorkflowExecutor>,
@@ -83,8 +78,7 @@ export async function runNextWorkflowStep<T>(
   }
   let effect: EffectAuthorization | undefined;
   try {
-    effect =
-      work.effect && operations.authorizeEffect(work, work.effect.capability);
+    effect = work.effect && operations.authorizeEffect(work, work.effect.capability);
     if (effect?.verificationEvidence) {
       if (!effect.verificationBinding || !operations.verifyDelivery) {
         throw new Error("Delivery verifier is unavailable");
@@ -105,9 +99,7 @@ export async function runNextWorkflowStep<T>(
   const dispatchTime = leaseExpiry - now();
   if (dispatchTime <= 0) return undefined;
   const deadline = AbortSignal.timeout(dispatchTime);
-  const signal = options.signal
-    ? AbortSignal.any([options.signal, deadline])
-    : deadline;
+  const signal = options.signal ? AbortSignal.any([options.signal, deadline]) : deadline;
   if (signal.aborted) return undefined;
 
   let abort: (() => void) | undefined;
@@ -119,11 +111,7 @@ export async function runNextWorkflowStep<T>(
     });
     result = await Promise.race([
       interrupted,
-      Promise.resolve().then(() =>
-        signal.aborted
-          ? undefined
-          : executor.execute({ ...work, effect }, signal),
-      ),
+      Promise.resolve().then(() => (signal.aborted ? undefined : executor.execute({ ...work, effect }, signal))),
     ]);
   } catch {
     result = { kind: "failure", code: "executor_failed" };

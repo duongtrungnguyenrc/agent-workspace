@@ -12,9 +12,7 @@ if (!output || extra) {
   process.exit(2);
 }
 
-const source = resolve(
-  process.env.VIBE_KANBAN_DB || ".vibe-kanban/vibe-kanban.sqlite",
-);
+const source = resolve(process.env.VIBE_KANBAN_DB || ".vibe-kanban/vibe-kanban.sqlite");
 const destination = resolve(output);
 await (values.bundle ? backupWorkspace : backupDatabase)(source, destination);
 console.log(destination);

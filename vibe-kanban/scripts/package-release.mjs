@@ -37,44 +37,22 @@ function bundle(entry, outfile, extraArgs = []) {
   chmodSync(outfile, 0o755);
 }
 
-bundle(resolve(projectRoot, "cli", "index.mjs"), cliOutput, [
-  "--packages=external",
-]);
-bundle(
-  resolve(projectRoot, "sdd", "cli.mjs"),
-  resolve(releaseRoot, "cli", "sdd.mjs"),
-  ["--packages=external"],
-);
-bundle(
-  resolve(projectRoot, "sdd", "mcp.mjs"),
-  resolve(releaseRoot, "cli", "sdd-mcp.mjs"),
-  ["--packages=external"],
-);
-bundle(
-  resolve(projectRoot, "..", "scripts", "update-workspace.mjs"),
-  updaterOutput,
-);
+bundle(resolve(projectRoot, "cli", "index.mjs"), cliOutput, ["--packages=external"]);
+bundle(resolve(projectRoot, "sdd", "cli.mjs"), resolve(releaseRoot, "cli", "sdd.mjs"), ["--packages=external"]);
+bundle(resolve(projectRoot, "sdd", "mcp.mjs"), resolve(releaseRoot, "cli", "sdd-mcp.mjs"), ["--packages=external"]);
+bundle(resolve(projectRoot, "..", "scripts", "update-workspace.mjs"), updaterOutput);
 
-cpSync(
-  resolve(projectRoot, "assets", "dist"),
-  resolve(releaseRoot, "assets", "dist"),
-  {
-    recursive: true,
-  },
-);
+cpSync(resolve(projectRoot, "assets", "dist"), resolve(releaseRoot, "assets", "dist"), {
+  recursive: true,
+});
 
 const workspaceRoot = resolve(projectRoot, "..");
 for (const directory of ["skills", "workflows", "templates"])
-  cpSync(
-    resolve(workspaceRoot, ".agents", directory),
-    resolve(releaseRoot, ".agents", directory),
-    {
-      recursive: true,
-      filter: (source) => basename(source) !== ".DS_Store",
-    },
-  );
-for (const file of ["AGENTS.md"])
-  cpSync(resolve(workspaceRoot, file), resolve(releaseRoot, file));
+  cpSync(resolve(workspaceRoot, ".agents", directory), resolve(releaseRoot, ".agents", directory), {
+    recursive: true,
+    filter: (source) => basename(source) !== ".DS_Store",
+  });
+for (const file of ["AGENTS.md"]) cpSync(resolve(workspaceRoot, file), resolve(releaseRoot, file));
 
 const releasePackage = {
   name: "vibe-kanban",
@@ -95,17 +73,8 @@ const releasePackage = {
   dependencies: sourcePackage.dependencies,
 };
 
-writeFileSync(
-  resolve(releaseRoot, "package.json"),
-  `${JSON.stringify(releasePackage, null, 2)}\n`,
-);
-writeFileSync(
-  resolve(releaseRoot, ".gitignore"),
-  "node_modules/\n.vibe-kanban/\n.env\n.env.*\n",
-);
+writeFileSync(resolve(releaseRoot, "package.json"), `${JSON.stringify(releasePackage, null, 2)}\n`);
+writeFileSync(resolve(releaseRoot, ".gitignore"), "node_modules/\n.vibe-kanban/\n.env\n.env.*\n");
 // The README a person meets on the public repository. It is a real Markdown file rather than a string in here,
 // because it is the setup guide and wants to be edited, reviewed, and previewed like any other document.
-cpSync(
-  resolve(projectRoot, "..", "PUBLIC_README.md"),
-  resolve(releaseRoot, "README.md"),
-);
+cpSync(resolve(projectRoot, "..", "PUBLIC_README.md"), resolve(releaseRoot, "README.md"));

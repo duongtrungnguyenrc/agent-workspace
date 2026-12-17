@@ -8,17 +8,11 @@ export function createDispatchContext(deps: Record<string, any>, db: any) {
   }
 
   function assertEligible(value: any) {
-    if (value.type !== "task")
-      throw new Error("only task tickets can be dispatched");
-    if (!value.user_reviewed || !value.approved_revision_id)
-      throw new Error("ticket execution plan is not approved");
-    const currentPlan = [...value.revisions]
-      .reverse()
-      .find((revision: any) => revision.kind === "execution_plan");
-    if (!currentPlan || currentPlan.id !== value.approved_revision_id)
-      throw new Error("ticket approval is stale");
-    if (!value.execution_plan?.trim())
-      throw new Error("ticket has no execution plan");
+    if (value.type !== "task") throw new Error("only task tickets can be dispatched");
+    if (!value.user_reviewed || !value.approved_revision_id) throw new Error("ticket execution plan is not approved");
+    const currentPlan = [...value.revisions].reverse().find((revision: any) => revision.kind === "execution_plan");
+    if (!currentPlan || currentPlan.id !== value.approved_revision_id) throw new Error("ticket approval is stale");
+    if (!value.execution_plan?.trim()) throw new Error("ticket has no execution plan");
     if (!["open", "in_progress"].includes(value.status))
       throw new Error(`ticket status ${value.status} cannot be dispatched`);
     if (!value.workflow?.stage || value.workflow.stage.gate === "approval")
@@ -43,16 +37,12 @@ export function createDispatchContext(deps: Record<string, any>, db: any) {
 
   function build(id: number, skillNames: string[] = []) {
     const value = assertEligible(ticket(id));
-    const instructions = deps
-      .listInstructions()
-      .instructions.map((item: any) => ({
-        name: item.name,
-        path: item.path,
-        content: item.content,
-      }));
-    const workflow = deps.loadWorkflow(
-      value.workflow_name || "task-implementation",
-    );
+    const instructions = deps.listInstructions().instructions.map((item: any) => ({
+      name: item.name,
+      path: item.path,
+      content: item.content,
+    }));
+    const workflow = deps.loadWorkflow(value.workflow_name || "task-implementation");
     const skills = [...new Set(skillNames)].map((name) => {
       const skill = deps.getSkill(name);
       return {
@@ -87,21 +77,14 @@ export function createDispatchContext(deps: Record<string, any>, db: any) {
     });
     const serialized = JSON.stringify(context);
     if (Buffer.byteLength(serialized) > MAX_CONTEXT_BYTES)
-      throw new Error(
-        "dispatch context exceeds 60 KiB; select fewer skills or reduce source context",
-      );
+      throw new Error("dispatch context exceeds 60 KiB; select fewer skills or reduce source context");
     return context as any;
   }
 
   return { ticket, assertEligible, build };
 }
 
-export function renderDispatchPrompt(
-  context: any,
-  request: string,
-  role = "primary",
-  specialistKey?: string,
-) {
+export function renderDispatchPrompt(context: any, request: string, role = "primary", specialistKey?: string) {
   const roleInstruction =
     role === "specialist"
       ? `Act as the ${specialistKey || "specialist"} specialist. Produce an attributable analysis for the primary agent.`

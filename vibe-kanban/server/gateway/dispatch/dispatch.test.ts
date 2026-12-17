@@ -57,9 +57,7 @@ function setup(
   const deps = {
     ticketWithGuidance,
     listInstructions: () => ({
-      instructions: [
-        { name: "agents", path: "AGENTS.md", content: "Follow workflow gates" },
-      ],
+      instructions: [{ name: "agents", path: "AGENTS.md", content: "Follow workflow gates" }],
     }),
     loadWorkflow,
     getSkill: (name: string) => ({
@@ -103,9 +101,7 @@ function setup(
 test("dispatch rejects unapproved tickets and builds bounded approved context", () => {
   const { db, service, taskId, close } = setup();
   try {
-    db.prepare(
-      "UPDATE tickets SET user_reviewed=0,approved_revision_id=NULL WHERE id=?",
-    ).run(taskId);
+    db.prepare("UPDATE tickets SET user_reviewed=0,approved_revision_id=NULL WHERE id=?").run(taskId);
     assert.throws(() => service.contextBuilder.build(taskId), /not approved/);
     approve(db, taskId, "user");
     const context = service.contextBuilder.build(taskId, ["vibe-kanban"]);
@@ -142,9 +138,7 @@ test("dispatch is idempotent, bounded, attributable, and preserves ticket gates"
       first.executions.map((item: any) => item.role),
       ["primary", "specialist", "aggregation"],
     );
-    const active = first.executions.filter(
-      (item: any) => item.state === "running",
-    );
+    const active = first.executions.filter((item: any) => item.state === "running");
     for (const lease of active) {
       const session = persistence.repository.sessionForRun(lease.runId);
       assert.ok(session);
@@ -157,11 +151,7 @@ test("dispatch is idempotent, bounded, attributable, and preserves ticket gates"
     assert.equal(after.approved_revision_id, before.approved_revision_id);
     assert.equal(after.local_review, before.local_review);
     assert.equal(after.commits.length, 0);
-    assert.ok(
-      after.events.some(
-        (event: any) => event.type === "gateway.dispatch_queued",
-      ),
-    );
+    assert.ok(after.events.some((event: any) => event.type === "gateway.dispatch_queued"));
   } finally {
     close();
   }
@@ -181,14 +171,8 @@ test("review feedback puts the agent back to work in the session that did the wo
     persistence.transitionSession(session.id, "completed");
     await service.pump();
 
-    const lease = await service.changesRequested(
-      taskId,
-      "The CSV writer drops the header row.",
-    );
-    assert.ok(
-      lease,
-      "a ticket that was implemented by an agent is picked back up",
-    );
+    const lease = await service.changesRequested(taskId, "The CSV writer drops the header row.");
+    assert.ok(lease, "a ticket that was implemented by an agent is picked back up");
     const next = persistence.run(lease!.primary!.runId);
     assert.equal(
       next.conversationId,
@@ -197,15 +181,9 @@ test("review feedback puts the agent back to work in the session that did the wo
     );
     assert.notEqual(next.id, firstRun.id);
     assert.match(next.contextSnapshot.dispatch.request, /drops the header row/);
-    assert.match(
-      next.contextSnapshot.dispatch.request,
-      /request local review again/,
-    );
+    assert.match(next.contextSnapshot.dispatch.request, /request local review again/);
     // The new session inherits the thread the previous run left behind.
-    assert.equal(
-      persistence.repository.sessionForRun(next.id)!.workspaceId,
-      session.workspaceId,
-    );
+    assert.equal(persistence.repository.sessionForRun(next.id)!.workspaceId, session.workspaceId);
 
     // While that work is running there is nothing to re-trigger, and a ticket no agent touched is left alone.
     assert.equal(await service.changesRequested(taskId, "again"), null);
@@ -217,8 +195,7 @@ test("review feedback puts the agent back to work in the session that did the wo
 test("what a person decides on a ticket reaches the agent that is working on it", async () => {
   const delivered: Array<{ sessionId: string; value: string }> = [];
   const { persistence, service, taskId, close } = setup({
-    onInput: (sessionId: string, value: string) =>
-      delivered.push({ sessionId, value }),
+    onInput: (sessionId: string, value: string) => delivered.push({ sessionId, value }),
   });
   try {
     const first = await service.dispatch(taskId, {
@@ -228,17 +205,12 @@ test("what a person decides on a ticket reaches the agent that is working on it"
     await service.pump();
     const session = persistence.repository.sessionForRun(first.primary!.runId)!;
 
-    assert.deepEqual(
-      service.notifyTicket(taskId, "A question you asked has been answered."),
-      { delivered: 1 },
-    );
+    assert.deepEqual(service.notifyTicket(taskId, "A question you asked has been answered."), { delivered: 1 });
     assert.equal(delivered[0].sessionId, session.id);
     assert.match(delivered[0].value, /has been answered/);
     // It is recorded on the run as well, so the conversation shows what the agent was told.
     assert.equal(
-      persistence
-        .events(first.primary!.runId)
-        .some((event: any) => event.type === "input.delivered"),
+      persistence.events(first.primary!.runId).some((event: any) => event.type === "input.delivered"),
       true,
     );
 
@@ -263,34 +235,15 @@ test("confirming review carries the ticket on in the same session", async () => 
     const primary = first.primary!;
     await service.pump();
     const firstRun = persistence.run(primary.runId);
-    persistence.transitionSession(
-      persistence.repository.sessionForRun(primary.runId)!.id,
-      "completed",
-    );
+    persistence.transitionSession(persistence.repository.sessionForRun(primary.runId)!.id, "completed");
     await service.pump();
 
-    const lease = await service.reviewConfirmed(
-      taskId,
-      "Looks right, ship it.",
-    );
+    const lease = await service.reviewConfirmed(taskId, "Looks right, ship it.");
     const next = persistence.run(lease!.primary!.runId);
-    assert.equal(
-      next.conversationId,
-      firstRun.conversationId,
-      "the agent keeps the thread it did the work in",
-    );
-    assert.match(
-      next.contextSnapshot.dispatch.request,
-      /gate that was blocking this work is open/,
-    );
-    assert.match(
-      next.contextSnapshot.dispatch.request,
-      /Looks right, ship it\./,
-    );
-    assert.match(
-      next.contextSnapshot.dispatch.request,
-      /Do not redo work that is already done/,
-    );
+    assert.equal(next.conversationId, firstRun.conversationId, "the agent keeps the thread it did the work in");
+    assert.match(next.contextSnapshot.dispatch.request, /gate that was blocking this work is open/);
+    assert.match(next.contextSnapshot.dispatch.request, /Looks right, ship it\./);
+    assert.match(next.contextSnapshot.dispatch.request, /Do not redo work that is already done/);
   } finally {
     close();
   }
@@ -319,17 +272,12 @@ test("interrupted executions become resumable without creating a duplicate run",
     const session = persistence.repository.sessionForRun(lease.runId);
     assert.ok(session);
     persistence.transitionSession(session.id, "interrupted");
-    const reconciled = service
-      .executions(taskId)
-      .find((item: any) => item.id === lease.id);
+    const reconciled = service.executions(taskId).find((item: any) => item.id === lease.id);
     assert.equal(reconciled.state, "expired");
     await service.resume(lease.id);
     assert.equal(launches.length, 2);
     assert.equal(service.repository.get(lease.id)?.state, "running");
-    assert.equal(
-      persistence.repository.sessionForRun(lease.runId)?.status,
-      "running",
-    );
+    assert.equal(persistence.repository.sessionForRun(lease.runId)?.status, "running");
   } finally {
     close();
   }
@@ -347,10 +295,7 @@ test("launch failures terminalize runs so retry remains available", async () => 
     });
     assert.equal(result.primary?.state, "failed");
     assert.equal(persistence.run(result.primary.runId).status, "failed");
-    const retry = await service.retry(
-      result.primary.id,
-      "launch-failure-retry",
-    );
+    const retry = await service.retry(result.primary.id, "launch-failure-retry");
     assert.equal(retry?.state, "failed");
   } finally {
     close();
@@ -361,10 +306,7 @@ test("workflow state and running lease timeouts are enforced", async () => {
   const { db, service, taskId, close } = setup();
   try {
     db.prepare("UPDATE tickets SET status='in_review' WHERE id=?").run(taskId);
-    assert.throws(
-      () => service.contextBuilder.build(taskId),
-      /cannot be dispatched/,
-    );
+    assert.throws(() => service.contextBuilder.build(taskId), /cannot be dispatched/);
     db.prepare("UPDATE tickets SET status='open' WHERE id=?").run(taskId);
     const result = await service.dispatch(taskId, {
       idempotencyKey: "timeout",
@@ -372,9 +314,9 @@ test("workflow state and running lease timeouts are enforced", async () => {
       workspace: { root: process.cwd() },
     });
     assert.ok(result.primary);
-    db.prepare(
-      "UPDATE gateway_execution_leases SET lease_expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",
-    ).run(result.primary.id);
+    db.prepare("UPDATE gateway_execution_leases SET lease_expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(
+      result.primary.id,
+    );
     await service.pump();
     assert.equal(service.repository.get(result.primary.id)?.state, "cancelled");
   } finally {
@@ -396,21 +338,16 @@ test("failed graph creation rolls back earlier executions and heartbeat preserve
       /not used/,
     );
     assert.equal(service.repository.forTicket(taskId).length, 0);
-    assert.equal(
-      db
-        .prepare("SELECT COUNT(*) AS count FROM gateway_runs WHERE ticket_id=?")
-        .get(taskId).count,
-      0,
-    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM gateway_runs WHERE ticket_id=?").get(taskId).count, 0);
     const result = await service.dispatch(taskId, {
       idempotencyKey: "heartbeat",
       runtimeId: "codex",
       workspace: { root: process.cwd() },
     });
     assert.ok(result.primary);
-    db.prepare(
-      "UPDATE gateway_execution_leases SET lease_expires_at='2000-01-01T00:00:00.000Z' WHERE id=?",
-    ).run(result.primary.id);
+    db.prepare("UPDATE gateway_execution_leases SET lease_expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(
+      result.primary.id,
+    );
     service.heartbeatRun(result.primary.runId);
     await service.pump();
     assert.equal(service.repository.get(result.primary.id)?.state, "running");
@@ -446,12 +383,7 @@ test("dispatch applies provider-scoped limits before creating an execution graph
       /provider budget exhausted/,
     );
     assert.equal(checked[0].providerId, "provider-a");
-    assert.equal(
-      db
-        .prepare("SELECT COUNT(*) AS count FROM gateway_runs WHERE ticket_id=?")
-        .get(taskId).count,
-      0,
-    );
+    assert.equal(db.prepare("SELECT COUNT(*) AS count FROM gateway_runs WHERE ticket_id=?").get(taskId).count, 0);
   } finally {
     close();
   }
@@ -484,14 +416,9 @@ test("scoped concurrency queues graph nodes while current limits block retry and
       specialists: [{ key: "review" }],
     });
     assert.equal(result.executions.length, 3);
-    assert.equal(
-      result.executions.filter((item: any) => item.state === "running").length,
-      1,
-    );
+    assert.equal(result.executions.filter((item: any) => item.state === "running").length, 1);
     assert.ok(result.executions.some((item: any) => item.state === "pending"));
-    const running = result.executions.find(
-      (item: any) => item.state === "running",
-    );
+    const running = result.executions.find((item: any) => item.state === "running");
     const session = persistence.repository.sessionForRun(running.runId);
     assert.ok(session);
     persistence.transitionSession(session.id, "failed");
@@ -499,26 +426,16 @@ test("scoped concurrency queues graph nodes while current limits block retry and
     const failed = service.repository.get(running.id);
     assert.ok(failed);
     blocked = true;
-    await assert.rejects(
-      () => service.retry(failed.id, "blocked-retry"),
-      /budget exhausted/,
-    );
+    await assert.rejects(() => service.retry(failed.id, "blocked-retry"), /budget exhausted/);
     const resumable = result.executions.find(
-      (item: any) =>
-        item.id !== running.id &&
-        service.repository.get(item.id)?.state === "running",
+      (item: any) => item.id !== running.id && service.repository.get(item.id)?.state === "running",
     );
     if (resumable) {
-      const resumableSession = persistence.repository.sessionForRun(
-        resumable.runId,
-      );
+      const resumableSession = persistence.repository.sessionForRun(resumable.runId);
       assert.ok(resumableSession);
       persistence.transitionSession(resumableSession.id, "interrupted");
       service.executions(taskId);
-      await assert.rejects(
-        () => service.resume(resumable.id),
-        /budget exhausted/,
-      );
+      await assert.rejects(() => service.resume(resumable.id), /budget exhausted/);
     }
   } finally {
     close();
@@ -552,22 +469,15 @@ test("primary retry reparents aggregation and retry limits cover the whole linea
     assert.equal(service.repository.get(primary.id)?.state, "failed");
     const retried = await service.retry(primary.id, "retry-primary");
     assert.ok(retried);
-    const aggregation = service.repository
-      .forTicket(taskId)
-      .find((item: any) => item.role === "aggregation");
+    const aggregation = service.repository.forTicket(taskId).find((item: any) => item.role === "aggregation");
     assert.equal(aggregation.parentLeaseId, retried.id);
-    await assert.rejects(
-      () => service.retry(primary.id, "retry-primary-again"),
-      /retry limit of 1 reached/,
-    );
+    await assert.rejects(() => service.retry(primary.id, "retry-primary-again"), /retry limit of 1 reached/);
     const retriedSession = persistence.repository.sessionForRun(retried.runId);
     assert.ok(retriedSession);
     persistence.transitionSession(retriedSession.id, "completed");
     for (const specialist of service.repository
       .forTicket(taskId)
-      .filter(
-        (item: any) => item.role === "specialist" && item.state === "running",
-      )) {
+      .filter((item: any) => item.role === "specialist" && item.state === "running")) {
       const session = persistence.repository.sessionForRun(specialist.runId);
       assert.ok(session);
       persistence.transitionSession(session.id, "completed");

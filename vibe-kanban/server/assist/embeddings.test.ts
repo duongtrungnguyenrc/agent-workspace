@@ -9,8 +9,7 @@ import { cosine, createEmbeddingIndex, ticketText } from "./embeddings.ts";
 
 // A toy embedding: one dimension per keyword, so "meaning" is testable without a network.
 const KEYWORDS = ["csv", "export", "report", "login", "password", "auth"];
-const vectorFor = (text: string) =>
-  KEYWORDS.map((word) => (text.toLowerCase().includes(word) ? 1 : 0));
+const vectorFor = (text: string) => KEYWORDS.map((word) => (text.toLowerCase().includes(word) ? 1 : 0));
 
 function setup({ withModel = true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), "vk-embed-"));
@@ -77,7 +76,7 @@ function setup({ withModel = true } = {}) {
     else process.env.VIBE_KANBAN_DB = previous;
     rmSync(directory, { recursive: true, force: true });
   };
-  return { db, index, calls, close };
+  return { db, index, calls, models, close };
 }
 
 test("search finds the ticket that means the same thing, not the one that shares a word", async () => {
@@ -85,11 +84,7 @@ test("search finds the ticket that means the same thing, not the one that shares
   try {
     createTicket(db, { title: "Export the report as CSV", type: "task" });
     createTicket(db, { title: "Fix the login password reset", type: "task" });
-    const tickets = db
-      .prepare(
-        "SELECT id, title, kind, raw_requirement, specification FROM tickets",
-      )
-      .all();
+    const tickets = db.prepare("SELECT id, title, kind, raw_requirement, specification FROM tickets").all();
     assert.deepEqual(await index.index(tickets), {
       indexed: 2,
       skipped: 0,
@@ -108,12 +103,7 @@ test("only what changed is embedded again", async () => {
   const { db, index, calls, close } = setup();
   try {
     createTicket(db, { title: "Export the report as CSV", type: "task" });
-    const read = () =>
-      db
-        .prepare(
-          "SELECT id, title, kind, raw_requirement, specification FROM tickets",
-        )
-        .all();
+    const read = () => db.prepare("SELECT id, title, kind, raw_requirement, specification FROM tickets").all();
     await index.index(read());
     assert.deepEqual(
       await index.index(read()),
@@ -121,9 +111,7 @@ test("only what changed is embedded again", async () => {
       "nothing changed, so nothing is sent",
     );
 
-    db.prepare(
-      "UPDATE tickets SET specification = 'Now with an export button' WHERE id = 1",
-    ).run();
+    db.prepare("UPDATE tickets SET specification = 'Now with an export button' WHERE id = 1").run();
     assert.deepEqual(await index.index(read()), {
       indexed: 1,
       skipped: 0,
@@ -135,31 +123,40 @@ test("only what changed is embedded again", async () => {
   }
 });
 
+test("switching embedding models invalidates vectors even when ticket text is unchanged", async () => {
+  const { db, index, calls, models, close } = setup();
+  try {
+    createTicket(db, { title: "Export the report as CSV", type: "task" });
+    const tickets = db.prepare("SELECT id, title FROM tickets").all();
+    await index.index(tickets);
+
+    models[0] = { ...models[0], id: "replacement-embed", upstreamId: "replacement" };
+    assert.deepEqual(await index.search("csv export"), []);
+    assert.equal(calls.length, 1);
+    assert.equal((await index.index(tickets)).indexed, 1);
+    assert.equal(calls[1].model, "replacement");
+    assert.equal((await index.search("csv export"))?.[0].ticketId, 1);
+  } finally {
+    close();
+  }
+});
+
 test("a near-duplicate is flagged and a different ticket is not", async () => {
   const { db, index, close } = setup();
   try {
     createTicket(db, { title: "Export the report as CSV", type: "task" });
     createTicket(db, { title: "CSV export for the report page", type: "task" });
     createTicket(db, { title: "Password reset is broken", type: "task" });
-    const read = () =>
-      db
-        .prepare(
-          "SELECT id, title, kind, raw_requirement, specification FROM tickets",
-        )
-        .all();
+    const read = () => db.prepare("SELECT id, title, kind, raw_requirement, specification FROM tickets").all();
     await index.index(read());
 
-    const duplicates = await index.similarTo(
-      read().find((ticket: any) => ticket.id === 2),
-    );
+    const duplicates = await index.similarTo(read().find((ticket: any) => ticket.id === 2));
     assert.deepEqual(
       duplicates?.map((match: any) => match.ticketId),
       [1],
     );
 
-    const unrelated = await index.similarTo(
-      read().find((ticket: any) => ticket.id === 3),
-    );
+    const unrelated = await index.similarTo(read().find((ticket: any) => ticket.id === 3));
     assert.deepEqual(unrelated, []);
   } finally {
     close();
@@ -170,11 +167,7 @@ test("without an embedding model the index says so instead of guessing", async (
   const { db, index, close } = setup({ withModel: false });
   try {
     assert.equal(index.available(), false);
-    assert.equal(
-      await index.search("anything"),
-      null,
-      "null is the signal to fall back to lexical search",
-    );
+    assert.equal(await index.search("anything"), null, "null is the signal to fall back to lexical search");
     assert.deepEqual(await index.index([{ id: 1, title: "x" }]), {
       indexed: 0,
       skipped: 1,
@@ -189,19 +182,8 @@ test("without an embedding model the index says so instead of guessing", async (
 test("cosine and ticket text behave at the edges", () => {
   assert.equal(cosine([1, 0], [1, 0]), 1);
   assert.equal(cosine([1, 0], [0, 1]), 0);
-  assert.equal(
-    cosine([0, 0], [1, 1]),
-    0,
-    "a zero vector matches nothing rather than dividing by zero",
-  );
-  assert.equal(
-    cosine([1, 2, 3], [1, 2]),
-    0,
-    "vectors of different lengths are not comparable",
-  );
-  assert.equal(
-    ticketText({ title: "A", specification: "B", raw_requirement: "C" }),
-    "A\nC\nB",
-  );
+  assert.equal(cosine([0, 0], [1, 1]), 0, "a zero vector matches nothing rather than dividing by zero");
+  assert.equal(cosine([1, 2, 3], [1, 2]), 0, "vectors of different lengths are not comparable");
+  assert.equal(ticketText({ title: "A", specification: "B", raw_requirement: "C" }), "A\nC\nB");
   assert.equal(ticketText({}), "");
 });

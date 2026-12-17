@@ -9,31 +9,15 @@ import {
 import { claim, evidence, id, sourceSnapshot } from "../contracts/v0.ts";
 import { createKnowledgeConflictDetector } from "./knowledge-conflicts.ts";
 import { createKnowledgeGraph } from "./knowledge-graph.ts";
-import {
-  entitySourcesAreVisible,
-  sourceIsVisible,
-  visibleClaim,
-  visibleEvidence,
-} from "./knowledge-visibility.ts";
+import { entitySourcesAreVisible, sourceIsVisible, visibleClaim, visibleEvidence } from "./knowledge-visibility.ts";
 import { readTransaction } from "./transaction.ts";
 
 type Result = z.infer<typeof knowledgeRetrievalResult>;
-const ranks = [
-  "exact_id",
-  "exact_title",
-  "title_prefix",
-  "full_text",
-  "graph",
-] as const;
+const ranks = ["exact_id", "exact_title", "title_prefix", "full_text", "graph"] as const;
 type Related = NonNullable<Result["matches"][number]["related"]>;
 
 function relatedByObject(result: Result["graph"]) {
-  const edges = new Map(
-    result?.matches.map(({ relationship }) => [
-      relationship.ref.id,
-      relationship.epistemicStatus,
-    ]),
-  );
+  const edges = new Map(result?.matches.map(({ relationship }) => [relationship.ref.id, relationship.epistemicStatus]));
   const related = new Map<string, { revision: number; detail: Related }>();
   const authority = { confirmed: 0, derived: 1, inferred: 2 };
   for (const { relationship, path } of result?.matches ?? []) {
@@ -42,9 +26,7 @@ function relatedByObject(result: Result["graph"]) {
       : path.some(({ id }) => edges.get(id) === "derived")
         ? "derived"
         : "confirmed";
-    const required =
-      trust !== "inferred" &&
-      ["constrained_by", "depends_on"].includes(relationship.predicate);
+    const required = trust !== "inferred" && ["constrained_by", "depends_on"].includes(relationship.predicate);
     const detail = {
       path,
       predicate: relationship.predicate,
@@ -173,9 +155,7 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
     ].slice(0, 32);
     const projectToken = Buffer.from(project).toString("hex");
     const any = request.matchMode === "any";
-    const match = terms
-      .map((term) => `"${term}"*`)
-      .join(any ? " OR " : " AND ");
+    const match = terms.map((term) => `"${term}"*`).join(any ? " OR " : " AND ");
     const now = new Date().toISOString();
     const scopes = JSON.stringify(allowedScopes);
     const graphResult =
@@ -221,101 +201,83 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
     allowedScopes: readonly string[] = [],
     exactId?: string,
   ): Result {
-    const {
-      project,
-      request,
-      now,
-      graphResult,
-      related,
-      scopes,
-      hasCandidates,
-      parameters,
-    } = plan(projectId, input, allowedScopes, exactId);
+    const { project, request, now, graphResult, related, scopes, hasCandidates, parameters } = plan(
+      projectId,
+      input,
+      allowedScopes,
+      exactId,
+    );
     const rows = hasCandidates ? search.all(parameters) : [];
-    const matches: Result["matches"] = rows
-      .slice(0, request.limit)
-      .map((row) => {
-        const value: unknown = JSON.parse(String(row.document));
-        const rank = ranks[Number(row.rank)];
-        const snippet = String(row.snippet);
-        const neighbor = related.get(String(row.subject))?.detail;
-        // Only graph entity requirements receive mandatory rank. A related claim or
-        // evidence item keeps its own epistemic state and independent relevance.
-        const explanation = neighbor && {
-          related: {
-            ...neighbor,
-            required: row.kind === "entity" && neighbor.required,
-          },
-        };
-        switch (row.kind) {
-          case "entity":
-            return {
-              rank,
-              snippet,
-              ...explanation,
-              record: {
-                type: "entity",
-                entity: knowledgeEntity.parse(value),
-              },
-            };
-          case "source":
-            return {
-              rank,
-              snippet,
-              ...explanation,
-              record: { type: "source", source: sourceSnapshot.parse(value) },
-            };
-          case "evidence":
-            return {
-              rank,
-              snippet,
-              ...explanation,
-              record: { type: "evidence", evidence: evidence.parse(value) },
-            };
-          case "claim": {
-            const item = claim.parse(value);
-            const links = claimEvidence.all({
-              $project: project,
-              $id: item.ref.id,
-              $revision: item.ref.revision,
-              $hash: item.ref.contentHash,
-              $scopes: scopes,
-            });
-            return {
-              rank,
-              snippet,
-              ...explanation,
-              record: {
-                type: "claim",
-                claim: item,
-                evidence: links
-                  .slice(0, 100)
-                  .map((link) =>
-                    evidence.parse(JSON.parse(String(link.document))),
-                  ),
-                evidenceTruncated: links.length > 100,
-              },
-            };
-          }
-          default:
-            throw new Error("Unexpected knowledge index record");
+    const matches: Result["matches"] = rows.slice(0, request.limit).map((row) => {
+      const value: unknown = JSON.parse(String(row.document));
+      const rank = ranks[Number(row.rank)];
+      const snippet = String(row.snippet);
+      const neighbor = related.get(String(row.subject))?.detail;
+      // Only graph entity requirements receive mandatory rank. A related claim or
+      // evidence item keeps its own epistemic state and independent relevance.
+      const explanation = neighbor && {
+        related: {
+          ...neighbor,
+          required: row.kind === "entity" && neighbor.required,
+        },
+      };
+      switch (row.kind) {
+        case "entity":
+          return {
+            rank,
+            snippet,
+            ...explanation,
+            record: {
+              type: "entity",
+              entity: knowledgeEntity.parse(value),
+            },
+          };
+        case "source":
+          return {
+            rank,
+            snippet,
+            ...explanation,
+            record: { type: "source", source: sourceSnapshot.parse(value) },
+          };
+        case "evidence":
+          return {
+            rank,
+            snippet,
+            ...explanation,
+            record: { type: "evidence", evidence: evidence.parse(value) },
+          };
+        case "claim": {
+          const item = claim.parse(value);
+          const links = claimEvidence.all({
+            $project: project,
+            $id: item.ref.id,
+            $revision: item.ref.revision,
+            $hash: item.ref.contentHash,
+            $scopes: scopes,
+          });
+          return {
+            rank,
+            snippet,
+            ...explanation,
+            record: {
+              type: "claim",
+              claim: item,
+              evidence: links.slice(0, 100).map((link) => evidence.parse(JSON.parse(String(link.document)))),
+              evidenceTruncated: links.length > 100,
+            },
+          };
         }
-      });
+        default:
+          throw new Error("Unexpected knowledge index record");
+      }
+    });
     let conflictFields;
     if (request.graph) {
-      const trustedPaths = new Map<string, Related["path"]>([
-        [request.graph.start, []],
-      ]);
+      const trustedPaths = new Map<string, Related["path"]>([[request.graph.start, []]]);
       for (const [id, { detail }] of related) {
         if (detail.trust !== "inferred") trustedPaths.set(id, detail.path);
       }
-      const conflicts = detectConflicts(
-        project,
-        trustedPaths,
-        now,
-        51,
-        allowedScopes,
-      );
+      const conflicts = detectConflicts(project, trustedPaths, now, 51, allowedScopes);
       conflictFields = {
         blockingConflicts: conflicts.slice(0, 50),
         conflictsTruncated: conflicts.length > 50,
@@ -334,21 +296,11 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
     input: z.input<typeof knowledgeRetrievalInput>,
     allowedScopes: readonly string[] = [],
   ) {
-    return readTransaction(db, () =>
-      inSnapshot(projectId, input, allowedScopes),
-    );
+    return readTransaction(db, () => inSnapshot(projectId, input, allowedScopes));
   }
-  function lookup(
-    project: string,
-    input: z.output<typeof knowledgeLookupInput>,
-  ) {
+  function lookup(project: string, input: z.output<typeof knowledgeLookupInput>) {
     const { recordType, ref } = input;
-    const result = inSnapshot(
-      project,
-      { query: ref.id.slice(0, 240), recordType, limit: 1 },
-      [],
-      ref.id,
-    );
+    const result = inSnapshot(project, { query: ref.id.slice(0, 240), recordType, limit: 1 }, [], ref.id);
     const match = result.matches[0];
     if (!match) return undefined;
     const { record } = match;
@@ -360,15 +312,11 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
           : record.type === "source"
             ? record.source.ref
             : record.evidence.ref;
-    if (pins.revision !== ref.revision || pins.contentHash !== ref.contentHash)
-      return undefined;
+    if (pins.revision !== ref.revision || pins.contentHash !== ref.contentHash) return undefined;
     return match;
   }
 
-  function explain(
-    project: string,
-    input: z.input<typeof knowledgeRetrievalInput>,
-  ) {
+  function explain(project: string, input: z.input<typeof knowledgeRetrievalInput>) {
     return readTransaction(db, () => {
       const { parameters } = plan(project, input);
       return db

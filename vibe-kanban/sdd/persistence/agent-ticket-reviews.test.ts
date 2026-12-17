@@ -2,11 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import type { z } from "zod";
-import {
-  agentTicketHash,
-  approveAgentTicket,
-  type AgentTicketReview,
-} from "../application/approve-agent-ticket.ts";
+import { agentTicketHash, approveAgentTicket, type AgentTicketReview } from "../application/approve-agent-ticket.ts";
 import type { agentTicket } from "../contracts/v0.ts";
 import { createAgentTicketReviewStore } from "./agent-ticket-reviews.ts";
 import { applySddMigrations } from "./migrations.ts";
@@ -37,11 +33,7 @@ test("a Jira restriction blocks approval of a draft with an exact archived citat
   review.artifact.citations = [{ snapshot: snapshot.ref, locator: "summary" }];
   review.artifact.ref.contentHash = agentTicketHash(review.artifact);
   store.stageReview(review);
-  const refresh = sources.beginRefresh(
-    projectId,
-    item.provider,
-    item.externalKey,
-  );
+  const refresh = sources.beginRefresh(projectId, item.provider, item.externalKey);
   sources.failRefresh(refresh, new SourceConnectorError("restricted"));
   const command = { decision: "approve", reviewed: review.artifact.ref };
   const result = approveAgentTicket(store, authority, human, command);
@@ -129,10 +121,7 @@ test("persists one immutable approval with the exact reviewed and policy revisio
   assert.deepEqual(result.ticket.policy, review.pins.policy);
   assert.deepEqual(result.ticket.configuration, review.pins.configuration);
   assert.match(result.ticket.ref.contentHash, /^[a-f0-9]{64}$/);
-  assert.deepEqual(
-    approveAgentTicket(store, authority, human, command),
-    result,
-  );
+  assert.deepEqual(approveAgentTicket(store, authority, human, command), result);
 
   const next = draft(2);
   store.stageReview(next);
@@ -144,10 +133,7 @@ test("persists one immutable approval with the exact reviewed and policy revisio
   );
   assert.throws(() => store.stageReview(next), /revisions must advance/);
   const refining = { ...draft(3), state: "refining" as const };
-  assert.throws(
-    () => store.stageReview({ ...refining, projectId: "other-project" }),
-    /same project/,
-  );
+  assert.throws(() => store.stageReview({ ...refining, projectId: "other-project" }), /same project/);
   store.stageReview(refining);
   const early = approveAgentTicket(store, authority, human, {
     ...command,
@@ -179,10 +165,7 @@ test("rejects mismatched draft or policy hashes and rolls back interrupted appro
     configuration: ref("config-1", 2),
   });
   const policyConflict = approveAgentTicket(store, authority, human, command);
-  assert.equal(
-    policyConflict.ok ? null : policyConflict.error.code,
-    "conflict",
-  );
+  assert.equal(policyConflict.ok ? null : policyConflict.error.code, "conflict");
   identity.putProject({ id: review.projectId, ...review.pins });
 
   db.exec(`
@@ -191,10 +174,7 @@ test("rejects mismatched draft or policy hashes and rolls back interrupted appro
       SELECT RAISE(FAIL, 'approval interrupted');
     END;
   `);
-  assert.throws(
-    () => approveAgentTicket(store, authority, human, command),
-    /approval interrupted/,
-  );
+  assert.throws(() => approveAgentTicket(store, authority, human, command), /approval interrupted/);
   assert.equal(
     store.transaction((tx) => tx.approvedRevision(command.reviewed)),
     undefined,

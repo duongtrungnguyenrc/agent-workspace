@@ -18,15 +18,10 @@ const row = (value: any) =>
 export function createPolicyRepository(db: any) {
   return {
     list() {
-      return db
-        .prepare("SELECT * FROM gateway_policies ORDER BY name COLLATE NOCASE")
-        .all()
-        .map(row);
+      return db.prepare("SELECT * FROM gateway_policies ORDER BY name COLLATE NOCASE").all().map(row);
     },
     get(id: string) {
-      return row(
-        db.prepare("SELECT * FROM gateway_policies WHERE id=?").get(id),
-      );
+      return row(db.prepare("SELECT * FROM gateway_policies WHERE id=?").get(id));
     },
     save(value: any) {
       const at = new Date().toISOString();
@@ -47,9 +42,7 @@ export function createPolicyRepository(db: any) {
       return this.get(value.id);
     },
     remove(id: string) {
-      return Boolean(
-        db.prepare("DELETE FROM gateway_policies WHERE id=?").run(id).changes,
-      );
+      return Boolean(db.prepare("DELETE FROM gateway_policies WHERE id=?").run(id).changes);
     },
     /**
      * What each target has actually done lately, so a policy can prefer what works here rather than what looks best on
@@ -94,9 +87,7 @@ export function createPolicyRepository(db: any) {
       return outcomes;
     },
     decisions(policyId?: string) {
-      const clause = policyId
-        ? " WHERE json_extract(payload,'$.policyId')=?"
-        : "";
+      const clause = policyId ? " WHERE json_extract(payload,'$.policyId')=?" : "";
       return db
         .prepare(
           `SELECT run_id AS runId,sequence,payload,created_at AS createdAt FROM gateway_run_events${clause} ${clause ? "AND" : "WHERE"} type='route.selected' ORDER BY id DESC LIMIT 100`,

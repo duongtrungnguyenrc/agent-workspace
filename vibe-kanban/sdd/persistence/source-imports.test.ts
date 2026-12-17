@@ -32,20 +32,11 @@ test("source ingest reconciles identical revisions and applies new permissions t
   const first = sources.ingest("pilot", item);
   assert.equal(first.changed, true);
   assert.equal(first.snapshot.ref.revision, 1);
-  assert.equal(
-    sources.inspect("pilot", first.snapshot.ref)?.text,
-    "Raw summary with [REDACTED]",
-  );
+  assert.equal(sources.inspect("pilot", first.snapshot.ref)?.text, "Raw summary with [REDACTED]");
   assert.equal(sources.inspect("other", first.snapshot.ref), undefined);
   assert.deepEqual(sources.ingest("pilot", item), { ...first, changed: false });
-  assert.equal(
-    retrieve("pilot", { query: "reconciliation" }).matches.length,
-    1,
-  );
-  assert.equal(
-    retrieve("other", { query: "reconciliation" }).matches.length,
-    0,
-  );
+  assert.equal(retrieve("pilot", { query: "reconciliation" }).matches.length, 1);
+  assert.equal(retrieve("other", { query: "reconciliation" }).matches.length, 0);
 
   const restricted = {
     ...item,
@@ -54,16 +45,10 @@ test("source ingest reconciles identical revisions and applies new permissions t
   };
   const next = sources.ingest("pilot", restricted);
   assert.equal(next.snapshot.ref.revision, 2);
-  assert.deepEqual(
-    createSourceChanges(db).list("pilot", "reader", 0).changes,
-    [],
-  );
+  assert.deepEqual(createSourceChanges(db).list("pilot", "reader", 0).changes, []);
   assert.notEqual(next.raw.contentHash, first.raw.contentHash);
   assert.equal(sources.inspect("pilot", first.snapshot.ref), undefined);
-  assert.equal(
-    sources.inspect("pilot", next.snapshot.ref, ["internal"]),
-    undefined,
-  );
+  assert.equal(sources.inspect("pilot", next.snapshot.ref, ["internal"]), undefined);
   assert.deepEqual(
     sources.ingest("pilot", {
       ...restricted,
@@ -71,24 +56,12 @@ test("source ingest reconciles identical revisions and applies new permissions t
     }),
     { ...next, changed: false },
   );
-  const archived = sources.inspect("pilot", first.snapshot.ref, [
-    "security",
-    "internal",
-  ]);
+  const archived = sources.inspect("pilot", first.snapshot.ref, ["security", "internal"]);
   assert.equal(archived?.freshness, "stale");
   assert.deepEqual(archived?.snapshot, first.snapshot);
-  assert.equal(
-    retrieve("pilot", { query: "reconciliation" }).matches.length,
-    0,
-  );
-  assert.equal(
-    retrieve("pilot", { query: "reconciliation" }, ["internal", "security"])
-      .matches.length,
-    1,
-  );
-  assert.throws(() =>
-    sources.ingest("pilot", { ...item, text: "ệ".repeat(60_000) }),
-  );
+  assert.equal(retrieve("pilot", { query: "reconciliation" }).matches.length, 0);
+  assert.equal(retrieve("pilot", { query: "reconciliation" }, ["internal", "security"]).matches.length, 1);
+  assert.throws(() => sources.ingest("pilot", { ...item, text: "ệ".repeat(60_000) }));
 });
 
 test("change attention counts every actionable page and excludes restricted history", (t) => {
@@ -116,15 +89,10 @@ test("change attention counts every actionable page and excludes restricted hist
   const firstPage = changes.list(project, "reviewer", 0, "reviewable");
   assert.equal(firstPage.changes.length, 50);
   assert.equal(firstPage.hasMore, true);
-  assert.equal(
-    changes.list(project, "reviewer", 50, "reviewable").changes.length,
-    2,
-  );
+  assert.equal(changes.list(project, "reviewer", 50, "reviewable").changes.length, 2);
   assert.deepEqual(changes.attention(project, "reviewer"), { pending: 52 });
 
-  writeTransaction(db, () =>
-    sources.restrictImported(project, "manual", "source-0"),
-  );
+  writeTransaction(db, () => sources.restrictImported(project, "manual", "source-0"));
   assert.deepEqual(changes.attention(project, "reviewer"), { pending: 51 });
   const [visible] = changes.list(project, "reviewer", 0, "reviewable").changes;
   const resolved = changes.resolve(project, "reviewer", visible.id, {
@@ -134,12 +102,6 @@ test("change attention counts every actionable page and excludes restricted hist
   });
   assert.equal(resolved.status, "ok");
   assert.deepEqual(changes.attention(project, "reviewer"), { pending: 50 });
-  assert.equal(
-    changes.list(project, "reviewer", 0, "reviewable").hasMore,
-    false,
-  );
-  assert.equal(
-    changes.list(project, "reviewer", 0, "resolved").changes.length,
-    1,
-  );
+  assert.equal(changes.list(project, "reviewer", 0, "reviewable").hasMore, false);
+  assert.equal(changes.list(project, "reviewer", 0, "resolved").changes.length, 1);
 });

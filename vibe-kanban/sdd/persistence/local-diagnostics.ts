@@ -34,10 +34,7 @@ export function createLocalDiagnostics(db: DatabaseSync) {
         waitingHuman: Number(row.waiting_human),
         held: Number(row.held),
         expiredLeases: Number(row.expired_leases),
-        oldestRunnableAt:
-          row.oldest_runnable_at === null
-            ? null
-            : String(row.oldest_runnable_at),
+        oldestRunnableAt: row.oldest_runnable_at === null ? null : String(row.oldest_runnable_at),
       },
       capturedContext: {
         missing: Number(row.missing_context),

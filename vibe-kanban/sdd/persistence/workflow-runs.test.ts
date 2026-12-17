@@ -1,22 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath as scriptPath } from "node:url";
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
-import {
-  agentTicketHash,
-  approveAgentTicket,
-} from "../application/approve-agent-ticket.ts";
+import { agentTicketHash, approveAgentTicket } from "../application/approve-agent-ticket.ts";
 import { compileProjectConfig } from "../application/project-config.ts";
 import { hashJson } from "../application/content-hash.ts";
 import { agentTicket, contextBundle, revisionRef } from "../contracts/v0.ts";
@@ -25,10 +15,7 @@ import { createArtifactBlobs } from "../filesystem/artifact-blobs.ts";
 import { createContextDiscovery } from "./context-discovery.ts";
 import { createArtifacts } from "./artifacts.ts";
 import { initProject } from "../filesystem/init-project.ts";
-import {
-  provisionLocalSession,
-  readLocalSession,
-} from "../filesystem/local-session.ts";
+import { provisionLocalSession, readLocalSession } from "../filesystem/local-session.ts";
 import { readCleanGitHead } from "../filesystem/git-delivery.ts";
 import { observeLocalGit } from "../interfaces/observe-local-git.ts";
 import { createAgentTicketReviewStore } from "./agent-ticket-reviews.ts";
@@ -59,12 +46,7 @@ test("source replacement queues a scoped Change Ticket with immutable context im
   };
   const { bundle } = compileProjectConfig(
     manifest,
-    new Map(
-      f.bundle.workflows.map(({ definition }, index) => [
-        manifest.workflows[index].file,
-        definition,
-      ]),
-    ),
+    new Map(f.bundle.workflows.map(({ definition }, index) => [manifest.workflows[index].file, definition])),
   );
   assert.ok(bundle);
   const config = createProjectConfigStore(f.db);
@@ -90,43 +72,29 @@ test("source replacement queues a scoped Change Ticket with immutable context im
     name: "Settlement decision",
     sources: [before.snapshot.ref],
   });
-  const edge = assertions.saveRelationship(
-    projectId,
-    { id: review, kind: "human" },
-    "settlement-link",
-    {
-      schemaVersion: 0,
-      subject: f.begin.workItem,
-      object: decision.ref,
-      predicate: "constrained_by",
-      truthDomain: "intent",
-      epistemicStatus: "confirmed",
-      lifecycle: "active",
-      freshness: "current",
-      origin: "explicit",
-      scope: [],
-      provenance: [
-        { snapshot: before.snapshot.ref, locator: "manual:references" },
-      ],
-    },
-  );
+  const edge = assertions.saveRelationship(projectId, { id: review, kind: "human" }, "settlement-link", {
+    schemaVersion: 0,
+    subject: f.begin.workItem,
+    object: decision.ref,
+    predicate: "constrained_by",
+    truthDomain: "intent",
+    epistemicStatus: "confirmed",
+    lifecycle: "active",
+    freshness: "current",
+    origin: "explicit",
+    scope: [],
+    provenance: [{ snapshot: before.snapshot.ref, locator: "manual:references" }],
+  });
   const run = f.runtime.start(dev, f.begin);
   f.complete(f.lease("parse-intent"));
   f.complete(f.lease("discover-context"), {
     kind: "success",
-    discovery: createContextDiscovery(f.db).compile(
-      projectId,
-      f.begin.workItem,
-      bundle.ref,
-    ),
+    discovery: createContextDiscovery(f.db).compile(projectId, f.begin.workItem, bundle.ref),
   });
   const context = f.runtime.inspectContext(review, projectId, run.id);
   assert.ok(context);
   const after = sources.manual(projectId, { ...item, text: "Revised design" });
-  assert.equal(
-    sources.manual(projectId, { ...item, text: "Revised design" }).changed,
-    false,
-  );
+  assert.equal(sources.manual(projectId, { ...item, text: "Revised design" }).changed, false);
   assert.equal(changes.list(projectId, review, 0).changes.length, 1);
   const [change] = changes.list(projectId, review, 0).changes;
   assert.deepEqual(changes.attention(projectId, review), { pending: 1 });
@@ -144,19 +112,12 @@ test("source replacement queues a scoped Change Ticket with immutable context im
   assert.deepEqual(changes.attention(projectId, "other-reviewer"), {
     pending: 1,
   });
-  assert.equal(
-    changes.list(projectId, "other-reviewer", 0, "reviewable").changes[0]
-      .canReview,
-    true,
-  );
+  assert.equal(changes.list(projectId, "other-reviewer", 0, "reviewable").changes[0].canReview, true);
   authority.grantRole(review, projectId, "approver");
   assert.deepEqual(change.before, before.snapshot.ref);
   assert.deepEqual(change.after, after.snapshot.ref);
   assert.equal(change.reviewer, review);
-  assert.equal(
-    changes.list(projectId, "other-reviewer", 0).changes[0].canReview,
-    false,
-  );
+  assert.equal(changes.list(projectId, "other-reviewer", 0).changes[0].canReview, false);
   assert.deepEqual(
     change.impacts.find((impact) => impact.kind === "context"),
     {
@@ -170,19 +131,10 @@ test("source replacement queues a scoped Change Ticket with immutable context im
       relationshipPath: [edge.ref],
     },
   );
-  assert.ok(
-    change.impacts.some(
-      (impact) => impact.kind === "entity" && impact.ref.id === decision.ref.id,
-    ),
-  );
+  assert.ok(change.impacts.some((impact) => impact.kind === "entity" && impact.ref.id === decision.ref.id));
   assert.equal(f.runtime.inspectContext(review, projectId, run.id), undefined);
   assert.deepEqual(assertions.getRevision(projectId, edge.ref), edge);
-  const replay = f.runtime.replayContext(
-    review,
-    projectId,
-    run.id,
-    context.ref,
-  );
+  const replay = f.runtime.replayContext(review, projectId, run.id, context.ref);
   assert.ok(replay);
   assert.deepEqual(replay.context, context);
   assert.equal(replay.reanalysis.status, "matched");
@@ -192,48 +144,22 @@ test("source replacement queues a scoped Change Ticket with immutable context im
   assert.deepEqual(replay.policy, run.policy);
   assert.ok(replay.uncapturedInputs.length > 0);
   config.activate(admin, f.bundle.ref, bundle.ref);
-  assert.deepEqual(
-    createWorkflowRuns(f.db).replayContext(dev, projectId, run.id, context.ref),
-    replay,
-  );
+  assert.deepEqual(createWorkflowRuns(f.db).replayContext(dev, projectId, run.id, context.ref), replay);
   config.activate(admin, bundle.ref, f.bundle.ref);
-  assert.throws(
-    () => f.runtime.replayContext(review, "other-project", run.id, context.ref),
-    /unavailable/,
-  );
-  assert.equal(
-    f.runtime.replayContext(review, projectId, run.id, after.snapshot.ref),
-    undefined,
-  );
-  const tamperContext = f.db.prepare(
-    "UPDATE sdd_workflow_context_sessions SET bundle = ? WHERE run_id = ?",
-  );
-  tamperContext.run(
-    JSON.stringify({ ...context, missing: ["Changed"] }),
-    run.id,
-  );
-  assert.equal(
-    f.runtime.replayContext(review, projectId, run.id, context.ref),
-    undefined,
-  );
+  assert.throws(() => f.runtime.replayContext(review, "other-project", run.id, context.ref), /unavailable/);
+  assert.equal(f.runtime.replayContext(review, projectId, run.id, after.snapshot.ref), undefined);
+  const tamperContext = f.db.prepare("UPDATE sdd_workflow_context_sessions SET bundle = ? WHERE run_id = ?");
+  tamperContext.run(JSON.stringify({ ...context, missing: ["Changed"] }), run.id);
+  assert.equal(f.runtime.replayContext(review, projectId, run.id, context.ref), undefined);
   tamperContext.run(JSON.stringify(context), run.id);
   const answer = {
     after: change.after,
     decision: "reviewed" as const,
     rationale: "Request reanalysis",
   };
-  assert.equal(
-    changes.resolve(projectId, dev, change.id, answer).status,
-    "forbidden",
-  );
-  assert.equal(
-    changes.resolve(projectId, "other-reviewer", change.id, answer).status,
-    "forbidden",
-  );
-  assert.equal(
-    changes.resolve("other-project", review, change.id, answer).status,
-    "forbidden",
-  );
+  assert.equal(changes.resolve(projectId, dev, change.id, answer).status, "forbidden");
+  assert.equal(changes.resolve(projectId, "other-reviewer", change.id, answer).status, "forbidden");
+  assert.equal(changes.resolve("other-project", review, change.id, answer).status, "forbidden");
   assert.equal(
     changes.resolve(projectId, review, change.id, {
       ...answer,
@@ -244,18 +170,12 @@ test("source replacement queues a scoped Change Ticket with immutable context im
   const resolved = changes.resolve(projectId, review, change.id, answer);
   assert.equal(resolved.status, "ok");
   assert.deepEqual(changes.attention(projectId, review), { pending: 0 });
-  assert.deepEqual(
-    changes.list(projectId, review, 0, "reviewable").changes,
-    [],
-  );
+  assert.deepEqual(changes.list(projectId, review, 0, "reviewable").changes, []);
   assert.deepEqual(
     changes.list(projectId, review, 0, "resolved").changes.map(({ id }) => id),
     [change.id],
   );
-  assert.deepEqual(
-    changes.resolve(projectId, review, change.id, answer),
-    resolved,
-  );
+  assert.deepEqual(changes.resolve(projectId, review, change.id, answer), resolved);
   assert.equal(
     changes.resolve(projectId, review, change.id, {
       ...answer,
@@ -265,13 +185,8 @@ test("source replacement queues a scoped Change Ticket with immutable context im
   );
   assert.equal(f.runtime.inspectContext(review, projectId, run.id), undefined);
   assert.deepEqual(entities.get(projectId, decision.ref.id), decision);
-  writeTransaction(f.db, () =>
-    sources.restrictImported(projectId, "manual", item.key),
-  );
-  assert.equal(
-    f.runtime.replayContext(review, projectId, run.id, context.ref),
-    undefined,
-  );
+  writeTransaction(f.db, () => sources.restrictImported(projectId, "manual", item.key));
+  assert.equal(f.runtime.replayContext(review, projectId, run.id, context.ref), undefined);
 });
 
 test("revising a pinned decision queues review and blocks the old execution context", (t) => {
@@ -290,27 +205,20 @@ test("revising a pinned decision queues review and blocks the old execution cont
   });
   const assertions = createKnowledgeAssertionStore(f.db);
   const actor = { id: review, kind: "human" } as const;
-  const provenance = [
-    { snapshot: snapshot.ref, locator: "manual:decision-policy" },
-  ];
-  const link = assertions.saveRelationship(
-    projectId,
-    actor,
-    "settlement-rule",
-    {
-      schemaVersion: 0,
-      subject: f.begin.workItem,
-      object: entity.ref,
-      predicate: "constrained_by",
-      truthDomain: "intent",
-      epistemicStatus: "confirmed",
-      lifecycle: "active",
-      freshness: "current",
-      origin: "explicit",
-      scope: [],
-      provenance,
-    },
-  );
+  const provenance = [{ snapshot: snapshot.ref, locator: "manual:decision-policy" }];
+  const link = assertions.saveRelationship(projectId, actor, "settlement-rule", {
+    schemaVersion: 0,
+    subject: f.begin.workItem,
+    object: entity.ref,
+    predicate: "constrained_by",
+    truthDomain: "intent",
+    epistemicStatus: "confirmed",
+    lifecycle: "active",
+    freshness: "current",
+    origin: "explicit",
+    scope: [],
+    provenance,
+  });
   const decision = {
     schemaVersion: 0,
     truthDomain: "intent",
@@ -337,9 +245,7 @@ test("revising a pinned decision queues review and blocks the old execution cont
     },
   );
   f.runtime.answer(review, f.gate(waiting, "approve", f.ticket()));
-  const executableTickets = f.db.prepare(
-    "SELECT document FROM sdd_executable_tickets WHERE project_id = ?",
-  );
+  const executableTickets = f.db.prepare("SELECT document FROM sdd_executable_tickets WHERE project_id = ?");
   const approvals = executableTickets.all(projectId);
   assert.equal(approvals.length, 1);
   const request = {
@@ -352,10 +258,7 @@ test("revising a pinned decision queues review and blocks the old execution cont
     },
   };
   const after = assertions.confirmVisibleClaim(projectId, review, request);
-  assert.throws(
-    () => assertions.confirmVisibleClaim(projectId, review, request),
-    /revision has changed/,
-  );
+  assert.throws(() => assertions.confirmVisibleClaim(projectId, review, request), /revision has changed/);
   const queue = createSourceChanges(f.db);
   const entries = queue.list(projectId, review, 0).changes;
   assert.equal(entries.length, 1);
@@ -363,10 +266,7 @@ test("revising a pinned decision queues review and blocks the old execution cont
   assert.ok("kind" in change && change.kind === "decision");
   assert.deepEqual(queue.attention(projectId, review), { pending: 1 });
   assert.deepEqual(queue.attention(projectId, "unrelated"), { pending: 0 });
-  assert.deepEqual(
-    queue.list(projectId, review, 0, "reviewable").changes,
-    entries,
-  );
+  assert.deepEqual(queue.list(projectId, review, 0, "reviewable").changes, entries);
   assert.deepEqual(change.before, before.ref);
   assert.deepEqual(change.after, after.ref);
   assert.equal(change.previousDecision, before.statement);
@@ -382,10 +282,7 @@ test("revising a pinned decision queues review and blocks the old execution cont
       relationshipPath: [link.ref],
     },
   ]);
-  assert.deepEqual(
-    f.runtime.replayContext(review, projectId, run.id, context.ref)?.context,
-    context,
-  );
+  assert.deepEqual(f.runtime.replayContext(review, projectId, run.id, context.ref)?.context, context);
   assert.equal(
     queue.resolve(projectId, dev, change.id, {
       after: after.ref,
@@ -401,29 +298,18 @@ test("revising a pinned decision queues review and blocks the old execution cont
   } as const;
   const resolution = queue.resolve(projectId, review, change.id, input);
   assert.equal(resolution.status, "ok");
-  assert.deepEqual(
-    queue.resolve(projectId, review, change.id, input),
-    resolution,
-  );
-  assert.equal(
-    f.runtime.inspectReview(review, projectId, run.id).contextReady,
-    false,
-  );
+  assert.deepEqual(queue.resolve(projectId, review, change.id, input), resolution);
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).contextReady, false);
   assert.deepEqual(executableTickets.all(projectId), approvals);
   assert.equal(f.runtime.claim(f.runner, projectId), undefined);
   assert.equal(f.runtime.inspect(dev, run.id).run.state, "held");
   assert.deepEqual(assertions.getRevision(projectId, before.ref), before);
-  writeTransaction(f.db, () =>
-    sources.restrictImported(projectId, "manual", "decision-policy"),
-  );
+  writeTransaction(f.db, () => sources.restrictImported(projectId, "manual", "decision-policy"));
   assert.deepEqual(queue.list(projectId, review, 0), {
     changes: [],
     hasMore: false,
   });
-  assert.equal(
-    queue.resolve(projectId, review, change.id, input).status,
-    "not_found",
-  );
+  assert.equal(queue.resolve(projectId, review, change.id, input).status, "not_found");
 });
 
 test("adding or archiving a decision link queues the affected context for review", (t) => {
@@ -447,9 +333,7 @@ test("adding or archiving a decision link queues the affected context for review
     name: "Routing decision",
     sources: [material.snapshot.ref],
   });
-  const provenance = [
-    { snapshot: source.snapshot.ref, locator: "manual:routing-policy" },
-  ];
+  const provenance = [{ snapshot: source.snapshot.ref, locator: "manual:routing-policy" }];
   const assertions = createKnowledgeAssertionStore(f.db);
   const component = entities.create(project, {
     id: "routing-module",
@@ -457,24 +341,19 @@ test("adding or archiving a decision link queues the affected context for review
     schemaVersion: 0,
     name: "Routing module",
   });
-  const path = assertions.saveRelationship(
-    project,
-    { id: review, kind: "human" },
-    "routing-target",
-    {
-      schemaVersion: 0,
-      subject: f.begin.workItem,
-      object: component.ref,
-      predicate: "touches",
-      truthDomain: "intent",
-      epistemicStatus: "confirmed",
-      lifecycle: "active",
-      freshness: "current",
-      origin: "explicit",
-      scope: [],
-      provenance,
-    },
-  );
+  const path = assertions.saveRelationship(project, { id: review, kind: "human" }, "routing-target", {
+    schemaVersion: 0,
+    subject: f.begin.workItem,
+    object: component.ref,
+    predicate: "touches",
+    truthDomain: "intent",
+    epistemicStatus: "confirmed",
+    lifecycle: "active",
+    freshness: "current",
+    origin: "explicit",
+    scope: [],
+    provenance,
+  });
   const choice = assertions.confirmVisibleClaim(project, review, {
     id: "route-through-review",
     proposal: {
@@ -525,11 +404,7 @@ test("adding or archiving a decision link queues the affected context for review
   f.proposal();
   const withLink = f.runtime.inspectContext(review, project, newRun.id);
   assert.ok(withLink);
-  assert.ok(
-    withLink.mandatory.some(
-      ({ ref }) => ref.contentHash === choice.ref.contentHash,
-    ),
-  );
+  assert.ok(withLink.mandatory.some(({ ref }) => ref.contentHash === choice.ref.contentHash));
   const archived = assertions.confirmVisibleDecisionLink(project, review, {
     operation: "archive",
     reviewed: link.ref,
@@ -537,9 +412,7 @@ test("adding or archiving a decision link queues the affected context for review
   assert.deepEqual(archived.supersedes, link.ref);
   const removal = changes
     .list(project, review, 0, "reviewable")
-    .changes.find(
-      (change) => change.after.contentHash === archived.ref.contentHash,
-    );
+    .changes.find((change) => change.after.contentHash === archived.ref.contentHash);
   assert.ok(removal && "kind" in removal && removal.kind === "decision_link");
   assert.deepEqual(removal.before, link.ref);
   assert.equal(removal.lifecycle, "archived");
@@ -547,14 +420,8 @@ test("adding or archiving a decision link queues the affected context for review
     removal.impacts.map(({ runId, context }) => ({ runId, context })),
     [{ runId: newRun.id, context: withLink.ref }],
   );
-  assert.deepEqual(
-    f.runtime.replayContext(review, project, newRun.id, withLink.ref)?.context,
-    withLink,
-  );
-  assert.equal(
-    f.runtime.inspectReview(review, project, newRun.id).contextReady,
-    false,
-  );
+  assert.deepEqual(f.runtime.replayContext(review, project, newRun.id, withLink.ref)?.context, withLink);
+  assert.equal(f.runtime.inspectReview(review, project, newRun.id).contextReady, false);
   assert.deepEqual(changes.attention(project, review), { pending: 2 });
   const resolution = changes.resolve(project, review, removal.id, {
     after: archived.ref,
@@ -571,18 +438,8 @@ test("adding or archiving a decision link queues the affected context for review
     { ...pathFields, scope: ["restricted"] },
     pathRef,
   );
-  assert.ok(
-    changes
-      .list(project, review, 0)
-      .changes.every(({ impacts }) => !impacts.length),
-  );
-  writeTransaction(f.db, () =>
-    createSourceImports(f.db).restrictImported(
-      project,
-      "manual",
-      "routing-decision-note",
-    ),
-  );
+  assert.ok(changes.list(project, review, 0).changes.every(({ impacts }) => !impacts.length));
+  writeTransaction(f.db, () => createSourceImports(f.db).restrictImported(project, "manual", "routing-decision-note"));
   assert.deepEqual(changes.list(project, review, 0).changes, []);
   assert.deepEqual(changes.attention(project, review), { pending: 0 });
 });
@@ -621,9 +478,7 @@ test("reanalysis uses the historical discovery time and checks the archive diges
       scope: [],
       origin: "explicit",
       validUntil: "2026-12-16T12:00:00Z",
-      provenance: [
-        { snapshot: source.snapshot.ref, locator: "manual:release-time" },
-      ],
+      provenance: [{ snapshot: source.snapshot.ref, locator: "manual:release-time" }],
     },
   );
   f.proposal();
@@ -632,20 +487,13 @@ test("reanalysis uses the historical discovery time and checks the archive diges
   assert.equal(context.mandatory.length, 1);
   const archive = context.reanalysisInputs;
   t.mock.timers.setTime(Date.parse("2026-12-17T12:00:00Z"));
-  const current = createContextDiscovery(f.db).compile(
-    projectId,
-    run.workItem,
-    run.configuration,
-  );
+  const current = createContextDiscovery(f.db).compile(projectId, run.workItem, run.configuration);
   assert.deepEqual(current.mandatory, []);
-  assert.equal(
-    f.runtime.inspectReview(review, projectId, run.id).contextReady,
-    false,
-  );
-  assert.deepEqual(
-    f.runtime.replayContext(review, projectId, run.id, context.ref)?.reanalysis,
-    { status: "matched", asOf: "2026-12-15T12:00:00.000Z" },
-  );
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).contextReady, false);
+  assert.deepEqual(f.runtime.replayContext(review, projectId, run.id, context.ref)?.reanalysis, {
+    status: "matched",
+    asOf: "2026-12-15T12:00:00.000Z",
+  });
 
   const second = f.runtime.start(dev, {
     ...f.begin,
@@ -656,21 +504,12 @@ test("reanalysis uses the historical discovery time and checks the archive diges
   assert.ok(laterContext?.reanalysisInputs?.state === "archived");
   assert.equal(laterContext.reanalysisInputs.graphHash, archive.graphHash);
   assert.notEqual(laterContext.reanalysisInputs.asOf, archive.asOf);
-  const sameGraph = f.db.prepare(
-    "SELECT count(*) AS count FROM sdd_context_replay_graphs WHERE project_id = ?",
-  );
+  const sameGraph = f.db.prepare("SELECT count(*) AS count FROM sdd_context_replay_graphs WHERE project_id = ?");
   assert.equal(sameGraph.get(projectId)?.count, 1);
   f.db
-    .prepare(
-      "UPDATE sdd_context_replay_graphs SET document = '{}' WHERE project_id = ? AND content_hash = ?",
-    )
+    .prepare("UPDATE sdd_context_replay_graphs SET document = '{}' WHERE project_id = ? AND content_hash = ?")
     .run(projectId, archive.graphHash);
-  const tampered = f.runtime.replayContext(
-    review,
-    projectId,
-    run.id,
-    context.ref,
-  );
+  const tampered = f.runtime.replayContext(review, projectId, run.id, context.ref);
   assert.deepEqual(tampered?.context, context);
   assert.deepEqual(tampered?.reanalysis, {
     status: "unavailable",
@@ -687,14 +526,12 @@ test("reanalysis uses the historical discovery time and checks the archive diges
     },
   };
   f.db
-    .prepare(
-      "UPDATE sdd_workflow_context_sessions SET bundle = ? WHERE run_id = ?",
-    )
+    .prepare("UPDATE sdd_workflow_context_sessions SET bundle = ? WHERE run_id = ?")
     .run(JSON.stringify(legacy), run.id);
-  assert.deepEqual(
-    f.runtime.replayContext(review, projectId, run.id, legacy.ref)?.reanalysis,
-    { status: "unavailable", reason: "legacy_context" },
-  );
+  assert.deepEqual(f.runtime.replayContext(review, projectId, run.id, legacy.ref)?.reanalysis, {
+    status: "unavailable",
+    reason: "legacy_context",
+  });
 });
 
 test("exceeding archive limits preserves the captured context and its readiness", (t) => {
@@ -715,11 +552,10 @@ test("exceeding archive limits preserves the captured context and its readiness"
   f.proposal();
   const detail = f.runtime.inspectReview(review, projectId, run.id);
   assert.ok(detail.context && detail.contextReady);
-  assert.deepEqual(
-    f.runtime.replayContext(review, projectId, run.id, detail.context.ref)
-      ?.reanalysis,
-    { status: "unavailable", reason: "capture_limit" },
-  );
+  assert.deepEqual(f.runtime.replayContext(review, projectId, run.id, detail.context.ref)?.reanalysis, {
+    status: "unavailable",
+    reason: "capture_limit",
+  });
 });
 
 test("restricting an imported source redacts Work Item details and blocks context readiness", (t) => {
@@ -742,18 +578,10 @@ test("restricting an imported source redacts Work Item details and blocks contex
     description: "Description copied from Jira",
     sources: [snapshot.ref],
   });
-  assert.equal(
-    f.runtime.reviewInbox(review, projectId).unstarted[0].title,
-    item.name,
-  );
+  assert.equal(f.runtime.reviewInbox(review, projectId).unstarted[0].title, item.name);
   const run = f.runtime.start(dev, { ...f.begin, workItem: item.ref });
-  assert.equal(
-    f.runtime.inspectReview(review, projectId, run.id).item.name,
-    item.name,
-  );
-  writeTransaction(f.db, () =>
-    sources.restrictImported(projectId, "jira-tenant", "PILOT-7"),
-  );
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).item.name, item.name);
+  writeTransaction(f.db, () => sources.restrictImported(projectId, "jira-tenant", "PILOT-7"));
   const unstarted = createKnowledgeEntityStore(f.db).create(projectId, {
     schemaVersion: 0,
     id: "restricted-unstarted",
@@ -761,28 +589,13 @@ test("restricting an imported source redacts Work Item details and blocks contex
     name: "Restricted inbox title",
     sources: [snapshot.ref],
   });
-  assert.ok(
-    !f.runtime
-      .reviewInbox(review, projectId)
-      .unstarted.some(({ ref }) => ref.id === unstarted.ref.id),
-  );
+  assert.ok(!f.runtime.reviewInbox(review, projectId).unstarted.some(({ ref }) => ref.id === unstarted.ref.id));
   const detail = f.runtime.inspectReview(review, projectId, run.id);
   assert.equal(detail.item.name, "Restricted Work Item");
   assert.equal(detail.item.description, undefined);
-  assert.equal(
-    f.runtime.reviewInbox(review, projectId).runs[0].title,
-    item.ref.id,
-  );
-  const discovery = createContextDiscovery(f.db).inSnapshot(
-    projectId,
-    item.ref,
-    run.configuration,
-  );
-  assert.ok(
-    discovery.missing.includes(
-      "A pinned Work Item source is stale or restricted",
-    ),
-  );
+  assert.equal(f.runtime.reviewInbox(review, projectId).runs[0].title, item.ref.id);
+  const discovery = createContextDiscovery(f.db).inSnapshot(projectId, item.ref, run.configuration);
+  assert.ok(discovery.missing.includes("A pinned Work Item source is stale or restricted"));
 });
 
 test("a replaced Work Item source links to context without a graph citation", (t) => {
@@ -805,11 +618,7 @@ test("a replaced Work Item source links to context without a graph citation", (t
   f.complete(f.lease("parse-intent"));
   f.complete(f.lease("discover-context"), {
     kind: "success",
-    discovery: createContextDiscovery(f.db).compile(
-      projectId,
-      item.ref,
-      run.configuration,
-    ),
+    discovery: createContextDiscovery(f.db).compile(projectId, item.ref, run.configuration),
   });
   const context = f.runtime.inspectContext(review, projectId, run.id);
   assert.ok(context);
@@ -830,12 +639,8 @@ test("a replaced Work Item source links to context without a graph citation", (t
     },
   );
 });
-type Lease = NonNullable<
-  ReturnType<ReturnType<typeof createWorkflowRuns>["claim"]>
->;
-type Completion = Parameters<
-  ReturnType<typeof createWorkflowRuns>["complete"]
->[1]["result"];
+type Lease = NonNullable<ReturnType<ReturnType<typeof createWorkflowRuns>["claim"]>>;
+type Completion = Parameters<ReturnType<typeof createWorkflowRuns>["complete"]>[1]["result"];
 type Answer = Parameters<ReturnType<typeof createWorkflowRuns>["answer"]>[1];
 type Run = Lease["run"];
 
@@ -854,11 +659,7 @@ function fixture(
     rmSync(directory, { recursive: true, force: true });
   });
   writeTransaction(db, () => applySddMigrations(db));
-  const initialized = initProject(
-    directory,
-    { id: projectId, name: "Workflow runtime" },
-    () => {},
-  );
+  const initialized = initProject(directory, { id: projectId, name: "Workflow runtime" }, () => {});
   const initial = initialized.bundle;
   assert.ok(initial);
   const manifest = initial.manifest;
@@ -886,10 +687,7 @@ function fixture(
     workflow.steps[0].timeoutMs = 100;
     workflow.steps[0].retry = { attempts: 2, delayMs: 50 };
   }
-  const compiled = compileProjectConfig(
-    manifest,
-    new Map([[manifest.workflows[0].file, workflow]]),
-  );
+  const compiled = compileProjectConfig(manifest, new Map([[manifest.workflows[0].file, workflow]]));
   assert.ok(compiled.bundle);
   const bundle = compiled.bundle;
   const identity = createLocalProjectAuthority(db);
@@ -900,8 +698,7 @@ function fixture(
     policy: seed,
     configuration: seed,
   });
-  for (const id of [admin, dev, review])
-    identity.createActor({ id, kind: "human" });
+  for (const id of [admin, dev, review]) identity.createActor({ id, kind: "human" });
   identity.createActor({ id: "runner-1", kind: "runner" });
   identity.grantRole(admin, projectId, "project_admin");
   identity.grantRole(dev, projectId, "developer");
@@ -923,19 +720,13 @@ function fixture(
     actions: ["workflow.execute", "evidence.verify", "project.read"],
     expiresAt: "2100-01-01T00:00:00Z",
   });
-  const principal = credentials.authenticate(
-    credential.token,
-    projectId,
-    "workflow.execute",
-  );
+  const principal = credentials.authenticate(credential.token, projectId, "workflow.execute");
   assert.ok(principal);
   const runner = principal;
 
   let now = Date.parse("2026-12-14T00:00:00Z");
   const clock = () => new Date(now);
-  const blobs = createArtifactBlobs(
-    join(directory, verification ? "sdd-artifacts" : "runtime-artifacts"),
-  );
+  const blobs = createArtifactBlobs(join(directory, verification ? "sdd-artifacts" : "runtime-artifacts"));
   const artifacts = () => createArtifacts(db, blobs, clock);
   let runtime = createWorkflowRuns(db, clock, artifacts());
   const begin = {
@@ -959,11 +750,7 @@ function fixture(
       result,
     });
   }
-  function gate(
-    run: Run,
-    decision: Answer["decision"],
-    executableTicket?: Answer["executableTicket"],
-  ) {
+  function gate(run: Run, decision: Answer["decision"], executableTicket?: Answer["executableTicket"]) {
     return {
       decision,
       requestId: `answer-${run.ordinal}`,
@@ -972,11 +759,7 @@ function fixture(
     };
   }
   function ticket() {
-    const policy = createLocalProjectAuthority(db).authorize(
-      review,
-      projectId,
-      "ticket.approve",
-    );
+    const policy = createLocalProjectAuthority(db).authorize(review, projectId, "ticket.approve");
     assert.ok(policy);
     const draft = agentTicket.parse({
       schemaVersion: 0,
@@ -1016,11 +799,7 @@ function fixture(
     complete(lease("parse-intent"));
     complete(lease("discover-context"), {
       kind: "success",
-      discovery: createContextDiscovery(db).compile(
-        projectId,
-        work.ref,
-        bundle.ref,
-      ),
+      discovery: createContextDiscovery(db).compile(projectId, work.ref, bundle.ref),
     });
     return complete(lease("write-proposal"));
   }
@@ -1069,15 +848,7 @@ test("observed Git baselines are checked before managed execution", (t) => {
   const git = (...args: string[]) =>
     execFileSync(
       "git",
-      [
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
       { cwd: repo, encoding: "utf8" },
     ).trim();
   const file = join(repo, "ledger.txt");
@@ -1108,9 +879,7 @@ test("observed Git baselines are checked before managed execution", (t) => {
   }
   const first = observe();
   const executable = f.ticket();
-  const runtime = createWorkflowRuns(f.db, f.clock, f.artifacts(), (path) =>
-    readCleanGitHead(f.directory, path),
-  );
+  const runtime = createWorkflowRuns(f.db, f.clock, f.artifacts(), (path) => readCleanGitHead(f.directory, path));
   function approve(requestId: string) {
     const run = runtime.start(dev, { ...f.begin, requestId });
     const waiting = f.proposal();
@@ -1118,9 +887,7 @@ test("observed Git baselines are checked before managed execution", (t) => {
     return run;
   }
   function outcome(run: Run) {
-    return runtime
-      .policyAudit(admin, projectId, run.id)
-      .decisions.map(({ reason }) => reason);
+    return runtime.policyAudit(admin, projectId, run.id).decisions.map(({ reason }) => reason);
   }
   function lease() {
     const work = runtime.claim(f.runner, projectId);
@@ -1137,57 +904,33 @@ test("observed Git baselines are checked before managed execution", (t) => {
   }
 
   const beforeQueue = approve("git-queue");
+  assert.equal(runtime.previewEffect(admin, projectId, beforeQueue.id)?.decision.outcome, "allow");
   assert.equal(
-    runtime.previewEffect(admin, projectId, beforeQueue.id)?.decision.outcome,
-    "allow",
-  );
-  assert.equal(
-    createWorkflowRuns(f.db).previewEffect(admin, projectId, beforeQueue.id)
-      ?.decision.reason,
+    createWorkflowRuns(f.db).previewEffect(admin, projectId, beforeQueue.id)?.decision.reason,
     "repository_head_unavailable",
   );
   writeFileSync(file, "uncommitted");
-  assert.equal(
-    runtime.previewEffect(admin, projectId, beforeQueue.id)?.decision.reason,
-    "repository_head_unavailable",
-  );
+  assert.equal(runtime.previewEffect(admin, projectId, beforeQueue.id)?.decision.reason, "repository_head_unavailable");
   commit("new commit before queue");
   assert.equal(runtime.claim(f.runner, projectId), undefined);
   assert.equal(runtime.inspect(dev, beforeQueue.id).run.state, "held");
   assert.ok(outcome(beforeQueue).includes("repository_head_changed"));
-  assert.equal(
-    createSourceChanges(f.db).list(projectId, review, 0).changes.length,
-    0,
-  );
+  assert.equal(createSourceChanges(f.db).list(projectId, review, 0).changes.length, 0);
 
   const second = observe();
   assert.ok(second.source.changed);
   const [change] = createSourceChanges(f.db).list(projectId, review, 0).changes;
   assert.deepEqual(change.before, first.source.snapshot.ref);
   assert.deepEqual(change.after, second.source.snapshot.ref);
-  assert.ok(
-    change.impacts.some(
-      (impact) => impact.kind === "context" && impact.runId === beforeQueue.id,
-    ),
-  );
+  assert.ok(change.impacts.some((impact) => impact.kind === "context" && impact.runId === beforeQueue.id));
   const beforeDispatch = approve("git-dispatch");
   const pending = lease();
   commit("new commit before dispatch");
   assert.throws(
-    () =>
-      runtime.authorizeEffect(
-        f.runner,
-        pending.run.id,
-        pending.leaseId,
-        pending.effect.capability,
-      ),
+    () => runtime.authorizeEffect(f.runner, pending.run.id, pending.leaseId, pending.effect.capability),
     /repository_head_changed/,
   );
-  assert.equal(
-    finish(pending, { kind: "failure", code: "effect_authorization_failed" })
-      .state,
-    "held",
-  );
+  assert.equal(finish(pending, { kind: "failure", code: "effect_authorization_failed" }).state, "held");
   assert.ok(outcome(beforeDispatch).includes("repository_head_changed"));
 
   observe();
@@ -1197,19 +940,13 @@ test("observed Git baselines are checked before managed execution", (t) => {
 
   approve("git-matched");
   const allowed = lease();
-  runtime.authorizeEffect(
-    f.runner,
-    allowed.run.id,
-    allowed.leaseId,
-    allowed.effect.capability,
-  );
+  runtime.authorizeEffect(f.runner, allowed.run.id, allowed.leaseId, allowed.effect.capability);
   commit("work produced by the executor");
   assert.equal(finish(allowed, { kind: "success" }).step, "verify");
 });
 
 test("an approved Git worktree isolates execution and supplies verification evidence", async (t) => {
-  const { createLocalWorkflowWorker } =
-    await import("./local-workflow-worker.ts");
+  const { createLocalWorkflowWorker } = await import("./local-workflow-worker.ts");
   const f = fixture(
     t,
     false,
@@ -1229,15 +966,7 @@ test("an approved Git worktree isolates execution and supplies verification evid
   function git(path: string, ...args: string[]) {
     return execFileSync(
       "git",
-      [
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
       { cwd: path, encoding: "utf8" },
     ).trim();
   }
@@ -1258,16 +987,11 @@ test("an approved Git worktree isolates execution and supplies verification evid
   const credential = join(f.directory, "worktree-owner.json");
   authority.grantRole(owner, projectId, "approver");
   provisionLocalSession(f.db, projectId, credential);
-  const observation = observeLocalGit(
-    f.db,
-    f.directory,
-    readLocalSession(credential),
-    {
-      repository: "main",
-      workItem: f.begin.workItem,
-      baseCommit: initial,
-    },
-  );
+  const observation = observeLocalGit(f.db, f.directory, readLocalSession(credential), {
+    repository: "main",
+    workItem: f.begin.workItem,
+    baseCommit: initial,
+  });
   const run = f.runtime.start(dev, f.begin);
   const input = join(f.directory, "worktree-input.json");
   function invoke(command: string, args: unknown, runId = run.id) {
@@ -1292,11 +1016,7 @@ test("an approved Git worktree isolates execution and supplies verification evid
   }
   const prepare = () => invoke("git-prepare", { repository: "main" });
   assert.notEqual(prepare().status, 0);
-  assert.equal(
-    git(repository, "worktree", "list", "--porcelain").split("worktree ")
-      .length,
-    2,
-  );
+  assert.equal(git(repository, "worktree", "list", "--porcelain").split("worktree ").length, 2);
   const waiting = f.proposal();
   const executable = f.ticket();
   f.runtime.answer(review, f.gate(waiting, "approve", executable));
@@ -1312,12 +1032,7 @@ test("an approved Git worktree isolates execution and supplies verification evid
   assert.equal(plan.baseCommit, observation.observation.commit);
   assert.equal(git(plan.path, "branch", "--show-current"), plan.branch);
   assert.deepEqual(JSON.parse(prepare().stdout), plan);
-  assert.equal(
-    f.runtime
-      .inspect(dev, run.id)
-      .events.filter(({ type }) => type === "git.worktree.prepared").length,
-    1,
-  );
+  assert.equal(f.runtime.inspect(dev, run.id).events.filter(({ type }) => type === "git.worktree.prepared").length, 1);
   assert.equal(git(repository, "branch", "--show-current"), sourceBranch);
 
   writeFileSync(ledger, "local edits while executing");
@@ -1341,10 +1056,7 @@ test("an approved Git worktree isolates execution and supplies verification evid
                 baseCommit: plan.baseCommit,
               },
             ]);
-            writeFileSync(
-              join(plan.path, "ledger.txt"),
-              "isolated implementation",
-            );
+            writeFileSync(join(plan.path, "ledger.txt"), "isolated implementation");
             git(plan.path, "commit", "-qam", "isolated implementation");
             return { kind: "success" };
           },
@@ -1354,11 +1066,7 @@ test("an approved Git worktree isolates execution and supplies verification evid
   );
   assert.equal((await worker())?.step, "verify");
   const commit = git(plan.path, "rev-parse", "HEAD");
-  const matrix = f.runtime.inspectContext(
-    review,
-    projectId,
-    run.id,
-  )?.invariantMatrix;
+  const matrix = f.runtime.inspectContext(review, projectId, run.id)?.invariantMatrix;
   assert.ok(matrix?.length);
   const waiver = invoke("waive-invariant", {
     requestId: "isolated-waiver",
@@ -1375,24 +1083,13 @@ test("an approved Git worktree isolates execution and supplies verification evid
     baseCommit: plan.baseCommit,
     programs: {},
   });
-  assert.equal(
-    verified.status,
-    0,
-    [verified.stdout, verified.stderr].join("\n"),
-  );
+  assert.equal(verified.status, 0, [verified.stdout, verified.stderr].join("\n"));
   const timeline = f.runtime.inspect(dev, run.id);
-  const record = timeline.events.find(
-    ({ payload }) => payload.verificationEvidence,
-  );
+  const record = timeline.events.find(({ payload }) => payload.verificationEvidence);
   assert.ok(record?.payload.verificationEvidence);
   const proof = f
     .artifacts()
-    .inspectRunEvidence(
-      projectId,
-      run.id,
-      timeline.run.ordinal,
-      String(record.payload.verificationEvidence),
-    );
+    .inspectRunEvidence(projectId, run.id, timeline.run.ordinal, String(record.payload.verificationEvidence));
   assert.equal(proof.binding.commit, commit);
   assert.equal(proof.binding.baseCommit, plan.baseCommit);
   assert.equal(git(repository, "rev-parse", "HEAD"), plan.baseCommit);
@@ -1407,35 +1104,21 @@ test("an approved Git worktree isolates execution and supplies verification evid
   };
   assert.notEqual(invoke("git-deliver", deliveryInput).status, 0);
   f.runtime.answer(review, f.gate(timeline.run, "approve", executable));
-  assert.notEqual(
-    invoke("git-deliver", { ...deliveryInput, commit: initial }).status,
-    0,
-  );
+  assert.notEqual(invoke("git-deliver", { ...deliveryInput, commit: initial }).status, 0);
   const delivered = invoke("git-deliver", deliveryInput);
-  assert.equal(
-    delivered.status,
-    0,
-    [delivered.stdout, delivered.stderr].join("\n"),
-  );
+  assert.equal(delivered.status, 0, [delivered.stdout, delivered.stderr].join("\n"));
   const result = JSON.parse(delivered.stdout);
   assert.deepEqual(result.delivery.binding, proof.binding);
   assert.equal(result.delivery.branch, plan.branch);
   assert.deepEqual(result.delivery.paths, ["ledger.txt"]);
   assert.deepEqual(
-    JSON.parse(
-      Buffer.from(
-        f.artifacts().read(review, projectId, result.artifact).bytes,
-      ).toString(),
-    ),
+    JSON.parse(Buffer.from(f.artifacts().read(review, projectId, result.artifact).bytes).toString()),
     result.delivery,
   );
   const completed = f.runtime.inspect(review, run.id);
   assert.equal(completed.run.state, "succeeded");
   assert.deepEqual(completed.events.at(-1)?.payload.localDelivery, result);
-  assert.deepEqual(
-    JSON.parse(invoke("git-deliver", deliveryInput).stdout),
-    result,
-  );
+  assert.deepEqual(JSON.parse(invoke("git-deliver", deliveryInput).stdout), result);
   assert.equal(git(repository, "rev-parse", "HEAD"), plan.baseCommit);
   assert.equal(readFileSync(ledger, "utf8"), "local edits while executing");
 
@@ -1471,9 +1154,7 @@ test("the local verify CLI records command and path findings and only a passing 
             timeoutMs: 3_000,
             args: [
               "-e",
-              malformed
-                ? "console.log('bad report')"
-                : "console.log(JSON.stringify({passed: true, findings: []}))",
+              malformed ? "console.log('bad report')" : "console.log(JSON.stringify({passed: true, findings: []}))",
             ],
           },
           {
@@ -1549,13 +1230,9 @@ test("the local verify CLI records command and path findings and only a passing 
       const expiresAt = new Date(Date.now() + 60 * 60_000).toISOString();
       let waiver: { id: string } | undefined;
       if (waived) {
-        const invariant = f.runtime.inspectContext(review, projectId, run.id)
-          ?.invariantMatrix?.[0]?.invariant;
+        const invariant = f.runtime.inspectContext(review, projectId, run.id)?.invariantMatrix?.[0]?.invariant;
         assert.ok(invariant);
-        assert.equal(
-          identity.authorize(review, projectId, "invariant.waive"),
-          undefined,
-        );
+        assert.equal(identity.authorize(review, projectId, "invariant.waive"), undefined);
         const decision = {
           requestId: "approved-exception",
           invariant,
@@ -1590,65 +1267,31 @@ test("the local verify CLI records command and path findings and only a passing 
       const invocation = invoke("verify", "--input", input);
       assert.equal(invocation.status, 0, invocation.stderr);
       const next = JSON.parse(invocation.stdout);
-      assert.equal(
-        next.step,
-        blocked ? "discover" : malformed ? "blocked" : "review-delivery",
-      );
+      assert.equal(next.step, blocked ? "discover" : malformed ? "blocked" : "review-delivery");
       if (malformed) assert.equal(next.state, "held");
       const completion = f.runtime
         .inspect(review, run.id)
-        .events.find(
-          ({ type, ordinal }) =>
-            type === "step.completed" && ordinal === awaiting.ordinal + 1,
-        );
+        .events.find(({ type, ordinal }) => type === "step.completed" && ordinal === awaiting.ordinal + 1);
       const evidenceId = completion?.payload.verificationEvidence;
       assert.equal(typeof evidenceId, "string");
-      const artifacts = createArtifacts(
-        f.db,
-        createArtifactBlobs(join(f.directory, "sdd-artifacts")),
-      );
-      const receipt = artifacts.inspectRunEvidence(
-        projectId,
-        run.id,
-        next.ordinal,
-        evidenceId as string,
-      );
+      const artifacts = createArtifacts(f.db, createArtifactBlobs(join(f.directory, "sdd-artifacts")));
+      const receipt = artifacts.inspectRunEvidence(projectId, run.id, next.ordinal, evidenceId as string);
       assert.equal(receipt.trust, "trusted_executor");
-      assert.equal(
-        receipt.result,
-        blocked ? "failed" : malformed ? "inconclusive" : "passed",
-      );
+      assert.equal(receipt.result, blocked ? "failed" : malformed ? "inconclusive" : "passed");
       assert.equal(receipt.binding.baseCommit, baseCommit);
       assert.equal(receipt.binding.commit, git("rev-parse", "HEAD"));
       assert.deepEqual(receipt.binding.executable, executable);
       assert.deepEqual(receipt.binding.contextBundle, effect.effect?.bundle);
-      assert.equal(
-        receipt.checks?.[0].rules[0]?.id,
-        waived ? undefined : "accounting-rule",
-      );
+      assert.equal(receipt.checks?.[0].rules[0]?.id, waived ? undefined : "accounting-rule");
       assert.equal(receipt.checks?.[1].findingCount, protectedChange ? 1 : 0);
-      assert.equal(
-        receipt.invariantChecks?.[0]?.result,
-        waived ? undefined : malformed ? "inconclusive" : "passed",
-      );
-      const report = JSON.parse(
-        Buffer.from(
-          artifacts.read(review, projectId, receipt.artifact).bytes,
-        ).toString(),
-      );
+      assert.equal(receipt.invariantChecks?.[0]?.result, waived ? undefined : malformed ? "inconclusive" : "passed");
+      const report = JSON.parse(Buffer.from(artifacts.read(review, projectId, receipt.artifact).bytes).toString());
       assert.equal(report.evidenceId, evidenceId);
-      assert.equal(
-        report.checks[1].findings[0]?.path,
-        protectedChange ? file : undefined,
-      );
+      assert.equal(report.checks[1].findings[0]?.path, protectedChange ? file : undefined);
       if (waived) {
         assert.equal(receipt.compliance?.[0].state, "waived");
         assert.equal(receipt.compliance?.[0].waiver?.id, waiver?.id);
-        assert.equal(
-          JSON.parse(invoke("waive-invariant", "--input", waiverInput).stdout)
-            .id,
-          waiver?.id,
-        );
+        assert.equal(JSON.parse(invoke("waive-invariant", "--input", waiverInput).stdout).id, waiver?.id);
         const history = invoke("waiver-history");
         assert.equal(history.status, 0, history.stderr);
         assert.equal(JSON.parse(history.stdout).waivers.length, 1);
@@ -1667,15 +1310,9 @@ test("the local verify CLI records command and path findings and only a passing 
         );
         f.tick(Date.now() - f.clock().getTime());
         f.runtime.answer(review, f.gate(next, "approve", executable));
-        assert.equal(
-          f.runtime.previewEffect(admin, projectId, run.id)?.decision.outcome,
-          "allow",
-        );
+        assert.equal(f.runtime.previewEffect(admin, projectId, run.id)?.decision.outcome, "allow");
         f.tick(Date.parse(expiresAt) - f.clock().getTime());
-        assert.equal(
-          f.runtime.previewEffect(admin, projectId, run.id)?.decision.outcome,
-          "deny",
-        );
+        assert.equal(f.runtime.previewEffect(admin, projectId, run.id)?.decision.outcome, "deny");
         assert.equal(f.runtime.claim(f.runner, projectId), undefined);
         assert.equal(f.runtime.inspect(review, run.id).run.state, "held");
       }
@@ -1695,22 +1332,13 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
   assert.equal(stage(), "inbox");
   assert.deepEqual(inbox().unstarted, []);
   assert.equal(f.runtime.start(dev, f.begin).id, initial.id);
-  assert.throws(
-    () => f.runtime.start(dev, { ...f.begin, workflowId: "other" }),
-    /different input/,
-  );
+  assert.throws(() => f.runtime.start(dev, { ...f.begin, workflowId: "other" }), /different input/);
   const waiting = f.proposal();
   assert.equal(waiting.state, "waiting_human");
   assert.equal(stage(), "needs_approval");
   assert.equal(f.runtime.claim(f.runner, projectId), undefined);
-  assert.throws(
-    () => f.runtime.answer(dev, f.gate(waiting, "approve")),
-    /authorized/,
-  );
-  assert.throws(
-    () => f.runtime.answer(review, f.gate(waiting, "approve")),
-    /ExecutableTicket/,
-  );
+  assert.throws(() => f.runtime.answer(dev, f.gate(waiting, "approve")), /authorized/);
+  assert.throws(() => f.runtime.answer(review, f.gate(waiting, "approve")), /ExecutableTicket/);
 
   f.restart();
   assert.equal(f.runtime.inspect(review, initial.id).run.step, "approve");
@@ -1722,50 +1350,18 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
   const preview = f.runtime.previewEffect(admin, projectId, initial.id);
   assert.equal(preview?.decision.outcome, "allow");
   assert.deepEqual(preview?.approval, executable);
-  assert.throws(
-    () => f.runtime.previewEffect(dev, projectId, initial.id),
-    /not authorized/,
-  );
+  assert.throws(() => f.runtime.previewEffect(dev, projectId, initial.id), /not authorized/);
   const effect = f.lease("execute-approved-revision");
   assert.equal(stage(), "executing");
   assert.deepEqual(effect.effect?.executable, executable);
-  assert.deepEqual(
-    f.runtime.authorizeEffect(
-      f.runner,
-      initial.id,
-      effect.leaseId,
-      "workspace-execute",
-    ),
-    effect.effect,
-  );
+  assert.deepEqual(f.runtime.authorizeEffect(f.runner, initial.id, effect.leaseId, "workspace-execute"), effect.effect);
   assert.throws(
-    () =>
-      f.runtime.authorizeEffect(
-        f.runner,
-        initial.id,
-        effect.leaseId,
-        "git-delivery",
-      ),
+    () => f.runtime.authorizeEffect(f.runner, initial.id, effect.leaseId, "git-delivery"),
     /does not grant/,
   );
-  const policyEvents = f.runtime.policyAudit(
-    admin,
-    projectId,
-    initial.id,
-  ).decisions;
-  assert.throws(
-    () => f.runtime.policyAudit(dev, projectId, initial.id),
-    /not authorized/,
-  );
-  assert.deepEqual(
-    f.runtime.policyAudit(
-      admin,
-      projectId,
-      initial.id,
-      policyEvents.at(-1)?.sequence,
-    ).decisions,
-    [],
-  );
+  const policyEvents = f.runtime.policyAudit(admin, projectId, initial.id).decisions;
+  assert.throws(() => f.runtime.policyAudit(dev, projectId, initial.id), /not authorized/);
+  assert.deepEqual(f.runtime.policyAudit(admin, projectId, initial.id, policyEvents.at(-1)?.sequence).decisions, []);
   assert.deepEqual(
     policyEvents.map(({ phase, outcome, reason }) => [phase, outcome, reason]),
     [
@@ -1781,10 +1377,7 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
   f.restart();
   assert.equal(f.complete(effect).version, afterEffect.version);
   const verification = f.lease("verify-workspace");
-  assert.throws(
-    () => f.complete(verification),
-    /requires a stored trusted receipt/,
-  );
+  assert.throws(() => f.complete(verification), /requires a stored trusted receipt/);
   assert.throws(
     () =>
       f.complete(verification, {
@@ -1843,27 +1436,14 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
     trust: "trusted_executor",
     method: "test-suite",
     binding: missingInvariant.binding,
-    invariantChecks: [
-      { invariant, method: "accounting-tests", result: "passed" },
-    ],
+    invariantChecks: [{ invariant, method: "accounting-tests", result: "passed" }],
   });
   assert.equal(
-    artifacts.inspectRunEvidence(
-      projectId,
-      verification.run.id,
-      verification.run.ordinal,
-      receipt.id,
-    ).trust,
+    artifacts.inspectRunEvidence(projectId, verification.run.id, verification.run.ordinal, receipt.id).trust,
     "trusted_executor",
   );
   assert.throws(
-    () =>
-      artifacts.inspectRunEvidence(
-        projectId,
-        verification.run.id,
-        verification.run.ordinal - 1,
-        receipt.id,
-      ),
+    () => artifacts.inspectRunEvidence(projectId, verification.run.id, verification.run.ordinal - 1, receipt.id),
     /unavailable/,
   );
   f.restart();
@@ -1872,29 +1452,19 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
     verificationEvidence: receipt.id,
   });
   assert.ok(
-    f.runtime
-      .inspect(dev, initial.id)
-      .events.some(
-        (event) => event.payload.verificationEvidence === receipt.id,
-      ),
+    f.runtime.inspect(dev, initial.id).events.some((event) => event.payload.verificationEvidence === receipt.id),
   );
   f.runtime.answer(review, f.gate(ready, "approve", executable));
   const delivery = f.lease("deliver-approved-work");
   assert.equal(
-    delivery.effect && "verificationEvidence" in delivery.effect
-      ? delivery.effect.verificationEvidence
-      : undefined,
+    delivery.effect && "verificationEvidence" in delivery.effect ? delivery.effect.verificationEvidence : undefined,
     receipt.id,
   );
   const noPathProof = join(f.directory, "unchecked-delivery.sqlite");
   f.db.prepare("VACUUM INTO ?").run(noPathProof);
   const isolated = new DatabaseSync(noPathProof);
   try {
-    const verifier = createArtifacts(
-      isolated,
-      createArtifactBlobs(join(f.directory, "runtime-artifacts")),
-      f.clock,
-    );
+    const verifier = createArtifacts(isolated, createArtifactBlobs(join(f.directory, "runtime-artifacts")), f.clock);
     const workflow = createWorkflowRuns(isolated, f.clock, verifier);
     const denied = workflow.complete(f.runner, {
       runId: initial.id,
@@ -1904,8 +1474,7 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
     });
     assert.equal(denied.state, "held");
     assert.equal(
-      workflow.policyAudit(admin, projectId, initial.id).decisions.at(-1)
-        ?.reason,
+      workflow.policyAudit(admin, projectId, initial.id).decisions.at(-1)?.reason,
       "delivery_path_check_missing",
     );
   } finally {
@@ -1913,58 +1482,23 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
   }
   assert.throws(
     () =>
-      f.runtime.authorizeEffect(
-        f.runner,
-        initial.id,
-        delivery.leaseId,
-        "git-delivery",
-        {
-          changedPaths: [".sdd/project.yaml"],
-        },
-      ),
+      f.runtime.authorizeEffect(f.runner, initial.id, delivery.leaseId, "git-delivery", {
+        changedPaths: [".sdd/project.yaml"],
+      }),
     /protected_configuration/,
   );
   assert.equal(
-    f.runtime.authorizeEffect(
-      f.runner,
-      initial.id,
-      delivery.leaseId,
-      "git-delivery",
-      {
-        changedPaths: ["src/index.ts"],
-      },
-    ).verificationEvidence,
+    f.runtime.authorizeEffect(f.runner, initial.id, delivery.leaseId, "git-delivery", {
+      changedPaths: ["src/index.ts"],
+    }).verificationEvidence,
     receipt.id,
   );
-  const blobPath = join(
-    f.directory,
-    "runtime-artifacts",
-    report.ref.contentHash,
-  );
+  const blobPath = join(f.directory, "runtime-artifacts", report.ref.contentHash);
   writeFileSync(blobPath, "tampered");
-  assert.throws(
-    () =>
-      f.runtime.authorizeEffect(
-        f.runner,
-        delivery.run.id,
-        delivery.leaseId,
-        "git-delivery",
-      ),
-    /stale/,
-  );
+  assert.throws(() => f.runtime.authorizeEffect(f.runner, delivery.run.id, delivery.leaseId, "git-delivery"), /stale/);
   writeFileSync(blobPath, "tests passed");
-  assert.ok(
-    f.runtime.authorizeEffect(
-      f.runner,
-      delivery.run.id,
-      delivery.leaseId,
-      "git-delivery",
-    ),
-  );
-  assert.notEqual(
-    delivery.effect?.idempotencyKey,
-    effect.effect?.idempotencyKey,
-  );
+  assert.ok(f.runtime.authorizeEffect(f.runner, delivery.run.id, delivery.leaseId, "git-delivery"));
+  assert.notEqual(delivery.effect?.idempotencyKey, effect.effect?.idempotencyKey);
   const done = f.complete(delivery);
   assert.equal(done.state, "succeeded");
   assert.equal(stage(), "done");
@@ -1975,20 +1509,14 @@ test("ticket-to-delivery runs through exact contextual approval and invariant ve
     events.map(({ version }) => version),
     Array.from({ length: done.version }, (_, i) => i + 1),
   );
-  assert.equal(
-    events.filter(({ type }) => type === "approval.approve").length,
-    2,
-  );
+  assert.equal(events.filter(({ type }) => type === "approval.approve").length, 2);
 });
 
 test("expired leases recover with backoff and an interrupted audit leaves state and lease intact", (t) => {
   const f = fixture(t, true);
   const run = f.runtime.start(dev, f.begin);
   const first = f.lease("parse-intent");
-  assert.throws(
-    () => f.runtime.claim(f.runner, "other-project"),
-    /project-scoped/,
-  );
+  assert.throws(() => f.runtime.claim(f.runner, "other-project"), /project-scoped/);
   f.restart();
   assert.equal(f.runtime.claim(f.runner, projectId), undefined);
   f.tick(100);
@@ -2030,16 +1558,7 @@ test("an expired effect is held and a changed Work Item invalidates dispatch", (
   createKnowledgeEntityStore(f.db).revise(projectId, initial.workItem, {
     name: "Changed since approval",
   });
-  assert.throws(
-    () =>
-      f.runtime.authorizeEffect(
-        f.runner,
-        initial.id,
-        effect.leaseId,
-        "workspace-execute",
-      ),
-    /stale/,
-  );
+  assert.throws(() => f.runtime.authorizeEffect(f.runner, initial.id, effect.leaseId, "workspace-execute"), /stale/);
   f.tick(300_001);
   f.restart();
   assert.equal(f.runtime.claim(f.runner, projectId), undefined);
@@ -2052,18 +1571,11 @@ test("the worker executes registered actions outside its transaction and persist
   const f = fixture(t);
   const initial = f.runtime.start(dev, f.begin);
   let invoked = 0;
-  const { runNextWorkflowStep } =
-    await import("../application/workflow-worker.ts");
+  const { runNextWorkflowStep } = await import("../application/workflow-worker.ts");
   const updated = await runNextWorkflowStep(
     {
       claim: () => f.runtime.claim(f.runner, projectId),
-      authorizeEffect: (work, capability) =>
-        f.runtime.authorizeEffect(
-          f.runner,
-          work.run.id,
-          work.leaseId,
-          capability,
-        ),
+      authorizeEffect: (work, capability) => f.runtime.authorizeEffect(f.runner, work.run.id, work.leaseId, capability),
       complete: (command) => f.runtime.complete(f.runner, command),
     },
     new Map([
@@ -2074,10 +1586,7 @@ test("the worker executes registered actions outside its transaction and persist
           execute(work) {
             // inspect opens a read transaction, which would fail if dispatch
             // still held its write transaction on the same connection.
-            assert.equal(
-              f.runtime.inspect(dev, work.run.id).run.state,
-              "running",
-            );
+            assert.equal(f.runtime.inspect(dev, work.run.id).run.state, "running");
             invoked++;
             return { kind: "success" };
           },
@@ -2098,10 +1607,7 @@ test("a running workflow keeps its pinned definition after activation changes", 
   const definition = structuredClone(f.bundle.workflows[0].definition);
   definition.revision = 2;
   definition.steps[0].action = "new-entry-action";
-  const latest = compileProjectConfig(
-    manifest,
-    new Map([[manifest.workflows[0].file, definition]]),
-  ).bundle;
+  const latest = compileProjectConfig(manifest, new Map([[manifest.workflows[0].file, definition]])).bundle;
   assert.ok(latest);
   const configurations = createProjectConfigStore(f.db);
   configurations.stage(admin, latest);
@@ -2111,11 +1617,7 @@ test("a running workflow keeps its pinned definition after activation changes", 
   f.complete(f.lease("parse-intent"));
   const blocked = f.complete(f.lease("discover-context"), {
     kind: "success",
-    discovery: createContextDiscovery(f.db).compile(
-      projectId,
-      run.workItem,
-      run.configuration,
-    ),
+    discovery: createContextDiscovery(f.db).compile(projectId, run.workItem, run.configuration),
   });
   assert.equal(blocked.state, "held");
   assert.equal(blocked.step, "blocked");
@@ -2144,15 +1646,8 @@ test("evidence requires the current verifier, exact inputs, and intact bytes aft
     step: verification.run.ordinal,
   } as const;
   const artifact = store.publish(f.runner, projectId, request, bytes);
-  assert.deepEqual(
-    store.publish(f.runner, projectId, request, bytes),
-    artifact,
-  );
-  assert.throws(
-    () =>
-      store.publish(f.runner, projectId, request, Buffer.from("replacement")),
-    /different content/,
-  );
+  assert.deepEqual(store.publish(f.runner, projectId, request, bytes), artifact);
+  assert.throws(() => store.publish(f.runner, projectId, request, Buffer.from("replacement")), /different content/);
   const binding = {
     repository: "main",
     commit: "b".repeat(40),
@@ -2180,10 +1675,7 @@ test("evidence requires the current verifier, exact inputs, and intact bytes aft
   });
   const agent = machine.authenticate(token, projectId, "proposal.prepare");
   assert.ok(agent);
-  assert.throws(
-    () => store.recordEvidence(agent, projectId, input),
-    /credentialed verifier/,
-  );
+  assert.throws(() => store.recordEvidence(agent, projectId, input), /credentialed verifier/);
   const item = store.recordEvidence(f.runner, projectId, input);
   assert.deepEqual(item.workflow, f.bundle.workflows[0].ref);
   const expected = {
@@ -2200,10 +1692,7 @@ test("evidence requires the current verifier, exact inputs, and intact bytes aft
       }),
     /does not match/,
   );
-  assert.throws(
-    () => store.read(review, "other-project", artifact.ref),
-    /unauthorized/,
-  );
+  assert.throws(() => store.read(review, "other-project", artifact.ref), /unauthorized/);
 
   const restoredPath = join(f.directory, "restored.sqlite");
   const restoredBlobs = join(f.directory, "restored-blobs");
@@ -2215,16 +1704,12 @@ test("evidence requires the current verifier, exact inputs, and intact bytes aft
   assert.deepEqual(replica.read(review, projectId, artifact.ref).bytes, bytes);
   assert.deepEqual(replica.verifyEvidence(review, projectId, expected), item);
   writeFileSync(join(restoredBlobs, artifact.ref.contentHash), "tampered");
-  assert.throws(
-    () => replica.verifyEvidence(review, projectId, expected),
-    /hash does not match/,
-  );
+  assert.throws(() => replica.verifyEvidence(review, projectId, expected), /hash does not match/);
 });
 
 test("stdio MCP scopes the catalog and delegates one automatic checkpoint", async (t) => {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { StdioClientTransport } =
-    await import("@modelcontextprotocol/sdk/client/stdio.js");
+  const { StdioClientTransport } = await import("@modelcontextprotocol/sdk/client/stdio.js");
   const { fileURLToPath } = await import("node:url");
   const f = fixture(t);
   f.tick(Date.now() - f.clock().getTime());
@@ -2236,11 +1721,7 @@ test("stdio MCP scopes the catalog and delegates one automatic checkpoint", asyn
     actions: ["project.read", "workflow.execute"],
     expiresAt: "2100-01-01T00:00:00Z",
   });
-  const delegated = credentials.authenticate(
-    issued.token,
-    projectId,
-    "workflow.execute",
-  );
+  const delegated = credentials.authenticate(issued.token, projectId, "workflow.execute");
   assert.ok(delegated);
   const lease = f.runtime.claim(delegated, projectId);
   assert.ok(lease);
@@ -2250,16 +1731,7 @@ test("stdio MCP scopes the catalog and delegates one automatic checkpoint", asyn
     const client = new Client({ name: "fixture", version: "1" });
     const transport = new StdioClientTransport({
       command: process.execPath,
-      args: [
-        entry,
-        "--db",
-        f.path,
-        "--project",
-        projectId,
-        "--run",
-        run.id,
-        ...(leaseId ? ["--lease", leaseId] : []),
-      ],
+      args: [entry, "--db", f.path, "--project", projectId, "--run", run.id, ...(leaseId ? ["--lease", leaseId] : [])],
       env: { SDD_MCP_TOKEN: issued.token },
       stderr: "pipe",
     });
@@ -2268,15 +1740,16 @@ test("stdio MCP scopes the catalog and delegates one automatic checkpoint", asyn
     return client;
   }
   const reader = await connect();
-  assert.deepEqual(
-    (await reader.listTools()).tools.map(({ name }) => name).sort(),
-    ["workflow_current", "workflow_status"],
-  );
+  assert.deepEqual((await reader.listTools()).tools.map(({ name }) => name).sort(), [
+    "workflow_current",
+    "workflow_status",
+  ]);
   const worker = await connect(lease.leaseId);
-  assert.deepEqual(
-    (await worker.listTools()).tools.map(({ name }) => name).sort(),
-    ["workflow_current", "workflow_status", "workflow_submit"],
-  );
+  assert.deepEqual((await worker.listTools()).tools.map(({ name }) => name).sort(), [
+    "workflow_current",
+    "workflow_status",
+    "workflow_submit",
+  ]);
   const scoped = await worker.callTool({
     name: "workflow_status",
     arguments: { projectId: "other" },
@@ -2299,25 +1772,13 @@ test("stdio MCP scopes the catalog and delegates one automatic checkpoint", asyn
     true,
   );
   credentials.revoke(issued.id, projectId);
-  assert.equal(
-    (await worker.callTool({ name: "workflow_status", arguments: {} })).isError,
-    true,
-  );
+  assert.equal((await worker.callTool({ name: "workflow_status", arguments: {} })).isError, true);
   const audited = f.db
-    .prepare(
-      "SELECT status, detail FROM gateway_audit_events WHERE action = 'sdd.mcp.workflow_submit' ORDER BY id",
-    )
+    .prepare("SELECT status, detail FROM gateway_audit_events WHERE action = 'sdd.mcp.workflow_submit' ORDER BY id")
     .all();
   assert.deepEqual(
     audited.map(({ status }) => status),
-    [
-      "requested",
-      "succeeded",
-      "requested",
-      "succeeded",
-      "requested",
-      "rejected",
-    ],
+    ["requested", "succeeded", "requested", "succeeded", "requested", "rejected"],
   );
   assert.ok(!JSON.stringify(audited).includes(issued.token));
 });
@@ -2329,10 +1790,8 @@ test(
     const { spawn } = await import("node:child_process");
     const { once } = await import("node:events");
     const { fileURLToPath } = await import("node:url");
-    const { Client } =
-      await import("@modelcontextprotocol/sdk/client/index.js");
-    const { StreamableHTTPClientTransport } =
-      await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
+    const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
+    const { StreamableHTTPClientTransport } = await import("@modelcontextprotocol/sdk/client/streamableHttp.js");
     const f = fixture(t);
     f.tick(Date.now() - f.clock().getTime());
     const run = f.runtime.start(dev, f.begin);
@@ -2343,30 +1802,14 @@ test(
       actions: ["project.read", "workflow.execute"],
       expiresAt: "2100-01-01T00:00:00Z",
     });
-    const actor = credentials.authenticate(
-      issued.token,
-      projectId,
-      "workflow.execute",
-    );
+    const actor = credentials.authenticate(issued.token, projectId, "workflow.execute");
     assert.ok(actor);
     const lease = f.runtime.claim(actor, projectId);
     assert.ok(lease);
     const entry = fileURLToPath(new URL("../mcp.mjs", import.meta.url));
     const child = spawn(
       process.execPath,
-      [
-        entry,
-        "--db",
-        f.path,
-        "--project",
-        projectId,
-        "--run",
-        run.id,
-        "--lease",
-        lease.leaseId,
-        "--http-port",
-        "0",
-      ],
+      [entry, "--db", f.path, "--project", projectId, "--run", run.id, "--lease", lease.leaseId, "--http-port", "0"],
       {
         env: { ...process.env, SDD_MCP_TOKEN: issued.token },
         stdio: ["ignore", "ignore", "pipe"],
@@ -2381,9 +1824,7 @@ test(
       let output = "";
       child.stderr.on("data", (chunk) => {
         output += chunk;
-        const address = output.match(
-          /SDD MCP listening at (http:\/\/127\.0\.0\.1:\d+\/mcp)/,
-        );
+        const address = output.match(/SDD MCP listening at (http:\/\/127\.0\.0\.1:\d+\/mcp)/);
         if (address) resolve(new URL(address[1]));
       });
       child.once("error", reject);
@@ -2423,13 +1864,12 @@ test(
 
     const client = new Client({ name: "fixture-http", version: "1" });
     t.after(() => client.close());
-    await client.connect(
-      new StreamableHTTPClientTransport(endpoint, { requestInit: { headers } }),
-    );
-    assert.deepEqual(
-      (await client.listTools()).tools.map(({ name }) => name).sort(),
-      ["workflow_current", "workflow_status", "workflow_submit"],
-    );
+    await client.connect(new StreamableHTTPClientTransport(endpoint, { requestInit: { headers } }));
+    assert.deepEqual((await client.listTools()).tools.map(({ name }) => name).sort(), [
+      "workflow_current",
+      "workflow_status",
+      "workflow_submit",
+    ]);
     const request = {
       name: "workflow_submit",
       arguments: { requestId: "http-retry", outputs: {} },
@@ -2440,21 +1880,15 @@ test(
     assert.deepEqual(retry.content, first.content);
     assert.equal(f.runtime.inspect(dev, run.id).run.step, "discover");
     credentials.revoke(issued.id, projectId);
-    assert.equal(
-      (await fetch(endpoint, { method: "POST", headers })).status,
-      401,
-    );
+    assert.equal((await fetch(endpoint, { method: "POST", headers })).status, 401);
   },
 );
 
 test("the local worker discovers an indirect invariant from pinned project data", async (t) => {
-  const { createLocalWorkflowWorker } =
-    await import("./local-workflow-worker.ts");
+  const { createLocalWorkflowWorker } = await import("./local-workflow-worker.ts");
   const { createContextDiscovery } = await import("./context-discovery.ts");
-  const { createKnowledgeAssertionStore } =
-    await import("./knowledge-assertions.ts");
-  const { createKnowledgeProvenanceStore } =
-    await import("./knowledge-provenance.ts");
+  const { createKnowledgeAssertionStore } = await import("./knowledge-assertions.ts");
+  const { createKnowledgeProvenanceStore } = await import("./knowledge-provenance.ts");
   const f = fixture(t);
   f.tick(Date.now() - f.clock().getTime());
   const run = f.runtime.start(dev, f.begin);
@@ -2499,17 +1933,12 @@ test("the local worker discovers an indirect invariant from pinned project data"
     object: module.ref,
     predicate: "touches",
   });
-  const required = assertions.saveRelationship(
-    projectId,
-    reviewer,
-    "constraint",
-    {
-      ...input,
-      subject: module.ref,
-      object: invariant.ref,
-      predicate: "constrained_by",
-    },
-  );
+  const required = assertions.saveRelationship(projectId, reviewer, "constraint", {
+    ...input,
+    subject: module.ref,
+    object: invariant.ref,
+    predicate: "constrained_by",
+  });
 
   const worker = createLocalWorkflowWorker(
     f.db,
@@ -2517,27 +1946,15 @@ test("the local worker discovers an indirect invariant from pinned project data"
     projectId,
     f.runner,
     f.artifacts(),
-    new Map([
-      [
-        "parse-intent",
-        { mode: "automatic", execute: () => ({ kind: "success" }) },
-      ],
-    ]),
+    new Map([["parse-intent", { mode: "automatic", execute: () => ({ kind: "success" }) }]]),
   );
   assert.equal((await worker())?.step, "discover");
   assert.equal((await worker())?.step, "proposal");
-  const row = f.db
-    .prepare(
-      "SELECT bundle FROM sdd_workflow_context_sessions WHERE run_id = ?",
-    )
-    .get(run.id);
+  const row = f.db.prepare("SELECT bundle FROM sdd_workflow_context_sessions WHERE run_id = ?").get(run.id);
   assert.ok(row);
   const bundle = JSON.parse(String(row.bundle));
   assert.deepEqual(bundle.configuration, run.configuration);
-  assert.deepEqual(bundle.mandatory[0].relationshipPath, [
-    first.ref,
-    required.ref,
-  ]);
+  assert.deepEqual(bundle.mandatory[0].relationshipPath, [first.ref, required.ref]);
   assert.equal(bundle.mandatory[0].selectionReason, "constraint");
   assert.deepEqual(bundle.mandatory[0].citations, input.provenance);
   assert.deepEqual(bundle.missing, []);
@@ -2564,26 +1981,15 @@ test("the local worker discovers an indirect invariant from pinned project data"
     name: "Revised invariant",
   });
   assert.ok(revised);
-  const stale = createContextDiscovery(f.db).compile(
-    projectId,
-    run.workItem,
-    run.configuration,
-  );
+  const stale = createContextDiscovery(f.db).compile(projectId, run.workItem, run.configuration);
   assert.ok(!stale.mandatory.some(({ ref }) => ref.id === required.ref.id));
-  assert.ok(
-    stale.missing.some((message) =>
-      message.includes("Required project context"),
-    ),
-  );
+  assert.ok(stale.missing.some((message) => message.includes("Required project context")));
 });
 
 test("the discovery worker pins refuting evidence and rechecks it after authorized clarification", async (t) => {
-  const { createKnowledgeAssertionStore } =
-    await import("./knowledge-assertions.ts");
-  const { createKnowledgeProvenanceStore } =
-    await import("./knowledge-provenance.ts");
-  const { createLocalWorkflowWorker } =
-    await import("./local-workflow-worker.ts");
+  const { createKnowledgeAssertionStore } = await import("./knowledge-assertions.ts");
+  const { createKnowledgeProvenanceStore } = await import("./knowledge-provenance.ts");
+  const { createLocalWorkflowWorker } = await import("./local-workflow-worker.ts");
   const f = fixture(t);
   f.tick(Date.now() - f.clock().getTime());
   const run = f.runtime.start(dev, f.begin);
@@ -2598,22 +2004,17 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
   });
   const citation = { snapshot: source.ref, locator: "policy#reconciliation" };
   const assertions = createKnowledgeAssertionStore(f.db);
-  const claim = assertions.saveClaim(
-    projectId,
-    { id: review, kind: "human" },
-    "reconciliation-expectation",
-    {
-      schemaVersion: 0,
-      subject: run.workItem,
-      statement: "All accounts have been reconciled",
-      truthDomain: "implementation",
-      epistemicStatus: "confirmed",
-      lifecycle: "active",
-      freshness: "current",
-      scope: [],
-      provenance: [citation],
-    },
-  );
+  const claim = assertions.saveClaim(projectId, { id: review, kind: "human" }, "reconciliation-expectation", {
+    schemaVersion: 0,
+    subject: run.workItem,
+    statement: "All accounts have been reconciled",
+    truthDomain: "implementation",
+    epistemicStatus: "confirmed",
+    lifecycle: "active",
+    freshness: "current",
+    scope: [],
+    provenance: [citation],
+  });
   const evidence = sources.linkEvidence(projectId, {
     schemaVersion: 0,
     ref: {
@@ -2633,20 +2034,13 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
     projectId,
     f.runner,
     f.artifacts(),
-    new Map([
-      [
-        "parse-intent",
-        { mode: "automatic", execute: () => ({ kind: "success" }) },
-      ],
-    ]),
+    new Map([["parse-intent", { mode: "automatic", execute: () => ({ kind: "success" }) }]]),
   );
   assert.equal((await worker())?.step, "discover");
   const clarification = await worker();
   assert.equal(clarification?.step, "clarify");
   assert.equal(clarification.state, "waiting_human");
-  const bundle = contextBundle.parse(
-    f.runtime.inspectContext(review, projectId, run.id),
-  );
+  const bundle = contextBundle.parse(f.runtime.inspectContext(review, projectId, run.id));
   assert.deepEqual(bundle.potentialConflicts[0].conflict, {
     kind: "claim_refuted_by_evidence",
     severity: "blocking",
@@ -2664,14 +2058,8 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
     ...f.gate(clarification, "approve"),
     conflictResolution: resolution,
   };
-  assert.throws(
-    () => f.runtime.answer(dev, firstAnswer),
-    /permission|authorized/,
-  );
-  const rechecked = f.runtime.answer(
-    review,
-    f.gate(clarification, "changes_requested"),
-  );
+  assert.throws(() => f.runtime.answer(dev, firstAnswer), /permission|authorized/);
+  const rechecked = f.runtime.answer(review, f.gate(clarification, "changes_requested"));
   assert.equal(rechecked.step, "discover");
   const stillConflicted = await worker();
   assert.equal(stillConflicted?.step, "clarify");
@@ -2695,14 +2083,9 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
   const replay = f.runtime.replayContext(review, projectId, run.id, bundle.ref);
   assert.deepEqual(replay?.context, bundle);
   assert.equal(replay?.reanalysis.status, "matched");
-  const audit = f.runtime
-    .inspect(review, run.id)
-    .events.find((event) => event.type === "conflict.resolved");
+  const audit = f.runtime.inspect(review, run.id).events.find((event) => event.type === "conflict.resolved");
   assert.ok(audit);
-  const superseding = assertions.getRevision(
-    projectId,
-    revisionRef.parse(audit.payload.revisedClaim),
-  );
+  const superseding = assertions.getRevision(projectId, revisionRef.parse(audit.payload.revisedClaim));
   assert.deepEqual(superseding?.supersedes, claim.ref);
   assert.ok(superseding && "statement" in superseding);
   assert.equal(superseding.statement, resolution.statement);
@@ -2712,8 +2095,7 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
 
 test("MCP knowledge queries require the pinned step's tool allow-list and live lease", async (t) => {
   const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-  const { InMemoryTransport } =
-    await import("@modelcontextprotocol/sdk/inMemory.js");
+  const { InMemoryTransport } = await import("@modelcontextprotocol/sdk/inMemory.js");
   const { bindWorkflowMcp } = await import("../interfaces/mcp-workflow.ts");
   const { createKnowledgeGraph } = await import("./knowledge-graph.ts");
   const { createKnowledgeRetrieval } = await import("./knowledge-retrieval.ts");
@@ -2723,11 +2105,7 @@ test("MCP knowledge queries require the pinned step's tool allow-list and live l
   const discover = f.lease("discover-context");
   f.complete(discover, {
     kind: "success",
-    discovery: createContextDiscovery(f.db).compile(
-      projectId,
-      run.workItem,
-      run.configuration,
-    ),
+    discovery: createContextDiscovery(f.db).compile(projectId, run.workItem, run.configuration),
   });
   const store = f.artifacts();
   const artifact = store.publish(
@@ -2794,9 +2172,7 @@ test("MCP knowledge queries require the pinned step's tool allow-list and live l
   }
   const observer = await connect();
   assert.equal(
-    (await observer.listTools()).tools.some(({ name }) =>
-      name.startsWith("space_"),
-    ),
+    (await observer.listTools()).tools.some(({ name }) => name.startsWith("space_")),
     false,
   );
   const agent = await connect(lease.leaseId);
@@ -2805,13 +2181,7 @@ test("MCP knowledge queries require the pinned step's tool allow-list and live l
       .map(({ name }) => name)
       .filter((name) => name.startsWith("space_"))
       .sort(),
-    [
-      "space_brief",
-      "space_get",
-      "space_neighbors",
-      "space_rules_for",
-      "space_search",
-    ],
+    ["space_brief", "space_get", "space_neighbors", "space_rules_for", "space_search"],
   );
   const search = { name: "space_search", arguments: { query: "durable" } };
   const response = await agent.callTool(search);
@@ -2872,12 +2242,8 @@ test("the workspace backup CLI restores committed run state and verifies every r
     },
     Buffer.from("Stored report"),
   );
-  const backupScript = scriptPath(
-    new URL("../../../scripts/backup-vibe-kanban.mjs", import.meta.url),
-  );
-  const restoreScript = scriptPath(
-    new URL("../../../scripts/restore-vibe-kanban.mjs", import.meta.url),
-  );
+  const backupScript = scriptPath(new URL("../../../scripts/backup-vibe-kanban.mjs", import.meta.url));
+  const restoreScript = scriptPath(new URL("../../../scripts/restore-vibe-kanban.mjs", import.meta.url));
   const bundle = join(f.directory, "bundle");
   const runCommand = (script: string, ...args: string[]) =>
     spawnSync(process.execPath, [script, ...args], {
@@ -2895,32 +2261,16 @@ test("the workspace backup CLI restores committed run state and verifies every r
   try {
     const runtime = createWorkflowRuns(db, f.clock);
     assert.deepEqual(runtime.inspect(dev, run.id).run, run);
-    const archive = createArtifacts(
-      db,
-      createArtifactBlobs(join(restored, "sdd-artifacts")),
-      f.clock,
-    );
-    assert.equal(
-      Buffer.from(archive.read(dev, projectId, blob.ref).bytes).toString(
-        "utf8",
-      ),
-      "Stored report",
-    );
+    const archive = createArtifacts(db, createArtifactBlobs(join(restored, "sdd-artifacts")), f.clock);
+    assert.equal(Buffer.from(archive.read(dev, projectId, blob.ref).bytes).toString("utf8"), "Stored report");
     assert.equal(runtime.claim(f.runner, projectId)?.run.id, run.id);
   } finally {
     db.close();
   }
   assert.notEqual(runCommand(restoreScript, bundle, restored).status, 0);
 
-  writeFileSync(
-    join(bundle, "sdd-artifacts", blob.ref.contentHash),
-    "Changed report",
-  );
-  const rejected = runCommand(
-    restoreScript,
-    bundle,
-    join(f.directory, "tampered"),
-  );
+  writeFileSync(join(bundle, "sdd-artifacts", blob.ref.contentHash), "Changed report");
+  const rejected = runCommand(restoreScript, bundle, join(f.directory, "tampered"));
   assert.notEqual(rejected.status, 0);
   assert.match(rejected.stderr, /hash does not match/);
   assert.equal(store.read(dev, projectId, blob.ref).bytes.byteLength, 13);
@@ -2964,15 +2314,9 @@ test("review inbox approval pins the draft and Context Bundle and commits promot
   const old = stage(1);
   const oldView = f.runtime.inspectReview(review, projectId, run.id);
   assert.ok(oldView.context && oldView.contextReady && oldView.canAnswer);
-  assert.equal(
-    f.runtime.inspectReview(dev, projectId, run.id).canAnswer,
-    false,
-  );
+  assert.equal(f.runtime.inspectReview(dev, projectId, run.id).canAnswer, false);
   assert.equal(f.runtime.reviewInbox(review, projectId).runs[0].run.id, run.id);
-  assert.throws(
-    () => f.runtime.inspectReview(review, "other-project", run.id),
-    /unavailable/,
-  );
+  assert.throws(() => f.runtime.inspectReview(review, "other-project", run.id), /unavailable/);
   const template = {
     ...f.gate(waiting, "approve"),
     reviewedDraft: old.ref,
@@ -2982,12 +2326,7 @@ test("review inbox approval pins the draft and Context Bundle and commits promot
   assert.throws(() => f.runtime.answer(dev, template), /authorized/);
   const latest = stage(2);
   assert.throws(() => f.runtime.answer(review, template), /no longer matches/);
-  const comparison = f.runtime.inspectPriorDraft(
-    review,
-    projectId,
-    run.id,
-    latest.ref.id,
-  );
+  const comparison = f.runtime.inspectPriorDraft(review, projectId, run.id, latest.ref.id);
   assert.deepEqual(comparison, { current: latest.ref, prior: old });
   const latestRequest = { ...template, reviewedDraft: latest.ref };
   assert.throws(
@@ -3001,9 +2340,7 @@ test("review inbox approval pins the draft and Context Bundle and commits promot
       }),
     /Context Bundle changed/,
   );
-  const approvals = f.db.prepare(
-    "SELECT count(*) AS count FROM sdd_executable_tickets",
-  );
+  const approvals = f.db.prepare("SELECT count(*) AS count FROM sdd_executable_tickets");
   assert.equal(approvals.get()?.count, 0);
 
   project.revokeRole(review, projectId, "approver");
@@ -3015,13 +2352,10 @@ test("review inbox approval pins the draft and Context Bundle and commits promot
   assert.deepEqual(f.runtime.answer(review, latestRequest), approved);
   assert.equal(approvals.get()?.count, 1);
   assert.throws(
-    () =>
-      f.runtime.answer(review, { ...latestRequest, requestId: "stale-review" }),
+    () => f.runtime.answer(review, { ...latestRequest, requestId: "stale-review" }),
     /checkpoint has changed/,
   );
-  const event = f.runtime
-    .inspect(review, run.id)
-    .events.find(({ type }) => type === "approval.approve");
+  const event = f.runtime.inspect(review, run.id).events.find(({ type }) => type === "approval.approve");
   assert.deepEqual(event?.payload.draft, latest.ref);
   assert.deepEqual(event?.payload.context, oldView.context.ref);
   assert.equal(event?.payload.rationale, template.rationale);
@@ -3068,35 +2402,20 @@ test("a pinned review assignment requires its assignee and expires at its deadli
   const inbox = f.runtime.reviewInbox(review, projectId);
   assert.equal(inbox.runs[0].assignment?.assignee, review);
   assert.equal(f.runtime.reviewInbox(review, projectId, 100).runs.length, 0);
-  assert.equal(
-    f.runtime.inspectReview(dev, projectId, run.id).canAnswer,
-    false,
-  );
-  assert.throws(
-    () => f.runtime.answer(dev, f.gate(run, "approve")),
-    /assigned to another actor/,
-  );
-  assert.equal(
-    f.runtime.inspectReview(review, projectId, run.id).canAnswer,
-    true,
-  );
+  assert.equal(f.runtime.inspectReview(dev, projectId, run.id).canAnswer, false);
+  assert.throws(() => f.runtime.answer(dev, f.gate(run, "approve")), /assigned to another actor/);
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).canAnswer, true);
 
   const other = f.runtime.start(dev, {
     ...f.begin,
     requestId: "review-before-deadline",
   });
-  assert.equal(
-    f.runtime.answer(review, f.gate(other, "approve")).state,
-    "succeeded",
-  );
+  assert.equal(f.runtime.answer(review, f.gate(other, "approve")).state, "succeeded");
   f.tick(60_000);
   const expired = f.runtime.inspectReview(review, projectId, run.id);
   assert.equal(expired.assignment?.expired, true);
   assert.equal(expired.canAnswer, false);
-  assert.throws(
-    () => f.runtime.answer(review, f.gate(run, "approve")),
-    /deadline has expired/,
-  );
+  assert.throws(() => f.runtime.answer(review, f.gate(run, "approve")), /deadline has expired/);
   assert.equal(f.runtime.inspect(review, run.id).run.state, "waiting_human");
 });
 
@@ -3105,11 +2424,7 @@ test("discovery completion rejects an omitted invariant or unpinned Context Bund
   const run = f.runtime.start(dev, f.begin);
   f.complete(f.lease("parse-intent"));
   const lease = f.lease("discover-context");
-  const discovered = createContextDiscovery(f.db).compile(
-    projectId,
-    run.workItem,
-    run.configuration,
-  );
+  const discovered = createContextDiscovery(f.db).compile(projectId, run.workItem, run.configuration);
   assert.ok(discovered.invariantMatrix?.length);
   const { invariantMatrix: _removed, ...missingRequired } = discovered;
   const { configuration: _unpinned, ...withoutConfiguration } = discovered;
@@ -3121,29 +2436,20 @@ test("discovery completion rejects an omitted invariant or unpinned Context Bund
     const persisted = f.runtime.inspect(review, run.id).run;
     assert.equal(persisted.step, "discover");
     assert.equal(persisted.version, lease.run.version);
-    assert.equal(
-      f.runtime.inspectContext(review, projectId, run.id),
-      undefined,
-    );
+    assert.equal(f.runtime.inspectContext(review, projectId, run.id), undefined);
   }
   const completed = f.complete(lease, {
     kind: "success",
     discovery: discovered,
   });
   assert.equal(completed.step, "proposal");
-  assert.deepEqual(
-    f.runtime.inspectContext(review, projectId, run.id)?.invariantMatrix,
-    discovered.invariantMatrix,
-  );
+  assert.deepEqual(f.runtime.inspectContext(review, projectId, run.id)?.invariantMatrix, discovered.invariantMatrix);
 });
 
 test("confirmed typed claims with different values require a resolved comparison at the clarification checkpoint", async (t) => {
-  const { createKnowledgeAssertionStore } =
-    await import("./knowledge-assertions.ts");
-  const { createKnowledgeProvenanceStore } =
-    await import("./knowledge-provenance.ts");
-  const { createLocalWorkflowWorker } =
-    await import("./local-workflow-worker.ts");
+  const { createKnowledgeAssertionStore } = await import("./knowledge-assertions.ts");
+  const { createKnowledgeProvenanceStore } = await import("./knowledge-provenance.ts");
+  const { createLocalWorkflowWorker } = await import("./local-workflow-worker.ts");
   const f = fixture(t);
   f.tick(Date.now() - f.clock().getTime());
   const run = f.runtime.start(dev, f.begin);
@@ -3178,10 +2484,7 @@ test("confirmed typed claims with different values require a resolved comparison
       provenance: [{ snapshot: policy.ref, locator: "policy#rules" }],
     },
   };
-  assert.throws(
-    () => claims.confirmVisibleClaim(projectId, dev, input),
-    /authorized human/,
-  );
+  assert.throws(() => claims.confirmVisibleClaim(projectId, dev, input), /authorized human/);
   const intent = claims.confirmVisibleClaim(projectId, review, input);
   const implementation = claims.confirmVisibleClaim(projectId, review, {
     id: "actual",
@@ -3212,12 +2515,7 @@ test("confirmed typed claims with different values require a resolved comparison
     projectId,
     f.runner,
     f.artifacts(),
-    new Map([
-      [
-        "parse-intent",
-        { mode: "automatic", execute: () => ({ kind: "success" }) },
-      ],
-    ]),
+    new Map([["parse-intent", { mode: "automatic", execute: () => ({ kind: "success" }) }]]),
   );
   assert.equal((await worker())?.step, "discover");
   const waiting = await worker();
@@ -3238,10 +2536,7 @@ test("confirmed typed claims with different values require a resolved comparison
     value: false,
     conflictingValue: true,
   });
-  assert.deepEqual(entry.citations, [
-    ...implementation.provenance,
-    ...intent.provenance,
-  ]);
+  assert.deepEqual(entry.citations, [...implementation.provenance, ...intent.provenance]);
   const resolution = {
     ...f.gate(waiting, "approve"),
     reviewedContext: context.ref,
@@ -3263,18 +2558,10 @@ test("confirmed typed claims with different values require a resolved comparison
   );
   assert.equal(f.runtime.answer(review, resolution).step, "discover");
   assert.equal((await worker())?.step, "proposal");
-  const event = f.runtime
-    .inspect(review, run.id)
-    .events.find(({ type }) => type === "conflict.resolved");
-  const revised = claims.getRevision(
-    projectId,
-    revisionRef.parse(event?.payload.revisedClaim),
-  );
+  const event = f.runtime.inspect(review, run.id).events.find(({ type }) => type === "conflict.resolved");
+  const revised = claims.getRevision(projectId, revisionRef.parse(event?.payload.revisedClaim));
   assert.ok(revised && "statement" in revised);
   assert.equal(revised.comparison?.value, true);
   assert.deepEqual(revised.supersedes, implementation.ref);
-  assert.deepEqual(
-    claims.getRevision(projectId, implementation.ref),
-    implementation,
-  );
+  assert.deepEqual(claims.getRevision(projectId, implementation.ref), implementation);
 });

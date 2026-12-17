@@ -39,11 +39,7 @@ import {
 } from "./domain.mjs";
 import { fail } from "./errors.mjs";
 
-const QUIET_BY_DEFAULT = new Set([
-  "progress-log",
-  "local-review",
-  "action-log",
-]);
+const QUIET_BY_DEFAULT = new Set(["progress-log", "local-review", "action-log"]);
 const TICKET_MUTATIONS = new Set([
   "update",
   "comment",

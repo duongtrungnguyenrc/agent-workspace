@@ -9,18 +9,12 @@ import { fileURLToPath } from "node:url";
 import { openDb } from "../../cli/domain.mjs";
 import { createCredentialVault } from "../../server/security/vault.ts";
 import { initProject } from "../filesystem/init-project.ts";
-import {
-  restrictJiraIssue,
-  syncJiraIssue,
-} from "../interfaces/jira-source-sync.ts";
+import { restrictJiraIssue, syncJiraIssue } from "../interfaces/jira-source-sync.ts";
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
 import { createKnowledgeRetrieval } from "./knowledge-retrieval.ts";
 import { createLocalHumanCredentials } from "./local-human-credentials.ts";
 import { createSourceImports } from "./source-imports.ts";
-import {
-  createJiraSourceConnector,
-  withJiraSource,
-} from "../interfaces/jira-mcp-source.ts";
+import { createJiraSourceConnector, withJiraSource } from "../interfaces/jira-mcp-source.ts";
 import { SourceConnectorError } from "../application/source-connector.ts";
 
 const config = {
@@ -62,21 +56,12 @@ test("Jira source pins project and provenance, handles search pages, and uses re
   assert.doesNotMatch(source.text, /embedded-value/);
   await assert.rejects(
     connector.fetch("PRIVATE-7", signal),
-    (error) =>
-      error instanceof SourceConnectorError && error.code === "not_found",
+    (error) => error instanceof SourceConnectorError && error.code === "not_found",
   );
 
-  const first = await connector.search(
-    'reconciliation" OR project = PRIVATE',
-    undefined,
-    signal,
-  );
+  const first = await connector.search('reconciliation" OR project = PRIVATE', undefined, signal);
   assert.equal(first.nextCursor, "opaque-page");
-  const second = await connector.search(
-    "reconciliation",
-    first.nextCursor,
-    signal,
-  );
+  const second = await connector.search("reconciliation", first.nextCursor, signal);
   assert.equal(second.nextCursor, undefined);
   assert.equal(second.items.length, 0);
   const changes = await connector.listChanges(undefined, signal);
@@ -89,17 +74,9 @@ test("Jira source pins project and provenance, handles search pages, and uses re
   ]);
   assert.deepEqual(
     calls.map(({ tool }) => tool),
-    [
-      "getJiraIssue",
-      "searchJiraIssuesUsingJql",
-      "searchJiraIssuesUsingJql",
-      "searchJiraIssuesUsingJql",
-    ],
+    ["getJiraIssue", "searchJiraIssuesUsingJql", "searchJiraIssuesUsingJql", "searchJiraIssuesUsingJql"],
   );
-  assert.match(
-    String(calls[1].args.jql),
-    /^project = "PILOT" AND text ~ "reconciliation OR project PRIVATE" ORDER BY/,
-  );
+  assert.match(String(calls[1].args.jql), /^project = "PILOT" AND text ~ "reconciliation OR project PRIVATE" ORDER BY/);
   assert.equal(calls[2].args.nextPageToken, "opaque-page");
 });
 
@@ -110,9 +87,7 @@ test("Jira source rejects responses for a different project", async () => {
   }));
   await assert.rejects(
     connector.fetch("PILOT-7", new AbortController().signal),
-    (error) =>
-      error instanceof SourceConnectorError &&
-      error.code === "invalid_response",
+    (error) => error instanceof SourceConnectorError && error.code === "invalid_response",
   );
 });
 
@@ -128,10 +103,7 @@ test("the outbound Jira MCP client discovers tools, retries a rate limit, and ma
   let requests = 0;
   const fetch = async (url: string | URL, init?: RequestInit) => {
     assert.equal(String(url), "https://mcp.atlassian.com/v2/mcp");
-    assert.equal(
-      new Headers(init?.headers).get("Authorization"),
-      "Bearer test-atlassian-service-key",
-    );
+    assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer test-atlassian-service-key");
     assert.equal(init?.redirect, "error");
     const input = JSON.parse(String(init?.body));
     methods.push(input.method);
@@ -148,15 +120,13 @@ test("the outbound Jira MCP client discovers tools, retries a rate limit, and ma
         capabilities: { tools: {} },
         serverInfo: { name: "fake-jira", version: "1" },
       });
-    if (input.method === "notifications/initialized")
-      return new Response(null, { status: 202 });
+    if (input.method === "notifications/initialized") return new Response(null, { status: 202 });
     if (input.method === "tools/list") {
       return reply({
-        tools: [
-          "getJiraIssue",
-          "searchJiraIssuesUsingJql",
-          "updateJiraIssue",
-        ].map((name) => ({ name, inputSchema: { type: "object" } })),
+        tools: ["getJiraIssue", "searchJiraIssuesUsingJql", "updateJiraIssue"].map((name) => ({
+          name,
+          inputSchema: { type: "object" },
+        })),
       });
     }
     assert.equal(input.method, "tools/call");
@@ -169,55 +139,36 @@ test("the outbound Jira MCP client discovers tools, retries a rate limit, and ma
     config,
     vault,
     signal,
-    async (connector) =>
-      connector.normalize(await connector.fetch("PILOT-7", signal)),
+    async (connector) => connector.normalize(await connector.fetch("PILOT-7", signal)),
     fetch,
   );
   assert.equal(result.externalKey, "PILOT-7");
-  assert.deepEqual(methods, [
-    "initialize",
-    "notifications/initialized",
-    "tools/list",
-    "tools/call",
-    "tools/call",
-  ]);
+  assert.deepEqual(methods, ["initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call"]);
   expire = true;
   await assert.rejects(
-    withJiraSource(
-      config,
-      vault,
-      signal,
-      async () => assert.fail("unexpected connection"),
-      fetch,
-    ),
-    (error) =>
-      error instanceof SourceConnectorError && error.code === "unauthorized",
+    withJiraSource(config, vault, signal, async () => assert.fail("unexpected connection"), fetch),
+    (error) => error instanceof SourceConnectorError && error.code === "unauthorized",
   );
 });
 
 test("Jira issue security survives normalization and scoped comments are excluded", async () => {
-  const connector = createJiraSourceConnector(
-    { ...config, permissionScope: [] },
-    async () => ({
-      ...issue,
-      fields: {
-        ...issue.fields,
-        security: { id: "40" },
-        comment: {
-          comments: [
-            { body: "public observation" },
-            {
-              body: "restricted observation",
-              visibility: { type: "role", value: "Administrators" },
-            },
-          ],
-        },
+  const connector = createJiraSourceConnector({ ...config, permissionScope: [] }, async () => ({
+    ...issue,
+    fields: {
+      ...issue.fields,
+      security: { id: "40" },
+      comment: {
+        comments: [
+          { body: "public observation" },
+          {
+            body: "restricted observation",
+            visibility: { type: "role", value: "Administrators" },
+          },
+        ],
       },
-    }),
-  );
-  const source = connector.normalize(
-    await connector.fetch(issue.key, new AbortController().signal),
-  );
+    },
+  }));
+  const source = connector.normalize(await connector.fetch(issue.key, new AbortController().signal));
   assert.match(source.permissionScope[0], /^jira-security-[a-f0-9]{64}$/);
   assert.match(source.text, /public observation/);
   assert.doesNotMatch(source.text, /restricted observation/);
@@ -252,14 +203,12 @@ test("Jira refresh distinguishes issue denial from MCP failure and fences concur
   const sources = createSourceImports(db);
   const provenance = createKnowledgeProvenanceStore(db);
   const retrieve = createKnowledgeRetrieval(db);
-  let toolResponse: () =>
-    Response | object | Promise<Response | object> = () => ({
+  let toolResponse: () => Response | object | Promise<Response | object> = () => ({
     structuredContent: issue,
   });
   const fetch = async (_url: string | URL, init?: RequestInit) => {
     const request = JSON.parse(String(init?.body));
-    if (request.method === "notifications/initialized")
-      return new Response(null, { status: 202 });
+    if (request.method === "notifications/initialized") return new Response(null, { status: 202 });
     let result;
     if (request.method === "initialize") {
       result = {
@@ -290,16 +239,12 @@ test("Jira refresh distinguishes issue denial from MCP failure and fences concur
   const first = await sync();
   await sync(db, other);
   const ref = first.snapshot.ref;
-  const assertError =
-    (code: SourceConnectorError["code"]) => (error: unknown) =>
-      error instanceof SourceConnectorError && error.code === code;
+  const assertError = (code: SourceConnectorError["code"]) => (error: unknown) =>
+    error instanceof SourceConnectorError && error.code === code;
 
   toolResponse = () => new Response("MCP session expired", { status: 404 });
   await assert.rejects(sync(), assertError("unavailable"));
-  assert.equal(
-    sources.inspect("pilot", ref)?.lastRefresh?.outcome,
-    "unavailable",
-  );
+  assert.equal(sources.inspect("pilot", ref)?.lastRefresh?.outcome, "unavailable");
   assert.equal(provenance.isCurrentVisible("pilot", ref), true);
 
   let markRequested!: () => void;
@@ -325,14 +270,8 @@ test("Jira refresh distinguishes issue denial from MCP failure and fences concur
   assert.equal(provenance.isCurrentVisible("pilot", ref), false);
   assert.equal(provenance.isPublicHistory("pilot", ref), false);
   assert.deepEqual(provenance.getSnapshot("pilot", ref), first.snapshot);
-  assert.equal(
-    retrieve("pilot", { query: "reconciliation" }).matches.length,
-    0,
-  );
-  assert.equal(
-    retrieve("other", { query: "reconciliation" }).matches.length,
-    1,
-  );
+  assert.equal(retrieve("pilot", { query: "reconciliation" }).matches.length, 0);
+  assert.equal(retrieve("other", { query: "reconciliation" }).matches.length, 1);
 
   toolResponse = () => new Response("MCP credential expired", { status: 401 });
   await assert.rejects(sync(), assertError("unauthorized"));
@@ -347,23 +286,14 @@ test("Jira refresh distinguishes issue denial from MCP failure and fences concur
   assert.equal(sources.inspect("pilot", ref), undefined);
   toolResponse = () => ({ structuredContent: issue });
   assert.deepEqual(await sync(), { ...first, changed: false });
-  assert.equal(
-    sources.inspect("pilot", ref)?.lastRefresh?.outcome,
-    "available",
-  );
+  assert.equal(sources.inspect("pilot", ref)?.lastRefresh?.outcome, "available");
   assert.equal(provenance.isCurrentVisible("pilot", ref), true);
   let developer = "";
   credentials.provisionMember(session, "developer", "developer", (token) => {
     developer = token;
   });
   assert.throws(
-    () =>
-      restrictJiraIssue(
-        db,
-        { ...session, token: developer },
-        publicConfig,
-        issue.key,
-      ),
+    () => restrictJiraIssue(db, { ...session, token: developer }, publicConfig, issue.key),
     /administrator session/,
   );
   initProject(directory, { id: "pilot", name: "Pilot" }, () => {});
@@ -396,12 +326,6 @@ test("Jira refresh distinguishes issue denial from MCP failure and fences concur
     availability: "restricted",
   });
   assert.equal(sources.inspect("pilot", ref), undefined);
-  assert.ok(
-    db
-      .prepare(
-        "SELECT 1 FROM gateway_audit_events WHERE action = 'sdd.source.restricted'",
-      )
-      .get(),
-  );
+  assert.ok(db.prepare("SELECT 1 FROM gateway_audit_events WHERE action = 'sdd.source.restricted'").get());
   assert.equal(provenance.isCurrentVisible("other", ref), true);
 });

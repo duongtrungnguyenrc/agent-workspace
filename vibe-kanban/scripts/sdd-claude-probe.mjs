@@ -22,11 +22,7 @@ const server = createServer(async (request, response) => {
       response.writeHead(200).end();
       return;
     }
-    if (
-      request.method !== "POST" ||
-      !request.url?.startsWith("/v1/messages") ||
-      request.headers["x-api-key"] !== key
-    ) {
+    if (request.method !== "POST" || !request.url?.startsWith("/v1/messages") || request.headers["x-api-key"] !== key) {
       response.writeHead(404).end();
       return;
     }
@@ -61,9 +57,7 @@ const server = createServer(async (request, response) => {
       "Cache-Control": "no-cache",
     });
     function send(type, data = {}) {
-      response.write(
-        `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
-      );
+      response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
     }
     send("message_start", { message });
     send("content_block_start", {
@@ -126,22 +120,14 @@ try {
         complete.promise,
         active.done,
         new Promise((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error("Claude fixture turn timed out")),
-            15_000,
-          );
+          timer = setTimeout(() => reject(new Error("Claude fixture turn timed out")), 15_000);
         }),
       ]);
       assert.equal(result.type, "turn.completed", result.error?.message);
       return {
-        sessionId:
-          events.find(({ type }) => type === "runtime.resume")?.payload
-            .resumeId ?? resumeId,
+        sessionId: events.find(({ type }) => type === "runtime.resume")?.payload.resumeId ?? resumeId,
         answer: events
-          .filter(
-            ({ type, payload }) =>
-              type === "output.delta" && payload.channel === "answer",
-          )
+          .filter(({ type, payload }) => type === "output.delta" && payload.channel === "answer")
           .map(({ payload }) => payload.delta)
           .join(""),
         transcript: calls.slice(source).flatMap(({ messages }) => messages),
@@ -164,17 +150,9 @@ try {
   assert.deepEqual(agentTicket.parse(JSON.parse(feedback.answer)), draft(2));
 
   const sdk = JSON.parse(
-    await readFile(
-      new URL(
-        "../node_modules/@anthropic-ai/claude-agent-sdk/package.json",
-        import.meta.url,
-      ),
-      "utf8",
-    ),
+    await readFile(new URL("../node_modules/@anthropic-ai/claude-agent-sdk/package.json", import.meta.url), "utf8"),
   );
-  const adapter = await readFile(
-    new URL("../server/gateway/runtimes/claude-sdk.ts", import.meta.url),
-  );
+  const adapter = await readFile(new URL("../server/gateway/runtimes/claude-sdk.ts", import.meta.url));
   console.log(
     JSON.stringify(
       {

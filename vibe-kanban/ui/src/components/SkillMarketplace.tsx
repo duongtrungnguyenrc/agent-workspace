@@ -1,11 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  DownloadIcon,
-  ExternalLinkIcon,
-  RefreshCwIcon,
-  StoreIcon,
-  Trash2Icon,
-} from "lucide-react";
+import { DownloadIcon, ExternalLinkIcon, RefreshCwIcon, StoreIcon, Trash2Icon } from "lucide-react";
 import { api } from "../lib/api";
 import { mutedTextClass } from "../lib/styles";
 import type {
@@ -18,13 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Badge } from "./Badge";
 
 function SourceEntry({
@@ -42,9 +30,7 @@ function SourceEntry({
     <Card className="gap-2 px-3 py-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className="block font-mono text-[11px] font-semibold tracking-wide text-primary">
-            {entry.name}
-          </span>
+          <span className="block font-mono text-[11px] font-semibold tracking-wide text-primary">{entry.name}</span>
           <span className="block truncate text-xs text-muted-foreground">
             {entry.entry} · {entry.files} file{entry.files === 1 ? "" : "s"}
           </span>
@@ -53,9 +39,7 @@ function SourceEntry({
         {conflict ? <Badge tone="amber">Name taken</Badge> : null}
       </div>
       <p className="m-0 line-clamp-2 text-sm leading-6 text-foreground/80">
-        {entry.description || (
-          <span className="text-muted-foreground">No description.</span>
-        )}
+        {entry.description || <span className="text-muted-foreground">No description.</span>}
       </p>
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
@@ -105,17 +89,13 @@ function SourceCard({
     <Card className="gap-3 px-4 py-3">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <strong className="block truncate text-sm font-semibold">
-            {source.name}
-          </strong>
+          <strong className="block truncate text-sm font-semibold">{source.name}</strong>
           <span className="block truncate font-mono text-[11px] text-muted-foreground">
             {source.url}
             {source.ref ? ` @ ${source.ref}` : ""}
           </span>
           {source.path ? (
-            <span className="block truncate font-mono text-[11px] text-muted-foreground">
-              in {source.path}/
-            </span>
+            <span className="block truncate font-mono text-[11px] text-muted-foreground">in {source.path}/</span>
           ) : null}
           {listing ? (
             <span className="block font-mono text-[11px] text-muted-foreground">
@@ -125,20 +105,10 @@ function SourceCard({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Button
-            size="sm"
-            variant="outline"
-            disabled={busy === source.id}
-            onClick={onBrowse}
-          >
+          <Button size="sm" variant="outline" disabled={busy === source.id} onClick={onBrowse}>
             <RefreshCwIcon /> {busy === source.id ? "Fetching…" : "Browse"}
           </Button>
-          <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Remove ${source.name}`}
-            onClick={onRemove}
-          >
+          <Button size="icon-sm" variant="ghost" aria-label={`Remove ${source.name}`} onClick={onRemove}>
             <Trash2Icon />
           </Button>
         </div>
@@ -156,9 +126,7 @@ function SourceCard({
             ))}
           </div>
         ) : (
-          <p className={`${mutedTextClass} border-t pt-3`}>
-            No SKILL.md anywhere in this repository.
-          </p>
+          <p className={`${mutedTextClass} border-t pt-3`}>No SKILL.md anywhere in this repository.</p>
         )
       ) : null}
     </Card>
@@ -180,12 +148,8 @@ export function SkillMarketplace({
   onInstalled: (name: string) => void;
   onError: (message: string | null) => void;
 }) {
-  const [collection, setCollection] = useState<MarketplaceCollection | null>(
-    null,
-  );
-  const [listings, setListings] = useState<Record<string, MarketplaceListing>>(
-    {},
-  );
+  const [collection, setCollection] = useState<MarketplaceCollection | null>(null);
+  const [listings, setListings] = useState<Record<string, MarketplaceListing>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -219,11 +183,7 @@ export function SkillMarketplace({
   );
 
   const install = useCallback(
-    async (
-      source: MarketplaceSource,
-      entry: MarketplaceEntry,
-      force: boolean,
-    ) => {
+    async (source: MarketplaceSource, entry: MarketplaceEntry, force: boolean) => {
       setBusy(`${source.id}:${entry.entry}`);
       try {
         const result = await api.installMarketplaceSkill({
@@ -246,12 +206,7 @@ export function SkillMarketplace({
 
   const remove = useCallback(
     async (source: MarketplaceSource) => {
-      if (
-        !window.confirm(
-          `Remove ${source.name}? Skills already installed from it stay where they are.`,
-        )
-      )
-        return;
+      if (!window.confirm(`Remove ${source.name}? Skills already installed from it stay where they are.`)) return;
       try {
         await api.removeMarketplace(source.id);
         setListings((current) => {
@@ -273,18 +228,14 @@ export function SkillMarketplace({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
-      >
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
             <StoreIcon className="size-4 text-primary" /> Skill marketplace
           </SheetTitle>
           <SheetDescription>
-            A marketplace is any git repository holding directories with a
-            SKILL.md. Installing copies one into .agents/skills and remembers
-            where it came from, so it can be updated later.
+            A marketplace is any git repository holding directories with a SKILL.md. Installing copies one into
+            .agents/skills and remembers where it came from, so it can be updated later.
           </SheetDescription>
         </SheetHeader>
 
@@ -294,9 +245,7 @@ export function SkillMarketplace({
             onSubmit={async (event) => {
               event.preventDefault();
               const form = event.currentTarget;
-              const data = Object.fromEntries(
-                new FormData(form).entries(),
-              ) as Record<string, string>;
+              const data = Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
               setAdding(true);
               try {
                 const source = await api.addMarketplace({
@@ -317,9 +266,7 @@ export function SkillMarketplace({
             }}
           >
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Repository
-              </Label>
+              <Label className="text-xs text-muted-foreground">Repository</Label>
               <Input
                 name="url"
                 required
@@ -327,40 +274,27 @@ export function SkillMarketplace({
                 className="font-mono text-xs"
               />
               <span className="text-xs text-muted-foreground">
-                A git URL, an absolute path to a local repository, or the link
-                you copied from a folder on GitHub, GitLab, or Bitbucket — the
-                branch and folder in it fill the fields below. Cloning runs
-                without a credential prompt, so a private repository needs its
-                credentials already configured for git.
+                A git URL, an absolute path to a local repository, or the link you copied from a folder on GitHub,
+                GitLab, or Bitbucket — the branch and folder in it fill the fields below. Cloning runs without a
+                credential prompt, so a private repository needs its credentials already configured for git.
               </span>
             </div>
             <div className="grid gap-3 sm:grid-cols-2">
               <div className="grid content-start gap-1.5">
-                <Label className="text-xs text-muted-foreground">
-                  Name (optional)
-                </Label>
+                <Label className="text-xs text-muted-foreground">Name (optional)</Label>
                 <Input name="name" placeholder="Team skills" />
               </div>
               <div className="grid content-start gap-1.5">
-                <Label className="text-xs text-muted-foreground">
-                  Branch or tag (optional)
-                </Label>
+                <Label className="text-xs text-muted-foreground">Branch or tag (optional)</Label>
                 <Input name="ref" placeholder="main" className="font-mono" />
               </div>
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">
-                Folder (optional)
-              </Label>
-              <Input
-                name="path"
-                placeholder="skills/frontend-design"
-                className="font-mono text-xs"
-              />
+              <Label className="text-xs text-muted-foreground">Folder (optional)</Label>
+              <Input name="path" placeholder="skills/frontend-design" className="font-mono text-xs" />
               <span className="text-xs text-muted-foreground">
-                Where the skills sit inside the repository. Leave it empty to
-                search the whole thing; name a folder to add one shelf, or one
-                skill, out of a repository that holds hundreds.
+                Where the skills sit inside the repository. Leave it empty to search the whole thing; name a folder to
+                add one shelf, or one skill, out of a repository that holds hundreds.
               </span>
             </div>
             <div className="flex justify-end">
@@ -373,12 +307,8 @@ export function SkillMarketplace({
           {!collection ? null : sources.length === 0 ? (
             <Card className="px-4 py-8 text-center">
               <p className={mutedTextClass}>
-                No marketplace added yet. Point this at a repository above, or
-                run{" "}
-                <code className="font-mono text-xs">
-                  pnpm vk marketplace add --url &lt;repository&gt;
-                </code>
-                .
+                No marketplace added yet. Point this at a repository above, or run{" "}
+                <code className="font-mono text-xs">pnpm vk marketplace add --url &lt;repository&gt;</code>.
               </p>
             </Card>
           ) : (
@@ -401,17 +331,11 @@ export function SkillMarketplace({
                 Installed from a marketplace · {installed.length}
               </h2>
               {installed.map((item) => (
-                <Card
-                  className="flex-row items-center justify-between gap-3 px-3 py-2"
-                  key={item.name}
-                >
+                <Card className="flex-row items-center justify-between gap-3 px-3 py-2" key={item.name}>
                   <div className="min-w-0">
-                    <span className="block font-mono text-[11px] font-semibold text-primary">
-                      {item.name}
-                    </span>
+                    <span className="block font-mono text-[11px] font-semibold text-primary">{item.name}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {item.source.marketplace} · {item.source.entry} ·{" "}
-                      {item.source.commit.slice(0, 8)}
+                      {item.source.marketplace} · {item.source.entry} · {item.source.commit.slice(0, 8)}
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
@@ -422,25 +346,18 @@ export function SkillMarketplace({
                       onClick={async () => {
                         setBusy(`update:${item.name}`);
                         try {
-                          const result = await api.updateMarketplaceSkill(
-                            item.name,
-                          );
+                          const result = await api.updateMarketplaceSkill(item.name);
                           onError(null);
                           onInstalled(result.installed);
                           await load();
                         } catch (err) {
-                          onError(
-                            err instanceof Error
-                              ? err.message
-                              : "Update failed",
-                          );
+                          onError(err instanceof Error ? err.message : "Update failed");
                         } finally {
                           setBusy(null);
                         }
                       }}
                     >
-                      <RefreshCwIcon />{" "}
-                      {busy === `update:${item.name}` ? "Updating…" : "Update"}
+                      <RefreshCwIcon /> {busy === `update:${item.name}` ? "Updating…" : "Update"}
                     </Button>
                     {/^https?:/.test(item.source.url) ? (
                       <Button size="icon-sm" variant="ghost" asChild>

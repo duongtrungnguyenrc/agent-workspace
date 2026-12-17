@@ -4,10 +4,7 @@ export const workflowValidationPath = "/sdd/v0/workflows/validate";
 
 export function workflowValidationInterfaces() {
   const { input, success, failure } = workflowValidationSchemas();
-  const response = (
-    description: string,
-    schema: typeof success | typeof failure,
-  ) => ({
+  const response = (description: string, schema: typeof success | typeof failure) => ({
     description,
     content: { "application/json": { schema } },
   });
@@ -26,14 +23,8 @@ export function workflowValidationInterfaces() {
             },
             responses: {
               200: response("Workflow revision reference", success),
-              400: response(
-                "Malformed or invalid workflow definition",
-                failure,
-              ),
-              413: response(
-                "Workflow definition exceeds the body limit",
-                failure,
-              ),
+              400: response("Malformed or invalid workflow definition", failure),
+              413: response("Workflow definition exceeds the body limit", failure),
             },
           },
         },
@@ -41,8 +32,7 @@ export function workflowValidationInterfaces() {
     },
     mcpTool: {
       name: "sdd_validate_workflow",
-      description:
-        "Validate an SDD workflow definition and return its revision reference.",
+      description: "Validate an SDD workflow definition and return its revision reference.",
       inputSchema: input,
     },
   };

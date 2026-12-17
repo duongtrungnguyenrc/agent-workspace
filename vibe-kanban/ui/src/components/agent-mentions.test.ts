@@ -1,12 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  activeMention,
-  applyMention,
-  groupMentions,
-  mentionHint,
-  type MentionItem,
-} from "./agent-mentions.ts";
+import { activeMention, applyMention, groupMentions, mentionHint, type MentionItem } from "./agent-mentions.ts";
 
 const skill: MentionItem = {
   kind: "skill",
@@ -54,12 +48,7 @@ test("the caret, not the end of the line, decides", () => {
 });
 
 test("taking a suggestion writes a qualified tag and leaves the rest alone", () => {
-  const next = applyMention(
-    "use /doc later",
-    8,
-    activeMention("use /doc later", 8)!,
-    skill,
-  );
+  const next = applyMention("use /doc later", 8, activeMention("use /doc later", 8)!, skill);
   assert.equal(next.text, "use /skill:documenter later");
   // The line already had a space there, so the caret lands after the tag rather than after a second one.
   assert.equal(next.caret, "use /skill:documenter".length);
@@ -73,9 +62,10 @@ test("a file taken from @ keeps the bare path", () => {
 
 test("results read as sections in the order the server ranked them", () => {
   assert.deepEqual(
-    groupMentions([skill, file, { ...skill, id: "other", label: "other" }]).map(
-      (group) => [group.kind, group.items.length],
-    ),
+    groupMentions([skill, file, { ...skill, id: "other", label: "other" }]).map((group) => [
+      group.kind,
+      group.items.length,
+    ]),
     [
       ["skill", 2],
       ["file", 1],

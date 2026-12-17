@@ -34,9 +34,7 @@ export function OperationsPage({
     try {
       setData(await api.gatewayOperations());
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : "Failed to load operations",
-      );
+      onError(error instanceof Error ? error.message : "Failed to load operations");
     }
   }, [onError]);
 
@@ -60,9 +58,7 @@ export function OperationsPage({
 
   if (!data)
     return (
-      <div className="grid min-h-80 place-items-center text-sm text-muted-foreground">
-        Loading gateway operations…
-      </div>
+      <div className="grid min-h-80 place-items-center text-sm text-muted-foreground">Loading gateway operations…</div>
     );
 
   const feed = [
@@ -80,12 +76,9 @@ export function OperationsPage({
             <ArrowLeftIcon />
             Board
           </Button>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-            Gateway Operations
-          </h1>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Gateway Operations</h1>
           <p className="text-sm text-muted-foreground">
-            Live usage, health, routing, and the agents running right now.
-            Budgets and retention live in Settings.
+            Live usage, health, routing, and the agents running right now. Budgets and retention live in Settings.
           </p>
         </div>
         <div className="flex gap-2">
@@ -104,36 +97,28 @@ export function OperationsPage({
         <Card className="py-4">
           <CardContent className="px-4">
             <GaugeIcon className="mb-3 size-5 text-violet-600" />
-            <p className="text-2xl font-semibold">
-              {integer(data.totals.totalTokens)}
-            </p>
+            <p className="text-2xl font-semibold">{integer(data.totals.totalTokens)}</p>
             <p className="text-xs text-muted-foreground">Total tokens</p>
           </CardContent>
         </Card>
         <Card className="py-4">
           <CardContent className="px-4">
             <DollarSignIcon className="mb-3 size-5 text-emerald-600" />
-            <p className="text-2xl font-semibold">
-              {money(data.totals.estimatedCostUsd)}
-            </p>
+            <p className="text-2xl font-semibold">{money(data.totals.estimatedCostUsd)}</p>
             <p className="text-xs text-muted-foreground">Estimated cost</p>
           </CardContent>
         </Card>
         <Card className="py-4">
           <CardContent className="px-4">
             <ActivityIcon className="mb-3 size-5 text-sky-600" />
-            <p className="text-2xl font-semibold">
-              {integer(data.active.length)}
-            </p>
+            <p className="text-2xl font-semibold">{integer(data.active.length)}</p>
             <p className="text-xs text-muted-foreground">Active agents</p>
           </CardContent>
         </Card>
         <Card className="py-4">
           <CardContent className="px-4">
             <ShieldAlertIcon className="mb-3 size-5 text-amber-600" />
-            <p className="text-2xl font-semibold">
-              {integer(data.errors.length)}
-            </p>
+            <p className="text-2xl font-semibold">{integer(data.errors.length)}</p>
             <p className="text-xs text-muted-foreground">Recent errors</p>
           </CardContent>
         </Card>
@@ -158,9 +143,7 @@ export function OperationsPage({
                         {item.runtimeId}
                         {item.ticketId ? ` · VK-${item.ticketId}` : ""}
                       </span>
-                      <code className="mt-1 block text-[10px] text-muted-foreground">
-                        {item.runId}
-                      </code>
+                      <code className="mt-1 block text-[10px] text-muted-foreground">{item.runId}</code>
                     </div>
                     <Button
                       size="sm"
@@ -176,9 +159,7 @@ export function OperationsPage({
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No active sessions.
-                </p>
+                <p className="text-sm text-muted-foreground">No active sessions.</p>
               )}
             </CardContent>
           </Card>
@@ -200,43 +181,28 @@ export function OperationsPage({
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No model usage recorded yet.
-                </p>
+                <p className="text-sm text-muted-foreground">No model usage recorded yet.</p>
               )}
             </CardContent>
           </Card>
 
           <Card className="gap-3 py-4">
             <CardHeader className="px-4">
-              <CardTitle className="text-sm">
-                Recent routing and errors
-              </CardTitle>
+              <CardTitle className="text-sm">Recent routing and errors</CardTitle>
             </CardHeader>
             <CardContent className="grid gap-3 px-4">
               {feed.length ? (
                 feed.map((item: any) => (
-                  <div
-                    key={`${item.kind}-${item.runId}-${item.sequence}`}
-                    className="rounded-lg border p-3 text-xs"
-                  >
+                  <div key={`${item.kind}-${item.runId}-${item.sequence}`} className="rounded-lg border p-3 text-xs">
                     <div className="mb-1 flex items-center justify-between">
-                      <Badge tone={item.kind === "error" ? "rose" : "sky"}>
-                        {item.kind}
-                      </Badge>
-                      <span className="text-muted-foreground">
-                        {new Date(item.createdAt).toLocaleString()}
-                      </span>
+                      <Badge tone={item.kind === "error" ? "rose" : "sky"}>{item.kind}</Badge>
+                      <span className="text-muted-foreground">{new Date(item.createdAt).toLocaleString()}</span>
                     </div>
-                    <pre className="m-0 whitespace-pre-wrap break-words">
-                      {JSON.stringify(item.payload, null, 2)}
-                    </pre>
+                    <pre className="m-0 whitespace-pre-wrap break-words">{JSON.stringify(item.payload, null, 2)}</pre>
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No routing activity yet.
-                </p>
+                <p className="text-sm text-muted-foreground">No routing activity yet.</p>
               )}
             </CardContent>
           </Card>
@@ -253,10 +219,7 @@ export function OperationsPage({
             <CardContent className="grid gap-2 px-4">
               {data.providers.length ? (
                 data.providers.map((provider: any) => (
-                  <div
-                    key={provider.id}
-                    className="flex items-center justify-between gap-2 text-sm"
-                  >
+                  <div key={provider.id} className="flex items-center justify-between gap-2 text-sm">
                     <span className="truncate">{provider.name}</span>
                     <Badge
                       tone={
@@ -272,9 +235,7 @@ export function OperationsPage({
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No providers configured yet.
-                </p>
+                <p className="text-sm text-muted-foreground">No providers configured yet.</p>
               )}
             </CardContent>
           </Card>
@@ -292,26 +253,15 @@ export function OperationsPage({
                       {item.scopeId ? ` · ${item.scopeId}` : ""}
                     </Badge>
                     <p className="mt-1 text-muted-foreground">
-                      {item.budgetUsd !== null
-                        ? money(item.budgetUsd)
-                        : "No budget"}{" "}
-                      · {item.maxConcurrency ?? "∞"} concurrent ·{" "}
-                      {item.timeoutMs ?? "default"} ms ·{" "}
-                      {item.maxRetries ?? "default"} retries
+                      {item.budgetUsd !== null ? money(item.budgetUsd) : "No budget"} · {item.maxConcurrency ?? "∞"}{" "}
+                      concurrent · {item.timeoutMs ?? "default"} ms · {item.maxRetries ?? "default"} retries
                     </p>
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No limits configured.
-                </p>
+                <p className="text-sm text-muted-foreground">No limits configured.</p>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                className="justify-self-start"
-                onClick={onOpenLimits}
-              >
+              <Button variant="outline" size="sm" className="justify-self-start" onClick={onOpenLimits}>
                 <SlidersHorizontalIcon />
                 Edit in Settings
               </Button>

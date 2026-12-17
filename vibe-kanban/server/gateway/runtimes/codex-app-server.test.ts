@@ -70,18 +70,12 @@ class FixtureChild extends EventEmitter {
   }
 }
 
-function fixture(
-  handler?: (message: any, child: FixtureChild) => boolean | void,
-) {
+function fixture(handler?: (message: any, child: FixtureChild) => boolean | void) {
   let child!: FixtureChild;
   const spawn = () => {
     child = new FixtureChild((message, current) => {
       if (handler?.(message, current)) return;
-      if (message.method === "initialize")
-        current.send(
-          { id: message.id, result: { userAgent: "fixture" } },
-          true,
-        );
+      if (message.method === "initialize") current.send({ id: message.id, result: { userAgent: "fixture" } }, true);
       else if (message.method === "thread/start")
         current.send({
           id: message.id,
@@ -97,8 +91,7 @@ function fixture(
           id: message.id,
           result: { turn: { id: "turn-1", status: "inProgress" } },
         });
-      else if (message.method === "turn/steer")
-        current.send({ id: message.id, result: { turnId: "turn-1" } });
+      else if (message.method === "turn/steer") current.send({ id: message.id, result: { turnId: "turn-1" } });
       else if (message.method === "turn/interrupt") {
         current.send({ id: message.id, result: {} });
         current.send({
@@ -144,31 +137,17 @@ test("the app server is launched against the provider the run was routed to", as
       wireApi: "responses",
     },
   } as any);
-  const overrides = launched.filter(
-    (value, index) => launched[index - 1] === "--config",
-  );
+  const overrides = launched.filter((value, index) => launched[index - 1] === "--config");
   assert.ok(overrides.includes('model_provider="team_router"'));
-  assert.ok(
-    overrides.includes(
-      'model_providers.team_router.base_url="https://router.test/v1"',
-    ),
-  );
-  assert.ok(
-    overrides.includes('model_providers.team_router.env_key="ROUTER_API_KEY"'),
-  );
-  assert.ok(
-    overrides.includes('model_providers.team_router.wire_api="responses"'),
-  );
+  assert.ok(overrides.includes('model_providers.team_router.base_url="https://router.test/v1"'));
+  assert.ok(overrides.includes('model_providers.team_router.env_key="ROUTER_API_KEY"'));
+  assert.ok(overrides.includes('model_providers.team_router.wire_api="responses"'));
   assert.ok(
     overrides.includes("sandbox_workspace_write.network_access=false"),
     "the sandbox override is kept alongside the provider",
   );
   assert.ok(overrides.includes('web_search="disabled"'));
-  assert.ok(
-    overrides.includes(
-      "shell_environment_policy.ignore_default_excludes=false",
-    ),
-  );
+  assert.ok(overrides.includes("shell_environment_policy.ignore_default_excludes=false"));
 });
 
 test("performs the JSONL handshake, starts a thread and turn, and normalizes events", async () => {
@@ -240,27 +219,11 @@ test("performs the JSONL handshake, starts a thread and turn, and normalizes eve
   });
   await new Promise((resolve) => setImmediate(resolve));
 
-  assert.equal(
-    events.find((event) => event.type === "output.delta")?.payload.delta,
-    "hello",
-  );
-  assert.equal(
-    events.filter((event) => event.type === "tool.activity").length,
-    2,
-  );
-  assert.deepEqual(
-    events.find((event) => event.type === "workspace.changed")?.payload.paths,
-    ["src/a.ts"],
-  );
-  assert.equal(
-    events.filter((event) => event.type === "usage.updated").at(-1)?.payload
-      .final,
-    true,
-  );
-  assert.equal(
-    events.find((event) => event.type === "runtime.terminal")?.payload.status,
-    "completed",
-  );
+  assert.equal(events.find((event) => event.type === "output.delta")?.payload.delta, "hello");
+  assert.equal(events.filter((event) => event.type === "tool.activity").length, 2);
+  assert.deepEqual(events.find((event) => event.type === "workspace.changed")?.payload.paths, ["src/a.ts"]);
+  assert.equal(events.filter((event) => event.type === "usage.updated").at(-1)?.payload.final, true);
+  assert.equal(events.find((event) => event.type === "runtime.terminal")?.payload.status, "completed");
 });
 
 test("correlates approvals and structured user input responses", async () => {
@@ -362,9 +325,7 @@ test("resumes threads, steers active turns, and interrupts before cleanup", asyn
   });
   assert.equal(active.threadId, "thread-existing");
   assert.equal(
-    runtime
-      .child()
-      .messages.some((message) => message.method === "thread/resume"),
+    runtime.child().messages.some((message) => message.method === "thread/resume"),
     true,
   );
   await active.input("Additional context");
@@ -374,9 +335,7 @@ test("resumes threads, steers active turns, and interrupts before cleanup", asyn
     true,
   );
   assert.equal(
-    runtime
-      .child()
-      .messages.some((message) => message.method === "turn/interrupt"),
+    runtime.child().messages.some((message) => message.method === "turn/interrupt"),
     true,
   );
 });
@@ -397,9 +356,7 @@ test("reports fallback eligibility only before a turn can start", async () => {
   await assert.rejects(
     backend.launch(launchInput),
     (error: any) =>
-      error instanceof CodexAppServerLaunchError &&
-      error.fallbackEligible &&
-      /thread unavailable/.test(error.message),
+      error instanceof CodexAppServerLaunchError && error.fallbackEligible && /thread unavailable/.test(error.message),
   );
   assert.equal(sawThread, true);
   assert.equal(
@@ -418,9 +375,7 @@ test("does not allow fallback after turn/start is sent without a response", asyn
   await assert.rejects(
     backend.launch(launchInput),
     (error: any) =>
-      error instanceof CodexAppServerLaunchError &&
-      !error.fallbackEligible &&
-      /turn\/start/.test(error.message),
+      error instanceof CodexAppServerLaunchError && !error.fallbackEligible && /turn\/start/.test(error.message),
   );
 });
 
@@ -483,11 +438,7 @@ test("fails and terminates the runtime after malformed JSON", async () => {
   assert.equal(terminal.status, "failed");
   assert.match(terminal.error?.message || "", /invalid JSON/);
   assert.equal(
-    events.some(
-      (event) =>
-        event.type === "run.error" &&
-        event.payload.code === "runtime_protocol_error",
-    ),
+    events.some((event) => event.type === "run.error" && event.payload.code === "runtime_protocol_error"),
     true,
   );
 });
@@ -541,10 +492,7 @@ test("shared runtime backend adapter exposes lifecycle and input events", async 
   assert.equal(backend.id, "codex");
   assert.equal(backend.backend, "app-server");
   assert.equal(handle.processId, 4242);
-  assert.equal(
-    events.find((event) => event.type === "input.requested")?.payload.kind,
-    "file-change-approval",
-  );
+  assert.equal(events.find((event) => event.type === "input.requested")?.payload.kind, "file-change-approval");
   assert.equal(handle.hasSideEffects?.(), false);
   await handle.cancel();
   assert.deepEqual(await handle.done, {

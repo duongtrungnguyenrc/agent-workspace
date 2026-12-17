@@ -4,10 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import {
-  runNextWorkflowStep,
-  type WorkflowExecutor,
-} from "../application/workflow-worker.ts";
+import { runNextWorkflowStep, type WorkflowExecutor } from "../application/workflow-worker.ts";
 import { readGitDeliveryState, verifyGitDelivery } from "./git-delivery.ts";
 
 test("delivery verification fails on changed commit, diff, and dirty repository", async (t) => {
@@ -18,15 +15,7 @@ test("delivery verification fails on changed commit, diff, and dirty repository"
   const git = (...args: string[]) =>
     execFileSync(
       "git",
-      [
-        "-c",
-        "user.name=Fixture",
-        "-c",
-        "user.email=fixture@example.invalid",
-        "-c",
-        "commit.gpgsign=false",
-        ...args,
-      ],
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
       { cwd: worktree, stdio: ["ignore", "pipe", "pipe"] },
     )
       .toString()
@@ -70,10 +59,7 @@ test("delivery verification fails on changed commit, diff, and dirty repository"
       }),
     /does not match/,
   );
-  assert.throws(
-    () => verifyGitDelivery(root, worktree, binding),
-    /workspace relative/,
-  );
+  assert.throws(() => verifyGitDelivery(root, worktree, binding), /workspace relative/);
 
   const effect = {
     capability: "deliver",
@@ -121,10 +107,7 @@ test("delivery verification fails on changed commit, diff, and dirty repository"
   });
   assert.equal(invocations, 1);
   writeFileSync(join(worktree, "untracked.txt"), "dirty");
-  assert.throws(
-    () => verifyGitDelivery(root, "project", binding),
-    /clean Git worktree/,
-  );
+  assert.throws(() => verifyGitDelivery(root, "project", binding), /clean Git worktree/);
   assert.deepEqual(await runNextWorkflowStep(operations, executors, options), {
     kind: "failure",
     code: "effect_authorization_failed",
@@ -132,8 +115,5 @@ test("delivery verification fails on changed commit, diff, and dirty repository"
   assert.equal(invocations, 1);
   rmSync(join(worktree, "untracked.txt"));
   git("commit", "--allow-empty", "-qm", "new head");
-  assert.throws(
-    () => verifyGitDelivery(root, "project", binding),
-    /does not match/,
-  );
+  assert.throws(() => verifyGitDelivery(root, "project", binding), /does not match/);
 });

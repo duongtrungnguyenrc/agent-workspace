@@ -1,5 +1,4 @@
-export type ProviderProtocol =
-  "openai-compatible" | "anthropic-compatible" | "custom";
+export type ProviderProtocol = "openai-compatible" | "anthropic-compatible" | "custom";
 
 export interface CredentialReference {
   id: string;
@@ -91,15 +90,11 @@ export interface GatewayRegistry {
   routes: GatewayRouteAlias[];
 }
 
-export type ProviderInput = Omit<
-  GatewayProvider,
-  "credentialRef" | "health" | "createdAt" | "updatedAt"
-> & { credentialId?: string | null };
+export type ProviderInput = Omit<GatewayProvider, "credentialRef" | "health" | "createdAt" | "updatedAt"> & {
+  credentialId?: string | null;
+};
 export type ModelInput = Omit<GatewayModel, "createdAt" | "updatedAt">;
-export type RouteAliasInput = Omit<
-  GatewayRouteAlias,
-  "createdAt" | "updatedAt"
->;
+export type RouteAliasInput = Omit<GatewayRouteAlias, "createdAt" | "updatedAt">;
 
 export interface GatewayConversation {
   id: string;
@@ -215,9 +210,7 @@ export interface GatewayRouteDecision {
   mode: "manual" | "automatic";
   policyId?: string;
   selected: GatewayRoutingTarget;
-  candidates: Array<
-    GatewayRoutingTarget & { eligible: boolean; reason: string }
-  >;
+  candidates: Array<GatewayRoutingTarget & { eligible: boolean; reason: string }>;
   reason: string;
 }
 export interface GatewayExecutionLease {
@@ -229,14 +222,7 @@ export interface GatewayExecutionLease {
   role: "primary" | "specialist" | "aggregation";
   specialistKey: string | null;
   parentLeaseId: string | null;
-  state:
-    | "pending"
-    | "leased"
-    | "running"
-    | "completed"
-    | "failed"
-    | "cancelled"
-    | "expired";
+  state: "pending" | "leased" | "running" | "completed" | "failed" | "cancelled" | "expired";
   idempotencyKey: string;
   attempt: number;
   priority: number;

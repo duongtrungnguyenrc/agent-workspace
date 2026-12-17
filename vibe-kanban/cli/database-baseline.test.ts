@@ -1,16 +1,55 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+// @ts-expect-error the workspace backup scripts are JavaScript
+import { backupWorkspace, restoreWorkspace } from "../../scripts/vibe-kanban-backup.mjs";
+import { createArtifactBlobs } from "../sdd/filesystem/artifact-blobs.ts";
 
 const cli = fileURLToPath(new URL("./index.mjs", import.meta.url));
-const backupScript = fileURLToPath(
-  new URL("../../scripts/backup-vibe-kanban.mjs", import.meta.url),
-);
+const backupScript = fileURLToPath(new URL("../../scripts/backup-vibe-kanban.mjs", import.meta.url));
+
+test("a workspace bundle restores referenced artifact bytes and rejects corrupted blobs", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "vk-workspace-recovery-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, "live.sqlite");
+  const bundle = join(root, "bundle");
+  const artifactDirectory = "sdd-artifacts";
+  const bytes = Buffer.from("synthetic verification evidence");
+  const hash = createArtifactBlobs(join(root, artifactDirectory)).put(bytes);
+
+  const live = new DatabaseSync(source);
+  try {
+    live.exec("PRAGMA journal_mode = WAL; CREATE TABLE sdd_artifacts (hash TEXT NOT NULL, size INTEGER NOT NULL)");
+    live.prepare("INSERT INTO sdd_artifacts VALUES (?, ?)").run(hash, bytes.length);
+    await backupWorkspace(source, bundle);
+  } finally {
+    live.close();
+  }
+
+  const destination = join(root, "restored");
+  await restoreWorkspace(bundle, destination);
+  const restored = new DatabaseSync(join(destination, "vibe-kanban.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    const metadata = restored.prepare("SELECT hash, size FROM sdd_artifacts").get();
+    assert.equal(metadata?.hash, hash);
+    assert.equal(metadata?.size, bytes.length);
+    assert.deepEqual(createArtifactBlobs(join(destination, artifactDirectory)).read(hash), bytes);
+  } finally {
+    restored.close();
+  }
+
+  writeFileSync(join(bundle, artifactDirectory, hash), "corrupted blob");
+  const rejected = join(root, "rejected");
+  await assert.rejects(restoreWorkspace(bundle, rejected), /content hash does not match/);
+  assert.equal(existsSync(rejected), false);
+});
 
 test("a legacy WAL database can be backed up and migrated through the CLI", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "vk-baseline-"));
@@ -86,10 +125,7 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
 
   const before = new DatabaseSync(backupPath, { readOnly: true });
   try {
-    assert.equal(
-      before.prepare("SELECT type FROM tickets WHERE id = 42").get()?.type,
-      "US",
-    );
+    assert.equal(before.prepare("SELECT type FROM tickets WHERE id = 42").get()?.type, "US");
   } finally {
     before.close();
   }
@@ -126,9 +162,7 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
 
   const after = new DatabaseSync(backupPath, { readOnly: true });
   try {
-    const ticket = after
-      .prepare("SELECT type, workspace_revision FROM tickets WHERE id = 42")
-      .get();
+    const ticket = after.prepare("SELECT type, workspace_revision FROM tickets WHERE id = 42").get();
     assert.equal(ticket?.type, "group");
     assert.equal(ticket?.workspace_revision, null);
     assert.deepEqual(
@@ -167,18 +201,18 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
 
 test("legacy CLI approval and audit commit together, and editing the plan invalidates approval", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "vk-legacy-approval-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  let fixtureDatabase: DatabaseSync | undefined;
+  t.after(() => {
+    fixtureDatabase?.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
   const dbPath = join(directory, "legacy-approval.sqlite");
   const run = (...args: string[]) =>
-    spawnSync(
-      process.execPath,
-      ["--no-warnings=ExperimentalWarning", cli, ...args],
-      {
-        cwd: directory,
-        encoding: "utf8",
-        env: { ...process.env, VIBE_KANBAN_DB: dbPath },
-      },
-    );
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, VIBE_KANBAN_DB: dbPath },
+    });
 
   const create = run(
     "create",
@@ -194,8 +228,13 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   );
   assert.equal(create.status, 0, create.stderr);
   const id = String(JSON.parse(create.stdout).id);
+  const search = run("smart-search", `vk-${id}`, "--json");
+  assert.equal(search.status, 0, search.stderr);
+  const [match] = JSON.parse(search.stdout).results;
+  assert.equal(String(match.ticket.id), id);
+  assert.ok(match.matched_fields.includes("id"));
   const db = new DatabaseSync(dbPath);
-  t.after(() => db.close());
+  fixtureDatabase = db;
   db.exec(`
     CREATE TRIGGER interrupt_approval_event BEFORE INSERT ON ticket_events
     WHEN NEW.type = 'ticket.approved'
@@ -207,9 +246,7 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   assert.notEqual(interrupted.status, 0);
   assert.match(interrupted.stderr, /audit write interrupted/);
 
-  const state = db.prepare(
-    "SELECT user_reviewed, approved_revision_id FROM tickets WHERE id = ?",
-  );
+  const state = db.prepare("SELECT user_reviewed, approved_revision_id FROM tickets WHERE id = ?");
   assert.equal(state.get(id)?.user_reviewed, 0);
   assert.equal(state.get(id)?.approved_revision_id, null);
   db.exec("DROP TRIGGER interrupt_approval_event");
@@ -219,24 +256,87 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   const recorded = state.get(id);
   assert.equal(recorded?.user_reviewed, 1);
   const event = db
-    .prepare(
-      "SELECT actor, payload FROM ticket_events WHERE ticket_id = ? AND type = 'ticket.approved'",
-    )
+    .prepare("SELECT actor, payload FROM ticket_events WHERE ticket_id = ? AND type = 'ticket.approved'")
     .get(id);
   assert.equal(event?.actor, "reviewer-1");
-  assert.equal(
-    JSON.parse(String(event?.payload)).approved_revision_id,
-    recorded?.approved_revision_id,
-  );
+  assert.equal(JSON.parse(String(event?.payload)).approved_revision_id, recorded?.approved_revision_id);
 
-  const revised = run(
-    "update",
-    id,
-    "--execution-plan",
-    "- [ ] Revised plan",
-    "--json",
-  );
+  const revise = () => run("update", id, "--execution-plan", "- [ ] Revised plan", "--json");
+  const readPlan = () => ({
+    ticket: db.prepare("SELECT execution_plan, progress_percent FROM tickets WHERE id = ?").get(id),
+    steps: db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? ORDER BY position").all(id),
+    revisions: db.prepare("SELECT * FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(id),
+    events: db.prepare("SELECT * FROM ticket_events WHERE ticket_id = ? ORDER BY id").all(id),
+  });
+  const originalPlan = readPlan();
+  db.exec(`
+    CREATE TRIGGER interrupt_plan_step BEFORE INSERT ON ticket_plan_steps
+    BEGIN
+      SELECT RAISE(FAIL, 'plan step write interrupted');
+    END;
+  `);
+  const failedRevision = revise();
+  assert.notEqual(failedRevision.status, 0);
+  assert.match(failedRevision.stderr, /plan step write interrupted/);
+  assert.deepEqual(state.get(id), recorded);
+  assert.deepEqual(readPlan(), originalPlan);
+  db.exec("DROP TRIGGER interrupt_plan_step");
+
+  const revised = revise();
   assert.equal(revised.status, 0, revised.stderr);
   assert.equal(state.get(id)?.user_reviewed, 0);
   assert.equal(state.get(id)?.approved_revision_id, null);
+
+  const status = db.prepare("SELECT status, updated_at FROM tickets WHERE id = ?");
+  const beforeHold = status.get(id);
+  db.exec(`
+    CREATE TRIGGER interrupt_status_event BEFORE INSERT ON ticket_events
+    WHEN NEW.type = 'ticket.status_changed'
+    BEGIN
+      SELECT RAISE(FAIL, 'status audit interrupted');
+    END;
+  `);
+  const failedHold = run("hold", id, "--json");
+  assert.notEqual(failedHold.status, 0);
+  assert.match(failedHold.stderr, /status audit interrupted/);
+  assert.deepEqual(status.get(id), beforeHold);
+  db.exec("DROP TRIGGER interrupt_status_event");
+  const held = run("hold", id, "--json");
+  assert.equal(held.status, 0, held.stderr);
+  assert.equal(status.get(id)?.status, "hold");
+
+  const rowCounts = () =>
+    db
+      .prepare(
+        `
+      SELECT (SELECT COUNT(*) FROM tickets) AS tickets,
+             (SELECT COUNT(*) FROM ticket_revisions) AS revisions,
+             (SELECT COUNT(*) FROM ticket_plan_steps) AS steps,
+             (SELECT COUNT(*) FROM ticket_events) AS events
+    `,
+      )
+      .get();
+  const beforeCreate = rowCounts();
+  db.exec(`
+    CREATE TRIGGER interrupt_create_event BEFORE INSERT ON ticket_events
+    WHEN NEW.type = 'ticket.created'
+    BEGIN
+      SELECT RAISE(FAIL, 'create audit interrupted');
+    END;
+  `);
+  const failedCreate = run(
+    "create",
+    "--title",
+    "Interrupted creation",
+    "--type",
+    "task",
+    "--specification",
+    "Write the audit record",
+    "--execution-plan",
+    "- [ ] Create",
+    "--json",
+  );
+  assert.notEqual(failedCreate.status, 0);
+  assert.match(failedCreate.stderr, /create audit interrupted/);
+  assert.deepEqual(rowCounts(), beforeCreate);
 });

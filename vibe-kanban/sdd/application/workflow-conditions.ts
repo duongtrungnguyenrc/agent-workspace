@@ -13,8 +13,7 @@ const names = new Set([...Object.keys(flags.shape), "true", "false"]);
 const environment = new Environment({
   limits: { maxAstNodes: 64, maxDepth: 12, maxCallArguments: 0 },
 });
-for (const name of Object.keys(flags.shape))
-  environment.registerVariable(name, "bool");
+for (const name of Object.keys(flags.shape)) environment.registerVariable(name, "bool");
 
 export function compileWorkflowCondition(expression: string) {
   if (
@@ -28,10 +27,7 @@ export function compileWorkflowCondition(expression: string) {
   const condition = environment.parse(expression);
   const validation = condition.check();
   if (!validation.valid || validation.type !== "bool") {
-    throw new Error(
-      "Workflow transition must be a valid boolean CEL expression",
-    );
+    throw new Error("Workflow transition must be a valid boolean CEL expression");
   }
-  return (input: z.input<typeof flags>) =>
-    condition(flags.parse(input)) === true;
+  return (input: z.input<typeof flags>) => condition(flags.parse(input)) === true;
 }

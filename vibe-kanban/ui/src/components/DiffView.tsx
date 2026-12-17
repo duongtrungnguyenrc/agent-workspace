@@ -1,9 +1,5 @@
 import { useMemo } from "react";
-import {
-  parseUnifiedDiff,
-  type DiffFile,
-  type DiffLine,
-} from "./diff-view-model";
+import { parseUnifiedDiff, type DiffFile, type DiffLine } from "./diff-view-model";
 import { cn } from "@/lib/utils";
 
 // A generated patch can run to thousands of hunks, and an approval only needs enough of it to decide.
@@ -24,13 +20,7 @@ const SIGN: Record<DiffLine["kind"], string> = {
   meta: " ",
 };
 
-function Gutter({
-  oldLine,
-  newLine,
-}: {
-  oldLine: number | null;
-  newLine: number | null;
-}) {
+function Gutter({ oldLine, newLine }: { oldLine: number | null; newLine: number | null }) {
   return (
     <span className="flex shrink-0 select-none text-right text-muted-foreground/70 tabular-nums">
       <span className="w-12 px-1.5">{oldLine ?? ""}</span>
@@ -57,32 +47,20 @@ function FileBlock({ file }: { file: DiffFile }) {
         <div className="flex items-center gap-3 border-b bg-muted/40 px-3 py-1.5 text-xs">
           <span
             className="min-w-0 flex-1 truncate font-mono"
-            title={
-              file.oldPath && file.oldPath !== file.path
-                ? `${file.oldPath} → ${file.path}`
-                : file.path
-            }
+            title={file.oldPath && file.oldPath !== file.path ? `${file.oldPath} → ${file.path}` : file.path}
           >
-            {file.oldPath && file.oldPath !== file.path
-              ? `${file.oldPath} → ${file.path}`
-              : file.path}
+            {file.oldPath && file.oldPath !== file.path ? `${file.oldPath} → ${file.path}` : file.path}
           </span>
           {file.added ? (
-            <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-400">
-              +{file.added}
-            </span>
+            <span className="shrink-0 tabular-nums text-emerald-700 dark:text-emerald-400">+{file.added}</span>
           ) : null}
           {file.removed ? (
-            <span className="shrink-0 tabular-nums text-rose-700 dark:text-rose-400">
-              -{file.removed}
-            </span>
+            <span className="shrink-0 tabular-nums text-rose-700 dark:text-rose-400">-{file.removed}</span>
           ) : null}
         </div>
       ) : null}
       {file.binary ? (
-        <div className="px-3 py-2 text-xs text-muted-foreground">
-          Binary file — contents not shown.
-        </div>
+        <div className="px-3 py-2 text-xs text-muted-foreground">Binary file — contents not shown.</div>
       ) : (
         <div className="overflow-x-auto font-mono text-[11px] leading-5">
           <div className="w-max min-w-full">
@@ -109,13 +87,7 @@ function FileBlock({ file }: { file: DiffFile }) {
 }
 
 /** Renders an approval's patch the way a review does, so a change can be judged before it is accepted. */
-export function DiffView({
-  diff,
-  className,
-}: {
-  diff: string;
-  className?: string;
-}) {
+export function DiffView({ diff, className }: { diff: string; className?: string }) {
   const files = useMemo(() => parseUnifiedDiff(diff), [diff]);
 
   // Anything the parser could not claim is still the user's to read, so it is shown untouched.

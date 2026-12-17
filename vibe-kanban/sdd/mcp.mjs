@@ -52,10 +52,7 @@ async function main() {
         graph: createKnowledgeGraph(db),
         retrieve: createKnowledgeRetrieval(db),
         artifacts: () =>
-          (artifacts ??= createArtifacts(
-            db,
-            createArtifactBlobs(join(dirname(db.location()), "sdd-artifacts")),
-          )),
+          (artifacts ??= createArtifacts(db, createArtifactBlobs(join(dirname(db.location()), "sdd-artifacts")))),
       },
       actor,
       { projectId, runId, leaseId },
@@ -71,9 +68,7 @@ async function main() {
       await serveWorkflowMcpHttp(
         httpPort,
         createServer,
-        (bearer) =>
-          credentials.authenticate(bearer, projectId, "project.read")
-            ?.credentialId === actor.credentialId,
+        (bearer) => credentials.authenticate(bearer, projectId, "project.read")?.credentialId === actor.credentialId,
         () => db.close(),
       );
       return;
@@ -90,8 +85,6 @@ async function main() {
 try {
   await main();
 } catch {
-  console.error(
-    "Unable to start the SDD workflow MCP server for this credential and run.",
-  );
+  console.error("Unable to start the SDD workflow MCP server for this credential and run.");
   process.exitCode = 2;
 }

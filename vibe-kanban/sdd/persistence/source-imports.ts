@@ -3,11 +3,7 @@ import type { z } from "zod";
 import { redactSensitiveValue } from "../../server/gateway/security.ts";
 import { hashJson } from "../application/content-hash.ts";
 import { SourceConnectorError } from "../application/source-connector.ts";
-import {
-  importedSource,
-  sourceItemInput,
-  type manualSourceInput,
-} from "../contracts/sources.ts";
+import { importedSource, sourceItemInput, type manualSourceInput } from "../contracts/sources.ts";
 import { id, revisionRef } from "../contracts/v0.ts";
 import { artifactDigest } from "../filesystem/artifact-blobs.ts";
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
@@ -83,19 +79,12 @@ export function createSourceImports(db: DatabaseSync) {
     return Number(begin.get(project, sourceId)!.attempt);
   }
 
-  function store(
-    project: string,
-    input: z.input<typeof sourceItemInput>,
-    refresh?: Refresh,
-  ) {
-    const { text, ...fields } = sourceItemInput.parse(
-      redactSensitiveValue(input),
-    );
+  function store(project: string, input: z.input<typeof sourceItemInput>, refresh?: Refresh) {
+    const { text, ...fields } = sourceItemInput.parse(redactSensitiveValue(input));
     const { permissionScope, ...metadata } = fields;
     const scopes = [...new Set(permissionScope)].sort();
     const sourceId = sourceIdFor(fields.provider, fields.externalKey);
-    if (refresh && sourceId !== refresh.sourceId)
-      throw new SourceConnectorError("invalid_response");
+    if (refresh && sourceId !== refresh.sourceId) throw new SourceConnectorError("invalid_response");
     const rawHash = artifactDigest(Buffer.from(text, "utf8"));
     const hash = hashJson({ ...metadata, permissionScope: scopes, rawHash });
     const current = latest.get(project, sourceId);
@@ -105,10 +94,8 @@ export function createSourceImports(db: DatabaseSync) {
       // Jira's timestamp prevents a delayed response from becoming current.
       const olderJiraUpdate =
         fields.provider.startsWith("jira-") &&
-        Date.parse(fields.upstreamRevision ?? "") <
-          Date.parse(known.snapshot.upstreamRevision ?? "");
-      if (refresh && olderJiraUpdate)
-        throw new SourceConnectorError("invalid_response");
+        Date.parse(fields.upstreamRevision ?? "") < Date.parse(known.snapshot.upstreamRevision ?? "");
+      if (refresh && olderJiraUpdate) throw new SourceConnectorError("invalid_response");
       if (current.content_hash === hash || olderJiraUpdate) {
         return { ...known, changed: false };
       }
@@ -155,17 +142,9 @@ export function createSourceImports(db: DatabaseSync) {
     // The caller holds a write transaction for authorization and audit.
     restrictImported(project: string, provider: string, externalKey: string) {
       const sourceId = sourceIdFor(provider, externalKey);
-      if (!latest.get(project, sourceId)?.document)
-        throw new SourceConnectorError("not_found");
+      if (!latest.get(project, sourceId)?.document) throw new SourceConnectorError("not_found");
       const attempt = nextAttempt(project, sourceId);
-      finish.run(
-        "operator_restricted",
-        new Date().toISOString(),
-        1,
-        project,
-        sourceId,
-        attempt,
-      );
+      finish.run("operator_restricted", new Date().toISOString(), 1, project, sourceId, attempt);
       return sourceId;
     },
     beginRefresh(projectId: string, provider: string, externalKey: string) {
@@ -177,32 +156,17 @@ export function createSourceImports(db: DatabaseSync) {
         attempt: nextAttempt(project, sourceId),
       };
     },
-    completeRefresh(
-      refresh: Refresh,
-      input: z.input<typeof sourceItemInput>,
-      authorize: () => void,
-    ) {
+    completeRefresh(refresh: Refresh, input: z.input<typeof sourceItemInput>, authorize: () => void) {
       const { project, sourceId, attempt } = refresh;
       return writeTransaction(db, () => {
         authorize();
-        if (refreshState.get(project, sourceId)?.attempt !== attempt)
-          throw new SourceConnectorError("superseded");
+        if (refreshState.get(project, sourceId)?.attempt !== attempt) throw new SourceConnectorError("superseded");
         const result = store(project, input, refresh);
-        finish.run(
-          "available",
-          new Date().toISOString(),
-          0,
-          project,
-          sourceId,
-          attempt,
-        );
+        finish.run("available", new Date().toISOString(), 0, project, sourceId, attempt);
         return result;
       });
     },
-    failRefresh(
-      { project, sourceId, attempt }: Refresh,
-      error: SourceConnectorError,
-    ) {
+    failRefresh({ project, sourceId, attempt }: Refresh, error: SourceConnectorError) {
       return (
         finish.run(
           error.code,
@@ -220,18 +184,12 @@ export function createSourceImports(db: DatabaseSync) {
         externalKey: input.key,
         title: input.title,
         origin: input.filename ? "document" : "user",
-        locator: input.filename
-          ? `file:${input.filename}`
-          : `manual:${input.key}`,
+        locator: input.filename ? `file:${input.filename}` : `manual:${input.key}`,
         permissionScope: [],
         text: input.text,
       });
     },
-    inspect(
-      projectId: string,
-      input: z.input<typeof revisionRef>,
-      allowedScopes: readonly string[] = [],
-    ) {
+    inspect(projectId: string, input: z.input<typeof revisionRef>, allowedScopes: readonly string[] = []) {
       const project = id.parse(projectId);
       const ref = revisionRef.parse(input);
       return readTransaction(db, () => {
@@ -240,12 +198,8 @@ export function createSourceImports(db: DatabaseSync) {
         const refresh = refreshState.get(project, ref.id);
         if (!current || !row || refresh?.restricted === 1) return undefined;
         const item = importedSource.parse(JSON.parse(String(row.document)));
-        const required = [
-          ...item.snapshot.permissionScope,
-          ...JSON.parse(String(current.scope)),
-        ];
-        if (required.some((scope) => !allowedScopes.includes(scope)))
-          return undefined;
+        const required = [...item.snapshot.permissionScope, ...JSON.parse(String(current.scope))];
+        if (required.some((scope) => !allowedScopes.includes(scope))) return undefined;
         const text = String(row.source_text);
         if (artifactDigest(Buffer.from(text, "utf8")) !== item.raw.contentHash)
           throw new Error("Source text cannot be verified");
@@ -258,10 +212,7 @@ export function createSourceImports(db: DatabaseSync) {
               checkedAt: String(refresh.checked_at),
             },
           }),
-          freshness:
-            current.revision === ref.revision
-              ? ("current" as const)
-              : ("stale" as const),
+          freshness: current.revision === ref.revision ? ("current" as const) : ("stale" as const),
         };
       });
     },

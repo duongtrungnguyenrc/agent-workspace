@@ -26,22 +26,15 @@ const MIN_RUNS = 3;
  * Scores a target by what it has done here: how often it finished, then what it cost. A target with too little history
  * keeps an optimistic score so it still gets used, which is what keeps a learned policy from freezing on one model.
  */
-export function learnedScore(
-  candidate: RoutingCandidate,
-  mostExpensive: number,
-) {
+export function learnedScore(candidate: RoutingCandidate, mostExpensive: number) {
   const outcome = candidate.outcome;
-  const reliability =
-    !outcome || outcome.runs < MIN_RUNS ? UNPROVEN : outcome.successRate;
-  const cost =
-    mostExpensive > 0 ? Number(outcome?.avgCostUsd || 0) / mostExpensive : 0;
+  const reliability = !outcome || outcome.runs < MIN_RUNS ? UNPROVEN : outcome.successRate;
+  const cost = mostExpensive > 0 ? Number(outcome?.avgCostUsd || 0) / mostExpensive : 0;
   return Number((reliability - cost * 0.15).toFixed(6));
 }
 
 function key(value: RoutingCandidate) {
-  return value.runtimeId
-    ? `runtime:${value.runtimeId}`
-    : `model:${value.modelId}`;
+  return value.runtimeId ? `runtime:${value.runtimeId}` : `model:${value.modelId}`;
 }
 
 export function evaluateRouting(input: {
@@ -53,9 +46,7 @@ export function evaluateRouting(input: {
   const targets = input.manual ? [input.manual] : input.policy.targets;
   const order = new Map(
     targets.map((target: any, index: number) => [
-      target.runtimeId
-        ? `runtime:${target.runtimeId}`
-        : `model:${target.modelId}`,
+      target.runtimeId ? `runtime:${target.runtimeId}` : `model:${target.modelId}`,
       { ...target, index },
     ]),
   );
@@ -76,18 +67,14 @@ export function evaluateRouting(input: {
       if (
         input.policy.maxEstimatedCostUsd !== null &&
         input.policy.maxEstimatedCostUsd !== undefined &&
-        Number(candidate.estimatedCostUsd || 0) >
-          input.policy.maxEstimatedCostUsd
+        Number(candidate.estimatedCostUsd || 0) > input.policy.maxEstimatedCostUsd
       )
         reasons.push("estimated cost exceeds policy budget");
-      for (const [capability, required] of Object.entries(
-        input.policy.requirements || {},
-      )) {
+      for (const [capability, required] of Object.entries(input.policy.requirements || {})) {
         const actual = candidate.capabilities?.[capability];
         if (typeof required === "number" && Number(actual || 0) < required)
           reasons.push(`${capability} below ${required}`);
-        else if (typeof required === "boolean" && required && !actual)
-          reasons.push(`missing ${capability}`);
+        else if (typeof required === "boolean" && required && !actual) reasons.push(`missing ${capability}`);
       }
       return {
         ...candidate,
@@ -115,20 +102,15 @@ export function evaluateRouting(input: {
       }
     }
   } else if (!input.manual && input.policy.strategy === "learned") {
-    const mostExpensive = Math.max(
-      ...eligible.map((item) => Number(item.outcome?.avgCostUsd || 0)),
-      0,
-    );
+    const mostExpensive = Math.max(...eligible.map((item) => Number(item.outcome?.avgCostUsd || 0)), 0);
     selected = eligible
       .map((item) => ({ item, score: learnedScore(item, mostExpensive) }))
-      .sort(
-        (a, b) => b.score - a.score || a.item.position - b.item.position,
-      )[0].item;
+      .sort((a, b) => b.score - a.score || a.item.position - b.item.position)[0].item;
   } else if (!input.manual && input.policy.strategy === "capability") {
     selected = eligible.sort(
       (a, b) =>
-        Number(b.capabilities?.contextWindow || 0) -
-          Number(a.capabilities?.contextWindow || 0) || a.position - b.position,
+        Number(b.capabilities?.contextWindow || 0) - Number(a.capabilities?.contextWindow || 0) ||
+        a.position - b.position,
     )[0];
   }
   return {
@@ -139,9 +121,7 @@ export function evaluateRouting(input: {
       modelId: selected.modelId,
       runtimeId: selected.runtimeId,
     },
-    candidates: evaluated.map(
-      ({ weight, position, ...candidate }) => candidate,
-    ),
+    candidates: evaluated.map(({ weight, position, ...candidate }) => candidate),
     reason: input.manual
       ? "manual target pinned by user"
       : input.policy.strategy === "learned"

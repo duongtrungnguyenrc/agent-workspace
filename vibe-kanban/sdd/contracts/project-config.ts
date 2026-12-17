@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { id, revision, revisionRef, workflow } from "./v0.ts";
-import {
-  repositoryPath as relativePath,
-  verificationCheck,
-} from "./verification.ts";
+import { repositoryPath as relativePath, verificationCheck } from "./verification.ts";
 
 const label = z.string().trim().min(1).max(240);
 
@@ -29,10 +26,7 @@ const technologyProfile = z.strictObject({
     .array(verificationCheck)
     .min(1)
     .max(16)
-    .refine(
-      (checks) => new Set(checks.map(({ id }) => id)).size === checks.length,
-      "Duplicate verification check ID",
-    )
+    .refine((checks) => new Set(checks.map(({ id }) => id)).size === checks.length, "Duplicate verification check ID")
     .optional(),
 });
 
@@ -90,8 +84,7 @@ const connector = z.strictObject({
       !url.search &&
       !url.hash &&
       (url.protocol === "https:" ||
-        (url.protocol === "http:" &&
-          ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
+        (url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)))
     );
   }, "Use HTTPS or a loopback HTTP endpoint without inline credentials, query, or fragment"),
   readOnly: z.literal(true),
@@ -130,9 +123,7 @@ export const projectManifest = z.strictObject({
 
 export const projectConfigBundle = z.strictObject({
   manifest: projectManifest,
-  workflows: z.array(
-    z.strictObject({ definition: workflow, ref: revisionRef }),
-  ),
+  workflows: z.array(z.strictObject({ definition: workflow, ref: revisionRef })),
   ref: revisionRef,
 });
 

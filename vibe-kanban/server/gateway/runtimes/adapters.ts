@@ -14,9 +14,7 @@ function text(value: any) {
     value?.text ||
       value?.delta ||
       value?.aggregated_output ||
-      (typeof value?.message === "string"
-        ? value.message
-        : value?.message?.content) ||
+      (typeof value?.message === "string" ? value.message : value?.message?.content) ||
       value?.error?.message ||
       value?.result ||
       "",
@@ -30,18 +28,11 @@ function text(value: any) {
  * to one, so the host config remains the only sensible source.
  */
 /** The agent settings a run carries: how hard Codex thinks, and whether it may search the web. */
-export function codexBehaviourArgs(workspace: {
-  reasoningEffort?: string;
-  webSearch?: boolean;
-  networkMode?: string;
-}) {
-  const effort = ["low", "medium", "high"].includes(
-    String(workspace?.reasoningEffort),
-  )
+export function codexBehaviourArgs(workspace: { reasoningEffort?: string; webSearch?: boolean; networkMode?: string }) {
+  const effort = ["low", "medium", "high"].includes(String(workspace?.reasoningEffort))
     ? String(workspace.reasoningEffort)
     : "medium";
-  const search =
-    Boolean(workspace?.webSearch) && workspace?.networkMode !== "restricted";
+  const search = Boolean(workspace?.webSearch) && workspace?.networkMode !== "restricted";
   return [
     "--config",
     `model_reasoning_effort=${JSON.stringify(effort)}`,
@@ -59,11 +50,7 @@ export function codexBehaviourArgs(workspace: {
  * about would leave the host's own configuration deciding the run instead.
  */
 export function codexAcceptsProvider(provider?: RuntimeProvider) {
-  return Boolean(
-    provider &&
-    provider.baseUrl &&
-    provider.protocol !== "anthropic-compatible",
-  );
+  return Boolean(provider && provider.baseUrl && provider.protocol !== "anthropic-compatible");
 }
 
 export function codexProviderArgs(provider?: RuntimeProvider) {
@@ -71,10 +58,7 @@ export function codexProviderArgs(provider?: RuntimeProvider) {
   const key = provider.id.replace(/[^a-zA-Z0-9_-]/g, "_") || "provider";
   const args = ["--config", `model_provider=${JSON.stringify(key)}`];
   const set = (field: string, value: string) =>
-    args.push(
-      "--config",
-      `model_providers.${key}.${field}=${JSON.stringify(value)}`,
-    );
+    args.push("--config", `model_providers.${key}.${field}=${JSON.stringify(value)}`);
   set("name", provider.name || provider.id);
   set("base_url", provider.baseUrl);
   set("wire_api", provider.wireApi === "responses" ? "responses" : "chat");
@@ -88,30 +72,16 @@ export const codexRuntime: RuntimeDefinition = {
   executable: "codex",
   detectArgs: ["--version"],
   buildArgs(input) {
-    const args = [
-      "exec",
-      "--json",
-      "--color",
-      "never",
-      "--skip-git-repo-check",
-    ];
+    const args = ["exec", "--json", "--color", "never", "--skip-git-repo-check"];
     if (input.resumeId) args.push("resume", input.resumeId);
     if (!input.resumeId) args.push("--cd", input.workspace.root);
-    if (
-      input.workspace.permissionMode === "full-workspace" &&
-      input.workspace.approvalMode === "never"
-    )
+    if (input.workspace.permissionMode === "full-workspace" && input.workspace.approvalMode === "never")
       args.push("--dangerously-bypass-approvals-and-sandbox");
     else {
       const sandbox =
-        input.workspace.permissionMode === "full-workspace"
-          ? "danger-full-access"
-          : input.workspace.permissionMode;
+        input.workspace.permissionMode === "full-workspace" ? "danger-full-access" : input.workspace.permissionMode;
       args.push("--config", `sandbox_mode=${JSON.stringify(sandbox)}`);
-      args.push(
-        "--config",
-        `approval_policy=${JSON.stringify(input.workspace.approvalMode)}`,
-      );
+      args.push("--config", `approval_policy=${JSON.stringify(input.workspace.approvalMode)}`);
       if (input.workspace.networkMode === "restricted")
         args.push("--config", "sandbox_workspace_write.network_access=false");
     }
@@ -123,14 +93,8 @@ export const codexRuntime: RuntimeDefinition = {
   },
   parseLine(line) {
     const event = json(line);
-    if (!event)
-      return [
-        { type: "output.delta", payload: { channel: "stdout", delta: line } },
-      ];
-    if (event.type === "thread.started")
-      return [
-        { type: "runtime.resume", payload: { resumeId: event.thread_id } },
-      ];
+    if (!event) return [{ type: "output.delta", payload: { channel: "stdout", delta: line } }];
+    if (event.type === "thread.started") return [{ type: "runtime.resume", payload: { resumeId: event.thread_id } }];
     if (event.type === "turn.failed")
       return [
         {
@@ -176,10 +140,7 @@ export const codexRuntime: RuntimeDefinition = {
         {
           type: "workspace.changed",
           payload: {
-            paths:
-              event.item.changes
-                ?.map((change: any) => change.path)
-                .filter(Boolean) || [],
+            paths: event.item.changes?.map((change: any) => change.path).filter(Boolean) || [],
           },
         },
       ];
@@ -192,10 +153,7 @@ export const codexRuntime: RuntimeDefinition = {
             name: event.item?.type || "codex",
             status: event.type === "item.started" ? "running" : "completed",
             summary: text(event.item).slice(0, 8192),
-            detail: String(event.item?.aggregated_output || "").slice(
-              0,
-              16_384,
-            ),
+            detail: String(event.item?.aggregated_output || "").slice(0, 16_384),
           },
         },
       ];
@@ -242,8 +200,7 @@ export const claudeRuntime: RuntimeDefinition = {
             ? "plan"
             : "default";
     args.push("--permission-mode", permission);
-    if (input.workspace.networkMode === "restricted")
-      args.push("--disallowed-tools", "WebFetch,WebSearch");
+    if (input.workspace.networkMode === "restricted") args.push("--disallowed-tools", "WebFetch,WebSearch");
     return args;
   },
   encodeInput(value) {
@@ -254,10 +211,7 @@ export const claudeRuntime: RuntimeDefinition = {
   },
   parseLine(line) {
     const event = json(line);
-    if (!event)
-      return [
-        { type: "output.delta", payload: { channel: "stdout", delta: line } },
-      ];
+    if (!event) return [{ type: "output.delta", payload: { channel: "stdout", delta: line } }];
     const resumeId = event.session_id;
     const events: Array<{ type: string; payload: any }> = resumeId
       ? [{ type: "runtime.resume", payload: { resumeId } }]
@@ -274,10 +228,7 @@ export const claudeRuntime: RuntimeDefinition = {
             type: "input.requested",
             payload: {
               requestId: item.id,
-              prompt:
-                item.input?.message ||
-                item.input?.question ||
-                "Claude requires input",
+              prompt: item.input?.message || item.input?.question || "Claude requires input",
               sensitive: Boolean(item.input?.sensitive),
             },
           });
@@ -291,10 +242,7 @@ export const claudeRuntime: RuntimeDefinition = {
               summary: JSON.stringify(item.input || {}).slice(0, 8192),
             },
           });
-          if (
-            ["Edit", "Write", "NotebookEdit"].includes(item.name) &&
-            item.input?.file_path
-          )
+          if (["Edit", "Write", "NotebookEdit"].includes(item.name) && item.input?.file_path)
             events.push({
               type: "workspace.changed",
               payload: { paths: [item.input.file_path] },

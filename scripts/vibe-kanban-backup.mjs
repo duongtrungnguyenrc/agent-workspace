@@ -1,16 +1,6 @@
 import { createHash } from "node:crypto";
 import { constants, createReadStream, createWriteStream } from "node:fs";
-import {
-  chmod,
-  link,
-  lstat,
-  mkdir,
-  mkdtemp,
-  open,
-  readFile,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { chmod, link, lstat, mkdir, mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
@@ -29,24 +19,12 @@ function inspectDatabase(path, includeArtifacts = false) {
       throw new Error("SQLite backup failed its integrity check");
     }
     if (!includeArtifacts) return [];
-    const exists = db
-      .prepare(
-        "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sdd_artifacts'",
-      )
-      .get();
+    const exists = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sdd_artifacts'").get();
     if (!exists) return [];
-    const rows = db
-      .prepare(
-        "SELECT DISTINCT hash, size FROM sdd_artifacts ORDER BY hash, size",
-      )
-      .all();
+    const rows = db.prepare("SELECT DISTINCT hash, size FROM sdd_artifacts ORDER BY hash, size").all();
     if (
       rows.some(
-        ({ hash, size }) =>
-          typeof hash !== "string" ||
-          !sha256.test(hash) ||
-          !Number.isSafeInteger(size) ||
-          size < 0,
+        ({ hash, size }) => typeof hash !== "string" || !sha256.test(hash) || !Number.isSafeInteger(size) || size < 0,
       )
     ) {
       throw new Error("SQLite artifact metadata is invalid");
@@ -76,8 +54,7 @@ async function checksum(path) {
 
 async function copyArtifacts(rows, from, to) {
   if (rows.length === 0) return;
-  if (!(await lstat(from)).isDirectory())
-    throw new Error("Artifact source must be a directory");
+  if (!(await lstat(from)).isDirectory()) throw new Error("Artifact source must be a directory");
   const source = createArtifactBlobs(from);
   const target = createArtifactBlobs(to);
   for (const { hash, size } of rows) {
@@ -89,13 +66,9 @@ async function copyArtifacts(rows, from, to) {
 }
 
 async function readBackupFile(path) {
-  const file = await open(
-    path,
-    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-  );
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
   try {
-    if (!(await file.stat()).isFile())
-      throw new Error("Backup input must be a regular file");
+    if (!(await file.stat()).isFile()) throw new Error("Backup input must be a regular file");
     return file;
   } catch (error) {
     await file.close();
@@ -114,9 +87,7 @@ async function withNewDirectory(path, action) {
 }
 
 export async function backupDatabase(source, destination) {
-  const temporaryDirectory = await mkdtemp(
-    join(dirname(destination), ".vk-backup-"),
-  );
+  const temporaryDirectory = await mkdtemp(join(dirname(destination), ".vk-backup-"));
   try {
     const copy = join(temporaryDirectory, "snapshot.sqlite");
     await snapshot(source, copy);
@@ -153,8 +124,7 @@ export async function restoreWorkspace(bundle, destination) {
   const manifestFile = await readBackupFile(join(bundle, manifestName));
   let manifest;
   try {
-    if ((await manifestFile.stat()).size > 4096)
-      throw new Error("Invalid backup bundle manifest");
+    if ((await manifestFile.stat()).size > 4096) throw new Error("Invalid backup bundle manifest");
     manifest = JSON.parse(await readFile(manifestFile, "utf8"));
   } finally {
     await manifestFile.close();
@@ -180,10 +150,6 @@ export async function restoreWorkspace(bundle, destination) {
     if ((await checksum(database)) !== manifest.databaseHash) {
       throw new Error("Backup database hash does not match its manifest");
     }
-    await copyArtifacts(
-      inspectDatabase(database, true),
-      join(bundle, artifactName),
-      join(destination, artifactName),
-    );
+    await copyArtifacts(inspectDatabase(database, true), join(bundle, artifactName), join(destination, artifactName));
   });
 }

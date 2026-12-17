@@ -12,13 +12,7 @@ type Match = {
 };
 
 /** Work already open that means the same thing. Shown, never enforced: two similar tickets are sometimes both right. */
-export function TicketDuplicates({
-  ticketId,
-  onOpen,
-}: {
-  ticketId: number;
-  onOpen: (id: number) => void;
-}) {
+export function TicketDuplicates({ ticketId, onOpen }: { ticketId: number; onOpen: (id: number) => void }) {
   const [matches, setMatches] = useState<Match[]>([]);
 
   useEffect(() => {
@@ -50,10 +44,7 @@ export function TicketDuplicates({
           className="h-6 rounded-full px-2 text-[11px]"
           onClick={() => onOpen(match.ticketId)}
         >
-          VK-{match.ticketId}{" "}
-          {match.title ? (
-            <span className="ml-1 max-w-40 truncate">{match.title}</span>
-          ) : null}
+          VK-{match.ticketId} {match.title ? <span className="ml-1 max-w-40 truncate">{match.title}</span> : null}
           <Badge tone="neutral" className="ml-1 px-1 py-0">
             {Math.round(match.score * 100)}%
           </Badge>

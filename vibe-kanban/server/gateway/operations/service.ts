@@ -3,11 +3,7 @@ import { recordAudit, listAudit } from "../../security/audit.ts";
 
 const now = () => new Date().toISOString();
 
-export function createOperationsService(
-  db: any,
-  persistence: any,
-  registry: any,
-) {
+export function createOperationsService(db: any, persistence: any, registry: any) {
   const limit = (row: any) =>
     row
       ? {
@@ -24,42 +20,20 @@ export function createOperationsService(
           updatedAt: row.updated_at,
         }
       : null;
-  const listLimits = () =>
-    db
-      .prepare("SELECT * FROM gateway_limits ORDER BY scope_type,scope_id")
-      .all()
-      .map(limit);
+  const listLimits = () => db.prepare("SELECT * FROM gateway_limits ORDER BY scope_type,scope_id").all().map(limit);
   const matching = (context: any) =>
     listLimits()
       .filter(
-        (item: any) =>
-          item.enabled &&
-          (item.scopeType === "global" ||
-            item.scopeId === context[`${item.scopeType}Id`]),
+        (item: any) => item.enabled && (item.scopeType === "global" || item.scopeId === context[`${item.scopeType}Id`]),
       )
-      .sort(
-        (a: any, b: any) =>
-          (a.scopeType === "global" ? 1 : 0) -
-          (b.scopeType === "global" ? 1 : 0),
-      );
-  const audit = (action: string, status: string, detail: any) =>
-    recordAudit(db, { action, status, detail });
+      .sort((a: any, b: any) => (a.scopeType === "global" ? 1 : 0) - (b.scopeType === "global" ? 1 : 0));
+  const audit = (action: string, status: string, detail: any) => recordAudit(db, { action, status, detail });
   const settings = (context: any) => {
     const items = matching(context);
     const value: any = {};
-    for (const key of [
-      "budgetUsd",
-      "maxConcurrency",
-      "timeoutMs",
-      "maxRetries",
-      "retentionDays",
-    ]) {
-      const configured = items
-        .map((item: any) => item[key])
-        .filter((item: any) => item !== null);
-      value[key] = configured.length
-        ? Math.min(...configured.map(Number))
-        : null;
+    for (const key of ["budgetUsd", "maxConcurrency", "timeoutMs", "maxRetries", "retentionDays"]) {
+      const configured = items.map((item: any) => item[key]).filter((item: any) => item !== null);
+      value[key] = configured.length ? Math.min(...configured.map(Number)) : null;
     }
     return value;
   };
@@ -83,16 +57,10 @@ export function createOperationsService(
     return totals();
   }
 
-  function assertAllowed(
-    context: any,
-    options: { skipConcurrency?: boolean } = {},
-  ) {
+  function assertAllowed(context: any, options: { skipConcurrency?: boolean } = {}) {
     for (const item of matching(context)) {
       const usage = totalsForLimit(item);
-      if (
-        item.budgetUsd !== null &&
-        Number(usage.estimatedCostUsd) >= item.budgetUsd
-      ) {
+      if (item.budgetUsd !== null && Number(usage.estimatedCostUsd) >= item.budgetUsd) {
         const reason = `${item.scopeType} budget of $${item.budgetUsd} is exhausted`;
         audit("limit.rejected", "failed", {
           reason,
@@ -102,9 +70,7 @@ export function createOperationsService(
         throw Object.assign(new Error(reason), { code: "budget_exceeded" });
       }
       if (item.maxConcurrency !== null && !options.skipConcurrency) {
-        const field = ["provider", "model", "runtime"].includes(item.scopeType)
-          ? `${item.scopeType}_id`
-          : null;
+        const field = ["provider", "model", "runtime"].includes(item.scopeType) ? `${item.scopeType}_id` : null;
         const exclude = context.runId ? " AND run.id<>?" : "";
         const excludeParams = context.runId ? [context.runId] : [];
         const executing =
@@ -127,9 +93,7 @@ export function createOperationsService(
               )
             : Number(
                 db
-                  .prepare(
-                    `SELECT COUNT(*) AS count FROM gateway_runs run WHERE ${executing}${exclude}`,
-                  )
+                  .prepare(`SELECT COUNT(*) AS count FROM gateway_runs run WHERE ${executing}${exclude}`)
                   .get(...excludeParams).count,
               );
         if (active >= item.maxConcurrency) {
@@ -155,24 +119,12 @@ export function createOperationsService(
         ...input,
         id: id || input.id || randomUUID(),
         scopeType: input.scopeType || "global",
-        scopeId:
-          input.scopeType === "global" ? "" : String(input.scopeId || ""),
+        scopeId: input.scopeType === "global" ? "" : String(input.scopeId || ""),
       };
-      if (
-        !["global", "provider", "model", "runtime", "policy"].includes(
-          value.scopeType,
-        )
-      )
+      if (!["global", "provider", "model", "runtime", "policy"].includes(value.scopeType))
         throw new Error("invalid limit scope");
-      if (value.scopeType !== "global" && !value.scopeId)
-        throw new Error("scoped limit requires scopeId");
-      for (const key of [
-        "budgetUsd",
-        "maxConcurrency",
-        "timeoutMs",
-        "maxRetries",
-        "retentionDays",
-      ])
+      if (value.scopeType !== "global" && !value.scopeId) throw new Error("scoped limit requires scopeId");
+      for (const key of ["budgetUsd", "maxConcurrency", "timeoutMs", "maxRetries", "retentionDays"])
         if (
           value[key] !== undefined &&
           value[key] !== null &&
@@ -201,16 +153,12 @@ export function createOperationsService(
       });
       return limit(
         db
-          .prepare(
-            "SELECT * FROM gateway_limits WHERE scope_type=? AND scope_id=?",
-          )
+          .prepare("SELECT * FROM gateway_limits WHERE scope_type=? AND scope_id=?")
           .get(value.scopeType, value.scopeId),
       );
     },
     removeLimit(id: string) {
-      const result = db
-        .prepare("DELETE FROM gateway_limits WHERE id=?")
-        .run(id);
+      const result = db.prepare("DELETE FROM gateway_limits WHERE id=?").run(id);
       if (!result.changes) throw new Error("limit not found");
       audit("limit.deleted", "success", { id });
       return { deleted: true, id };
@@ -222,9 +170,7 @@ export function createOperationsService(
           "SELECT payload FROM gateway_run_events WHERE run_id=? AND type='route.selected' ORDER BY sequence DESC LIMIT 1",
         )
         .get(run.id) as any;
-      const policyId = route
-        ? JSON.parse(route.payload || "{}").policyId
-        : undefined;
+      const policyId = route ? JSON.parse(route.payload || "{}").policyId : undefined;
       for (const item of matching({
         providerId: run.providerId,
         modelId: run.modelId,
@@ -258,11 +204,7 @@ export function createOperationsService(
     },
     summary() {
       const registryValue = registry.list();
-      const states = db
-        .prepare(
-          "SELECT status,COUNT(*) AS count FROM gateway_runs GROUP BY status",
-        )
-        .all();
+      const states = db.prepare("SELECT status,COUNT(*) AS count FROM gateway_runs GROUP BY status").all();
       const errors = db
         .prepare(
           "SELECT run_id AS runId,sequence,payload,created_at AS createdAt FROM gateway_run_events WHERE type='run.error' ORDER BY id DESC LIMIT 25",
@@ -293,16 +235,9 @@ export function createOperationsService(
           )
           .all();
       const retries = Number(
-        db
-          .prepare(
-            "SELECT COUNT(*) AS count FROM gateway_runs WHERE retry_of IS NOT NULL",
-          )
-          .get().count,
+        db.prepare("SELECT COUNT(*) AS count FROM gateway_runs WHERE retry_of IS NOT NULL").get().count,
       );
-      const tools = Number(
-        db.prepare("SELECT COUNT(*) AS count FROM gateway_tool_activity").get()
-          .count,
-      );
+      const tools = Number(db.prepare("SELECT COUNT(*) AS count FROM gateway_tool_activity").get().count);
       return {
         totals: { ...totals(), retries, toolActivities: tools },
         states,
@@ -331,9 +266,7 @@ export function createOperationsService(
       return run;
     },
     retentionPreview(days: number) {
-      const cutoff = new Date(
-        Date.now() - Math.max(1, days) * 86_400_000,
-      ).toISOString();
+      const cutoff = new Date(Date.now() - Math.max(1, days) * 86_400_000).toISOString();
       return db
         .prepare(
           "SELECT COUNT(*) AS count FROM gateway_conversations WHERE EXISTS (SELECT 1 FROM gateway_runs old WHERE old.conversation_id=gateway_conversations.id AND old.created_at<?) AND NOT EXISTS (SELECT 1 FROM gateway_runs keep WHERE keep.conversation_id=gateway_conversations.id AND (keep.created_at>=? OR keep.status NOT IN ('completed','failed','cancelled')))",
@@ -341,9 +274,7 @@ export function createOperationsService(
         .get(cutoff, cutoff);
     },
     applyRetention(days: number) {
-      const cutoff = new Date(
-        Date.now() - Math.max(1, days) * 86_400_000,
-      ).toISOString();
+      const cutoff = new Date(Date.now() - Math.max(1, days) * 86_400_000).toISOString();
       const result = db
         .prepare(
           "DELETE FROM gateway_conversations WHERE EXISTS (SELECT 1 FROM gateway_runs old WHERE old.conversation_id=gateway_conversations.id AND old.created_at<?) AND NOT EXISTS (SELECT 1 FROM gateway_runs keep WHERE keep.conversation_id=gateway_conversations.id AND (keep.created_at>=? OR keep.status NOT IN ('completed','failed','cancelled')))",

@@ -1,16 +1,7 @@
 import type { TicketKind, TicketStatus, TicketType } from "../types/kanban";
 
 export type Tone =
-  | "sky"
-  | "violet"
-  | "amber"
-  | "rose"
-  | "orange"
-  | "emerald"
-  | "indigo"
-  | "fuchsia"
-  | "teal"
-  | "neutral";
+  "sky" | "violet" | "amber" | "rose" | "orange" | "emerald" | "indigo" | "fuchsia" | "teal" | "neutral";
 
 export interface ToneClasses {
   /** Outline badge colors */
@@ -27,8 +18,7 @@ export interface ToneClasses {
 
 export const toneClasses: Record<Tone, ToneClasses> = {
   sky: {
-    badge:
-      "border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-300",
+    badge: "border-sky-200/80 bg-sky-50 text-sky-700 dark:border-sky-400/30 dark:bg-sky-400/10 dark:text-sky-300",
     fill: "bg-sky-500",
     accent: "border-l-sky-500",
     text: "text-sky-600 dark:text-sky-400",
@@ -51,8 +41,7 @@ export const toneClasses: Record<Tone, ToneClasses> = {
     soft: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
   },
   rose: {
-    badge:
-      "border-rose-200/80 bg-rose-50 text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/10 dark:text-rose-300",
+    badge: "border-rose-200/80 bg-rose-50 text-rose-700 dark:border-rose-400/30 dark:bg-rose-400/10 dark:text-rose-300",
     fill: "bg-rose-500",
     accent: "border-l-rose-500",
     text: "text-rose-600 dark:text-rose-400",
@@ -91,8 +80,7 @@ export const toneClasses: Record<Tone, ToneClasses> = {
     soft: "bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300",
   },
   teal: {
-    badge:
-      "border-teal-200/80 bg-teal-50 text-teal-700 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-300",
+    badge: "border-teal-200/80 bg-teal-50 text-teal-700 dark:border-teal-400/30 dark:bg-teal-400/10 dark:text-teal-300",
     fill: "bg-teal-500",
     accent: "border-l-teal-500",
     text: "text-teal-600 dark:text-teal-400",
@@ -135,8 +123,6 @@ export const typeTone: Record<TicketType, Tone> = {
   task: "teal",
 };
 
-export const ticketCodeClass =
-  "font-mono text-[11px] font-semibold uppercase tracking-wide text-primary";
+export const ticketCodeClass = "font-mono text-[11px] font-semibold uppercase tracking-wide text-primary";
 export const mutedTextClass = "m-0 text-sm leading-6 text-muted-foreground";
-export const sectionTitleClass =
-  "text-sm font-semibold tracking-tight text-foreground";
+export const sectionTitleClass = "text-sm font-semibold tracking-tight text-foreground";

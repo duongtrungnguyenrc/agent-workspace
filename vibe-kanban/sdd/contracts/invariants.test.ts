@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  invariantMatrix,
-  requiredInvariantsPass,
-} from "../application/invariants.ts";
+import { invariantMatrix, requiredInvariantsPass } from "../application/invariants.ts";
 import { evidenceRecord } from "./artifacts.ts";
 import { projectManifest } from "./project-config.ts";
 
@@ -87,10 +84,7 @@ test("invariant applicability is scoped and only exact trusted verification sati
     result: "passed",
   } as const;
   assert.equal(requiredInvariantsPass(matrix, receipt), false);
-  assert.equal(
-    requiredInvariantsPass(matrix, { ...receipt, invariantChecks: [check] }),
-    true,
-  );
+  assert.equal(requiredInvariantsPass(matrix, { ...receipt, invariantChecks: [check] }), true);
   assert.equal(
     requiredInvariantsPass(matrix, {
       ...receipt,

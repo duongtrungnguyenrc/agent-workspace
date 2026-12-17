@@ -16,10 +16,7 @@ export function createDispatchService(options: {
   const repository = createDispatchRepository(db);
   const contextBuilder = createDispatchContext(deps, db);
   const workerId = `server-${process.pid}-${randomUUID().slice(0, 8)}`;
-  const maxConcurrency = Math.max(
-    1,
-    Math.min(Number(options.maxConcurrency || 3), 8),
-  );
+  const maxConcurrency = Math.max(1, Math.min(Number(options.maxConcurrency || 3), 8));
   const launchInputs = new Map<string, { prompt: string; model?: string }>();
 
   const limitContext = (run: any) => {
@@ -54,9 +51,7 @@ export function createDispatchService(options: {
   };
 
   const addTicketEvent = (ticketId: number, type: string, payload: any) => {
-    db.prepare(
-      "INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)",
-    ).run(
+    db.prepare("INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)").run(
       ticketId,
       type,
       "agent",
@@ -66,8 +61,7 @@ export function createDispatchService(options: {
   };
 
   function resolveTarget(input: any) {
-    const providerFor = (modelId?: string) =>
-      modelId ? registry.resolve(modelId).model.providerId : undefined;
+    const providerFor = (modelId?: string) => (modelId ? registry.resolve(modelId).model.providerId : undefined);
     if (input.policyId) {
       const active = [
         ...db
@@ -134,11 +128,7 @@ export function createDispatchService(options: {
     const idempotencyKey = `${input.idempotencyKey}:${role}:${specialistKey || index}`;
     const existing = repository.byKey(idempotencyKey);
     if (existing) return existing;
-    const target = resolveTarget(
-      role === "specialist"
-        ? { ...input, ...(input.specialists[index] || {}) }
-        : input,
-    );
+    const target = resolveTarget(role === "specialist" ? { ...input, ...(input.specialists[index] || {}) } : input);
     options.operations?.assertAllowed(
       {
         providerId: target.providerId,
@@ -156,9 +146,7 @@ export function createDispatchService(options: {
         policyId: input.policyId,
       }) || {};
     const continuing =
-      role === "primary" && input.conversationId
-        ? persistence.repository.conversation(input.conversationId)
-        : null;
+      role === "primary" && input.conversationId ? persistence.repository.conversation(input.conversationId) : null;
     const conversation =
       continuing ||
       persistence.createConversation({
@@ -191,21 +179,14 @@ export function createDispatchService(options: {
       const session = persistence.startSession({
         runId: run.id,
         runtimeId: target.runtimeId,
-        workspaceId:
-          role === "specialist"
-            ? input.specialistWorkspaceId
-            : input.workspaceId,
+        workspaceId: role === "specialist" ? input.specialistWorkspaceId : input.workspaceId,
       });
       const attempt =
         role === "specialist"
           ? Number(
               (repository
                 .forTicket(input.ticketId)
-                .filter(
-                  (item: any) =>
-                    item.parentLeaseId === parentLeaseId &&
-                    item.specialistKey === specialistKey,
-                )
+                .filter((item: any) => item.parentLeaseId === parentLeaseId && item.specialistKey === specialistKey)
                 .at(-1)?.attempt || 0) + 1,
             )
           : 1;
@@ -221,12 +202,7 @@ export function createDispatchService(options: {
       });
       if (!lease) throw new Error("execution lease could not be created");
       launchInputs.set(lease.id, {
-        prompt: renderDispatchPrompt(
-          context,
-          input.prompt,
-          role,
-          specialistKey,
-        ),
+        prompt: renderDispatchPrompt(context, input.prompt, role, specialistKey),
         model: target.modelId,
       });
       persistence.appendEvent(run.id, "dispatch.queued", {
@@ -244,12 +220,11 @@ export function createDispatchService(options: {
       });
       return lease;
     } catch (error) {
-      db.prepare(
-        "DELETE FROM ticket_events WHERE ticket_id=? AND json_extract(payload,'$.conversation_id')=?",
-      ).run(input.ticketId, conversation.id);
-      db.prepare("DELETE FROM gateway_conversations WHERE id=?").run(
+      db.prepare("DELETE FROM ticket_events WHERE ticket_id=? AND json_extract(payload,'$.conversation_id')=?").run(
+        input.ticketId,
         conversation.id,
       );
+      db.prepare("DELETE FROM gateway_conversations WHERE id=?").run(conversation.id);
       throw error;
     }
   }
@@ -262,11 +237,7 @@ export function createDispatchService(options: {
       lease.role === "aggregation"
         ? repository
             .forTicket(lease.ticketId)
-            .filter(
-              (item: any) =>
-                item.role === "specialist" &&
-                item.parentLeaseId === lease.parentLeaseId,
-            )
+            .filter((item: any) => item.role === "specialist" && item.parentLeaseId === lease.parentLeaseId)
             .map((item: any) => ({
               specialist: item.specialistKey,
               state: item.state,
@@ -281,8 +252,7 @@ export function createDispatchService(options: {
       stored?.prompt ||
       renderDispatchPrompt(
         run.contextSnapshot,
-        run.contextSnapshot?.dispatch?.request ||
-          "Continue the approved dispatch.",
+        run.contextSnapshot?.dispatch?.request || "Continue the approved dispatch.",
         lease.role,
         lease.specialistKey,
       );
@@ -325,30 +295,20 @@ export function createDispatchService(options: {
       if (timeoutMs > 0) {
         const timer = setTimeout(() => {
           const current = persistence.run(run.id);
-          if (
-            !["completed", "failed", "cancelled", "orphaned"].includes(
-              current.status,
-            )
-          ) {
+          if (!["completed", "failed", "cancelled", "orphaned"].includes(current.status)) {
             const reason = `runtime timeout of ${timeoutMs}ms exceeded`;
             persistence.appendEvent(run.id, "limit.exceeded", { reason });
             options.operations?.recordExceeded({ reason, runId: run.id });
             persistence.cancelRun(run.id);
-            if (repository.get(lease.id)?.state === "running")
-              repository.transition(lease.id, "cancelled");
+            if (repository.get(lease.id)?.state === "running") repository.transition(lease.id, "cancelled");
           }
         }, timeoutMs);
         timer.unref();
       }
     } catch (error) {
       const current = persistence.session(session.id);
-      if (current.status === "queued")
-        persistence.transitionSession(session.id, "starting");
-      if (
-        ["starting", "running", "waiting_for_input"].includes(
-          persistence.session(session.id).status,
-        )
-      )
+      if (current.status === "queued") persistence.transitionSession(session.id, "starting");
+      if (["starting", "running", "waiting_for_input"].includes(persistence.session(session.id).status))
         persistence.transitionSession(session.id, "failed");
       repository.transition(lease.id, "failed");
       persistence.appendEvent(run.id, "run.error", {
@@ -363,9 +323,7 @@ export function createDispatchService(options: {
   async function pump() {
     repository.reconcileRuns();
     for (const lease of db
-      .prepare(
-        "SELECT * FROM gateway_execution_leases WHERE state IN ('completed','failed','cancelled')",
-      )
+      .prepare("SELECT * FROM gateway_execution_leases WHERE state IN ('completed','failed','cancelled')")
       .all()
       .map((row: any) => repository.get(row.id))
       .filter(Boolean)) {
@@ -387,8 +345,7 @@ export function createDispatchService(options: {
       try {
         persistence.cancelRun(lease.runId);
       } catch {}
-      if (repository.get(lease.id)?.state === "running")
-        repository.transition(lease.id, "cancelled");
+      if (repository.get(lease.id)?.state === "running") repository.transition(lease.id, "cancelled");
     }
     repository.expire();
     const claimed = repository.claim(maxConcurrency, workerId, 30 * 60_000);
@@ -419,21 +376,16 @@ export function createDispatchService(options: {
         .forTicket(ticketId)
         .filter((lease: any) => ["leased", "running"].includes(lease.state))
         .map((lease: any) => persistence.repository.sessionForRun(lease.runId))
-        .filter(
-          (session: any) =>
-            session &&
-            ["running", "waiting_for_input"].includes(session.status),
-        );
+        .filter((session: any) => session && ["running", "waiting_for_input"].includes(session.status));
       if (!live.length) return { delivered: 0 };
       let delivered = 0;
       for (const session of live) {
         try {
           runtimes.input(session.id, message);
-          persistence.appendEvent(
-            persistence.repository.session(session.id).runId,
-            "input.delivered",
-            { source: "ticket", message: message.slice(0, 2_000) },
-          );
+          persistence.appendEvent(persistence.repository.session(session.id).runId, "input.delivered", {
+            source: "ticket",
+            message: message.slice(0, 2_000),
+          });
           delivered += 1;
         } catch {
           // A session that is between runs cannot be told anything; the caller decides what to do about that.
@@ -451,9 +403,7 @@ export function createDispatchService(options: {
       const leases = repository
         .forTicket(ticketId)
         .filter((lease: any) => lease.role === "primary")
-        .sort((a: any, b: any) =>
-          String(b.createdAt).localeCompare(String(a.createdAt)),
-        );
+        .sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
       const last = leases[0];
       if (!last) return null;
       if (["pending", "leased", "running"].includes(last.state)) return null;
@@ -502,19 +452,12 @@ export function createDispatchService(options: {
         typeof deps.listSkills === "function"
           ? new Set(deps.listSkills().skills.map((skill: any) => skill.name))
           : new Set<string>();
-      const defaultSkills = ["task-implementer", "vibe-kanban"].filter((name) =>
-        installed.has(name),
-      );
-      const context = contextBuilder.build(
-        ticketId,
-        input.skills || defaultSkills,
-      );
+      const defaultSkills = ["task-implementer", "vibe-kanban"].filter((name) => installed.has(name));
+      const context = contextBuilder.build(ticketId, input.skills || defaultSkills);
       const workspace = input.workspaceId
         ? persistence.workspace(input.workspaceId)
         : persistence.selectWorkspace(input.workspace || {});
-      const specialists = Array.isArray(input.specialists)
-        ? input.specialists.slice(0, 3)
-        : [];
+      const specialists = Array.isArray(input.specialists) ? input.specialists.slice(0, 3) : [];
       const specialistWorkspace = specialists.length
         ? persistence.selectWorkspace({
             root: workspace.root,
@@ -533,22 +476,11 @@ export function createDispatchService(options: {
         idempotencyKey: input.idempotencyKey || randomUUID(),
         specialists,
       };
-      const previous = repository.byKey(
-        `${normalized.idempotencyKey}:primary:0`,
-      );
+      const previous = repository.byKey(`${normalized.idempotencyKey}:primary:0`);
       const created: any[] = [];
       let primary: any;
       try {
-        primary =
-          previous ||
-          createExecution(
-            normalized,
-            context,
-            "primary",
-            undefined,
-            undefined,
-            0,
-          );
+        primary = previous || createExecution(normalized, context, "primary", undefined, undefined, 0);
         if (!previous) created.push(primary);
         if (!primary) throw new Error("primary execution could not be created");
         normalized.specialists.forEach((specialist: any, index: number) => {
@@ -566,17 +498,8 @@ export function createDispatchService(options: {
           if (!before) created.push(lease);
         });
         if (normalized.specialists.length) {
-          const before = repository.byKey(
-            `${normalized.idempotencyKey}:aggregation:0`,
-          );
-          const lease = createExecution(
-            normalized,
-            context,
-            "aggregation",
-            undefined,
-            primary.id,
-            0,
-          );
+          const before = repository.byKey(`${normalized.idempotencyKey}:aggregation:0`);
+          const lease = createExecution(normalized, context, "aggregation", undefined, primary.id, 0);
           if (!before) created.push(lease);
         }
       } catch (error) {
@@ -585,9 +508,7 @@ export function createDispatchService(options: {
           db.prepare(
             "DELETE FROM ticket_events WHERE ticket_id=? AND (json_extract(payload,'$.lease_id')=? OR json_extract(payload,'$.run_id')=?)",
           ).run(ticketId, lease.id, lease.runId);
-          db.prepare("DELETE FROM gateway_conversations WHERE id=?").run(
-            run.conversationId,
-          );
+          db.prepare("DELETE FROM gateway_conversations WHERE id=?").run(run.conversationId);
           launchInputs.delete(lease.id);
         }
         throw error;
@@ -598,22 +519,19 @@ export function createDispatchService(options: {
         executions: repository.forTicket(ticketId).map((lease: any) => ({
           ...lease,
           conversationId: persistence.run(lease.runId).conversationId,
-          sessionId:
-            persistence.repository.sessionForRun(lease.runId)?.id || null,
+          sessionId: persistence.repository.sessionForRun(lease.runId)?.id || null,
         })),
         idempotent: Boolean(previous),
       };
     },
     executions(ticketId: number) {
       const ticket = contextBuilder.ticket(ticketId);
-      if (ticket.type !== "task")
-        throw new Error("only task tickets have executions");
+      if (ticket.type !== "task") throw new Error("only task tickets have executions");
       repository.reconcileRuns();
       return repository.forTicket(ticketId).map((lease: any) => ({
         ...lease,
         conversationId: persistence.run(lease.runId).conversationId,
-        sessionId:
-          persistence.repository.sessionForRun(lease.runId)?.id || null,
+        sessionId: persistence.repository.sessionForRun(lease.runId)?.id || null,
       }));
     },
     async cancel(id: string) {
@@ -621,10 +539,7 @@ export function createDispatchService(options: {
       if (!lease) throw new Error("execution lease not found");
       persistence.cancelRun(lease.runId);
       const current = repository.get(id);
-      if (
-        current &&
-        ["pending", "leased", "running", "expired"].includes(current.state)
-      )
+      if (current && ["pending", "leased", "running", "expired"].includes(current.state))
         repository.transition(id, "cancelled");
       return repository.get(id);
     },
@@ -635,11 +550,7 @@ export function createDispatchService(options: {
       const current = withCurrentLimits(original);
       const maxRetries = current.settings.maxRetries;
       const retryState = repository.retryState(lease.runId) as any;
-      if (
-        maxRetries !== null &&
-        maxRetries !== undefined &&
-        Number(retryState.retries) >= Number(maxRetries)
-      )
+      if (maxRetries !== null && maxRetries !== undefined && Number(retryState.retries) >= Number(maxRetries))
         throw new Error(`retry limit of ${maxRetries} reached`);
       const run = persistence.retryRun(lease.runId, {
         idempotencyKey: key,
@@ -663,8 +574,7 @@ export function createDispatchService(options: {
         priority: lease.priority,
       });
       if (!next) throw new Error("retry lease could not be created");
-      if (lease.role === "primary")
-        repository.reparentDependents(lease.id, next.id);
+      if (lease.role === "primary") repository.reparentDependents(lease.id, next.id);
       launchInputs.set(next.id, {
         prompt: "Retry the previous execution using the persisted context.",
         model: run.modelId,
@@ -676,10 +586,8 @@ export function createDispatchService(options: {
       const lease = repository.get(id);
       if (!lease) throw new Error("execution lease not found");
       const session = persistence.repository.sessionForRun(lease.runId);
-      if (!["interrupted", "orphaned"].includes(session.status))
-        throw new Error("execution is not resumable");
-      if (lease.state !== "expired")
-        throw new Error("execution lease is not ready to resume");
+      if (!["interrupted", "orphaned"].includes(session.status)) throw new Error("execution is not resumable");
+      if (lease.state !== "expired") throw new Error("execution lease is not ready to resume");
       const current = withCurrentLimits(persistence.run(lease.runId));
       repository.transition(id, "pending");
       launchInputs.set(id, {
@@ -693,9 +601,7 @@ export function createDispatchService(options: {
       const lease = repository.get(id);
       if (!lease) throw new Error("execution lease not found");
       const session = persistence.repository.sessionForRun(lease.runId);
-      return requestId
-        ? persistence.answerInput(session.id, requestId, value)
-        : runtimes.input(session.id, value);
+      return requestId ? persistence.answerInput(session.id, requestId, value) : runtimes.input(session.id, value);
     },
     heartbeatRun(runId: string) {
       repository.heartbeatRun(runId, 30 * 60_000);

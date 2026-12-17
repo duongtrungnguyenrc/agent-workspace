@@ -13,10 +13,7 @@ export function ProgressBar({
   const safePercent = Math.max(0, Math.min(Math.round(percent), 100));
   return (
     <div
-      className={cn(
-        "h-2 w-full overflow-hidden rounded-full bg-muted",
-        className,
-      )}
+      className={cn("h-2 w-full overflow-hidden rounded-full bg-muted", className)}
       role="progressbar"
       aria-valuenow={safePercent}
       aria-valuemin={0}
@@ -26,9 +23,7 @@ export function ProgressBar({
       <div
         className={cn(
           "h-full rounded-full transition-[width] duration-500 ease-out",
-          name
-            ? tone(name).fill
-            : "bg-linear-to-r from-violet-500 via-fuchsia-500 to-emerald-500",
+          name ? tone(name).fill : "bg-linear-to-r from-violet-500 via-fuchsia-500 to-emerald-500",
         )}
         style={{ width: `${safePercent}%` }}
       />

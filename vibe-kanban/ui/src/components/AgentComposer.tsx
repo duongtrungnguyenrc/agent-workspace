@@ -36,11 +36,7 @@ import {
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
@@ -70,15 +66,11 @@ function writeDraft(key: string | undefined, value: string) {
 }
 
 function optionValue(option: Option) {
-  return typeof option === "string"
-    ? option
-    : String(option.value || option.label || "");
+  return typeof option === "string" ? option : String(option.value || option.label || "");
 }
 
 function optionLabel(option: Option) {
-  return typeof option === "string"
-    ? option
-    : String(option.label || option.value || "");
+  return typeof option === "string" ? option : String(option.label || option.value || "");
 }
 
 /**
@@ -118,10 +110,7 @@ export function AgentComposer({
    * same text sent twice is two deliveries, and re-rendering for any other reason is none.
    */
   insert?: { text: string; at: number } | null;
-  onAnswer: (
-    response: string | Record<string, unknown>,
-    display: string,
-  ) => void;
+  onAnswer: (response: string | Record<string, unknown>, display: string) => void;
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState(() => readDraft(draftKey));
@@ -129,9 +118,7 @@ export function AgentComposer({
   const [mention, setMention] = useState<ActiveMention | null>(null);
   const [matches, setMatches] = useState<MentionItem[]>([]);
   const [highlight, setHighlight] = useState(0);
-  const [attachments, setAttachments] = useState<
-    Array<{ path: string; name: string }>
-  >([]);
+  const [attachments, setAttachments] = useState<Array<{ path: string; name: string }>>([]);
   const [uploading, setUploading] = useState(false);
   const [workspaceId, setWorkspaceId] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
@@ -139,13 +126,9 @@ export function AgentComposer({
   const box = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const metadata: Record<string, any> = request?.metadata || {};
-  const command = String(
-    metadata.command || metadata.diff || metadata.patch || "",
-  );
+  const command = String(metadata.command || metadata.diff || metadata.patch || "");
   const options: Option[] =
-    Array.isArray(metadata.options) && metadata.options.length
-      ? metadata.options
-      : ["allow", "deny"];
+    Array.isArray(metadata.options) && metadata.options.length ? metadata.options : ["allow", "deny"];
   const questions = useMemo(() => composerQuestions(metadata), [metadata]);
   const answered = answeredCount(questions, answers);
   const unanswered = !questionsAnswered(questions, answers);
@@ -158,11 +141,7 @@ export function AgentComposer({
   // Arrives in the box rather than being sent: it lands in the middle of a conversation the person can see.
   useEffect(() => {
     if (!insert?.text) return;
-    setText((current) =>
-      current.trim()
-        ? `${current.replace(/\s+$/, "")}\n\n${insert.text}`
-        : insert.text,
-    );
+    setText((current) => (current.trim() ? `${current.replace(/\s+$/, "")}\n\n${insert.text}` : insert.text));
     window.requestAnimationFrame(() => {
       const element = box.current;
       if (!element) return;
@@ -193,11 +172,7 @@ export function AgentComposer({
       try {
         // Skills, workflows and tickets belong to the repository and answer without one; only files need a workspace.
         const id = resolveWorkspace ? await ensureWorkspace() : null;
-        const found = await api.mentions(
-          mention.trigger,
-          mention.term,
-          id || undefined,
-        );
+        const found = await api.mentions(mention.trigger, mention.term, id || undefined);
         if (!cancelled) {
           setMatches(found);
           setHighlight(0);
@@ -214,10 +189,7 @@ export function AgentComposer({
   }, [mention, resolveWorkspace]);
 
   const attached = useMemo(
-    () =>
-      attachments.length
-        ? `\n\nAttached files:\n${attachments.map((item) => `- ${item.path}`).join("\n")}`
-        : "",
+    () => (attachments.length ? `\n\nAttached files:\n${attachments.map((item) => `- ${item.path}`).join("\n")}` : ""),
     [attachments],
   );
 
@@ -284,8 +256,7 @@ export function AgentComposer({
         const data = await new Promise<string>((resolve, reject) => {
           const reader = new FileReader();
           reader.onerror = () => reject(new Error("could not read the image"));
-          reader.onload = () =>
-            resolve(String(reader.result || "").split(",")[1] || "");
+          reader.onload = () => resolve(String(reader.result || "").split(",")[1] || "");
           reader.readAsDataURL(file);
         });
         const saved = await api.saveWorkspaceAttachment(id, {
@@ -293,10 +264,7 @@ export function AgentComposer({
           data,
           name: file.name,
         });
-        setAttachments((current) => [
-          ...current,
-          { path: saved.path, name: saved.name || file.name },
-        ]);
+        setAttachments((current) => [...current, { path: saved.path, name: saved.name || file.name }]);
       }
     } catch {
       setAttachments((current) => current);
@@ -334,16 +302,12 @@ export function AgentComposer({
                 {answered} of {questions.length} answered
               </Badge>
             ) : null}
-            {queued > 1 ? (
-              <Badge tone="neutral">{queued - 1} more queued</Badge>
-            ) : null}
+            {queued > 1 ? <Badge tone="neutral">{queued - 1} more queued</Badge> : null}
             {request.sensitive ? <Badge tone="rose">sensitive</Badge> : null}
           </div>
 
           <div className="grid min-h-0 flex-1 gap-2 overflow-y-auto px-4 pb-3">
-            <p className="m-0 text-sm leading-6 break-words whitespace-pre-wrap text-foreground/85">
-              {request.prompt}
-            </p>
+            <p className="m-0 text-sm leading-6 break-words whitespace-pre-wrap text-foreground/85">{request.prompt}</p>
             {command ? (
               looksLikeDiff(command) ? (
                 <DiffView diff={command} className="max-h-72 overflow-auto" />
@@ -357,8 +321,7 @@ export function AgentComposer({
               <div className="grid gap-3">
                 {questions.map((question, index) => {
                   const draft = answers[question.id] || emptyDraft;
-                  const writing =
-                    !question.options.length || draft.picked.includes(OTHER);
+                  const writing = !question.options.length || draft.picked.includes(OTHER);
                   const set = (next: QuestionDraft) =>
                     setAnswers((current) => ({
                       ...current,
@@ -368,9 +331,7 @@ export function AgentComposer({
                     <div className="grid gap-1.5" key={question.id}>
                       <p className="m-0 text-xs break-words text-foreground/85">
                         {questions.length > 1 ? (
-                          <span className="mr-1.5 text-muted-foreground tabular-nums">
-                            {index + 1}.
-                          </span>
+                          <span className="mr-1.5 text-muted-foreground tabular-nums">{index + 1}.</span>
                         ) : null}
                         {question.header ? (
                           <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 text-[10px] tracking-wide text-muted-foreground uppercase">
@@ -379,9 +340,7 @@ export function AgentComposer({
                         ) : null}
                         {question.question}
                         {question.multiSelect ? (
-                          <span className="ml-1.5 text-[11px] text-muted-foreground">
-                            (choose any)
-                          </span>
+                          <span className="ml-1.5 text-[11px] text-muted-foreground">(choose any)</span>
                         ) : null}
                       </p>
                       {question.options.length ? (
@@ -396,19 +355,11 @@ export function AgentComposer({
                                 disabled={busy}
                                 className={cn(
                                   "grid w-full gap-0.5 rounded-lg border px-2.5 py-1.5 text-left transition-colors",
-                                  chosen
-                                    ? "border-primary/60 bg-primary/10"
-                                    : "border-input hover:bg-accent/60",
+                                  chosen ? "border-primary/60 bg-primary/10" : "border-input hover:bg-accent/60",
                                 )}
-                                onClick={() =>
-                                  set(
-                                    toggleChoice(question, draft, option.label),
-                                  )
-                                }
+                                onClick={() => set(toggleChoice(question, draft, option.label))}
                               >
-                                <span className="text-xs font-medium break-words">
-                                  {option.label}
-                                </span>
+                                <span className="text-xs font-medium break-words">{option.label}</span>
                                 {option.description ? (
                                   <span className="text-[11px] leading-4 break-words text-muted-foreground">
                                     {option.description}
@@ -428,9 +379,7 @@ export function AgentComposer({
                                   ? "border-primary/60 bg-primary/10"
                                   : "border-input hover:bg-accent/60",
                               )}
-                              onClick={() =>
-                                set(toggleChoice(question, draft, OTHER))
-                              }
+                              onClick={() => set(toggleChoice(question, draft, OTHER))}
                             >
                               Something else…
                             </button>
@@ -445,9 +394,7 @@ export function AgentComposer({
                           aria-label={question.question}
                           value={draft.other}
                           disabled={busy}
-                          onChange={(event) =>
-                            set({ ...draft, other: event.target.value })
-                          }
+                          onChange={(event) => set({ ...draft, other: event.target.value })}
                         />
                       ) : null}
                     </div>
@@ -467,13 +414,7 @@ export function AgentComposer({
                   <Button
                     key={value}
                     size="sm"
-                    variant={
-                      denied
-                        ? "outline"
-                        : SESSION.test(value)
-                          ? "secondary"
-                          : "default"
-                    }
+                    variant={denied ? "outline" : SESSION.test(value) ? "secondary" : "default"}
                     disabled={busy}
                     onClick={() =>
                       onAnswer(
@@ -497,10 +438,7 @@ export function AgentComposer({
                 size="sm"
                 disabled={busy || unanswered}
                 onClick={() => {
-                  onAnswer(
-                    { answers: questionAnswers(questions, answers) },
-                    answerSummary(questions, answers),
-                  );
+                  onAnswer({ answers: questionAnswers(questions, answers) }, answerSummary(questions, answers));
                   setAnswers({});
                 }}
               >
@@ -520,9 +458,7 @@ export function AgentComposer({
         <div
           className={cn(
             "relative grid gap-2 rounded-2xl border bg-background p-2 transition-colors",
-            focused
-              ? "border-primary/60 ring-2 ring-primary/15"
-              : "border-input",
+            focused ? "border-primary/60 ring-2 ring-primary/15" : "border-input",
           )}
         >
           {mention && matches.length ? (
@@ -549,9 +485,7 @@ export function AgentComposer({
                         aria-selected={index === highlight}
                         className={cn(
                           "flex w-full items-baseline gap-2 rounded-lg px-2 py-1 text-left",
-                          index === highlight
-                            ? "bg-accent text-accent-foreground"
-                            : "hover:bg-accent/60",
+                          index === highlight ? "bg-accent text-accent-foreground" : "hover:bg-accent/60",
                         )}
                         onMouseEnter={() => setHighlight(index)}
                         onMouseDown={(event) => {
@@ -559,12 +493,8 @@ export function AgentComposer({
                           take(item);
                         }}
                       >
-                        <span className="shrink-0 font-mono text-xs">
-                          {item.label}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-                          {item.hint}
-                        </span>
+                        <span className="shrink-0 font-mono text-xs">{item.label}</span>
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{item.hint}</span>
                       </button>
                     );
                   })}
@@ -582,16 +512,10 @@ export function AgentComposer({
                   variant={suggestion.recommended ? "default" : "outline"}
                   className="h-7 max-w-full rounded-full px-3 text-xs font-normal"
                   disabled={busy || (!running && !canStart && !request)}
-                  title={
-                    suggestion.recommended
-                      ? `${suggestion.value} (recommended)`
-                      : suggestion.value
-                  }
+                  title={suggestion.recommended ? `${suggestion.value} (recommended)` : suggestion.value}
                   onClick={() => send(suggestion.value)}
                 >
-                  {suggestion.recommended ? (
-                    <SparklesIcon className="size-3" />
-                  ) : null}
+                  {suggestion.recommended ? <SparklesIcon className="size-3" /> : null}
                   <span className="truncate">{suggestion.label}</span>
                 </Button>
               ))}
@@ -601,21 +525,14 @@ export function AgentComposer({
           {attachments.length ? (
             <div className="flex flex-wrap gap-1.5">
               {attachments.map((item) => (
-                <span
-                  key={item.path}
-                  className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px]"
-                >
+                <span key={item.path} className="flex items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-[11px]">
                   <ImageIcon className="size-3" />
                   <span className="max-w-40 truncate">{item.name}</span>
                   <button
                     type="button"
                     aria-label={`Remove ${item.name}`}
                     className="text-muted-foreground hover:text-foreground"
-                    onClick={() =>
-                      setAttachments((current) =>
-                        current.filter((entry) => entry.path !== item.path),
-                      )
-                    }
+                    onClick={() => setAttachments((current) => current.filter((entry) => entry.path !== item.path))}
                   >
                     <XIcon className="size-3" />
                   </button>
@@ -633,20 +550,13 @@ export function AgentComposer({
             className="max-h-56 min-h-9 resize-none border-0 bg-transparent px-2 py-1.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
             disabled={busy || (!running && !canStart && !request)}
             onFocus={() => setFocused(true)}
-            onChange={(event) =>
-              track(
-                event.target.value,
-                event.target.selectionStart ?? event.target.value.length,
-              )
-            }
+            onChange={(event) => track(event.target.value, event.target.selectionStart ?? event.target.value.length)}
             onBlur={() => {
               setFocused(false);
               setMention(null);
             }}
             onPaste={(event) => {
-              const files = [...(event.clipboardData?.files || [])].filter(
-                (file) => file.type.startsWith("image/"),
-              );
+              const files = [...(event.clipboardData?.files || [])].filter((file) => file.type.startsWith("image/"));
               if (!files.length || !resolveWorkspace) return;
               event.preventDefault();
               void upload(files);
@@ -660,9 +570,7 @@ export function AgentComposer({
                 }
                 if (event.key === "ArrowUp") {
                   event.preventDefault();
-                  setHighlight(
-                    (value) => (value - 1 + matches.length) % matches.length,
-                  );
+                  setHighlight((value) => (value - 1 + matches.length) % matches.length);
                   return;
                 }
                 if (event.key === "Enter" || event.key === "Tab") {
@@ -713,9 +621,7 @@ export function AgentComposer({
                 </Button>
               </>
             ) : null}
-            <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">
-              {hint}
-            </span>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground">{hint}</span>
             {settings ? (
               <Popover open={settingsOpen} onOpenChange={setSettingsOpen}>
                 <PopoverTrigger asChild>
@@ -748,11 +654,7 @@ export function AgentComposer({
               disabled={busy || (!text.trim() && !attachments.length)}
               onClick={submit}
             >
-              {busy ? (
-                <LoaderCircleIcon className="size-4 animate-spin" />
-              ) : (
-                <ArrowUpIcon className="size-4" />
-              )}
+              {busy ? <LoaderCircleIcon className="size-4 animate-spin" /> : <ArrowUpIcon className="size-4" />}
             </Button>
           </div>
         </div>

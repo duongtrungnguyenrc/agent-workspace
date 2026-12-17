@@ -6,21 +6,8 @@ import { formatKind, formatType, ticketCode } from "../lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetFooter,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
 
 interface TicketComposerProps {
@@ -34,20 +21,10 @@ interface TicketComposerProps {
 
 const NONE = "__none__";
 
-export function eligibleParents(
-  type: TicketType,
-  tickets: TicketListItem[],
-  excludeId?: number,
-) {
-  if (type === "feature")
-    return tickets.filter(
-      (ticket) => ticket.type === "group" && ticket.id !== excludeId,
-    );
+export function eligibleParents(type: TicketType, tickets: TicketListItem[], excludeId?: number) {
+  if (type === "feature") return tickets.filter((ticket) => ticket.type === "group" && ticket.id !== excludeId);
   if (type === "task")
-    return tickets.filter(
-      (ticket) =>
-        ["group", "feature"].includes(ticket.type) && ticket.id !== excludeId,
-    );
+    return tickets.filter((ticket) => ["group", "feature"].includes(ticket.type) && ticket.id !== excludeId);
   return [];
 }
 
@@ -68,14 +45,7 @@ export function Field({
   );
 }
 
-export function TicketComposer({
-  open,
-  onOpenChange,
-  types,
-  kinds,
-  tickets,
-  onCreate,
-}: TicketComposerProps) {
+export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCreate }: TicketComposerProps) {
   const [type, setType] = useState<TicketType>("group");
   const [parentId, setParentId] = useState(NONE);
   const [kind, setKind] = useState(NONE);
@@ -97,9 +67,8 @@ export function TicketComposer({
 
   const field = (name: keyof typeof drafted) => ({
     value: drafted[name],
-    onChange: (
-      event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>,
-    ) => setDrafted((current) => ({ ...current, [name]: event.target.value })),
+    onChange: (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setDrafted((current) => ({ ...current, [name]: event.target.value })),
   });
 
   /**
@@ -121,11 +90,7 @@ export function TicketComposer({
         setType(draft.type as TicketType);
         setParentId(NONE);
       }
-      setKind(
-        draft.kind && kinds.includes(draft.kind as TicketKind)
-          ? draft.kind
-          : NONE,
-      );
+      setKind(draft.kind && kinds.includes(draft.kind as TicketKind) ? draft.kind : NONE);
       setDrafted({
         title: draft.title,
         raw_requirement: draft.raw_requirement || said,
@@ -133,11 +98,7 @@ export function TicketComposer({
         execution_plan: draft.execution_plan,
       });
     } catch (error) {
-      setDraftError(
-        error instanceof Error
-          ? error.message
-          : "the workspace could not draft this one",
-      );
+      setDraftError(error instanceof Error ? error.message : "the workspace could not draft this one");
     } finally {
       setDrafting(false);
     }
@@ -145,15 +106,12 @@ export function TicketComposer({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        className="w-full gap-0 overflow-y-auto sm:max-w-2xl"
-      >
+      <SheetContent side="right" className="w-full gap-0 overflow-y-auto sm:max-w-2xl">
         <SheetHeader>
           <SheetTitle>New ticket</SheetTitle>
           <SheetDescription>
-            Capture a group, feature, or task with its source context. Task
-            execution plans use top-level checklist items.
+            Capture a group, feature, or task with its source context. Task execution plans use top-level checklist
+            items.
           </SheetDescription>
         </SheetHeader>
         <div className="grid gap-2 px-4 pb-4">
@@ -166,10 +124,7 @@ export function TicketComposer({
                 disabled={drafting || busy}
                 onChange={(event) => setRequest(event.target.value)}
                 onKeyDown={(event) => {
-                  if (
-                    (event.metaKey || event.ctrlKey) &&
-                    event.key === "Enter"
-                  ) {
+                  if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
                     event.preventDefault();
                     void draft();
                   }
@@ -183,16 +138,11 @@ export function TicketComposer({
                   disabled={!request.trim() || drafting || busy}
                   onClick={() => void draft()}
                 >
-                  {drafting ? (
-                    <LoaderCircleIcon className="animate-spin" />
-                  ) : (
-                    <SparklesIcon />
-                  )}
+                  {drafting ? <LoaderCircleIcon className="animate-spin" /> : <SparklesIcon />}
                   {drafting ? "Drafting…" : "Draft the ticket"}
                 </Button>
                 <span className="min-w-0 flex-1 text-[11px] text-muted-foreground">
-                  {draftError ||
-                    "It fills the fields below in. Nothing is created until you submit."}
+                  {draftError || "It fills the fields below in. Nothing is created until you submit."}
                 </span>
               </div>
             </div>
@@ -203,9 +153,7 @@ export function TicketComposer({
           onSubmit={async (event) => {
             event.preventDefault();
             const formElement = event.currentTarget;
-            const data = Object.fromEntries(
-              new FormData(formElement).entries(),
-            );
+            const data = Object.fromEntries(new FormData(formElement).entries());
             data.type = type;
             if (parentId !== NONE) data.parent_id = parentId;
             else delete data.parent_id;
@@ -232,13 +180,7 @@ export function TicketComposer({
           }}
         >
           <Field label="Title">
-            <Input
-              name="title"
-              required
-              autoFocus
-              placeholder="Verb + noun, e.g. Approve Order"
-              {...field("title")}
-            />
+            <Input name="title" required autoFocus placeholder="Verb + noun, e.g. Approve Order" {...field("title")} />
           </Field>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label="Type">
@@ -267,9 +209,7 @@ export function TicketComposer({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>
-                    {type === "task" ? "Auto-detect" : "None"}
-                  </SelectItem>
+                  <SelectItem value={NONE}>{type === "task" ? "Auto-detect" : "None"}</SelectItem>
                   {kinds.map((item) => (
                     <SelectItem key={item} value={item}>
                       {formatKind(item)}
@@ -279,11 +219,7 @@ export function TicketComposer({
               </Select>
             </Field>
             <Field label="Parent">
-              <Select
-                value={parentId}
-                onValueChange={setParentId}
-                disabled={type === "group"}
-              >
+              <Select value={parentId} onValueChange={setParentId} disabled={type === "group"}>
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -330,12 +266,7 @@ export function TicketComposer({
             />
           </Field>
           <Field label="Specification">
-            <Textarea
-              name="specification"
-              rows={8}
-              placeholder="Markdown"
-              {...field("specification")}
-            />
+            <Textarea name="specification" rows={8} placeholder="Markdown" {...field("specification")} />
           </Field>
           {type === "task" ? (
             <Field label="Execution plan">
@@ -354,11 +285,7 @@ export function TicketComposer({
             <Button type="submit" disabled={busy}>
               <PlusIcon /> Create ticket
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
           </SheetFooter>

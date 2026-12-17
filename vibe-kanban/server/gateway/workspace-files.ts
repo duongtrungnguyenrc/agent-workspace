@@ -28,11 +28,11 @@ const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
 
 /** Files git already tracks are the ones worth offering, and git applies the ignore rules for free. */
 function trackedFiles(root: string) {
-  const result = spawnSync(
-    "git",
-    ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard"],
-    { encoding: "utf8", timeout: 4_000, maxBuffer: 16 * 1024 * 1024 },
-  );
+  const result = spawnSync("git", ["-C", root, "ls-files", "--cached", "--others", "--exclude-standard"], {
+    encoding: "utf8",
+    timeout: 4_000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
   if (result.error || result.status !== 0) return null;
   return String(result.stdout || "")
     .split("\n")
@@ -85,12 +85,7 @@ export function listWorkspaceFiles(root: string, query = "", limit = 30) {
     else if (lower.includes(needle)) scored.push({ path, rank: 3 });
   }
   return scored
-    .sort(
-      (a, b) =>
-        a.rank - b.rank ||
-        a.path.length - b.path.length ||
-        a.path.localeCompare(b.path),
-    )
+    .sort((a, b) => a.rank - b.rank || a.path.length - b.path.length || a.path.localeCompare(b.path))
     .slice(0, Math.max(1, Math.min(100, limit)))
     .map((entry) => entry.path);
 }
@@ -99,20 +94,15 @@ export function listWorkspaceFiles(root: string, query = "", limit = 30) {
  * Keeps a pasted image where the agent can actually read it. Sandboxes are scoped to the workspace root, so an
  * attachment lives inside it, under the directory Vibe Kanban already owns and git already ignores.
  */
-export function saveWorkspaceAttachment(
-  root: string,
-  input: { contentType?: string; data?: string; name?: string },
-) {
+export function saveWorkspaceAttachment(root: string, input: { contentType?: string; data?: string; name?: string }) {
   const contentType = String(input.contentType || "").toLowerCase();
   const extension = IMAGE_TYPES[contentType];
-  if (!extension)
-    throw new Error(`unsupported attachment type: ${contentType || "unknown"}`);
+  if (!extension) throw new Error(`unsupported attachment type: ${contentType || "unknown"}`);
   const base64 = String(input.data || "").replace(/^data:[^,]+,/, "");
   if (!base64) throw new Error("attachment is empty");
   const bytes = Buffer.from(base64, "base64");
   if (!bytes.length) throw new Error("attachment is empty");
-  if (bytes.length > MAX_ATTACHMENT_BYTES)
-    throw new Error("attachment must not exceed 8 MB");
+  if (bytes.length > MAX_ATTACHMENT_BYTES) throw new Error("attachment must not exceed 8 MB");
   const directory = join(root, ".vibe-kanban", "attachments");
   mkdirSync(directory, { recursive: true });
   const file = `${randomUUID()}.${extension}`;
@@ -128,7 +118,6 @@ export function saveWorkspaceAttachment(
 }
 
 export function assertDirectory(root: string) {
-  if (!statSync(root).isDirectory())
-    throw new Error("workspace root must be a directory");
+  if (!statSync(root).isDirectory()) throw new Error("workspace root must be a directory");
   return root.endsWith(sep) ? root.slice(0, -1) : root;
 }

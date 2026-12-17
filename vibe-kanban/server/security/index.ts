@@ -1,15 +1,5 @@
-import {
-  Router,
-  type NextFunction,
-  type Request,
-  type Response,
-} from "express";
-import {
-  clearSessionCookie,
-  createAuthService,
-  hashPassword,
-  sessionCookie,
-} from "./auth.ts";
+import { Router, type NextFunction, type Request, type Response } from "express";
+import { clearSessionCookie, createAuthService, hashPassword, sessionCookie } from "./auth.ts";
 import { listAudit, recordAudit } from "./audit.ts";
 import { readNetworkConfig } from "./config.ts";
 import { createRateLimit } from "./rate-limit.ts";
@@ -29,9 +19,7 @@ export function createSecurity(deps: SecurityDependencies) {
   const { db, setting, setSetting } = deps;
   const config = readNetworkConfig(db, setting);
   const vault = createCredentialVault(db);
-  const auth = createAuthService(db, config, () =>
-    String(setting(db, "gateway_password_hash", "") || ""),
-  );
+  const auth = createAuthService(db, config, () => String(setting(db, "gateway_password_hash", "") || ""));
   const publicRouter = Router();
   const protectedRouter = Router();
   const loginLimit = createRateLimit({ windowMs: 60_000, limit: 10 });
@@ -46,10 +34,8 @@ export function createSecurity(deps: SecurityDependencies) {
     });
   });
   publicRouter.post("/security/login", loginLimit, (req, res) => {
-    if (!config.lanEnabled)
-      return res.json({ authenticated: true, local: true });
-    if (!auth.originAllowed(req, config))
-      return res.status(403).json({ error: "request origin is not allowed" });
+    if (!config.lanEnabled) return res.json({ authenticated: true, local: true });
+    if (!auth.originAllowed(req, config)) return res.status(403).json({ error: "request origin is not allowed" });
     const session = auth.login(String(req.body?.password || ""), {
       remoteAddress: remote(req),
       userAgent: String(req.headers["user-agent"] || ""),
@@ -61,22 +47,13 @@ export function createSecurity(deps: SecurityDependencies) {
         token: session.token,
         expiresAt: session.expiresAt,
       });
-    res.setHeader(
-      "Set-Cookie",
-      sessionCookie(
-        session.token,
-        config.sessionTtlHours * 60 * 60,
-        req.secure,
-      ),
-    );
+    res.setHeader("Set-Cookie", sessionCookie(session.token, config.sessionTtlHours * 60 * 60, req.secure));
     res.json({ authenticated: true, expiresAt: session.expiresAt });
   });
 
   protectedRouter.use((req, res, next) => auth.middleware(req, res, next));
   protectedRouter.use((req, res, next) =>
-    ["GET", "HEAD", "OPTIONS"].includes(req.method)
-      ? next()
-      : mutationLimit(req, res, next),
+    ["GET", "HEAD", "OPTIONS"].includes(req.method) ? next() : mutationLimit(req, res, next),
   );
   protectedRouter.get("/security/settings", (_req, res) => {
     const current = readNetworkConfig(db, setting);
@@ -95,51 +72,32 @@ export function createSecurity(deps: SecurityDependencies) {
   });
   protectedRouter.post("/security/settings", (req, res) => {
     const body = req.body || {};
-    const nextPasswordHash = body.password
-      ? hashPassword(String(body.password))
-      : "";
-    const hasPassword = Boolean(
-      nextPasswordHash || setting(db, "gateway_password_hash", ""),
-    );
-    if (body.lanEnabled && !hasPassword)
-      throw new Error("configure a password before enabling LAN mode");
-    const bindHost =
-      body.bindHost === undefined ? null : String(body.bindHost).trim();
-    if (bindHost !== null && !bindHost)
-      throw new Error("bind host is required");
+    const nextPasswordHash = body.password ? hashPassword(String(body.password)) : "";
+    const hasPassword = Boolean(nextPasswordHash || setting(db, "gateway_password_hash", ""));
+    if (body.lanEnabled && !hasPassword) throw new Error("configure a password before enabling LAN mode");
+    const bindHost = body.bindHost === undefined ? null : String(body.bindHost).trim();
+    if (bindHost !== null && !bindHost) throw new Error("bind host is required");
     let ttl: number | null = null;
     if (body.sessionTtlHours !== undefined) {
       ttl = Number(body.sessionTtlHours);
-      if (!Number.isFinite(ttl) || ttl < 1 || ttl > 168)
-        throw new Error("session TTL must be between 1 and 168 hours");
+      if (!Number.isFinite(ttl) || ttl < 1 || ttl > 168) throw new Error("session TTL must be between 1 and 168 hours");
     }
     let origins: string[] | null = null;
     if (body.allowedOrigins !== undefined) {
-      const nextOrigins: string[] = Array.isArray(body.allowedOrigins)
-        ? body.allowedOrigins.map(String)
-        : [];
+      const nextOrigins: string[] = Array.isArray(body.allowedOrigins) ? body.allowedOrigins.map(String) : [];
       for (const origin of nextOrigins) {
         const protocol = new URL(origin).protocol;
-        if (protocol !== "http:" && protocol !== "https:")
-          throw new Error("allowed origins must use http or https");
+        if (protocol !== "http:" && protocol !== "https:") throw new Error("allowed origins must use http or https");
       }
       origins = nextOrigins;
     }
     db.exec("BEGIN IMMEDIATE");
     try {
-      if (nextPasswordHash)
-        setSetting(db, "gateway_password_hash", nextPasswordHash);
-      if (body.lanEnabled !== undefined)
-        setSetting(
-          db,
-          "gateway_lan_enabled",
-          body.lanEnabled ? "true" : "false",
-        );
+      if (nextPasswordHash) setSetting(db, "gateway_password_hash", nextPasswordHash);
+      if (body.lanEnabled !== undefined) setSetting(db, "gateway_lan_enabled", body.lanEnabled ? "true" : "false");
       if (bindHost !== null) setSetting(db, "gateway_bind_host", bindHost);
-      if (ttl !== null)
-        setSetting(db, "gateway_session_ttl_hours", String(ttl));
-      if (origins !== null)
-        setSetting(db, "gateway_allowed_origins", origins.join(","));
+      if (ttl !== null) setSetting(db, "gateway_session_ttl_hours", String(ttl));
+      if (origins !== null) setSetting(db, "gateway_allowed_origins", origins.join(","));
       if (nextPasswordHash) auth.revokeAll();
       db.exec("COMMIT");
     } catch (error) {
@@ -165,9 +123,7 @@ export function createSecurity(deps: SecurityDependencies) {
     res.setHeader("Set-Cookie", clearSessionCookie());
     res.json({ authenticated: false });
   });
-  protectedRouter.post("/security/sessions/:id/revoke", (req, res) =>
-    res.json(auth.revoke(req.params.id)),
-  );
+  protectedRouter.post("/security/sessions/:id/revoke", (req, res) => res.json(auth.revoke(req.params.id)));
 
   protectedRouter.post("/credentials", (req, res) => {
     const credential = vault.upsert(req.body || {});
@@ -223,7 +179,6 @@ export function createSecurity(deps: SecurityDependencies) {
     vault,
     publicRouter,
     protectedRouter,
-    protect: (req: Request, res: Response, next: NextFunction) =>
-      auth.middleware(req, res, next),
+    protect: (req: Request, res: Response, next: NextFunction) => auth.middleware(req, res, next),
   };
 }

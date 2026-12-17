@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
-import {
-  knowledgeRelationship,
-  relationshipProblem,
-} from "../application/knowledge-rules.ts";
+import { knowledgeRelationship, relationshipProblem } from "../application/knowledge-rules.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createLocalProjectAuthority } from "./local-project-authority.ts";
 import { applySddMigrations } from "./migrations.ts";
@@ -16,8 +13,7 @@ function fixture() {
   const authority = createLocalProjectAuthority(db);
   const policy = { id: "policy-1", revision: 1, contentHash: "a".repeat(64) };
   const configuration = { ...policy, id: "config-1" };
-  for (const id of ["north", "south"])
-    authority.putProject({ id, policy, configuration });
+  for (const id of ["north", "south"]) authority.putProject({ id, policy, configuration });
   return { db, entities: createKnowledgeEntityStore(db) };
 }
 
@@ -45,19 +41,10 @@ test("knowledge entities retain the exact historical revision within their proje
   assert.deepEqual(entities.getRevision("north", initial.ref), initial);
   assert.deepEqual(entities.get("north", initial.ref.id), revised);
   assert.deepEqual(entities.search("north", { query: "ORIGINAL" }), []);
-  assert.deepEqual(
-    entities.search("north", { query: "REVISED", kind: "decision" }),
-    [revised],
-  );
-  assert.deepEqual(
-    entities.search("north", { query: "REVISED", kind: "requirement" }),
-    [],
-  );
+  assert.deepEqual(entities.search("north", { query: "REVISED", kind: "decision" }), [revised]);
+  assert.deepEqual(entities.search("north", { query: "REVISED", kind: "requirement" }), []);
   assert.deepEqual(entities.search("south", { query: "REVISED" }), []);
-  assert.equal(
-    entities.revise("north", initial.ref, { name: "Stale edit" }),
-    undefined,
-  );
+  assert.equal(entities.revise("north", initial.ref, { name: "Stale edit" }), undefined);
   assert.throws(() => entities.create("unknown", input), /FOREIGN KEY/);
 });
 
@@ -98,96 +85,29 @@ test("relationship rules enforce typed endpoints, scope, confirmation, and depen
     ["module-b", ["module-c"]],
     ["module-c", ["module-a"]],
   ]);
+  assert.match(String(relationshipProblem("north", link, source, target, machine, true, noEdges)), /authorized human/);
+  assert.match(String(relationshipProblem("north", link, source, target, human, false, noEdges)), /authorized human/);
   assert.match(
-    String(
-      relationshipProblem(
-        "north",
-        link,
-        source,
-        target,
-        machine,
-        true,
-        noEdges,
-      ),
-    ),
-    /authorized human/,
-  );
-  assert.match(
-    String(
-      relationshipProblem("north", link, source, target, human, false, noEdges),
-    ),
-    /authorized human/,
-  );
-  assert.match(
-    String(
-      relationshipProblem(
-        "north",
-        link,
-        source,
-        { ...target, projectId: "south" },
-        human,
-        true,
-        noEdges,
-      ),
-    ),
+    String(relationshipProblem("north", link, source, { ...target, projectId: "south" }, human, true, noEdges)),
     /same project/,
   );
   assert.match(
-    String(
-      relationshipProblem(
-        "north",
-        link,
-        source,
-        invariant,
-        human,
-        true,
-        noEdges,
-      ),
-    ),
+    String(relationshipProblem("north", link, source, invariant, human, true, noEdges)),
     /pinned entity revisions/,
   );
   assert.match(
     String(
-      relationshipProblem(
-        "north",
-        { ...link, object: invariant.entity.ref },
-        source,
-        invariant,
-        human,
-        true,
-        noEdges,
-      ),
+      relationshipProblem("north", { ...link, object: invariant.entity.ref }, source, invariant, human, true, noEdges),
     ),
     /endpoint types/,
   );
   assert.match(
-    String(
-      relationshipProblem(
-        "north",
-        link,
-        source,
-        target,
-        human,
-        true,
-        (id) => dependencies.get(id) ?? [],
-      ),
-    ),
+    String(relationshipProblem("north", link, source, target, human, true, (id) => dependencies.get(id) ?? [])),
     /cycle/,
   );
+  assert.equal(relationshipProblem("north", link, source, target, human, true, noEdges), undefined);
   assert.equal(
-    relationshipProblem("north", link, source, target, human, true, noEdges),
-    undefined,
-  );
-  assert.equal(
-    relationshipProblem(
-      "north",
-      { ...link, epistemicStatus: "inferred" },
-      source,
-      target,
-      machine,
-      false,
-      noEdges,
-    ),
+    relationshipProblem("north", { ...link, epistemicStatus: "inferred" }, source, target, machine, false, noEdges),
     undefined,
   );
 });

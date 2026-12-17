@@ -1,12 +1,7 @@
 import { spawn as nodeSpawn, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { codexBehaviourArgs, codexProviderArgs } from "./adapters.ts";
-import type {
-  RuntimeBackend,
-  RuntimeBackendLaunch,
-  RuntimeInputResponse,
-  RuntimeProvider,
-} from "./types.ts";
+import type { RuntimeBackend, RuntimeBackendLaunch, RuntimeInputResponse, RuntimeProvider } from "./types.ts";
 
 export type CodexAppServerEvent = {
   type:
@@ -21,16 +16,11 @@ export type CodexAppServerEvent = {
   payload: Record<string, unknown>;
 };
 
-export type CodexApprovalDecision =
-  "accept" | "acceptForSession" | "decline" | "cancel";
+export type CodexApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 
 export type CodexAppServerInputRequest = {
   requestId: string;
-  kind:
-    | "command-approval"
-    | "file-change-approval"
-    | "permissions-approval"
-    | "user-input";
+  kind: "command-approval" | "file-change-approval" | "permissions-approval" | "user-input";
   prompt: string;
   sensitive: boolean;
   options?: string[];
@@ -77,18 +67,11 @@ type ChildLike = {
   };
   stdout: NodeJS.ReadableStream;
   stderr: NodeJS.ReadableStream;
-  once(
-    event: "spawn" | "error" | "close",
-    listener: (...args: any[]) => void,
-  ): unknown;
+  once(event: "spawn" | "error" | "close", listener: (...args: any[]) => void): unknown;
   kill(signal?: NodeJS.Signals): boolean;
 };
 
-type Spawn = (
-  executable: string,
-  args: string[],
-  options: Record<string, unknown>,
-) => ChildLike;
+type Spawn = (executable: string, args: string[], options: Record<string, unknown>) => ChildLike;
 type Probe = (
   executable: string,
   args: string[],
@@ -110,10 +93,7 @@ export type ActiveCodexAppServer = {
   }>;
   canFallback(): boolean;
   hasSideEffects(): boolean;
-  answer(
-    requestId: string,
-    answer: CodexAppServerAnswer | string,
-  ): Promise<void>;
+  answer(requestId: string, answer: CodexAppServerAnswer | string): Promise<void>;
   input(value: string): Promise<void>;
   interrupt(): Promise<void>;
   cancel(): Promise<void>;
@@ -131,11 +111,7 @@ export type CodexAppServerBackend = {
 };
 
 export type CodexRuntimeBackendLaunch = CodexAppServerLaunch & {
-  emit(
-    event:
-      | CodexAppServerEvent
-      | { type: "input.requested"; payload: CodexAppServerInputRequest },
-  ): void;
+  emit(event: CodexAppServerEvent | { type: "input.requested"; payload: CodexAppServerInputRequest }): void;
   killAfterMs?: number;
 };
 
@@ -168,30 +144,20 @@ const APPROVAL_METHODS = new Map([
 ] as const);
 
 function errorMessage(value: any, fallback: string) {
-  return String(
-    value?.message ||
-      value?.error?.message ||
-      value?.additionalDetails ||
-      fallback,
-  );
+  return String(value?.message || value?.error?.message || value?.additionalDetails || fallback);
 }
 
 function toolSummary(item: any) {
   if (item.type === "commandExecution")
-    return String(
-      item.command || item.aggregatedOutput || "Command execution",
-    ).slice(0, 8192);
+    return String(item.command || item.aggregatedOutput || "Command execution").slice(0, 8192);
   if (item.type === "fileChange")
     return (item.changes || [])
       .map((change: any) => `${change.kind || "update"}: ${change.path}`)
       .join("\n")
       .slice(0, 8192);
-  if (item.type === "mcpToolCall")
-    return `${item.server || "mcp"}/${item.tool || "tool"}`;
-  if (item.type === "dynamicToolCall")
-    return `${item.namespace ? `${item.namespace}/` : ""}${item.tool || "tool"}`;
-  if (item.type === "collabAgentToolCall")
-    return String(item.tool || "collaboration");
+  if (item.type === "mcpToolCall") return `${item.server || "mcp"}/${item.tool || "tool"}`;
+  if (item.type === "dynamicToolCall") return `${item.namespace ? `${item.namespace}/` : ""}${item.tool || "tool"}`;
+  if (item.type === "collabAgentToolCall") return String(item.tool || "collaboration");
   return String(item.type || "codex");
 }
 
@@ -200,8 +166,7 @@ function toolSummary(item: any) {
  * The summary answers "what ran", this answers "what happened", which is the part worth expanding.
  */
 function toolDetail(item: any) {
-  if (item.type === "commandExecution")
-    return String(item.aggregatedOutput || item.output || "").slice(0, 16_384);
+  if (item.type === "commandExecution") return String(item.aggregatedOutput || item.output || "").slice(0, 16_384);
   if (item.type === "fileChange")
     return (item.changes || [])
       .map((change: any) => `${change.kind || "update"}: ${change.path}`)
@@ -219,9 +184,7 @@ function toolDetail(item: any) {
 function toolPatch(item: any) {
   if (item.type !== "fileChange") return "";
   return (item.changes || [])
-    .map((change: any) =>
-      String(change.diff || change.unifiedDiff || change.patch || ""),
-    )
+    .map((change: any) => String(change.diff || change.unifiedDiff || change.patch || ""))
     .filter(Boolean)
     .join("\n")
     .slice(0, 131_072);
@@ -234,24 +197,15 @@ function planSteps(item: any) {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((entry: any) => ({
-      text: String(
-        entry?.text || entry?.content || entry?.step || entry || "",
-      ).slice(0, 400),
-      status: String(
-        entry?.status || (entry?.completed ? "completed" : "pending"),
-      ),
+      text: String(entry?.text || entry?.content || entry?.step || entry || "").slice(0, 400),
+      status: String(entry?.status || (entry?.completed ? "completed" : "pending")),
     }))
     .filter((entry: { text: string }) => entry.text);
 }
 
 function toolStatus(item: any, completed: boolean) {
   if (!completed) return "running";
-  if (
-    ["failed", "declined"].includes(item.status) ||
-    item.success === false ||
-    item.error
-  )
-    return "failed";
+  if (["failed", "declined"].includes(item.status) || item.success === false || item.error) return "failed";
   return "completed";
 }
 
@@ -259,9 +213,7 @@ function questionPrompt(questions: any[]) {
   return questions
     .map((question, index) => {
       const options = Array.isArray(question.options)
-        ? question.options
-            .map((option: any) => option.label || option.value)
-            .filter(Boolean)
+        ? question.options.map((option: any) => option.label || option.value).filter(Boolean)
         : [];
       return `${index + 1}. ${question.question || question.header || "Codex requires input"}${options.length ? ` [${options.join(" / ")}]` : ""}`;
     })
@@ -271,14 +223,11 @@ function questionPrompt(questions: any[]) {
 function approvalPrompt(method: string, params: Record<string, any>) {
   if (method === "item/commandExecution/requestApproval")
     return params.reason || params.command || "Approve command execution?";
-  if (method === "item/fileChange/requestApproval")
-    return params.reason || "Approve the proposed file changes?";
+  if (method === "item/fileChange/requestApproval") return params.reason || "Approve the proposed file changes?";
   return params.reason || "Approve the requested permissions?";
 }
 
-function sandboxMode(
-  mode: CodexAppServerLaunch["workspace"]["permissionMode"],
-) {
+function sandboxMode(mode: CodexAppServerLaunch["workspace"]["permissionMode"]) {
   return mode === "full-workspace" ? "danger-full-access" : mode;
 }
 
@@ -304,10 +253,7 @@ export function createCodexAppServerBackend(
 ): CodexAppServerBackend {
   const executable = options.executable || "codex";
   const spawn = options.spawn || (nodeSpawn as unknown as Spawn);
-  const probe =
-    options.probe ||
-    ((command, args, probeOptions) =>
-      spawnSync(command, args, probeOptions) as any);
+  const probe = options.probe || ((command, args, probeOptions) => spawnSync(command, args, probeOptions) as any);
   const requestTimeoutMs = options.requestTimeoutMs || 10_000;
   const killAfterMs = options.killAfterMs || 3_000;
   const emit = options.onEvent || (() => undefined);
@@ -321,29 +267,19 @@ export function createCodexAppServerBackend(
         env: environment,
       };
       const result = probe(executable, ["app-server", "--help"], probeOptions);
-      const versionResult =
-        result.status === 0
-          ? probe(executable, ["--version"], probeOptions)
-          : null;
+      const versionResult = result.status === 0 ? probe(executable, ["--version"], probeOptions) : null;
       return {
         available: !result.error && result.status === 0,
         executable,
-        version: String(
-          versionResult?.stdout || versionResult?.stderr || "",
-        ).trim(),
+        version: String(versionResult?.stdout || versionResult?.stderr || "").trim(),
         backend: "app-server",
       };
     },
 
     async launch(input) {
       if (input.workspace.approvalMode === ("on-failure" as any))
-        throw new Error(
-          "Codex App Server does not support approval mode on-failure",
-        );
-      if (
-        input.workspace.permissionMode === "full-workspace" &&
-        input.workspace.networkMode === "restricted"
-      ) {
+        throw new Error("Codex App Server does not support approval mode on-failure");
+      if (input.workspace.permissionMode === "full-workspace" && input.workspace.networkMode === "restricted") {
         throw new CodexAppServerLaunchError(
           "Codex App Server cannot enforce restricted network access in full-workspace mode",
           false,
@@ -369,10 +305,7 @@ export function createCodexAppServerBackend(
       } | null = null;
       const pending = new Map<string | number, PendingRequest>();
       const serverRequests = new Map<string, ServerRequest>();
-      let terminalResolve!: (result: {
-        status: "completed" | "failed" | "cancelled";
-        error?: Error;
-      }) => void;
+      let terminalResolve!: (result: { status: "completed" | "failed" | "cancelled"; error?: Error }) => void;
       const terminal = new Promise<{
         status: "completed" | "failed" | "cancelled";
         error?: Error;
@@ -383,10 +316,7 @@ export function createCodexAppServerBackend(
       const processClosed = new Promise<void>((resolve) => {
         processClosedResolve = resolve;
       });
-      const finish = (result: {
-        status: "completed" | "failed" | "cancelled";
-        error?: Error;
-      }) => {
+      const finish = (result: { status: "completed" | "failed" | "cancelled"; error?: Error }) => {
         if (finalResult) return;
         finalResult = result;
         terminalResolve(result);
@@ -420,8 +350,7 @@ export function createCodexAppServerBackend(
           throw new Error("Codex App Server connection is closed");
         child.stdin.write(`${JSON.stringify(message)}\n`);
       };
-      const notify = (method: string, params: unknown = {}) =>
-        write({ method, params });
+      const notify = (method: string, params: unknown = {}) => write({ method, params });
       const request = (method: string, params: unknown) =>
         new Promise<any>((resolve, reject) => {
           const id = nextId++;
@@ -451,28 +380,20 @@ export function createCodexAppServerBackend(
         const params = message.params || {};
         const requestId = `codex:${message.id}`;
         if (message.method === "item/tool/requestUserInput") {
-          const questions = Array.isArray(params.questions)
-            ? params.questions
-            : [];
+          const questions = Array.isArray(params.questions) ? params.questions : [];
           serverRequests.set(requestId, message);
           requestInput({
             requestId,
             kind: "user-input",
             prompt: questionPrompt(questions) || "Codex requires input",
-            sensitive: questions.some((question: any) =>
-              Boolean(question.isSecret),
-            ),
+            sensitive: questions.some((question: any) => Boolean(question.isSecret)),
             questions: questions.map((question: any) => ({
               id: String(question.id),
               header: String(question.header || ""),
               question: String(question.question || ""),
               sensitive: Boolean(question.isSecret),
               options: Array.isArray(question.options)
-                ? question.options
-                    .map((option: any) =>
-                      String(option.label || option.value || ""),
-                    )
-                    .filter(Boolean)
+                ? question.options.map((option: any) => String(option.label || option.value || "")).filter(Boolean)
                 : [],
               allowOther: Boolean(question.isOther),
             })),
@@ -520,10 +441,7 @@ export function createCodexAppServerBackend(
           return;
         }
         // Reasoning is not an answer and not terminal noise: it is the agent thinking out loud.
-        if (
-          method.startsWith("item/reasoning") &&
-          (params.delta || params.text)
-        ) {
+        if (method.startsWith("item/reasoning") && (params.delta || params.text)) {
           emit({
             type: "output.delta",
             payload: {
@@ -579,9 +497,7 @@ export function createCodexAppServerBackend(
             emit({
               type: "workspace.changed",
               payload: {
-                paths: (item.changes || [])
-                  .map((change: any) => change.path)
-                  .filter(Boolean),
+                paths: (item.changes || []).map((change: any) => change.path).filter(Boolean),
               },
             });
           }
@@ -607,9 +523,7 @@ export function createCodexAppServerBackend(
               payload: { ...lastUsage, final: true },
             });
           const failure =
-            status === "failed"
-              ? new Error(errorMessage(params.turn?.error, "Codex turn failed"))
-              : undefined;
+            status === "failed" ? new Error(errorMessage(params.turn?.error, "Codex turn failed")) : undefined;
           if (failure)
             emit({
               type: "run.error",
@@ -621,12 +535,7 @@ export function createCodexAppServerBackend(
             });
           emit({ type: "runtime.terminal", payload: { status } });
           finish({
-            status:
-              status === "completed"
-                ? "completed"
-                : status === "interrupted"
-                  ? "cancelled"
-                  : "failed",
+            status: status === "completed" ? "completed" : status === "interrupted" ? "cancelled" : "failed",
             error: failure,
           });
         }
@@ -643,22 +552,12 @@ export function createCodexAppServerBackend(
           if (!item) return;
           clearTimeout(item.timer);
           pending.delete(message.id);
-          if (message.error)
-            item.reject(
-              new Error(
-                errorMessage(message.error, "Codex App Server request failed"),
-              ),
-            );
+          if (message.error) item.reject(new Error(errorMessage(message.error, "Codex App Server request failed")));
           else item.resolve(message.result);
           return;
         }
-        if (
-          Object.prototype.hasOwnProperty.call(message, "id") &&
-          message.method
-        )
-          handleServerRequest(message);
-        else if (message.method)
-          handleNotification(message.method, message.params || {});
+        if (Object.prototype.hasOwnProperty.call(message, "id") && message.method) handleServerRequest(message);
+        else if (message.method) handleNotification(message.method, message.params || {});
       };
 
       const stdout = createInterface({ input: child.stdout });
@@ -697,16 +596,9 @@ export function createCodexAppServerBackend(
         closed = true;
         stdout.close();
         stderr.close();
-        const reason = new Error(
-          `Codex App Server exited (${signal || (code ?? "unknown")})`,
-        );
+        const reason = new Error(`Codex App Server exited (${signal || (code ?? "unknown")})`);
         rejectPending(reason);
-        if (!finalResult)
-          finish(
-            cancelRequested
-              ? { status: "cancelled" }
-              : { status: "failed", error: reason },
-          );
+        if (!finalResult) finish(cancelRequested ? { status: "cancelled" } : { status: "failed", error: reason });
         processClosedResolve();
       });
 
@@ -738,8 +630,7 @@ export function createCodexAppServerBackend(
               serviceName: "vibe-kanban",
             });
         threadId = String(thread?.thread?.id || "");
-        if (!threadId)
-          throw new Error("Codex App Server did not return a thread id");
+        if (!threadId) throw new Error("Codex App Server did not return a thread id");
         if (emittedResumeId !== threadId) {
           emittedResumeId = threadId;
           emit({ type: "runtime.resume", payload: { resumeId: threadId } });
@@ -750,8 +641,7 @@ export function createCodexAppServerBackend(
           input: [{ type: "text", text: input.prompt }],
         });
         turnId = String(turn?.turn?.id || "");
-        if (!turnId)
-          throw new Error("Codex App Server did not return a turn id");
+        if (!turnId) throw new Error("Codex App Server did not return a turn id");
       } catch (error) {
         const fallbackEligible = !turnStartSent && !sideEffectsObserved;
         await terminateProcess();
@@ -781,57 +671,32 @@ export function createCodexAppServerBackend(
         },
         async answer(requestId, answer) {
           const serverRequest = serverRequests.get(requestId);
-          if (!serverRequest)
-            throw new Error("pending Codex App Server input request not found");
+          if (!serverRequest) throw new Error("pending Codex App Server input request not found");
           let result: Record<string, unknown>;
-          if (
-            typeof answer === "string" &&
-            serverRequest.method === "item/tool/requestUserInput"
-          ) {
-            const questionId = String(
-              serverRequest.params?.questions?.[0]?.id || "answer",
-            );
+          if (typeof answer === "string" && serverRequest.method === "item/tool/requestUserInput") {
+            const questionId = String(serverRequest.params?.questions?.[0]?.id || "answer");
             result = { answers: { [questionId]: { answers: [answer] } } };
-          } else if (
-            serverRequest.method === "item/permissions/requestApproval"
-          ) {
+          } else if (serverRequest.method === "item/permissions/requestApproval") {
             const decision =
-              typeof answer === "string"
-                ? answer.trim()
-                : "decision" in answer
-                  ? answer.decision
-                  : "decline";
-            const accepted = /^(accept|approve|approved|yes|y)$/i.test(
-              decision,
-            );
-            const session =
-              /^(acceptforsession|accept for session|session)$/i.test(decision);
+              typeof answer === "string" ? answer.trim() : "decision" in answer ? answer.decision : "decline";
+            const accepted = /^(accept|approve|approved|yes|y)$/i.test(decision);
+            const session = /^(acceptforsession|accept for session|session)$/i.test(decision);
             result = {
-              permissions:
-                accepted || session
-                  ? serverRequest.params?.permissions || {}
-                  : {},
+              permissions: accepted || session ? serverRequest.params?.permissions || {} : {},
               scope: session ? "session" : "turn",
             };
           } else if (typeof answer === "string") {
             const normalized = answer.trim();
-            const decision = /^(accept|approve|approved|yes|y)$/i.test(
-              normalized,
-            )
+            const decision = /^(accept|approve|approved|yes|y)$/i.test(normalized)
               ? "accept"
-              : /^(acceptforsession|accept for session|session)$/i.test(
-                    normalized,
-                  )
+              : /^(acceptforsession|accept for session|session)$/i.test(normalized)
                 ? "acceptForSession"
                 : /^(cancel|stop)$/i.test(normalized)
                   ? "cancel"
                   : "decline";
             result = { decision };
           } else if ("result" in answer) result = answer.result;
-          else if (
-            serverRequest.method === "item/tool/requestUserInput" &&
-            "answers" in answer
-          ) {
+          else if (serverRequest.method === "item/tool/requestUserInput" && "answers" in answer) {
             result = {
               answers: Object.fromEntries(
                 Object.entries(answer.answers).map(([id, values]) => [
@@ -840,8 +705,7 @@ export function createCodexAppServerBackend(
                 ]),
               ),
             };
-          } else if ("decision" in answer)
-            result = { decision: answer.decision };
+          } else if ("decision" in answer) result = { decision: answer.decision };
           else throw new Error("invalid answer for Codex App Server request");
           write({ id: serverRequest.id, result });
           serverRequests.delete(requestId);
@@ -895,8 +759,7 @@ export function createCodexAppServerRuntimeBackend(
     name: "Codex",
     backend: "app-server" as const,
     detect(environment: Record<string, string>) {
-      const detection =
-        createCodexAppServerBackend(options).detect(environment);
+      const detection = createCodexAppServerBackend(options).detect(environment);
       return {
         id: "codex",
         name: "Codex",
@@ -904,9 +767,7 @@ export function createCodexAppServerRuntimeBackend(
         executable: detection.executable,
         available: detection.available,
         version: detection.version,
-        degradedReason: detection.available
-          ? undefined
-          : "codex app-server is unavailable",
+        degradedReason: detection.available ? undefined : "codex app-server is unavailable",
         supportsResume: true,
         supportsStructuredEvents: true,
       };
@@ -916,8 +777,7 @@ export function createCodexAppServerRuntimeBackend(
         ...options,
         killAfterMs: input.killAfterMs,
         onEvent: input.emit,
-        onInputRequest: (request) =>
-          input.emit({ type: "input.requested", payload: request }),
+        onInputRequest: (request) => input.emit({ type: "input.requested", payload: request }),
       });
       const active = await backend.launch(input);
       return {

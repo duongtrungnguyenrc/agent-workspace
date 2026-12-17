@@ -3,11 +3,7 @@ import { RotateCwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  reviewClient,
-  type ReviewClient,
-  type SddInbox,
-} from "@/lib/sdd-review";
+import { reviewClient, type ReviewClient, type SddInbox } from "@/lib/sdd-review";
 import { SddRunReview } from "./SddRunReview";
 import { SddWorkflowBoard } from "./SddWorkflowBoard";
 import { SddKnowledgeExplorer } from "./SddKnowledgeExplorer";
@@ -42,10 +38,7 @@ export function SddReviewPage() {
       if (pending || document.hidden || controller.signal.aborted) return;
       pending = true;
       try {
-        const signal = AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(8000),
-        ]);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
         const result = await requestAttention(signal);
         if (!controller.signal.aborted) setChangeAttention(result.pending);
       } catch {
@@ -73,10 +66,7 @@ export function SddReviewPage() {
       if (pending || controller.signal.aborted) return;
       pending = true;
       try {
-        const signal = AbortSignal.any([
-          controller.signal,
-          AbortSignal.timeout(8000),
-        ]);
+        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
         const page = await fetchInbox(signal, offset);
         if (!controller.signal.aborted) {
           setInbox(page);
@@ -109,12 +99,7 @@ export function SddReviewPage() {
   function connect(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = new FormData(event.currentTarget);
-    setClient(
-      reviewClient(
-        String(values.get("project")).trim(),
-        String(values.get("token")).trim(),
-      ),
-    );
+    setClient(reviewClient(String(values.get("project")).trim(), String(values.get("token")).trim()));
     event.currentTarget.reset();
   }
 
@@ -133,14 +118,9 @@ export function SddReviewPage() {
     setOffset(next);
   }
 
-  const selectedRun =
-    selected?.kind === "run"
-      ? inbox?.runs.find(({ run }) => run.id === selected.id)
-      : undefined;
+  const selectedRun = selected?.kind === "run" ? inbox?.runs.find(({ run }) => run.id === selected.id) : undefined;
   const selectedItem =
-    selected?.kind === "item"
-      ? inbox?.unstarted.find(({ ref }) => ref.id === selected.id)
-      : undefined;
+    selected?.kind === "item" ? inbox?.unstarted.find(({ ref }) => ref.id === selected.id) : undefined;
 
   return (
     <section className="mx-auto grid w-full min-w-0 max-w-7xl gap-5">
@@ -192,19 +172,12 @@ export function SddReviewPage() {
             size="sm"
             variant={view === "changes" ? "secondary" : "ghost"}
             aria-pressed={view === "changes"}
-            aria-label={
-              changeAttention
-                ? `Changes, ${changeAttention} awaiting your review`
-                : undefined
-            }
+            aria-label={changeAttention ? `Changes, ${changeAttention} awaiting your review` : undefined}
             onClick={() => setView("changes")}
           >
             Changes
             {changeAttention ? (
-              <span
-                aria-hidden="true"
-                className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground"
-              >
+              <span aria-hidden="true" className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
                 {changeAttention}
               </span>
             ) : null}
@@ -213,23 +186,14 @@ export function SddReviewPage() {
       ) : null}
 
       {!client ? (
-        <form
-          onSubmit={connect}
-          className="grid max-w-md gap-4 rounded-lg border bg-card p-5"
-        >
+        <form onSubmit={connect} className="grid max-w-md gap-4 rounded-lg border bg-card p-5">
           <div className="grid gap-2">
             <Label htmlFor="sdd-review-project">Project ID</Label>
             <Input id="sdd-review-project" name="project" required />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="sdd-review-token">Local SDD token</Label>
-            <Input
-              id="sdd-review-token"
-              name="token"
-              type="password"
-              autoComplete="off"
-              required
-            />
+            <Input id="sdd-review-token" name="token" type="password" autoComplete="off" required />
           </div>
           <Button className="justify-self-start" type="submit">
             Open review inbox
@@ -269,16 +233,11 @@ export function SddReviewPage() {
               />
             ) : inbox ? (
               <p className="rounded-lg border bg-card p-4 text-sm text-muted-foreground">
-                {offset
-                  ? "No work on this page."
-                  : "No Work Items or workflow runs in this project."}
+                {offset ? "No work on this page." : "No Work Items or workflow runs in this project."}
               </p>
             ) : null}
             {offset || inbox?.hasMore ? (
-              <nav
-                aria-label="Workflow board pages"
-                className="flex flex-wrap items-center gap-2"
-              >
+              <nav aria-label="Workflow board pages" className="flex flex-wrap items-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
@@ -287,9 +246,7 @@ export function SddReviewPage() {
                 >
                   Previous
                 </Button>
-                <span className="text-sm text-muted-foreground">
-                  Page {offset / 100 + 1}
-                </span>
+                <span className="text-sm text-muted-foreground">Page {offset / 100 + 1}</span>
                 <Button
                   variant="outline"
                   size="sm"
@@ -311,21 +268,13 @@ export function SddReviewPage() {
                 onChange={reload}
               />
             ) : selectedItem ? (
-              <section
-                className="grid gap-2 rounded-lg border bg-card p-5"
-                aria-label="Work Item"
-              >
-                <h2 className="break-words font-semibold">
-                  {selectedItem.title}
-                </h2>
+              <section className="grid gap-2 rounded-lg border bg-card p-5" aria-label="Work Item">
+                <h2 className="break-words font-semibold">{selectedItem.title}</h2>
                 <p className="break-all text-xs text-muted-foreground">
-                  Work Item {selectedItem.ref.id} · Revision{" "}
-                  {selectedItem.ref.revision}
+                  Work Item {selectedItem.ref.id} · Revision {selectedItem.ref.revision}
                 </p>
                 {selectedItem.description ? (
-                  <p className="whitespace-pre-wrap break-words text-sm">
-                    {selectedItem.description}
-                  </p>
+                  <p className="whitespace-pre-wrap break-words text-sm">{selectedItem.description}</p>
                 ) : null}
               </section>
             ) : null}

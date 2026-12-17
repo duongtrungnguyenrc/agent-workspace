@@ -8,8 +8,7 @@ interface ExternalLinkProps {
 }
 
 export function ExternalLink({ url, label, className }: ExternalLinkProps) {
-  if (!url)
-    return <span className="text-muted-foreground">{label || "None"}</span>;
+  if (!url) return <span className="text-muted-foreground">{label || "None"}</span>;
   return (
     <a
       className={cn(
@@ -22,10 +21,7 @@ export function ExternalLink({ url, label, className }: ExternalLinkProps) {
       onClick={(event) => event.stopPropagation()}
     >
       <span className="min-w-0 break-all">{label || url}</span>
-      <ExternalLinkIcon
-        className="size-3 shrink-0 opacity-70"
-        aria-hidden="true"
-      />
+      <ExternalLinkIcon className="size-3 shrink-0 opacity-70" aria-hidden="true" />
     </a>
   );
 }

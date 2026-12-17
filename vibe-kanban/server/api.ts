@@ -8,10 +8,7 @@ type ApiContext = {
   notify: () => void;
   notifyWorkspace: (kind: string, name?: string) => void;
   /** Lets the server tell the agent working on a ticket what a person just did. */
-  onInteraction?: (
-    ticketId: number,
-    interaction: { kind: string; status?: string; note: string },
-  ) => void;
+  onInteraction?: (ticketId: number, interaction: { kind: string; status?: string; note: string }) => void;
 };
 
 function methodNotAllowed(_req: Request, res: Response) {
@@ -80,19 +77,15 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   });
   router.all(workflowValidationPath, methodNotAllowed);
   router.param("name", (req, res, next, value) => {
-    if (!/^[a-z0-9-]+$/.test(value))
-      return res.status(404).json({ error: "not found" });
+    if (!/^[a-z0-9-]+$/.test(value)) return res.status(404).json({ error: "not found" });
     next();
   });
   router.param("id", (req, res, next, value) => {
-    if (!/^\d+$/.test(value))
-      return res.status(404).json({ error: "not found" });
+    if (!/^\d+$/.test(value)) return res.status(404).json({ error: "not found" });
     next();
   });
 
-  router.get("/workspace", (_req, res) =>
-    res.json({ reminder: agentReloadReminder(db), drift: workspaceDrift(db) }),
-  );
+  router.get("/workspace", (_req, res) => res.json({ reminder: agentReloadReminder(db), drift: workspaceDrift(db) }));
   router.all("/workspace", methodNotAllowed);
   router.post("/workspace/ack", (_req, res) => {
     setSetting(db, "agent_reload_ack", latestRevision(db));
@@ -103,15 +96,13 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   router.get("/instructions", (_req, res) => res.json(listInstructions()));
   router.all("/instructions", methodNotAllowed);
   router.post("/instructions/:name", (req, res) => {
-    if (!new Set(["agents", "projects"]).has(req.params.name))
-      return res.status(404).json({ error: "not found" });
+    if (!new Set(["agents", "projects"]).has(req.params.name)) return res.status(404).json({ error: "not found" });
     const result = saveInstruction(req.params.name, req.body);
     notifyWorkspace("instructions", req.params.name);
     res.json(result);
   });
   router.all("/instructions/:name", (req, res) => {
-    if (!new Set(["agents", "projects"]).has(req.params.name))
-      return res.status(404).json({ error: "not found" });
+    if (!new Set(["agents", "projects"]).has(req.params.name)) return res.status(404).json({ error: "not found" });
     methodNotAllowed(req, res);
   });
 
@@ -119,15 +110,9 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
 
   // Skills other people wrote. Fetching and installing both touch the network and the workspace, so both are explicit.
   router.get("/marketplace", (_req, res) => res.json(listMarketplaces(db)));
-  router.post("/marketplace/sources", (req, res) =>
-    res.status(201).json(addMarketplace(db, req.body)),
-  );
-  router.delete("/marketplace/sources/:id", (req, res) =>
-    res.json(removeMarketplace(db, { id: req.params.id })),
-  );
-  router.post("/marketplace/browse", (req, res) =>
-    res.json(browseMarketplace(db, req.body || {})),
-  );
+  router.post("/marketplace/sources", (req, res) => res.status(201).json(addMarketplace(db, req.body)));
+  router.delete("/marketplace/sources/:id", (req, res) => res.json(removeMarketplace(db, { id: req.params.id })));
+  router.post("/marketplace/browse", (req, res) => res.json(browseMarketplace(db, req.body || {})));
   router.post("/marketplace/install", (req, res) => {
     const result = installMarketplaceSkill(db, req.body || {});
     notifyWorkspace("skills", result.installed);
@@ -140,20 +125,12 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   });
   router.post("/skills", (req, res) => {
     const result = createSkill(req.body);
-    recordWorkspaceRevision(
-      db,
-      "skill",
-      result.name,
-      "created",
-      result.description,
-    );
+    recordWorkspaceRevision(db, "skill", result.name, "created", result.description);
     notifyWorkspace("skills", result.name);
     res.status(201).json(result);
   });
   router.all("/skills", methodNotAllowed);
-  router.get("/skills/:name", (req, res) =>
-    res.json(getSkill(req.params.name)),
-  );
+  router.get("/skills/:name", (req, res) => res.json(getSkill(req.params.name)));
   router.post("/skills/:name/:action", (req, res) => {
     const { name, action } = req.params;
     const body = req.body;
@@ -169,58 +146,31 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
       result = linkSkill(name, { claude: body.claude, codex: body.codex });
     } else if (action === "workflow") {
       result = setSkillWorkflow(name, body.workflow);
-      change = [
-        "updated",
-        result.workflow
-          ? `now runs the ${result.workflow} workflow`
-          : "no longer names a workflow",
-      ];
+      change = ["updated", result.workflow ? `now runs the ${result.workflow} workflow` : "no longer names a workflow"];
     } else if (action === "delete") {
       result = deleteSkill(name, body);
       change = ["deleted", ""];
     } else return res.status(404).json({ error: "unknown action" });
-    if (change)
-      recordWorkspaceRevision(db, "skill", name, change[0], change[1]);
+    if (change) recordWorkspaceRevision(db, "skill", name, change[0], change[1]);
     notifyWorkspace("skills", name);
     res.json(result);
   });
-  router.post("/skills/:name", (_req, res) =>
-    res.status(404).json({ error: "unknown action" }),
-  );
+  router.post("/skills/:name", (_req, res) => res.status(404).json({ error: "unknown action" }));
   router.all("/skills/:name", methodNotAllowed);
   router.all("/skills/:name/:action", methodNotAllowed);
 
-  router.get("/workflows", (_req, res) =>
-    res.json({ ...listWorkflows(), drift: workspaceDrift(db) }),
-  );
+  router.get("/workflows", (_req, res) => res.json({ ...listWorkflows(), drift: workspaceDrift(db) }));
   router.post("/workflows", (req, res) => {
     const created = createWorkflow(req.body);
-    recordWorkspaceRevision(
-      db,
-      "workflow",
-      created.name,
-      "created",
-      created.description,
-    );
+    recordWorkspaceRevision(db, "workflow", created.name, "created", created.description);
     notifyWorkspace("workflow", created.name);
     res.status(201).json(created);
   });
   router.all("/workflows", methodNotAllowed);
-  router.get("/workflows/:name", (req, res) =>
-    res.json(loadWorkflow(req.params.name)),
-  );
+  router.get("/workflows/:name", (req, res) => res.json(loadWorkflow(req.params.name)));
   router.post("/workflows/:name", (req, res) => {
-    const result = saveWorkflow(
-      { ...req.body, name: req.params.name },
-      req.params.name,
-    );
-    recordWorkspaceRevision(
-      db,
-      "workflow",
-      req.params.name,
-      "updated",
-      "stages or settings changed",
-    );
+    const result = saveWorkflow({ ...req.body, name: req.params.name }, req.params.name);
+    recordWorkspaceRevision(db, "workflow", req.params.name, "updated", "stages or settings changed");
     notifyWorkspace("workflow", req.params.name);
     res.json({ ...result, drift: workspaceDrift(db) });
   });
@@ -237,9 +187,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     } else return res.status(404).json({ error: "unknown action" });
     recordWorkspaceRevision(db, "workflow", name, change, "");
     notifyWorkspace("workflow", name);
-    res.json(
-      change === "deleted" ? result : { ...result, drift: workspaceDrift(db) },
-    );
+    res.json(change === "deleted" ? result : { ...result, drift: workspaceDrift(db) });
   });
   router.all("/workflows/:name", methodNotAllowed);
   router.all("/workflows/:name/:action", methodNotAllowed);
@@ -262,9 +210,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   });
   router.all("/tickets", methodNotAllowed);
   router.get("/activity", (req, res) =>
-    res.json(
-      listActivity(db, { limit: req.query.limit, before: req.query.before }),
-    ),
+    res.json(listActivity(db, { limit: req.query.limit, before: req.query.before })),
   );
   router.all("/activity", methodNotAllowed);
   router.get("/search", (req, res) => {
@@ -282,9 +228,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   });
   router.all("/search", methodNotAllowed);
 
-  router.get("/tickets/:id", (req, res) =>
-    res.json(ticketWithGuidance(db, Number(req.params.id))),
-  );
+  router.get("/tickets/:id", (req, res) => res.json(ticketWithGuidance(db, Number(req.params.id))));
   router.delete("/tickets/:id", (req, res) => {
     const result = deleteTicket(db, Number(req.params.id), {
       cascade: req.query.cascade === "true",
@@ -298,13 +242,10 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     const { action } = req.params;
     const body = req.body;
     let result;
-    if (action === "delete")
-      result = deleteTicket(db, id, { ...body, actor: body.actor || "user" });
-    else if (action === "approve")
-      result = approve(db, id, body.actor || "user", body);
+    if (action === "delete") result = deleteTicket(db, id, { ...body, actor: body.actor || "user" });
+    else if (action === "approve") result = approve(db, id, body.actor || "user", body);
     else if (action === "start") result = start(db, id, body);
-    else if (action === "hold")
-      result = transition(db, id, "hold", "ticket.status_changed", body);
+    else if (action === "hold") result = transition(db, id, "hold", "ticket.status_changed", body);
     else if (action === "comment") {
       result = commentTicket(db, id, body);
       options.onInteraction?.(id, {
@@ -329,12 +270,9 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
           status: reviewed,
           note: String(body.description || ""),
         });
-    } else if (action === "review")
-      result = transition(db, id, "in_review", "ticket.review_requested", body);
-    else if (action === "close")
-      result = transition(db, id, "closed", "ticket.closed", body);
-    else if (action === "cancel")
-      result = transition(db, id, "cancelled", "ticket.status_changed", body);
+    } else if (action === "review") result = transition(db, id, "in_review", "ticket.review_requested", body);
+    else if (action === "close") result = transition(db, id, "closed", "ticket.closed", body);
+    else if (action === "cancel") result = transition(db, id, "cancelled", "ticket.status_changed", body);
     else if (action === "update") result = updateTicket(db, id, body);
     else if (action === "progress") result = updateProgress(db, id, body);
     else if (action === "progress-log") result = progressLog(db, id, body);
@@ -351,9 +289,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     notify();
     res.json(result);
   });
-  router.post("/tickets/:id", (_req, res) =>
-    res.status(404).json({ error: "unknown action" }),
-  );
+  router.post("/tickets/:id", (_req, res) => res.status(404).json({ error: "unknown action" }));
   router.all("/tickets/:id", methodNotAllowed);
   router.all("/tickets/:id/:action", methodNotAllowed);
   router.use((_req, res) => res.status(404).json({ error: "not found" }));

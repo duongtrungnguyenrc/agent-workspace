@@ -50,12 +50,7 @@ export const workflowCompletion = z.strictObject({
     }),
     z.strictObject({
       kind: z.literal("failure"),
-      code: z.enum([
-        "executor_failed",
-        "executor_timeout",
-        "executor_unavailable",
-        "effect_authorization_failed",
-      ]),
+      code: z.enum(["executor_failed", "executor_timeout", "executor_unavailable", "effect_authorization_failed"]),
     }),
   ]),
 });
@@ -68,15 +63,7 @@ export const workflowRunView = z.strictObject({
   configuration: revisionRef,
   policy: revisionRef,
   workItem: revisionRef,
-  state: z.enum([
-    "queued",
-    "running",
-    "waiting_human",
-    "held",
-    "succeeded",
-    "failed",
-    "cancelled",
-  ]),
+  state: z.enum(["queued", "running", "waiting_human", "held", "succeeded", "failed", "cancelled"]),
   step: id,
   ordinal: z.int().positive(),
   version: z.int().positive(),

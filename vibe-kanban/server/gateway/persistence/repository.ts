@@ -6,9 +6,7 @@ const now = () => new Date().toISOString();
 const MAX_CONTEXT_SNAPSHOT_BYTES = 65_536;
 
 function encodeResponse(value: unknown) {
-  return typeof value === "string"
-    ? value
-    : JSON.stringify(redactSensitiveValue(value ?? {}));
+  return typeof value === "string" ? value : JSON.stringify(redactSensitiveValue(value ?? {}));
 }
 
 function decodeResponse(value: string | null) {
@@ -23,8 +21,7 @@ function decodeResponse(value: string | null) {
 function boundedJson(value: unknown, label: string) {
   const safe = redactSensitiveValue(value ?? {});
   const serialized = JSON.stringify(safe);
-  if (Buffer.byteLength(serialized) > MAX_CONTEXT_SNAPSHOT_BYTES)
-    throw new Error(`${label} must not exceed 64 KiB`);
+  if (Buffer.byteLength(serialized) > MAX_CONTEXT_SNAPSHOT_BYTES) throw new Error(`${label} must not exceed 64 KiB`);
   return serialized;
 }
 
@@ -38,9 +35,7 @@ export function createGatewayRepository(db: any) {
     return row ? { ...row, archived: Boolean(row.archived) } : null;
   };
   const run = (id: string) => {
-    const row = db
-      .prepare("SELECT * FROM gateway_runs WHERE id=?")
-      .get(id) as any;
+    const row = db.prepare("SELECT * FROM gateway_runs WHERE id=?").get(id) as any;
     return row
       ? {
           id: row.id,
@@ -63,9 +58,7 @@ export function createGatewayRepository(db: any) {
       : null;
   };
   const session = (id: string) => {
-    const row = db
-      .prepare("SELECT * FROM gateway_agent_sessions WHERE id=?")
-      .get(id) as any;
+    const row = db.prepare("SELECT * FROM gateway_agent_sessions WHERE id=?").get(id) as any;
     return row
       ? {
           id: row.id,
@@ -86,9 +79,7 @@ export function createGatewayRepository(db: any) {
     createConversation(input: any) {
       const id = input.id || randomUUID();
       const at = now();
-      db.prepare(
-        "INSERT INTO gateway_conversations(id,title,ticket_id,created_at,updated_at) VALUES (?,?,?,?,?)",
-      ).run(
+      db.prepare("INSERT INTO gateway_conversations(id,title,ticket_id,created_at,updated_at) VALUES (?,?,?,?,?)").run(
         id,
         input.title || "New conversation",
         input.ticketId || null,
@@ -115,16 +106,10 @@ export function createGatewayRepository(db: any) {
     updateConversation(id: string, input: any) {
       const current = conversation(id);
       if (!current) throw new Error("conversation not found");
-      db.prepare(
-        "UPDATE gateway_conversations SET title=?,ticket_id=?,archived=?,updated_at=? WHERE id=?",
-      ).run(
+      db.prepare("UPDATE gateway_conversations SET title=?,ticket_id=?,archived=?,updated_at=? WHERE id=?").run(
         input.title ?? current.title,
         input.ticketId === undefined ? current.ticketId : input.ticketId,
-        input.archived === undefined
-          ? current.archived
-          : input.archived
-            ? 1
-            : 0,
+        input.archived === undefined ? current.archived : input.archived ? 1 : 0,
         now(),
         id,
       );
@@ -138,16 +123,11 @@ export function createGatewayRepository(db: any) {
         const sequence = Number(
           (
             db
-              .prepare(
-                "SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM gateway_messages WHERE conversation_id=?",
-              )
+              .prepare("SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM gateway_messages WHERE conversation_id=?")
               .get(input.conversationId) as any
           ).sequence,
         );
-        const content = String(redactSensitiveValue(input.content)).slice(
-          0,
-          262_144,
-        );
+        const content = String(redactSensitiveValue(input.content)).slice(0, 262_144);
         db.prepare(
           "INSERT INTO gateway_messages(id,conversation_id,run_id,sequence,role,content,metadata,created_at) VALUES (?,?,?,?,?,?,?,?)",
         ).run(
@@ -160,9 +140,7 @@ export function createGatewayRepository(db: any) {
           JSON.stringify(redactSensitiveValue(input.metadata || {})),
           at,
         );
-        db.prepare(
-          "UPDATE gateway_conversations SET updated_at=? WHERE id=?",
-        ).run(at, input.conversationId);
+        db.prepare("UPDATE gateway_conversations SET updated_at=? WHERE id=?").run(at, input.conversationId);
         db.exec("COMMIT");
         return {
           id,
@@ -192,16 +170,12 @@ export function createGatewayRepository(db: any) {
     run,
     listRuns(conversationId: string) {
       return db
-        .prepare(
-          "SELECT id FROM gateway_runs WHERE conversation_id=? ORDER BY created_at",
-        )
+        .prepare("SELECT id FROM gateway_runs WHERE conversation_id=? ORDER BY created_at")
         .all(conversationId)
         .map((row: any) => run(row.id));
     },
     findRunByKey(key: string) {
-      const row = db
-        .prepare("SELECT id FROM gateway_runs WHERE idempotency_key=?")
-        .get(key) as any;
+      const row = db.prepare("SELECT id FROM gateway_runs WHERE idempotency_key=?").get(key) as any;
       return row ? run(row.id) : null;
     },
     createRun(input: any) {
@@ -226,9 +200,7 @@ export function createGatewayRepository(db: any) {
         at,
       );
       if (input.ticketId)
-        db.prepare(
-          "INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)",
-        ).run(
+        db.prepare("INSERT INTO ticket_events(ticket_id,type,actor,payload,created_at) VALUES (?,?,?,?,?)").run(
           input.ticketId,
           "gateway.run_linked",
           "agent",
@@ -244,20 +216,15 @@ export function createGatewayRepository(db: any) {
     updateRunTarget(id: string, input: any) {
       db.prepare(
         "UPDATE gateway_runs SET provider_id=COALESCE(?,provider_id),model_id=COALESCE(?,model_id),route_id=COALESCE(?,route_id),runtime_id=COALESCE(?,runtime_id),updated_at=? WHERE id=?",
-      ).run(
-        input.providerId || null,
-        input.modelId || null,
-        input.routeId || null,
-        input.runtimeId || null,
-        now(),
-        id,
-      );
+      ).run(input.providerId || null, input.modelId || null, input.routeId || null, input.runtimeId || null, now(), id);
       return run(id);
     },
     updateRunContext(id: string, contextSnapshot: any) {
-      db.prepare(
-        "UPDATE gateway_runs SET context_snapshot=?,updated_at=? WHERE id=?",
-      ).run(boundedJson(contextSnapshot, "context snapshot"), now(), id);
+      db.prepare("UPDATE gateway_runs SET context_snapshot=?,updated_at=? WHERE id=?").run(
+        boundedJson(contextSnapshot, "context snapshot"),
+        now(),
+        id,
+      );
       return run(id);
     },
     transitionRun(id: string, status: string) {
@@ -269,35 +236,30 @@ export function createGatewayRepository(db: any) {
     },
     requestCancel(id: string) {
       const at = now();
-      db.prepare(
-        "UPDATE gateway_runs SET cancel_requested_at=?,updated_at=? WHERE id=?",
-      ).run(at, at, id);
+      db.prepare("UPDATE gateway_runs SET cancel_requested_at=?,updated_at=? WHERE id=?").run(at, at, id);
       return run(id);
     },
-    appendEvent(
-      runId: string,
-      type: string,
-      payload: unknown,
-      retention = 1000,
-    ) {
+    appendEvent(runId: string, type: string, payload: unknown, retention = 1000) {
       const at = now();
       db.exec("BEGIN IMMEDIATE");
       try {
         const sequence = Number(
           (
             db
-              .prepare(
-                "SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM gateway_run_events WHERE run_id=?",
-              )
+              .prepare("SELECT COALESCE(MAX(sequence),0)+1 AS sequence FROM gateway_run_events WHERE run_id=?")
               .get(runId) as any
           ).sequence,
         );
         let safe = redactSensitiveValue(payload || {});
         if (Buffer.byteLength(JSON.stringify(safe)) > 65_536)
           safe = { truncated: true, summary: "event payload exceeded 64 KiB" };
-        db.prepare(
-          "INSERT INTO gateway_run_events(run_id,sequence,type,payload,created_at) VALUES (?,?,?,?,?)",
-        ).run(runId, sequence, type, JSON.stringify(safe), at);
+        db.prepare("INSERT INTO gateway_run_events(run_id,sequence,type,payload,created_at) VALUES (?,?,?,?,?)").run(
+          runId,
+          sequence,
+          type,
+          JSON.stringify(safe),
+          at,
+        );
         db.prepare(
           "DELETE FROM gateway_run_events WHERE run_id=? AND id NOT IN (SELECT id FROM gateway_run_events WHERE run_id=? ORDER BY sequence DESC LIMIT ?)",
         ).run(runId, runId, retention);
@@ -344,9 +306,7 @@ export function createGatewayRepository(db: any) {
     },
     session,
     sessionForRun(runId: string) {
-      const row = db
-        .prepare("SELECT id FROM gateway_agent_sessions WHERE run_id=?")
-        .get(runId) as any;
+      const row = db.prepare("SELECT id FROM gateway_agent_sessions WHERE run_id=?").get(runId) as any;
       return row ? session(row.id) : null;
     },
     // The thread an earlier run of this conversation left behind, so the next message continues it instead of starting over.
@@ -403,13 +363,7 @@ export function createGatewayRepository(db: any) {
     updateSession(id: string, extra: any = {}) {
       db.prepare(
         "UPDATE gateway_agent_sessions SET resume_id=COALESCE(?,resume_id),process_id=CASE WHEN ? THEN NULL ELSE COALESCE(?,process_id) END,last_seen_at=? WHERE id=?",
-      ).run(
-        extra.resumeId || null,
-        extra.clearProcessId ? 1 : 0,
-        extra.processId ?? null,
-        now(),
-        id,
-      );
+      ).run(extra.resumeId || null, extra.clearProcessId ? 1 : 0, extra.processId ?? null, now(), id);
       return session(id);
     },
     createInput(input: any) {
@@ -451,15 +405,11 @@ export function createGatewayRepository(db: any) {
     answerInput(sessionId: string, requestId: string, response: unknown) {
       const at = now();
       const request = db
-        .prepare(
-          "SELECT sensitive FROM gateway_inputs WHERE session_id=? AND request_id=? AND status='pending'",
-        )
+        .prepare("SELECT sensitive FROM gateway_inputs WHERE session_id=? AND request_id=? AND status='pending'")
         .get(sessionId, requestId) as any;
       if (!request) throw new Error("pending input request not found");
       const status = request.sensitive ? "delivered" : "answered";
-      const stored = request.sensitive
-        ? "[REDACTED]"
-        : encodeResponse(response).slice(0, 262_144);
+      const stored = request.sensitive ? "[REDACTED]" : encodeResponse(response).slice(0, 262_144);
       db.prepare(
         "UPDATE gateway_inputs SET status=?,response=?,answered_at=? WHERE session_id=? AND request_id=? AND status='pending'",
       ).run(status, stored, at, sessionId, requestId);
@@ -504,9 +454,7 @@ export function createGatewayRepository(db: any) {
         }));
     },
     clearResumeId(id: string) {
-      db.prepare(
-        "UPDATE gateway_agent_sessions SET resume_id=NULL WHERE id=?",
-      ).run(id);
+      db.prepare("UPDATE gateway_agent_sessions SET resume_id=NULL WHERE id=?").run(id);
     },
     markInputDelivered(sessionId: string, requestId: string) {
       db.prepare(
@@ -525,18 +473,13 @@ export function createGatewayRepository(db: any) {
     cancelPendingInputs(sessionId: string) {
       const at = now();
       const result = db
-        .prepare(
-          "UPDATE gateway_inputs SET status='cancelled',answered_at=? WHERE session_id=? AND status='pending'",
-        )
+        .prepare("UPDATE gateway_inputs SET status='cancelled',answered_at=? WHERE session_id=? AND status='pending'")
         .run(at, sessionId);
       return Number(result.changes || 0);
     },
     saveUsage(runId: string, input: any) {
       const at = now();
-      const total = Number(
-        input.totalTokens ??
-          Number(input.inputTokens || 0) + Number(input.outputTokens || 0),
-      );
+      const total = Number(input.totalTokens ?? Number(input.inputTokens || 0) + Number(input.outputTokens || 0));
       db.prepare(
         "INSERT INTO gateway_usage(run_id,input_tokens,cached_input_tokens,output_tokens,total_tokens,estimated_cost_usd,latency_ms,final,updated_at) VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET input_tokens=excluded.input_tokens,cached_input_tokens=excluded.cached_input_tokens,output_tokens=excluded.output_tokens,total_tokens=excluded.total_tokens,estimated_cost_usd=excluded.estimated_cost_usd,latency_ms=excluded.latency_ms,final=excluded.final,updated_at=excluded.updated_at",
       ).run(

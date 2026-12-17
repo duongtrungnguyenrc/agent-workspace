@@ -6,12 +6,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
-import {
-  agentTicket,
-  contextBundle,
-  executableTicket,
-  revisionRef,
-} from "../contracts/v0.ts";
+import { agentTicket, contextBundle, executableTicket, revisionRef } from "../contracts/v0.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createProjectConfigStore } from "./project-config.ts";
 import { createContextReplay } from "./context-replay.ts";
@@ -29,11 +24,7 @@ type RunPins = {
 };
 
 function same(first: Ref | undefined, second: Ref) {
-  return (
-    first?.id === second.id &&
-    first.revision === second.revision &&
-    first.contentHash === second.contentHash
-  );
+  return first?.id === second.id && first.revision === second.revision && first.contentHash === second.contentHash;
 }
 
 // All writes are part of the caller's workflow transaction.
@@ -86,8 +77,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
 
   function fresh(project: string, ref: Ref, relationshipOnly = false) {
     const row = assertion.get(project, ref.id);
-    if (!row)
-      return !relationshipOnly && same(entities.get(project, ref.id)?.ref, ref);
+    if (!row) return !relationshipOnly && same(entities.get(project, ref.id)?.ref, ref);
     if (
       (relationshipOnly && row.kind !== "relationship") ||
       row.revision !== ref.revision ||
@@ -113,21 +103,13 @@ export function createWorkflowReadiness(db: DatabaseSync) {
     )
       return false;
     const { ref: _ref, reanalysisInputs: _reanalysis, ...pinned } = bundle;
-    const current = discovery.inSnapshot(
-      run.projectId,
-      run.workItem,
-      run.configuration,
-    );
+    const current = discovery.inSnapshot(run.projectId, run.workItem, run.configuration);
     if (hashJson(pinned) !== hashJson(current)) return false;
     return [...bundle.mandatory, ...bundle.relevant].every(
       (entry) =>
         fresh(run.projectId, entry.ref) &&
-        entry.relationshipPath.every((ref) =>
-          fresh(run.projectId, ref, true),
-        ) &&
-        entry.citations.every(({ snapshot }) =>
-          provenance.isCurrentVisible(run.projectId, snapshot),
-        ),
+        entry.relationshipPath.every((ref) => fresh(run.projectId, ref, true)) &&
+        entry.citations.every(({ snapshot }) => provenance.isCurrentVisible(run.projectId, snapshot)),
     );
   }
 
@@ -145,9 +127,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
     const context = contextBefore(run);
     if (!context) return undefined;
     const { bundle, sessionId } = context;
-    return contextIsReady(run, bundle)
-      ? { sessionId, bundle: bundle.ref, captured: bundle }
-      : undefined;
+    return contextIsReady(run, bundle) ? { sessionId, bundle: bundle.ref, captured: bundle } : undefined;
   }
 
   function gitBaselines(run: RunPins, bundle: Bundle) {
@@ -165,15 +145,8 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       if (checked.has(key)) continue;
       checked.add(key);
       const snapshot = provenance.getSnapshot(run.projectId, ref);
-      if (
-        snapshot?.provider !== "git-local" ||
-        snapshot.origin !== "repository"
-      )
-        continue;
-      const match =
-        /^git:([A-Za-z0-9][A-Za-z0-9._:-]*)@([0-9a-f]{40}|[0-9a-f]{64})$/.exec(
-          snapshot.locator,
-        );
+      if (snapshot?.provider !== "git-local" || snapshot.origin !== "repository") continue;
+      const match = /^git:([A-Za-z0-9][A-Za-z0-9._:-]*)@([0-9a-f]{40}|[0-9a-f]{64})$/.exec(snapshot.locator);
       if (!match || snapshot.upstreamRevision !== match[2]) return undefined;
       const [, repository, commit] = match;
       const prior = baselines.get(repository);
@@ -194,9 +167,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       !same(draft.workItem, run.workItem) ||
       !same(executable.configuration, run.configuration) ||
       !same(executable.policy, run.policy) ||
-      draft.citations.some(
-        ({ snapshot }) => !provenance.isCurrentVisible(run.projectId, snapshot),
-      )
+      draft.citations.some(({ snapshot }) => !provenance.isCurrentVisible(run.projectId, snapshot))
     )
       return undefined;
     return executable.ref;
@@ -214,11 +185,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
         ...bundle.historical,
         ...(bundle.suggestions ?? []),
         ...bundle.potentialConflicts,
-      ].every((entry) =>
-        entry.citations.every(({ snapshot }) =>
-          provenance.isCurrentVisible(run.projectId, snapshot),
-        ),
-      )
+      ].every((entry) => entry.citations.every(({ snapshot }) => provenance.isCurrentVisible(run.projectId, snapshot)))
       ? bundle
       : undefined;
   }
@@ -263,9 +230,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
 
     if (
       !entityIsVisible(bundle.workItem) ||
-      !(bundle.invariantMatrix ?? []).every(
-        ({ knowledge }) => !knowledge || entityIsVisible(knowledge),
-      )
+      !(bundle.invariantMatrix ?? []).every(({ knowledge }) => !knowledge || entityIsVisible(knowledge))
     )
       return undefined;
     const entries: Bundle["potentialConflicts"] = [
@@ -278,9 +243,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
     for (const entry of entries) {
       if (
         !entry.citations.every(
-          ({ snapshot, locator }) =>
-            redactSensitiveValue(locator) === locator &&
-            includeSource(snapshot),
+          ({ snapshot, locator }) => redactSensitiveValue(locator) === locator && includeSource(snapshot),
         ) ||
         !entry.relationshipPath.every(assertionIsVisible)
       )
@@ -294,15 +257,8 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       if (conflict.kind === "incompatible_claim_values") {
         if (!assertionIsVisible(conflict.conflictingClaim)) return undefined;
       } else {
-        const evidence = provenance.getEvidence(
-          run.projectId,
-          conflict.evidence,
-        );
-        if (
-          !evidence ||
-          !same(evidence.claim, conflict.claim) ||
-          !includeSource(evidence.provenance.snapshot)
-        )
+        const evidence = provenance.getEvidence(run.projectId, conflict.evidence);
+        if (!evidence || !same(evidence.claim, conflict.claim) || !includeSource(evidence.provenance.snapshot))
           return undefined;
       }
     }
@@ -311,9 +267,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       capturedAt: String(row.started_at),
       context: bundle,
       sources: capturedSources,
-      staleSources: capturedSources.filter(
-        (source) => !provenance.isCurrentVisible(run.projectId, source),
-      ),
+      staleSources: capturedSources.filter((source) => !provenance.isCurrentVisible(run.projectId, source)),
       reanalysis: replay.reanalyze(run.projectId, run.configuration, bundle),
     };
   }
@@ -321,61 +275,33 @@ export function createWorkflowReadiness(db: DatabaseSync) {
   return {
     inspectContext,
     historicalContext,
-    resolveConflict(
-      run: RunPins,
-      actorId: string,
-      resolution: z.output<typeof workflowConflictResolution>,
-    ) {
+    resolveConflict(run: RunPins, actorId: string, resolution: z.output<typeof workflowConflictResolution>) {
       const stored = contextBefore(run)?.bundle;
-      const original = stored?.potentialConflicts.find((item) =>
-        same(item.ref, resolution.conflict),
-      );
+      const original = stored?.potentialConflicts.find((item) => same(item.ref, resolution.conflict));
       if (
-        !same(
-          configurations.getActive(run.projectId)?.ref,
-          run.configuration,
-        ) ||
+        !same(configurations.getActive(run.projectId)?.ref, run.configuration) ||
         !same(entities.get(run.projectId, run.workItem.id)?.ref, run.workItem)
       )
         throw new Error("Workflow conflict has changed");
-      const latest = discovery.inSnapshot(
-        run.projectId,
-        run.workItem,
-        run.configuration,
-      );
-      const conflict = latest.potentialConflicts.find((item) =>
-        same(item.ref, resolution.conflict),
-      );
-      if (
-        !original?.conflict ||
-        !conflict?.conflict ||
-        hashJson(original) !== hashJson(conflict)
-      )
+      const latest = discovery.inSnapshot(run.projectId, run.workItem, run.configuration);
+      const conflict = latest.potentialConflicts.find((item) => same(item.ref, resolution.conflict));
+      if (!original?.conflict || !conflict?.conflict || hashJson(original) !== hashJson(conflict))
         throw new Error("Workflow conflict has changed");
       const dispute = conflict.conflict;
       const target = resolution.reviewedClaim ?? dispute.claim;
       const targetIsFirst = same(target, dispute.claim);
       const targetIsAlternative =
-        dispute.kind === "incompatible_claim_values" &&
-        same(target, dispute.conflictingClaim);
+        dispute.kind === "incompatible_claim_values" && same(target, dispute.conflictingClaim);
       if (!targetIsFirst && !targetIsAlternative)
         throw new Error("The revised claim must reconcile the reviewed values");
       let comparison;
       const prior = claims.getRevision(run.projectId, target);
-      if (
-        !prior ||
-        "predicate" in prior ||
-        resolution.statement === prior.statement
-      )
+      if (!prior || "predicate" in prior || resolution.statement === prior.statement)
         throw new Error("Conflict resolution requires a revised claim");
       if (dispute.kind === "incompatible_claim_values") {
-        const expected = targetIsFirst
-          ? dispute.conflictingValue
-          : dispute.value;
+        const expected = targetIsFirst ? dispute.conflictingValue : dispute.value;
         if (!prior.comparison || resolution.value !== expected)
-          throw new Error(
-            "The revised claim must reconcile the reviewed values",
-          );
+          throw new Error("The revised claim must reconcile the reviewed values");
         comparison = { ...prior.comparison, value: expected };
       } else if (resolution.value !== undefined) {
         throw new Error("The revised claim must reconcile the reviewed values");
@@ -402,19 +328,11 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       };
     },
     open(run: RunPins, input: Omit<Bundle, "ref">, now: string) {
-      if (!same(input.workItem, run.workItem))
-        throw new Error("Context does not belong to this Work Item revision");
+      if (!same(input.workItem, run.workItem)) throw new Error("Context does not belong to this Work Item revision");
       const asOf = new Date().toISOString();
-      const expected = discovery.inSnapshot(
-        run.projectId,
-        run.workItem,
-        run.configuration,
-        asOf,
-      );
+      const expected = discovery.inSnapshot(run.projectId, run.workItem, run.configuration, asOf);
       if (hashJson(expected) !== hashJson(input))
-        throw new Error(
-          "Discovery output does not match the current server Context Bundle",
-        );
+        throw new Error("Discovery output does not match the current server Context Bundle");
       const identity = { id: randomUUID(), revision: 1 };
       const captured = {
         ...expected,
@@ -435,9 +353,7 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       };
     },
     acceptsReviewPin(run: RunPins, expected: Ref, requireReady: boolean) {
-      const stored = requireReady
-        ? currentSession(run)?.bundle
-        : inspectContext(run)?.ref;
+      const stored = requireReady ? currentSession(run)?.bundle : inspectContext(run)?.ref;
       return same(stored, expected);
     },
     isReady(run: RunPins) {
@@ -458,25 +374,15 @@ export function createWorkflowReadiness(db: DatabaseSync) {
       const context = currentSession(run);
       const executable = approvedExecution(run, ref);
       if (!context || !executable)
-        throw new Error(
-          "An active Context Session and exact approved ExecutableTicket are required",
-        );
-      authorize.run(
-        run.id,
-        run.ordinal,
-        context.sessionId,
-        executable.id,
-        JSON.stringify(executable),
-      );
+        throw new Error("An active Context Session and exact approved ExecutableTicket are required");
+      authorize.run(run.id, run.ordinal, context.sessionId, executable.id, JSON.stringify(executable));
     },
     effect(run: RunPins, gate: string) {
       const context = currentSession(run);
       if (!context) return undefined;
       const approved = previousGate.get(run.id, gate, run.ordinal);
       if (approved?.session_id !== context.sessionId) return undefined;
-      const reference = revisionRef.parse(
-        JSON.parse(String(approved.executable_ref)),
-      );
+      const reference = revisionRef.parse(JSON.parse(String(approved.executable_ref)));
       const executable = approvedExecution(run, reference);
       return (
         executable && {

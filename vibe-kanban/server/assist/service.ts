@@ -64,9 +64,7 @@ export function createAssistService({
     if (policy) return policy.id;
     const value = registry.list();
     return (
-      value.routes.find((item: any) => item.enabled)?.id ||
-      value.models.find((item: any) => item.enabled)?.id ||
-      ""
+      value.routes.find((item: any) => item.enabled)?.id || value.models.find((item: any) => item.enabled)?.id || ""
     );
   };
 
@@ -75,17 +73,11 @@ export function createAssistService({
   const ask = async (input: AskInput) => {
     const model = target();
     if (!model)
-      throw Object.assign(
-        new Error(
-          "no model is configured, so the workspace cannot ask one anything",
-        ),
-        { code: "assist_unavailable" },
-      );
+      throw Object.assign(new Error("no model is configured, so the workspace cannot ask one anything"), {
+        code: "assist_unavailable",
+      });
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new Error("assist timed out")),
-      input.timeoutMs || 90_000,
-    );
+    const timer = setTimeout(() => controller.abort(new Error("assist timed out")), input.timeoutMs || 90_000);
     let text = "";
     let runId: string | null = null;
     try {
@@ -104,10 +96,7 @@ export function createAssistService({
       );
       for await (const event of stream) {
         runId = event.runId || runId;
-        if (
-          event.type === "output.delta" &&
-          event.payload?.channel !== "reasoning"
-        )
+        if (event.type === "output.delta" && event.payload?.channel !== "reasoning")
           text += String(event.payload?.delta || "");
       }
     } finally {
@@ -141,18 +130,11 @@ export function createAssistService({
       const answer = await ask(input);
       const shaped = input.shape ? input.shape(answer.json, answer.text) : null;
       if (input.expectJson && !answer.json && !shaped) {
-        throw Object.assign(
-          new Error(
-            "the model did not answer in the shape this suggestion needs",
-          ),
-          { code: "assist_unreadable" },
-        );
+        throw Object.assign(new Error("the model did not answer in the shape this suggestion needs"), {
+          code: "assist_unreadable",
+        });
       }
-      repository.supersede(
-        input.kind,
-        input.subjectType,
-        String(input.subjectId),
-      );
+      repository.supersede(input.kind, input.subjectType, String(input.subjectId));
       return repository.save({
         kind: input.kind,
         subjectType: input.subjectType,

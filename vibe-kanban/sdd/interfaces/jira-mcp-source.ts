@@ -6,11 +6,7 @@ import type { FetchLike } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
-import {
-  SourceConnectorError,
-  type SourceConnector,
-  type SourceConnection,
-} from "../application/source-connector.ts";
+import { SourceConnectorError, type SourceConnector, type SourceConnection } from "../application/source-connector.ts";
 import { id } from "../contracts/v0.ts";
 import { sourceItemInput } from "../contracts/sources.ts";
 
@@ -69,9 +65,7 @@ const jiraIssue = z.object({
       })
       .optional(),
     attachment: z
-      .array(
-        z.object({ filename: z.string(), mimeType: z.string().optional() }),
-      )
+      .array(z.object({ filename: z.string(), mimeType: z.string().optional() }))
       .max(100)
       .optional(),
   }),
@@ -94,16 +88,7 @@ const toolError = z.object({
   statusCode: z.number().int().optional(),
 });
 
-const fields = [
-  "summary",
-  "description",
-  "updated",
-  "status",
-  "project",
-  "comment",
-  "attachment",
-  "security",
-];
+const fields = ["summary", "description", "updated", "status", "project", "comment", "attachment", "security"];
 function parsePayload<T>(schema: z.ZodType<T>, value: unknown) {
   const result = schema.safeParse(value);
   if (!result.success) throw new SourceConnectorError("invalid_response");
@@ -128,19 +113,12 @@ export function createJiraSourceConnector(
 ): SourceConnector<Issue> {
   const config = jiraSourceConfig.parse(input);
   function enforceProject(issue: Issue) {
-    if (
-      issue.fields.project.key !== config.jiraProject ||
-      !issue.key.startsWith(`${config.jiraProject}-`)
-    )
+    if (issue.fields.project.key !== config.jiraProject || !issue.key.startsWith(`${config.jiraProject}-`))
       throw new SourceConnectorError("invalid_response");
     return issue;
   }
 
-  async function search(
-    query: string,
-    cursor: string | undefined,
-    signal: AbortSignal,
-  ) {
+  async function search(query: string, cursor: string | undefined, signal: AbortSignal) {
     const jql = `project = "${config.jiraProject}" ${query}`;
     const result = parsePayload(
       issuePage,
@@ -165,8 +143,7 @@ export function createJiraSourceConnector(
   return {
     async fetch(input, signal) {
       const key = issueKey.parse(input);
-      if (!key.startsWith(`${config.jiraProject}-`))
-        throw new SourceConnectorError("not_found");
+      if (!key.startsWith(`${config.jiraProject}-`)) throw new SourceConnectorError("not_found");
       const issue = enforceProject(
         parsePayload(
           jiraIssue,
@@ -186,21 +163,12 @@ export function createJiraSourceConnector(
     },
     search(query, cursor, signal) {
       const terms = query.trim().match(/[\p{L}\p{N}_-]+/gu) ?? [];
-      if (terms.length === 0)
-        throw new SourceConnectorError("invalid_response");
+      if (terms.length === 0) throw new SourceConnectorError("invalid_response");
       const plainText = terms.join(" ").slice(0, 160);
-      return search(
-        `AND text ~ "${plainText}" ORDER BY updated DESC, key ASC`,
-        cursor,
-        signal,
-      );
+      return search(`AND text ~ "${plainText}" ORDER BY updated DESC, key ASC`, cursor, signal);
     },
     async listChanges(cursor, signal) {
-      const page = await search(
-        "ORDER BY updated DESC, key ASC",
-        cursor,
-        signal,
-      );
+      const page = await search("ORDER BY updated DESC, key ASC", cursor, signal);
       return {
         items: page.items.map((item) => ({
           key: item.key,
@@ -215,9 +183,7 @@ export function createJiraSourceConnector(
       const { comment, ...fields } = item.fields;
       const permissions = [...config.permissionScope];
       if (fields.security) {
-        permissions.push(
-          `jira-security-${hashJson({ cloudId: config.cloudId, level: fields.security.id })}`,
-        );
+        permissions.push(`jira-security-${hashJson({ cloudId: config.cloudId, level: fields.security.id })}`);
       }
       const normalized = {
         ...item,
@@ -225,9 +191,7 @@ export function createJiraSourceConnector(
           ...fields,
           ...(comment && {
             comment: {
-              comments: comment.comments.filter(
-                ({ visibility }) => visibility == null,
-              ),
+              comments: comment.comments.filter(({ visibility }) => visibility == null),
             },
           }),
         },
@@ -247,20 +211,14 @@ export function createJiraSourceConnector(
 }
 
 type CredentialVault = {
-  withCredential<T>(
-    ref: string,
-    action: (secret: string) => Promise<T>,
-  ): Promise<T>;
+  withCredential<T>(ref: string, action: (secret: string) => Promise<T>): Promise<T>;
 };
 
 export async function withJiraSource<T>(
   input: z.input<typeof jiraSourceConfig>,
   vault: CredentialVault,
   signal: AbortSignal,
-  action: (
-    connector: SourceConnector<Issue>,
-    connection: SourceConnection,
-  ) => Promise<T>,
+  action: (connector: SourceConnector<Issue>, connection: SourceConnection) => Promise<T>,
   fetch?: FetchLike,
 ) {
   const config = jiraSourceConfig.parse(input);
@@ -283,12 +241,8 @@ export async function withJiraSource<T>(
     const timeout = 8_000;
     const options = { timeout, signal };
     const connectorError = (error: unknown) => {
-      const status =
-        error && typeof error === "object" && "code" in error
-          ? error.code
-          : undefined;
-      if (status === 401 || status === 403)
-        return new SourceConnectorError("unauthorized");
+      const status = error && typeof error === "object" && "code" in error ? error.code : undefined;
+      if (status === 401 || status === 403) return new SourceConnectorError("unauthorized");
       if (status === 429) return new SourceConnectorError("rate_limited");
       return new SourceConnectorError("unavailable");
     };
@@ -298,29 +252,21 @@ export async function withJiraSource<T>(
       const found = new Set<string>();
       let cursor: string | undefined;
       for (let page = 0; page < 10; page++) {
-        const list = await client.listTools(
-          cursor ? { cursor } : undefined,
-          options,
-        );
+        const list = await client.listTools(cursor ? { cursor } : undefined, options);
         for (const tool of list.tools) found.add(tool.name);
         cursor = list.nextCursor;
         if (tools.every((tool) => found.has(tool)) || !cursor) break;
       }
-      if (!tools.every((tool) => found.has(tool)))
-        throw new SourceConnectorError("invalid_response");
+      if (!tools.every((tool) => found.has(tool))) throw new SourceConnectorError("invalid_response");
 
       const read: ReadCall = async (tool, args, requestSignal) => {
         const callSignal = AbortSignal.any([signal, requestSignal]);
         for (let attempt = 0; ; attempt++) {
           try {
-            const response = await client.callTool(
-              { name: tool, arguments: args },
-              undefined,
-              {
-                timeout,
-                signal: callSignal,
-              },
-            );
+            const response = await client.callTool({ name: tool, arguments: args }, undefined, {
+              timeout,
+              signal: callSignal,
+            });
             const result = parsePayload(CallToolResultSchema, response);
             const payload = toolPayload(result);
             if (result.isError) {
@@ -339,19 +285,11 @@ export async function withJiraSource<T>(
               }
               throw new SourceConnectorError("unavailable");
             }
-            if (payload === undefined)
-              throw new SourceConnectorError("invalid_response");
+            if (payload === undefined) throw new SourceConnectorError("invalid_response");
             return payload;
           } catch (error) {
-            const problem =
-              error instanceof SourceConnectorError
-                ? error
-                : connectorError(error);
-            if (
-              attempt > 0 ||
-              callSignal.aborted ||
-              !["rate_limited", "unavailable"].includes(problem.code)
-            )
+            const problem = error instanceof SourceConnectorError ? error : connectorError(error);
+            if (attempt > 0 || callSignal.aborted || !["rate_limited", "unavailable"].includes(problem.code))
               throw problem;
             await delay(500, undefined, { signal: callSignal });
           }
@@ -360,9 +298,7 @@ export async function withJiraSource<T>(
 
       return await action(createJiraSourceConnector(config, read), connection);
     } catch (error) {
-      throw error instanceof SourceConnectorError
-        ? error
-        : connectorError(error);
+      throw error instanceof SourceConnectorError ? error : connectorError(error);
     } finally {
       await client.close().catch(() => undefined);
     }

@@ -40,8 +40,7 @@ const branch = (key: string, cases: Array<[string, string]>) =>
     branches: cases.map(([label, next]) => ({ label, next })),
   }) as any;
 
-const workflow = (nodes: any[], start = nodes[0]?.key) =>
-  ({ name: "task-planning", start, nodes }) as any;
+const workflow = (nodes: any[], start = nodes[0]?.key) => ({ name: "task-planning", start, nodes }) as any;
 
 test("an edge is what the document says, and a case with nowhere to go is no edge", () => {
   const flow = workflow([
@@ -53,14 +52,8 @@ test("an edge is what the document says, and a case with nowhere to go is no edg
     stage("build"),
   ]);
   assert.deepEqual(
-    workflowEdges(flow).map(
-      (edge) => `${edge.sourceHandle} ${edge.source}->${edge.target}`,
-    ),
-    [
-      `${NEXT_HANDLE} read->plan`,
-      `${branchHandle(0)} plan->build`,
-      `${NEXT_HANDLE} build->${END}`,
-    ],
+    workflowEdges(flow).map((edge) => `${edge.sourceHandle} ${edge.source}->${edge.target}`),
+    [`${NEXT_HANDLE} read->plan`, `${branchHandle(0)} plan->build`, `${NEXT_HANDLE} build->${END}`],
   );
   // The label is the case, so a reader can tell the two ways out apart.
   assert.equal(workflowEdges(flow)[1].label, "ready");
@@ -98,10 +91,7 @@ test("a workflow cannot be wired into nonsense", () => {
   assert.equal(connectNodes(flow, "read", NEXT_HANDLE, "ghost", END), flow);
   assert.equal(connectNodes(flow, "ghost", NEXT_HANDLE, "read", END), flow);
   // The terminal marker is a valid target even though it is not one of the nodes.
-  assert.equal(
-    connectNodes(flow, "read", NEXT_HANDLE, END, END).nodes[0].next,
-    END,
-  );
+  assert.equal(connectNodes(flow, "read", NEXT_HANDLE, END, END).nodes[0].next, END);
   // A branch addressed without a case, or with one it does not have, changes nothing.
   const cased = workflow([branch("plan", [["ready", END]])]);
   assert.equal(connectNodes(cased, "plan", NEXT_HANDLE, END, END), cased);
@@ -119,9 +109,7 @@ test("cutting an edge leaves the stage with nowhere to go, which is what unfinis
   ]);
   assert.equal(disconnectEdge(flow, "read", NEXT_HANDLE).nodes[0].next, null);
   assert.deepEqual(
-    disconnectEdge(flow, "plan", branchHandle(0)).nodes[1].branches.map(
-      (item: any) => item.next,
-    ),
+    disconnectEdge(flow, "plan", branchHandle(0)).nodes[1].branches.map((item: any) => item.next),
     ["", "build"],
   );
   assert.equal(disconnectEdge(flow, "ghost", NEXT_HANDLE), flow);
@@ -144,10 +132,7 @@ test("a node the file has no position for is laid out, and a saved one is left a
 });
 
 test("tidying discards positions that were dragged by hand", () => {
-  const flow = workflow([
-    { ...stage("read", "build"), position: { x: 900, y: 900 } },
-    stage("build"),
-  ]);
+  const flow = workflow([{ ...stage("read", "build"), position: { x: 900, y: 900 } }, stage("build")]);
   const tidied = tidyWorkflow(flow, END);
   assert.deepEqual(tidied.nodes[0].position, autoLayout(flow, END).read);
   assert.notDeepEqual(tidied.nodes[0].position, { x: 900, y: 900 });

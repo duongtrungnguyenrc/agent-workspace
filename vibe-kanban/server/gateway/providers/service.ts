@@ -1,11 +1,6 @@
 import { listUpstreamModels, probeAccount, probeProvider } from "./health.ts";
 import { createProviderRepository } from "./repository.ts";
-import {
-  RUNTIME_ENV_DEFAULTS,
-  validateModelInput,
-  validateProviderInput,
-  validateRouteInput,
-} from "./validation.ts";
+import { RUNTIME_ENV_DEFAULTS, validateModelInput, validateProviderInput, validateRouteInput } from "./validation.ts";
 
 export function createProviderRegistry(
   db: any,
@@ -13,15 +8,12 @@ export function createProviderRegistry(
   options: { fetcher?: typeof fetch; accountProbe?: any } = {},
 ) {
   const repository = createProviderRepository(db);
-  const credentialMap = () =>
-    new Map(vault.list().map((item: any) => [item.id, item]));
+  const credentialMap = () => new Map(vault.list().map((item: any) => [item.id, item]));
   // Rows written before the runtime mapping existed fall back to the protocol default rather than to nothing.
   const runtimeEnvOf = (provider: any) => {
     const stored = provider.runtimeEnv;
     const defaults =
-      RUNTIME_ENV_DEFAULTS[
-        provider.protocol as keyof typeof RUNTIME_ENV_DEFAULTS
-      ] || RUNTIME_ENV_DEFAULTS.custom;
+      RUNTIME_ENV_DEFAULTS[provider.protocol as keyof typeof RUNTIME_ENV_DEFAULTS] || RUNTIME_ENV_DEFAULTS.custom;
     if (!stored || !stored.baseUrlVar || !stored.authVar)
       return {
         ...defaults,
@@ -38,9 +30,7 @@ export function createProviderRegistry(
     };
   };
   const publicProvider = (provider: any) => {
-    const credential = provider.credentialId
-      ? credentialMap().get(provider.credentialId)
-      : null;
+    const credential = provider.credentialId ? credentialMap().get(provider.credentialId) : null;
     const { credentialId, ...safe } = provider;
     return {
       ...safe,
@@ -88,10 +78,7 @@ export function createProviderRegistry(
         ...input,
         id: id || input.id,
       });
-      if (
-        validated.credentialId &&
-        !credentialMap().has(String(validated.credentialId))
-      )
+      if (validated.credentialId && !credentialMap().has(String(validated.credentialId)))
         throw new Error("credential reference not found");
       return publicProvider(repository.saveProvider(validated));
     },
@@ -139,8 +126,7 @@ export function createProviderRegistry(
       const model = direct || (route ? requireModel(route.modelId) : null);
       if (!model) throw new Error("model or route alias not found");
       const provider = requireProvider(model.providerId);
-      if (!model.enabled || !provider.enabled)
-        throw new Error("selected model or provider is disabled");
+      if (!model.enabled || !provider.enabled) throw new Error("selected model or provider is disabled");
       return {
         requested: name,
         route: route || undefined,
@@ -176,11 +162,7 @@ export function createProviderRegistry(
         throw new Error("selected model or provider is disabled");
       // The runtime is launched with what this provider declares, the way an editor extension launches the CLI.
       const runtimeEnv = runtimeEnvOf(provider);
-      const allowEnv = [
-        runtimeEnv.baseUrlVar,
-        runtimeEnv.authVar,
-        ...Object.keys(runtimeEnv.extra),
-      ];
+      const allowEnv = [runtimeEnv.baseUrlVar, runtimeEnv.authVar, ...Object.keys(runtimeEnv.extra)];
       const account = runtimeEnv.auth === "account";
       const invoke = (secret?: string) =>
         action({
@@ -205,14 +187,9 @@ export function createProviderRegistry(
             wireApi: runtimeEnv.wireApi,
           },
         });
-      return provider.credentialId
-        ? vault.withCredential(provider.credentialId, invoke)
-        : invoke();
+      return provider.credentialId ? vault.withCredential(provider.credentialId, invoke) : invoke();
     },
-    async withProxyConfig(
-      name: string,
-      action: (config: any) => Promise<any> | any,
-    ) {
+    async withProxyConfig(name: string, action: (config: any) => Promise<any> | any) {
       const direct = repository.model(name);
       const route = direct ? null : repository.route(name);
       const model = direct || (route ? requireModel(route.modelId) : null);
@@ -230,24 +207,19 @@ export function createProviderRegistry(
           model,
           provider: publicProvider(provider),
         });
-      return provider.credentialId
-        ? vault.withCredential(provider.credentialId, invoke)
-        : invoke();
+      return provider.credentialId ? vault.withCredential(provider.credentialId, invoke) : invoke();
     },
     /** The models the provider itself reports, so a model is chosen from a list rather than typed from memory. */
     async upstreamModels(id: string) {
       const provider = requireProvider(id);
-      const run = (secret: string | null) =>
-        listUpstreamModels(provider, secret, options.fetcher);
+      const run = (secret: string | null) => listUpstreamModels(provider, secret, options.fetcher);
       const known = new Set(
         repository
           .listModels()
           .filter((model: any) => model.providerId === id)
           .map((model: any) => model.upstreamId),
       );
-      const models = provider.credentialId
-        ? await vault.withCredential(provider.credentialId, run)
-        : await run(null);
+      const models = provider.credentialId ? await vault.withCredential(provider.credentialId, run) : await run(null);
       return models.map((model: any) => ({
         ...model,
         imported: known.has(model.id),
@@ -257,20 +229,12 @@ export function createProviderRegistry(
       const provider = requireProvider(id);
       // A provider that borrows this machine's sign-in is checked by asking the runtime, not by calling an endpoint.
       if (runtimeEnvOf(provider).auth === "account") {
-        return publicProvider(
-          repository.saveHealth(
-            id,
-            probeAccount(provider, options.accountProbe),
-          ),
-        );
+        return publicProvider(repository.saveHealth(id, probeAccount(provider, options.accountProbe)));
       }
-      const run = (secret: string | null) =>
-        probeProvider(provider, secret, options.fetcher);
+      const run = (secret: string | null) => probeProvider(provider, secret, options.fetcher);
       let result;
       try {
-        result = provider.credentialId
-          ? await vault.withCredential(provider.credentialId, run)
-          : await run(null);
+        result = provider.credentialId ? await vault.withCredential(provider.credentialId, run) : await run(null);
       } catch {
         result = {
           status: "unavailable",

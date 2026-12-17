@@ -8,13 +8,7 @@ import test from "node:test";
 import { createTicket, openDb } from "../../cli/domain.mjs";
 import { createGatewayPersistence } from "../gateway/persistence/service.ts";
 import { createAssistService, readJson } from "./service.ts";
-import {
-  diffReview,
-  planReview,
-  questionAnswer,
-  runDigest,
-  triage,
-} from "./features.ts";
+import { diffReview, planReview, questionAnswer, runDigest, triage } from "./features.ts";
 
 function setup(answer: string | (() => string)) {
   const directory = mkdtempSync(join(tmpdir(), "vk-assist-"));
@@ -100,20 +94,14 @@ test("an answer becomes one open suggestion per subject, and reasoning never lea
     );
 
     assist.resolve(second.id, "dismissed");
-    assert.deepEqual(
-      assist.list("run", "run-1"),
-      [],
-      "a dismissed suggestion does not come back",
-    );
+    assert.deepEqual(assist.list("run", "run-1"), [], "a dismissed suggestion does not come back");
   } finally {
     close();
   }
 });
 
 test("a model that answers in prose instead of the shape asked for is refused, not stored", async () => {
-  const { assist, close } = setup(
-    "I think the run failed because of the network.",
-  );
+  const { assist, close } = setup("I think the run failed because of the network.");
   try {
     await assert.rejects(
       () =>
@@ -198,15 +186,8 @@ test("a run explains itself from its own events, trimmed to what matters", () =>
     });
     persistence.appendEvent(run.id, "usage.updated", { inputTokens: 5 });
     const digest = runDigest(persistence, run.id);
-    assert.match(
-      digest.text,
-      /run.error: Missing environment variable: ROUTER_KEY/,
-    );
-    assert.equal(
-      digest.text.includes("usage.updated"),
-      false,
-      "usage is not part of why a run failed",
-    );
+    assert.match(digest.text, /run.error: Missing environment variable: ROUTER_KEY/);
+    assert.equal(digest.text.includes("usage.updated"), false, "usage is not part of why a run failed");
     assert.equal(digest.run.runtimeId, "codex");
     assert.match(triage.prompt(digest), /Runtime: codex/);
   } finally {
@@ -228,15 +209,8 @@ test("review shapes keep what is useful and drop what the model invented around 
     (plan?.payload.findings as any[]).map((item) => item.severity),
     ["high", "low"],
   );
-  assert.equal(
-    planReview.shape({ verdict: "ready", findings: [] })?.title,
-    "The plan looks ready",
-  );
-  assert.equal(
-    planReview.shape({ verdict: "ready" }),
-    null,
-    "an answer with no findings array is not an answer",
-  );
+  assert.equal(planReview.shape({ verdict: "ready", findings: [] })?.title, "The plan looks ready");
+  assert.equal(planReview.shape({ verdict: "ready" }), null, "an answer with no findings array is not an answer");
 
   const diff = diffReview.shape({
     verdict: "needs-work",
@@ -246,11 +220,7 @@ test("review shapes keep what is useful and drop what the model invented around 
       text: `finding ${index}`,
     })),
   });
-  assert.equal(
-    (diff?.payload.findings as any[]).length,
-    6,
-    "a long list is capped so the card stays readable",
-  );
+  assert.equal((diff?.payload.findings as any[]).length, 6, "a long list is capped so the card stays readable");
 
   const answer = questionAnswer.shape({
     answer: "Use a semicolon.",
@@ -271,10 +241,7 @@ test("a ticket's plan and question prompts carry the ticket, not a summary of it
       specification: "Write a CSV file",
       execution_plan: "- [ ] Write it",
     });
-    assert.match(
-      planReview.prompt(ticket),
-      /Add CSV export[\s\S]*Write a CSV file[\s\S]*Write it/,
-    );
+    assert.match(planReview.prompt(ticket), /Add CSV export[\s\S]*Write a CSV file[\s\S]*Write it/);
     assert.match(
       questionAnswer.prompt(ticket, "Which separator?", ["server/report.ts"]),
       /server\/report.ts[\s\S]*Question: Which separator\?/,

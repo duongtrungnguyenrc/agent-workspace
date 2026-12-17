@@ -37,13 +37,7 @@ type Props = {
   onLogout: () => void;
 };
 
-export function SettingsPage({
-  tab,
-  onTabChange,
-  onBack,
-  onError,
-  onLogout,
-}: Props) {
+export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Props) {
   const [settings, setSettings] = useState<SecuritySettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [credentialBusy, setCredentialBusy] = useState<string | null>(null);
@@ -73,11 +67,7 @@ export function SettingsPage({
       });
       onError(null);
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : "Failed to load security settings",
-      );
+      onError(error instanceof Error ? error.message : "Failed to load security settings");
     }
   }, [onError]);
 
@@ -100,8 +90,7 @@ export function SettingsPage({
         ...(network.password ? { password: network.password } : {}),
       });
       toast.success("Security settings saved", {
-        description:
-          "Restart Vibe Kanban to apply listener and session-policy changes.",
+        description: "Restart Vibe Kanban to apply listener and session-policy changes.",
       });
       if (network.password && settings?.lanEnabled) {
         onLogout();
@@ -109,11 +98,7 @@ export function SettingsPage({
       }
       await load();
     } catch (error) {
-      onError(
-        error instanceof Error
-          ? error.message
-          : "Could not save security settings",
-      );
+      onError(error instanceof Error ? error.message : "Could not save security settings");
     } finally {
       setSaving(false);
     }
@@ -131,25 +116,14 @@ export function SettingsPage({
       toast.success("Credential encrypted and saved");
       await load();
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : "Could not save credential",
-      );
+      onError(error instanceof Error ? error.message : "Could not save credential");
     } finally {
       setCredentialBusy(null);
     }
   };
 
-  const actOnCredential = async (
-    item: CredentialMetadata,
-    action: "test" | "delete",
-  ) => {
-    if (
-      action === "delete" &&
-      !window.confirm(
-        `Delete ${item.label}? Providers using it will stop working.`,
-      )
-    )
-      return;
+  const actOnCredential = async (item: CredentialMetadata, action: "test" | "delete") => {
+    if (action === "delete" && !window.confirm(`Delete ${item.label}? Providers using it will stop working.`)) return;
     setCredentialBusy(item.id);
     try {
       if (action === "test") {
@@ -161,9 +135,7 @@ export function SettingsPage({
       }
       await load();
     } catch (error) {
-      onError(
-        error instanceof Error ? error.message : `Credential ${action} failed`,
-      );
+      onError(error instanceof Error ? error.message : `Credential ${action} failed`);
     } finally {
       setCredentialBusy(null);
     }
@@ -182,21 +154,15 @@ export function SettingsPage({
     <section className="grid gap-5">
       <header className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="-ml-2 h-7 px-2"
-            onClick={onBack}
-          >
+          <Button variant="ghost" size="sm" className="-ml-2 h-7 px-2" onClick={onBack}>
             <ArrowLeftIcon /> Board
           </Button>
           <h1 className="mt-2 mb-1 flex items-center gap-2 text-2xl font-semibold tracking-tight">
             <LockKeyholeIcon className="size-5 text-primary" /> Settings
           </h1>
           <p className="m-0 max-w-3xl text-sm leading-6 text-muted-foreground">
-            The providers your agents talk to, the secrets behind them, the
-            budgets they run under, who may reach this workspace, and what has
-            happened recently.
+            The providers your agents talk to, the secrets behind them, the budgets they run under, who may reach this
+            workspace, and what has happened recently.
           </p>
         </div>
         {settings.lanEnabled ? (
@@ -213,10 +179,7 @@ export function SettingsPage({
       </header>
 
       <Tabs value={tab} onValueChange={onTabChange}>
-        <TabsList
-          variant="line"
-          className="mb-2 w-full justify-start overflow-x-auto"
-        >
+        <TabsList variant="line" className="mb-2 w-full justify-start overflow-x-auto">
           <TabsTrigger value="providers" className="flex-none">
             <ServerIcon className="size-4" /> Providers
           </TabsTrigger>
@@ -245,11 +208,7 @@ export function SettingsPage({
         </TabsList>
 
         <TabsContent value="providers">
-          <ProvidersPanel
-            credentials={settings.credentials}
-            onError={onError}
-            onCredentialsChanged={load}
-          />
+          <ProvidersPanel credentials={settings.credentials} onError={onError} onCredentialsChanged={load} />
         </TabsContent>
 
         <TabsContent value="credentials">
@@ -257,23 +216,13 @@ export function SettingsPage({
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
                 <h2 className="flex items-center gap-2 font-semibold">
-                  <KeyRoundIcon className="size-4 text-primary" /> Credential
-                  vault
+                  <KeyRoundIcon className="size-4 text-primary" /> Credential vault
                 </h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Secrets are encrypted server-side. Only the label and masked
-                  hint return to this page.
+                  Secrets are encrypted server-side. Only the label and masked hint return to this page.
                 </p>
               </div>
-              <Badge
-                tone={
-                  !settings.vault.valid
-                    ? "rose"
-                    : settings.vault.available
-                      ? "emerald"
-                      : "orange"
-                }
-              >
+              <Badge tone={!settings.vault.valid ? "rose" : settings.vault.available ? "emerald" : "orange"}>
                 {!settings.vault.valid
                   ? "key mismatch"
                   : settings.vault.available
@@ -305,9 +254,7 @@ export function SettingsPage({
                 />
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="credential-secret">
-                  {credential.id ? "Replacement secret" : "Secret"}
-                </Label>
+                <Label htmlFor="credential-secret">{credential.id ? "Replacement secret" : "Secret"}</Label>
                 <Input
                   id="credential-secret"
                   type="password"
@@ -322,19 +269,8 @@ export function SettingsPage({
                   }
                 />
               </div>
-              <Button
-                type="submit"
-                disabled={
-                  !credential.label ||
-                  !credential.secret ||
-                  Boolean(credentialBusy)
-                }
-              >
-                {credentialBusy ? (
-                  <LoaderCircleIcon className="animate-spin" />
-                ) : (
-                  <SaveIcon />
-                )}{" "}
+              <Button type="submit" disabled={!credential.label || !credential.secret || Boolean(credentialBusy)}>
+                {credentialBusy ? <LoaderCircleIcon className="animate-spin" /> : <SaveIcon />}{" "}
                 {credential.id ? "Replace" : "Add"}
               </Button>
             </form>
@@ -347,9 +283,7 @@ export function SettingsPage({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
-                        <strong className="truncate text-sm">
-                          {item.label}
-                        </strong>
+                        <strong className="truncate text-sm">{item.label}</strong>
                         <Badge tone="emerald">Encrypted v{item.version}</Badge>
                       </div>
                       <p className="mt-1 font-mono text-xs text-muted-foreground">
@@ -399,27 +333,16 @@ export function SettingsPage({
             </div>
             <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-orange-500/20 bg-orange-500/5 px-4 py-3">
               <div>
-                <strong className="text-sm">
-                  Rotate the file-backed master key
-                </strong>
+                <strong className="text-sm">Rotate the file-backed master key</strong>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Back up the current database and key together first.
-                  Environment-managed keys rotate externally.
+                  Back up the current database and key together first. Environment-managed keys rotate externally.
                 </p>
               </div>
               <Button
                 variant="outline"
-                disabled={
-                  !settings.vault.available ||
-                  settings.vault.source !== "file" ||
-                  Boolean(credentialBusy)
-                }
+                disabled={!settings.vault.available || settings.vault.source !== "file" || Boolean(credentialBusy)}
                 onClick={async () => {
-                  if (
-                    !window.confirm(
-                      "Rotate the master key now? Keep a coordinated backup before continuing.",
-                    )
-                  )
+                  if (!window.confirm("Rotate the master key now? Keep a coordinated backup before continuing."))
                     return;
                   setCredentialBusy("rotate");
                   try {
@@ -427,11 +350,7 @@ export function SettingsPage({
                     toast.success("Master key rotated");
                     await load();
                   } catch (error) {
-                    onError(
-                      error instanceof Error
-                        ? error.message
-                        : "Rotation failed",
-                    );
+                    onError(error instanceof Error ? error.message : "Rotation failed");
                   } finally {
                     setCredentialBusy(null);
                   }
@@ -451,13 +370,11 @@ export function SettingsPage({
           <Card className="p-5">
             <div className="mb-5">
               <h2 className="flex items-center gap-2 font-semibold">
-                <NetworkIcon className="size-4 text-primary" /> Network &
-                authentication
+                <NetworkIcon className="size-4 text-primary" /> Network & authentication
               </h2>
               <p className="mt-1 text-sm text-muted-foreground">
-                Loopback is the safe default. LAN changes require a restart and
-                authentication protects API, proxy, agent controls, and realtime
-                connections.
+                Loopback is the safe default. LAN changes require a restart and authentication protects API, proxy,
+                agent controls, and realtime connections.
               </p>
             </div>
             <form className="grid gap-4" onSubmit={saveNetwork}>
@@ -467,16 +384,13 @@ export function SettingsPage({
                     Enable LAN mode
                   </Label>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    Requires a password of at least 12 characters before
-                    non-loopback binding is allowed.
+                    Requires a password of at least 12 characters before non-loopback binding is allowed.
                   </p>
                 </div>
                 <Switch
                   id="lan-mode"
                   checked={network.lanEnabled}
-                  onCheckedChange={(checked) =>
-                    setNetwork((value) => ({ ...value, lanEnabled: checked }))
-                  }
+                  onCheckedChange={(checked) => setNetwork((value) => ({ ...value, lanEnabled: checked }))}
                 />
               </div>
               <div className="grid gap-4 md:grid-cols-2">
@@ -511,9 +425,7 @@ export function SettingsPage({
                 </div>
               </div>
               <div className="grid gap-1.5">
-                <Label htmlFor="allowed-origins">
-                  Additional allowed origins
-                </Label>
+                <Label htmlFor="allowed-origins">Additional allowed origins</Label>
                 <Input
                   id="allowed-origins"
                   placeholder="https://kanban.example.test"
@@ -526,24 +438,19 @@ export function SettingsPage({
                   }
                 />
                 <span className="text-xs text-muted-foreground">
-                  Comma-separated exact origins. Same-host browser requests are
-                  always accepted.
+                  Comma-separated exact origins. Same-host browser requests are always accepted.
                 </span>
               </div>
               <div className="grid gap-1.5">
                 <Label htmlFor="new-password">
-                  {settings.authConfigured
-                    ? "Replace workspace password"
-                    : "Workspace password"}
+                  {settings.authConfigured ? "Replace workspace password" : "Workspace password"}
                 </Label>
                 <Input
                   id="new-password"
                   type="password"
                   autoComplete="new-password"
                   placeholder={
-                    settings.authConfigured
-                      ? "Leave blank to keep the current password"
-                      : "At least 12 characters"
+                    settings.authConfigured ? "Leave blank to keep the current password" : "At least 12 characters"
                   }
                   value={network.password}
                   onChange={(event) =>
@@ -569,8 +476,7 @@ export function SettingsPage({
         <TabsContent value="activity" className="grid gap-5 xl:grid-cols-2">
           <Card className="p-5">
             <h2 className="flex items-center gap-2 font-semibold">
-              <ShieldAlertIcon className="size-4 text-primary" /> Active
-              sessions
+              <ShieldAlertIcon className="size-4 text-primary" /> Active sessions
             </h2>
             <div className="mt-4 grid gap-2">
               {settings.sessions.length ? (
@@ -578,12 +484,9 @@ export function SettingsPage({
                   <div key={session.id} className="rounded-xl border p-3">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <strong className="block truncate font-mono text-xs">
-                          {session.id}
-                        </strong>
+                        <strong className="block truncate font-mono text-xs">{session.id}</strong>
                         <span className="mt-1 block text-xs text-muted-foreground">
-                          {session.remoteAddress || "unknown address"} · seen{" "}
-                          {formatDate(session.lastSeenAt)}
+                          {session.remoteAddress || "unknown address"} · seen {formatDate(session.lastSeenAt)}
                         </span>
                       </div>
                       <Button
@@ -602,8 +505,7 @@ export function SettingsPage({
                 ))
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  No stored LAN sessions. Loopback access does not create
-                  sessions.
+                  No stored LAN sessions. Loopback access does not create sessions.
                 </p>
               )}
             </div>
@@ -613,25 +515,13 @@ export function SettingsPage({
             <div className="mt-4 grid gap-2">
               {settings.audit.length ? (
                 settings.audit.slice(0, 12).map((event) => (
-                  <div
-                    key={event.id}
-                    className="flex items-start justify-between gap-3 border-b py-2 last:border-0"
-                  >
+                  <div key={event.id} className="flex items-start justify-between gap-3 border-b py-2 last:border-0">
                     <div>
                       <strong className="block text-xs">{event.action}</strong>
-                      <span className="text-xs text-muted-foreground">
-                        {event.remote_address || "local"}
-                      </span>
+                      <span className="text-xs text-muted-foreground">{event.remote_address || "local"}</span>
                     </div>
                     <div className="text-right">
-                      <Badge
-                        tone={
-                          event.status === "failed" ||
-                          event.status === "blocked"
-                            ? "rose"
-                            : "emerald"
-                        }
-                      >
+                      <Badge tone={event.status === "failed" || event.status === "blocked" ? "rose" : "emerald"}>
                         {event.status}
                       </Badge>
                       <span className="mt-1 block text-[11px] text-muted-foreground">
@@ -641,9 +531,7 @@ export function SettingsPage({
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">
-                  No security events yet.
-                </p>
+                <p className="text-sm text-muted-foreground">No security events yet.</p>
               )}
             </div>
           </Card>

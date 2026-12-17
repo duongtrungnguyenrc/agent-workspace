@@ -78,12 +78,7 @@ export const sourceChangePage = z.strictObject({
   hasMore: z.boolean(),
 });
 
-export const sourceChangeFilter = z.enum([
-  "all",
-  "reviewable",
-  "open",
-  "resolved",
-]);
+export const sourceChangeFilter = z.enum(["all", "reviewable", "open", "resolved"]);
 export const sourceChangeAttention = z.strictObject({
   pending: z.int().nonnegative(),
 });

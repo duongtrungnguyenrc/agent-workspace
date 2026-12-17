@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -128,9 +129,7 @@ env_key = "ROUTER_KEY"
 
     const unset = inheritedCodexCredential(env);
     assert.equal(unset.status, "unset");
-    const notice = unsetCredentialNotice(
-      unset.status === "unset" ? unset.config : ({} as any),
-    );
+    const notice = unsetCredentialNotice(unset.status === "unset" ? unset.config : ({} as any));
     // The message has to name the variable, the file, and the way out; the bare runtime error names only the first.
     assert.match(notice, /ROUTER_KEY/);
     assert.match(notice, /config\.toml/);
@@ -142,7 +141,7 @@ env_key = "ROUTER_KEY"
 
 test("CODEX_HOME wins over the home directory, the way Codex reads it", () => {
   assert.equal(codexHome({ CODEX_HOME: "/somewhere/else" }), "/somewhere/else");
-  assert.equal(codexHome({ HOME: "/Users/someone" }), "/Users/someone/.codex");
+  assert.equal(codexHome({ HOME: "/Users/someone" }), join("/Users/someone", ".codex"));
 });
 
 test("a managed home describes itself and keeps nothing of the host's configuration", () => {
@@ -173,17 +172,26 @@ test("a managed home describes itself and keeps nothing of the host's configurat
   }
 });
 
-test("the sign-in is linked, not copied, so a refreshed token lands where Codex expects it", () => {
+test("the sign-in is linked, not copied, so a refreshed token lands where Codex expects it", (t) => {
   const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
   const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
   writeFileSync(join(host, "auth.json"), '{"token":"host"}');
   try {
+    try {
+      symlinkSync(join(host, "auth.json"), join(root, "link-probe"), "file");
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== "win32" || (code !== "EPERM" && code !== "EACCES")) {
+        throw error;
+      }
+      ensureManagedCodexHome(root, { CODEX_HOME: host });
+      assert.equal(existsSync(join(root, "auth.json")), false);
+      t.skip("Windows denied file symlink creation");
+      return;
+    }
     ensureManagedCodexHome(root, { CODEX_HOME: host });
     assert.equal(lstatSync(join(root, "auth.json")).isSymbolicLink(), true);
-    assert.equal(
-      readFileSync(join(root, "auth.json"), "utf8"),
-      '{"token":"host"}',
-    );
+    assert.equal(readFileSync(join(root, "auth.json"), "utf8"), '{"token":"host"}');
     // Running again is safe, and never replaces what is already there.
     ensureManagedCodexHome(root, { CODEX_HOME: host });
     assert.equal(lstatSync(join(root, "auth.json")).isSymbolicLink(), true);
@@ -201,10 +209,7 @@ test("a sign-in a person put in the managed home themselves is left alone", () =
   try {
     ensureManagedCodexHome(root, { CODEX_HOME: host });
     assert.equal(lstatSync(join(root, "auth.json")).isSymbolicLink(), false);
-    assert.equal(
-      readFileSync(join(root, "auth.json"), "utf8"),
-      '{"token":"theirs"}',
-    );
+    assert.equal(readFileSync(join(root, "auth.json"), "utf8"), '{"token":"theirs"}');
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(host, { recursive: true, force: true });
@@ -230,10 +235,7 @@ test("Codex keeps its own state in the managed home, and a relaunch does not thr
     ensureManagedCodexHome(root, {});
     // Codex writes here itself: which directories it trusts is recorded in this file, not by us.
     const config = join(root, "config.toml");
-    writeFileSync(
-      config,
-      `${readFileSync(config, "utf8")}\n[projects."/work/repo"]\ntrust_level = "trusted"\n`,
-    );
+    writeFileSync(config, `${readFileSync(config, "utf8")}\n[projects."/work/repo"]\ntrust_level = "trusted"\n`);
     ensureManagedCodexHome(root, {});
     const after = readFileSync(config, "utf8");
     assert.match(after, /trust_level = "trusted"/);

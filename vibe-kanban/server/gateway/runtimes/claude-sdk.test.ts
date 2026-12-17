@@ -1,24 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  claudeSdkOptions,
-  createClaudeSdkBackend,
-  type ClaudeSdkLaunch,
-} from "./claude-sdk.ts";
+import { claudeSdkOptions, createClaudeSdkBackend, type ClaudeSdkLaunch } from "./claude-sdk.ts";
 
 const waitFor = async (check: () => boolean, timeout = 2000) => {
   const started = Date.now();
   while (!check()) {
-    if (Date.now() - started > timeout)
-      throw new Error("timed out waiting for Claude SDK fixture");
+    if (Date.now() - started > timeout) throw new Error("timed out waiting for Claude SDK fixture");
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 };
 
-function launchInput(
-  events: any[] = [],
-  overrides: Partial<ClaudeSdkLaunch> = {},
-): ClaudeSdkLaunch {
+function launchInput(events: any[] = [], overrides: Partial<ClaudeSdkLaunch> = {}): ClaudeSdkLaunch {
   return {
     sessionId: "session-1",
     prompt: "Start",
@@ -33,12 +25,7 @@ function launchInput(
   };
 }
 
-function fakeQuery(
-  run: (
-    params: any,
-    state: { interrupted: boolean; closed: boolean },
-  ) => AsyncGenerator<any>,
-) {
+function fakeQuery(run: (params: any, state: { interrupted: boolean; closed: boolean }) => AsyncGenerator<any>) {
   return (params: any) => {
     const state = { interrupted: false, closed: false };
     const iterator = run(params, state);
@@ -130,10 +117,7 @@ test("a plan the agent keeps for itself is reported as a plan, not as one more t
     { text: "Adding the CSV writer", status: "in_progress" },
   ]);
   assert.equal(
-    events.some(
-      (event) =>
-        event.type === "tool.activity" && event.payload.name === "TodoWrite",
-    ),
+    events.some((event) => event.type === "tool.activity" && event.payload.name === "TodoWrite"),
     false,
   );
 });
@@ -177,9 +161,7 @@ test("Claude SDK backend streams turns, normalizes tools and usage, and remains 
       type: "user",
       session_id: "claude-session",
       message: {
-        content: [
-          { type: "tool_result", tool_use_id: "edit-1", content: "done" },
-        ],
+        content: [{ type: "tool_result", tool_use_id: "edit-1", content: "done" }],
       },
     };
     yield {
@@ -213,46 +195,27 @@ test("Claude SDK backend streams turns, normalizes tools and usage, and remains 
 
   await waitFor(() => events.some((event) => event.type === "usage.updated"));
   handle.input("Continue");
-  await waitFor(
-    () =>
-      prompts.length === 2 &&
-      events.some((event) => event.payload?.delta === "Again"),
-  );
+  await waitFor(() => prompts.length === 2 && events.some((event) => event.payload?.delta === "Again"));
   assert.deepEqual(prompts, ["Start", "Continue"]);
+  assert.equal(events.filter((event) => event.type === "runtime.resume").length, 1);
   assert.equal(
-    events.filter((event) => event.type === "runtime.resume").length,
-    1,
-  );
-  assert.equal(
-    events.filter(
-      (event) =>
-        event.type === "output.delta" && event.payload.delta === "Hello",
-    ).length,
+    events.filter((event) => event.type === "output.delta" && event.payload.delta === "Hello").length,
     1,
     "complete assistant text must not duplicate partial output",
   );
   assert.equal(
-    events.find(
-      (event) =>
-        event.type === "tool.activity" && event.payload.status === "completed",
-    )?.payload.id,
+    events.find((event) => event.type === "tool.activity" && event.payload.status === "completed")?.payload.id,
     "edit-1",
   );
-  assert.deepEqual(
-    events.find((event) => event.type === "workspace.changed")?.payload.paths,
-    ["/tmp/project/a.ts"],
-  );
-  assert.deepEqual(
-    events.find((event) => event.type === "usage.updated")?.payload,
-    {
-      inputTokens: 5,
-      cachedInputTokens: 2,
-      outputTokens: 3,
-      estimatedCostUsd: 0.02,
-      latencyMs: 21,
-      final: true,
-    },
-  );
+  assert.deepEqual(events.find((event) => event.type === "workspace.changed")?.payload.paths, ["/tmp/project/a.ts"]);
+  assert.deepEqual(events.find((event) => event.type === "usage.updated")?.payload, {
+    inputTokens: 5,
+    cachedInputTokens: 2,
+    outputTokens: 3,
+    estimatedCostUsd: 0.02,
+    latencyMs: 21,
+    final: true,
+  });
   assert.equal(handle.sideEffects, true);
   await handle.cancel();
   assert.deepEqual(await handle.done, { status: "cancelled" });
@@ -302,13 +265,9 @@ test("Claude SDK backend bridges permission and AskUserQuestion callbacks to typ
   });
   const handle = await backend.launch(launchInput(events));
 
-  await waitFor(() =>
-    events.some((event) => event.payload?.requestId === "approval-1"),
-  );
+  await waitFor(() => events.some((event) => event.payload?.requestId === "approval-1"));
   handle.answer("approval-1", { behavior: "allow" });
-  await waitFor(() =>
-    events.some((event) => event.payload?.requestId === "question-1"),
-  );
+  await waitFor(() => events.some((event) => event.payload?.requestId === "question-1"));
   handle.answer("question-1", { answers: { "Which mode?": "Safe" } });
   await waitFor(() => answers.length === 2);
   assert.deepEqual(answers[0], {
@@ -329,16 +288,8 @@ test("Claude SDK backend bridges permission and AskUserQuestion callbacks to typ
       answers: { "Which mode?": "Safe" },
     },
   });
-  assert.equal(
-    events.find((event) => event.payload?.requestId === "approval-1")?.payload
-      .kind,
-    "permission",
-  );
-  assert.equal(
-    events.find((event) => event.payload?.requestId === "question-1")?.payload
-      .kind,
-    "question",
-  );
+  assert.equal(events.find((event) => event.payload?.requestId === "approval-1")?.payload.kind, "permission");
+  assert.equal(events.find((event) => event.payload?.requestId === "question-1")?.payload.kind, "question");
   await handle.cancel();
 });
 
@@ -374,9 +325,7 @@ test("Claude SDK aborts pending permission callbacks once and emits durable clea
     message: "Request cancelled",
   });
   assert.deepEqual(
-    events
-      .filter((event) => event.type === "input.cancelled")
-      .map((event) => event.payload),
+    events.filter((event) => event.type === "input.cancelled").map((event) => event.payload),
     [{ requestId: "approval-aborted", reason: "request_aborted" }],
   );
   assert.throws(
@@ -528,10 +477,7 @@ test("Claude SDK error results fail the runtime without becoming fallback eligib
   const terminal = await handle.done;
   assert.equal(terminal.status, "failed");
   assert.equal((terminal.error as any).fallbackEligible, false);
-  assert.equal(
-    events.find((event) => event.type === "run.error")?.payload.message,
-    "Authentication failed",
-  );
+  assert.equal(events.find((event) => event.type === "run.error")?.payload.message, "Authentication failed");
 });
 
 test("Claude SDK detect is token-free and reports loader failure", async () => {
@@ -582,17 +528,12 @@ test("a finished turn says so, because the session stays open for the next messa
       }),
     }),
   });
-  const handle = await backend.launch(
-    launchInput(events as any) as unknown as ClaudeSdkLaunch,
-  );
+  const handle = await backend.launch(launchInput(events as any) as unknown as ClaudeSdkLaunch);
   await waitFor(() => events.some((event) => event.type === "turn.completed"));
   const types = events.map((event) => event.type);
   // The turn boundary lands after the answer, so a console can tell a finished agent from a working one.
   assert.ok(types.indexOf("turn.completed") > types.indexOf("output.delta"));
-  assert.equal(
-    events.find((event) => event.type === "turn.completed")?.payload.status,
-    "completed",
-  );
+  assert.equal(events.find((event) => event.type === "turn.completed")?.payload.status, "completed");
   // The session itself has not ended: nothing terminal was reported.
   assert.equal(
     await Promise.race([
@@ -618,9 +559,7 @@ test("a failed turn settles the session rather than reporting a completed turn",
       }),
     }),
   });
-  const handle = await backend.launch(
-    launchInput(events as any) as unknown as ClaudeSdkLaunch,
-  );
+  const handle = await backend.launch(launchInput(events as any) as unknown as ClaudeSdkLaunch);
   assert.equal((await handle.done).status, "failed");
   assert.equal(
     events.some((event) => event.type === "turn.completed"),

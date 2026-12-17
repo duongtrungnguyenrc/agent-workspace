@@ -2,9 +2,7 @@ function printTicketLines(items) {
   for (const item of items) {
     const ticket = item.ticket || item;
     const prefix = item.ticket ? `score=${item.score} ` : "";
-    const matched = item.matched_fields?.length
-      ? ` matched=${item.matched_fields.join(",")}`
-      : "";
+    const matched = item.matched_fields?.length ? ` matched=${item.matched_fields.join(",")}` : "";
     const parent = item.parent ? ` parent=#${item.parent.id}` : "";
     const via = item.related_children?.length
       ? ` via=${item.related_children.map((child) => `#${child.ticket_id}`).join(",")}`
@@ -22,9 +20,7 @@ function print(value, jsonOutput, quiet = false) {
   if (Array.isArray(value)) return printTicketLines(value);
   if (value && Array.isArray(value.results)) {
     const detection = value.kind_detection;
-    console.log(
-      `kind: ${detection?.kind || "unknown"} (${detection?.confidence || "none"})`,
-    );
+    console.log(`kind: ${detection?.kind || "unknown"} (${detection?.confidence || "none"})`);
     if (value.parent_suggestion) {
       const suggestion = value.parent_suggestion;
       console.log(
@@ -43,9 +39,7 @@ function print(value, jsonOutput, quiet = false) {
   }
   if (value && value.reloaded) {
     if (value.changes.length) {
-      console.log(
-        "The user changed this while the task was running; re-read each file before continuing:",
-      );
+      console.log("The user changed this while the task was running; re-read each file before continuing:");
       for (const change of value.changes)
         console.log(
           `- ${change.kind} ${change.name}: ${change.change}${change.summary ? ` — ${change.summary}` : ""} (${change.path})`,
@@ -81,19 +75,15 @@ function print(value, jsonOutput, quiet = false) {
     if (!value.skills.length) console.log(`no skills under ${value.root}`);
     return;
   }
-  if (value && value.deleted && value.name)
-    return console.log(`deleted ${value.name}`);
+  if (value && value.deleted && value.name) return console.log(`deleted ${value.name}`);
   if (value && value.deleted) {
     for (const ticket of value.deleted_tickets)
-      console.log(
-        `deleted #${ticket.id} [${ticket.type}:${ticket.status}] ${ticket.title}`,
-      );
+      console.log(`deleted #${ticket.id} [${ticket.type}:${ticket.status}] ${ticket.title}`);
     return;
   }
   if (value && "kind" in value && "confidence" in value) {
     console.log(`kind: ${value.kind || "unknown"} (${value.confidence})`);
-    if (value.evidence?.length)
-      console.log(`evidence: ${value.evidence.join(", ")}`);
+    if (value.evidence?.length) console.log(`evidence: ${value.evidence.join(", ")}`);
     return;
   }
   console.log(
@@ -111,8 +101,7 @@ function print(value, jsonOutput, quiet = false) {
       console.log(
         `stage: ${value.workflow.stage.key} — ${value.workflow.stage.title}${value.workflow.reason ? ` (${value.workflow.reason})` : ""}`,
       );
-    else if (value.workflow.reason)
-      console.log(`note: ${value.workflow.reason}`);
+    else if (value.workflow.reason) console.log(`note: ${value.workflow.reason}`);
   }
   console.log("");
   console.log(value.execution_plan || value.specification || "");

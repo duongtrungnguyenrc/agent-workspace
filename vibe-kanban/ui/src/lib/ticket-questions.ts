@@ -49,32 +49,17 @@ function optionsFrom(text: string, nested: string[]) {
   const parenthetical = PARENTHETICAL.exec(text);
   if (parenthetical) {
     const inside = parenthetical[1];
-    const parts = inside.includes("/")
-      ? inside.split("/")
-      : / or /i.test(inside)
-        ? inside.split(/\s+or\s+/i)
-        : [];
+    const parts = inside.includes("/") ? inside.split("/") : / or /i.test(inside) ? inside.split(/\s+or\s+/i) : [];
     const options = parts.map(clean).filter(Boolean);
-    if (
-      options.length > 1 &&
-      options.length <= 6 &&
-      options.every((value) => value.length <= 40)
-    )
-      return options;
+    if (options.length > 1 && options.length <= 6 && options.every((value) => value.length <= 40)) return options;
   }
   const tail = / ([^,?]{1,40}?) or ([^,?]{1,40}?)\s*\?$/i.exec(text);
   // "Do we stream the file or buffer it?" offers "stream the file", not "we stream the file".
-  if (tail)
-    return [
-      clean(tail[1]).replace(/^(?:we|i|you|they|it)\s+/i, ""),
-      clean(tail[2]),
-    ].filter(Boolean);
+  if (tail) return [clean(tail[1]).replace(/^(?:we|i|you|they|it)\s+/i, ""), clean(tail[2])].filter(Boolean);
   return [];
 }
 
-export function parseTicketQuestions(
-  markdown?: string | null,
-): TicketQuestionGroup[] {
+export function parseTicketQuestions(markdown?: string | null): TicketQuestionGroup[] {
   const lines = String(markdown || "").split("\n");
   const groups: TicketQuestionGroup[] = [];
   let group: TicketQuestionGroup | null = null;
@@ -110,12 +95,7 @@ export function parseTicketQuestions(
       question.answer = answer[2].trim();
       continue;
     }
-    if (
-      question?.answer !== undefined &&
-      question?.answer !== "" &&
-      QUOTED.test(line) &&
-      !ITEM.test(line)
-    ) {
+    if (question?.answer !== undefined && question?.answer !== "" && QUOTED.test(line) && !ITEM.test(line)) {
       const quoted = QUOTED.exec(line);
       if (quoted) {
         question.answer = `${question.answer}\n${quoted[1]}`.trim();
@@ -147,9 +127,5 @@ export function parseTicketQuestions(
 }
 
 export function unansweredCount(groups: TicketQuestionGroup[]) {
-  return groups.reduce(
-    (total, group) =>
-      total + group.questions.filter((question) => !question.answer).length,
-    0,
-  );
+  return groups.reduce((total, group) => total + group.questions.filter((question) => !question.answer).length, 0);
 }

@@ -15,9 +15,7 @@ function providerRow(row: any) {
     health: {
       status: row.health_status,
       ...(row.health_checked_at ? { checkedAt: row.health_checked_at } : {}),
-      ...(row.health_latency_ms !== null
-        ? { latencyMs: row.health_latency_ms }
-        : {}),
+      ...(row.health_latency_ms !== null ? { latencyMs: row.health_latency_ms } : {}),
       ...(row.health_error ? { error: row.health_error } : {}),
     },
     createdAt: row.created_at,
@@ -53,9 +51,7 @@ function routeRow(row: any) {
 
 export function createProviderRepository(db: any) {
   const provider = (id: string) => {
-    const row = db
-      .prepare("SELECT * FROM gateway_providers WHERE id = ?")
-      .get(id);
+    const row = db.prepare("SELECT * FROM gateway_providers WHERE id = ?").get(id);
     return row ? providerRow(row) : null;
   };
   const model = (id: string) => {
@@ -68,10 +64,7 @@ export function createProviderRepository(db: any) {
   };
   return {
     listProviders: () =>
-      db
-        .prepare("SELECT * FROM gateway_providers ORDER BY name COLLATE NOCASE")
-        .all()
-        .map(providerRow),
+      db.prepare("SELECT * FROM gateway_providers ORDER BY name COLLATE NOCASE").all().map(providerRow),
     provider,
     saveProvider(value: any) {
       const at = new Date().toISOString();
@@ -93,10 +86,7 @@ export function createProviderRepository(db: any) {
       return provider(value.id);
     },
     deleteProvider(id: string) {
-      return Boolean(
-        db.prepare("DELETE FROM gateway_providers WHERE id = ?").run(id)
-          .changes,
-      );
+      return Boolean(db.prepare("DELETE FROM gateway_providers WHERE id = ?").run(id).changes);
     },
     saveHealth(id: string, health: any) {
       db.prepare(
@@ -112,12 +102,7 @@ export function createProviderRepository(db: any) {
       return provider(id);
     },
     listModels: () =>
-      db
-        .prepare(
-          "SELECT * FROM gateway_models ORDER BY display_name COLLATE NOCASE",
-        )
-        .all()
-        .map(modelRow),
+      db.prepare("SELECT * FROM gateway_models ORDER BY display_name COLLATE NOCASE").all().map(modelRow),
     model,
     saveModel(value: any) {
       const at = new Date().toISOString();
@@ -138,36 +123,20 @@ export function createProviderRepository(db: any) {
       return model(value.id);
     },
     deleteModel(id: string) {
-      return Boolean(
-        db.prepare("DELETE FROM gateway_models WHERE id = ?").run(id).changes,
-      );
+      return Boolean(db.prepare("DELETE FROM gateway_models WHERE id = ?").run(id).changes);
     },
-    listRoutes: () =>
-      db
-        .prepare("SELECT * FROM gateway_routes ORDER BY name COLLATE NOCASE")
-        .all()
-        .map(routeRow),
+    listRoutes: () => db.prepare("SELECT * FROM gateway_routes ORDER BY name COLLATE NOCASE").all().map(routeRow),
     route,
     saveRoute(value: any) {
       const at = new Date().toISOString();
       db.prepare(
         `INSERT INTO gateway_routes(id,name,model_id,description,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET name=excluded.name,model_id=excluded.model_id,description=excluded.description,enabled=excluded.enabled,updated_at=excluded.updated_at`,
-      ).run(
-        value.id,
-        value.name,
-        value.modelId,
-        value.description || "",
-        value.enabled ? 1 : 0,
-        at,
-        at,
-      );
+      ).run(value.id, value.name, value.modelId, value.description || "", value.enabled ? 1 : 0, at, at);
       return route(value.id);
     },
     deleteRoute(id: string) {
-      return Boolean(
-        db.prepare("DELETE FROM gateway_routes WHERE id = ?").run(id).changes,
-      );
+      return Boolean(db.prepare("DELETE FROM gateway_routes WHERE id = ?").run(id).changes);
     },
   };
 }

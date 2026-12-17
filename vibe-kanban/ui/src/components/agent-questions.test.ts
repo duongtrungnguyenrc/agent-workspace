@@ -82,17 +82,11 @@ test("a multi-select question accumulates", () => {
 });
 
 test("a written answer counts, on its own or beside a choice", () => {
-  assert.equal(
-    answerValue(claude[0], { picked: [OTHER], other: " Postgres " }),
-    "Postgres",
-  );
+  assert.equal(answerValue(claude[0], { picked: [OTHER], other: " Postgres " }), "Postgres");
   // A question with no options is answered by writing, no toggle needed.
   assert.equal(answerValue(codex[1], { picked: [], other: "sk-1" }), "sk-1");
   // Text typed but never chosen as "something else" is not smuggled in.
-  assert.equal(
-    answerValue(claude[0], { picked: ["SQLite"], other: "Postgres" }),
-    "SQLite",
-  );
+  assert.equal(answerValue(claude[0], { picked: ["SQLite"], other: "Postgres" }), "SQLite");
 });
 
 test("submitting waits for every question", () => {
@@ -103,14 +97,8 @@ test("submitting waits for every question", () => {
 });
 
 test("the transcript records the reply, and never the secret", () => {
-  assert.equal(
-    answerSummary(claude, { storage: { picked: ["SQLite"], other: "" } }),
-    "Storage: SQLite",
-  );
-  assert.equal(
-    answerSummary([codex[1]], { token: { picked: [], other: "sk-1" } }),
-    "Paste the token: ••••••",
-  );
+  assert.equal(answerSummary(claude, { storage: { picked: ["SQLite"], other: "" } }), "Storage: SQLite");
+  assert.equal(answerSummary([codex[1]], { token: { picked: [], other: "sk-1" } }), "Paste the token: ••••••");
 });
 
 test("a long question set says how much of it is done", () => {

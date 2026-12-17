@@ -16,9 +16,7 @@ const streamResponse = (events: any[]) =>
       start(controller) {
         for (const event of events)
           controller.enqueue(
-            encoder.encode(
-              `data: ${typeof event === "string" ? event : JSON.stringify(event)}\r\n\r\n`,
-            ),
+            encoder.encode(`data: ${typeof event === "string" ? event : JSON.stringify(event)}\r\n\r\n`),
           );
         controller.enqueue(encoder.encode("data: [DONE]\r\n\r\n"));
         controller.close();
@@ -134,10 +132,7 @@ test("Anthropic-compatible adapter maps message events without bearer leakage", 
   const output = events.find((event: any) => event.type === "output.delta");
   assert.ok(output);
   assert.equal(output.payload.delta, "hi");
-  assert.equal(
-    events.filter((event: any) => event.type === "usage.updated").length,
-    2,
-  );
+  assert.equal(events.filter((event: any) => event.type === "usage.updated").length, 2);
 });
 
 test("proxy persists streaming output, settled cost, and pre-output fallback", async () => {
@@ -215,20 +210,12 @@ test("proxy persists streaming output, settled cost, and pre-output fallback", a
       new AbortController().signal,
     ))
       events.push(event);
-    assert.equal(
-      events.find((event: any) => event.type === "output.delta").payload.delta,
-      "ok",
-    );
+    assert.equal(events.find((event: any) => event.type === "output.delta").payload.delta, "ok");
     const runId = events[0].runId;
     assert.equal(persistence.run(runId).status, "completed");
     assert.equal(persistence.repository.usage(runId).totalTokens, 15);
     assert.ok(persistence.repository.usage(runId).estimatedCostUsd > 0);
-    assert.equal(
-      persistence
-        .events(runId)
-        .filter((event: any) => event.type === "run.error").length,
-      1,
-    );
+    assert.equal(persistence.events(runId).filter((event: any) => event.type === "run.error").length, 1);
   } finally {
     close();
   }
@@ -241,16 +228,7 @@ test("proxy rechecks fallback limits and attributes the run to the selected fall
     for (const id of ["pa", "pb"])
       db.prepare(
         "INSERT INTO gateway_providers(id,name,protocol,base_url,timeout_ms,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
-      ).run(
-        id,
-        id,
-        "openai-compatible",
-        `https://${id}.test/v1`,
-        1000,
-        1,
-        at,
-        at,
-      );
+      ).run(id, id, "openai-compatible", `https://${id}.test/v1`, 1000, 1, at, at);
     db.prepare(
       "INSERT INTO gateway_models(id,provider_id,upstream_id,display_name,capabilities,enabled,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?)",
     ).run("a", "pa", "a", "A", "{}", 1, at, at);
@@ -299,8 +277,7 @@ test("proxy rechecks fallback limits and attributes the run to the selected fall
     };
     const service = createProxyService(registry, routing, persistence, {
       operations,
-      fetcher: async () =>
-        streamResponse([{ choices: [{ delta: { content: "fallback" } }] }]),
+      fetcher: async () => streamResponse([{ choices: [{ delta: { content: "fallback" } }] }]),
     });
     const events = [];
     for await (const event of service.execute(
@@ -312,16 +289,8 @@ test("proxy rechecks fallback limits and attributes the run to the selected fall
     assert.deepEqual(checked, ["a", "b"]);
     assert.equal(run.providerId, "pb");
     assert.equal(run.modelId, "b");
-    assert.equal(
-      events.find((event: any) => event.type === "output.delta").payload.delta,
-      "fallback",
-    );
-    assert.equal(
-      persistence
-        .events(run.id)
-        .filter((event: any) => event.type === "limit.rejected").length,
-      1,
-    );
+    assert.equal(events.find((event: any) => event.type === "output.delta").payload.delta, "fallback");
+    assert.equal(persistence.events(run.id).filter((event: any) => event.type === "limit.rejected").length, 1);
   } finally {
     close();
   }
@@ -424,11 +393,7 @@ test("cancelling a persisted proxy run aborts its in-flight upstream stream", as
       new Response(
         new ReadableStream({
           start(controller) {
-            controller.enqueue(
-              encoder.encode(
-                'data: {"choices":[{"delta":{"content":"first"}}]}\n\n',
-              ),
-            );
+            controller.enqueue(encoder.encode('data: {"choices":[{"delta":{"content":"first"}}]}\n\n'));
             init.signal.addEventListener(
               "abort",
               () => {

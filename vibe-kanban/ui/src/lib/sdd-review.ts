@@ -21,11 +21,7 @@ import type {
   localGraphInput,
 } from "../../../sdd/contracts/knowledge.ts";
 import type { revisionRef } from "../../../sdd/contracts/v0.ts";
-import type {
-  workflowAnswer,
-  workflowTimeline,
-  workflowRunView,
-} from "../../../sdd/contracts/workflow-runtime.ts";
+import type { workflowAnswer, workflowTimeline, workflowRunView } from "../../../sdd/contracts/workflow-runtime.ts";
 
 export type SddReview = z.output<typeof runReview>;
 export type SddInbox = z.output<typeof reviewInbox>;
@@ -46,11 +42,7 @@ export type ChangeFilter = z.output<typeof sourceChangeFilter>;
 
 export function reviewClient(project: string, bearer: string) {
   const base = `/api/sdd/v0/projects/${encodeURIComponent(project)}`;
-  async function request<T>(
-    path: string,
-    signal?: AbortSignal,
-    body?: unknown,
-  ): Promise<T> {
+  async function request<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
     const response = await fetch(base + path, {
       signal,
       cache: "no-store",
@@ -64,67 +56,35 @@ export function reviewClient(project: string, bearer: string) {
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const result = await response.json().catch(() => null);
-    if (!response.ok)
-      throw new Error(
-        result?.error?.message ??
-          `SDD request failed (HTTP ${response.status})`,
-      );
+    if (!response.ok) throw new Error(result?.error?.message ?? `SDD request failed (HTTP ${response.status})`);
     if (!result) throw new Error("SDD returned an empty response");
     return result as T;
   }
 
   return {
-    inbox: (signal: AbortSignal, offset = 0) =>
-      request<SddInbox>(`/reviews?offset=${offset}`, signal),
+    inbox: (signal: AbortSignal, offset = 0) => request<SddInbox>(`/reviews?offset=${offset}`, signal),
     changes: (signal: AbortSignal, offset: number, filter: ChangeFilter) =>
-      request<SourceChangePage>(
-        `/changes?offset=${offset}&filter=${filter}`,
-        signal,
-      ),
+      request<SourceChangePage>(`/changes?offset=${offset}&filter=${filter}`, signal),
     changeAttention: (signal: AbortSignal) =>
-      request<z.output<typeof sourceChangeAttention>>(
-        "/changes/attention",
-        signal,
-      ),
+      request<z.output<typeof sourceChangeAttention>>("/changes/attention", signal),
     reviewChange: (id: string, decision: ChangeDecision) =>
-      request<SourceChange>(
-        `/changes/${encodeURIComponent(id)}/resolve`,
-        undefined,
-        decision,
-      ),
+      request<SourceChange>(`/changes/${encodeURIComponent(id)}/resolve`, undefined, decision),
     replayContext: (runId: string, ref: SddRef) =>
-      request<HistoricalContext>(
-        `/runs/${encodeURIComponent(runId)}/context/replay`,
-        undefined,
-        ref,
-      ),
+      request<HistoricalContext>(`/runs/${encodeURIComponent(runId)}/context/replay`, undefined, ref),
     retrieve: (query: KnowledgeQuery, signal: AbortSignal) =>
       request<KnowledgeResults>("/knowledge/retrieve", signal, query),
     traverse: (query: z.input<typeof localGraphInput>, signal: AbortSignal) =>
       request<KnowledgeRelationships>("/knowledge/traverse", signal, query),
-    review: (id: string, signal: AbortSignal) =>
-      request<SddReview>(`/runs/${encodeURIComponent(id)}/review`, signal),
+    review: (id: string, signal: AbortSignal) => request<SddReview>(`/runs/${encodeURIComponent(id)}/review`, signal),
     timeline: (id: string, signal: AbortSignal, after = 0) =>
-      request<SddTimeline>(
-        `/runs/${encodeURIComponent(id)}?after=${after}`,
-        signal,
-      ),
+      request<SddTimeline>(`/runs/${encodeURIComponent(id)}?after=${after}`, signal),
     priorDraft: (runId: string, draftId: string) =>
-      request<DraftComparison>(
-        `/runs/${encodeURIComponent(runId)}/drafts/${encodeURIComponent(draftId)}/prior`,
-      ),
+      request<DraftComparison>(`/runs/${encodeURIComponent(runId)}/drafts/${encodeURIComponent(draftId)}/prior`),
     evidence: (runId: string, evidenceId: string) =>
-      request<EvidenceView>(
-        `/runs/${encodeURIComponent(runId)}/evidence/${encodeURIComponent(evidenceId)}`,
-      ),
-    source: (ref: SddRef) =>
-      request<SourceView>("/sources/inspect", undefined, ref),
+      request<EvidenceView>(`/runs/${encodeURIComponent(runId)}/evidence/${encodeURIComponent(evidenceId)}`),
+    source: (ref: SddRef) => request<SourceView>("/sources/inspect", undefined, ref),
     answer: (id: string, body: ReviewAnswer) =>
-      request<z.output<typeof workflowRunView>>(
-        `/runs/${encodeURIComponent(id)}/answer`,
-        undefined,
-        body,
-      ),
+      request<z.output<typeof workflowRunView>>(`/runs/${encodeURIComponent(id)}/answer`, undefined, body),
   };
 }
 

@@ -1,11 +1,4 @@
-import {
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -80,22 +73,12 @@ export function readCodexProviderConfig(
       if (key === "profile") activeProfile = value;
       continue;
     }
-    if (
-      table.length === 2 &&
-      table[0] === "profiles" &&
-      key === "model_provider"
-    )
+    if (table.length === 2 && table[0] === "profiles" && key === "model_provider")
       profileProviders.set(table[1], value);
-    if (
-      table.length === 2 &&
-      table[0] === "model_providers" &&
-      key === "env_key"
-    )
-      providerKeys.set(table[1], value);
+    if (table.length === 2 && table[0] === "model_providers" && key === "env_key") providerKeys.set(table[1], value);
   }
   // A profile in use overrides the top-level choice, the same way Codex resolves it.
-  const provider =
-    (activeProfile && profileProviders.get(activeProfile)) || rootProvider;
+  const provider = (activeProfile && profileProviders.get(activeProfile)) || rootProvider;
   if (!provider) return null;
   return {
     configPath,
@@ -123,9 +106,7 @@ export function inheritedCodexCredential(
   const config = readConfig(env);
   if (!config || !config.envKey) return { status: "none" };
   const value = env[config.envKey];
-  return value
-    ? { status: "inherited", config, value: String(value) }
-    : { status: "unset", config };
+  return value ? { status: "inherited", config, value: String(value) } : { status: "unset", config };
 }
 
 /** Said once, in the conversation, so a run that cannot possibly authenticate explains itself before it fails. */
@@ -150,10 +131,7 @@ export function unsetCredentialNotice(config: CodexProviderConfig) {
  * reproduce it, so it is linked rather than copied: a run with no configured provider still authenticates as the
  * person already did with `codex login`, and a refreshed token lands back where Codex expects it.
  */
-export function ensureManagedCodexHome(
-  root: string,
-  env: NodeJS.ProcessEnv = process.env,
-) {
+export function ensureManagedCodexHome(root: string, env: NodeJS.ProcessEnv = process.env) {
   mkdirSync(root, { recursive: true });
   const config = join(root, "config.toml");
   // Written once. Codex keeps its own state here too — which directories it trusts, for one — and rewriting the file
@@ -173,12 +151,7 @@ export function ensureManagedCodexHome(
   const host = join(codexHome(env), "auth.json");
   // Only ever a link, and only when there is nothing there already: a file someone put here is theirs, not ours.
   try {
-    if (
-      host !== link &&
-      existsSync(host) &&
-      !lstatSync(link, { throwIfNoEntry: false })
-    )
-      symlinkSync(host, link);
+    if (host !== link && existsSync(host) && !lstatSync(link, { throwIfNoEntry: false })) symlinkSync(host, link);
   } catch {
     /* a machine that will not link still runs with whatever credential the provider supplies */
   }

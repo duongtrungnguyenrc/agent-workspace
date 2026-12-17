@@ -46,11 +46,7 @@ export interface ApprovalAuthority {
 export { approveAgentTicketInput };
 
 function sameRevision(first: RevisionRef, second: RevisionRef): boolean {
-  return (
-    first.id === second.id &&
-    first.revision === second.revision &&
-    first.contentHash === second.contentHash
-  );
+  return first.id === second.id && first.revision === second.revision && first.contentHash === second.contentHash;
 }
 
 export function agentTicketHash(artifact: Artifact): string {
@@ -73,10 +69,7 @@ export function approveAgentTicket(
 ) {
   const request = approveAgentTicketInput.safeParse(input);
   if (!request.success) {
-    return failure(
-      "invalid_input",
-      "An explicit approval of an exact draft revision is required",
-    );
+    return failure("invalid_input", "An explicit approval of an exact draft revision is required");
   }
   if (actor.kind !== "human" || !id.safeParse(actor.id).success) {
     return failure("forbidden", "Approval requires a verified human reviewer");
@@ -90,23 +83,14 @@ export function approveAgentTicket(
       return failure("not_found", "No review is available for this reviewer");
     }
     const { artifact } = current;
-    if (
-      !sameRevision(reviewed, artifact.ref) ||
-      agentTicketHash(artifact) !== reviewed.contentHash
-    ) {
-      return failure(
-        "conflict",
-        "The draft no longer matches the reviewed revision",
-      );
+    if (!sameRevision(reviewed, artifact.ref) || agentTicketHash(artifact) !== reviewed.contentHash) {
+      return failure("conflict", "The draft no longer matches the reviewed revision");
     }
     if (
       !sameRevision(pins.policy, current.pins.policy) ||
       !sameRevision(pins.configuration, current.pins.configuration)
     ) {
-      return failure(
-        "conflict",
-        "Policy or configuration changed since review began",
-      );
+      return failure("conflict", "Policy or configuration changed since review began");
     }
     if (!transaction.sourcesAreCurrent(current)) {
       return failure("conflict", "A draft source is stale or restricted");

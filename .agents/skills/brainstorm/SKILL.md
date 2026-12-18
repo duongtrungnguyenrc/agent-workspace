@@ -1,6 +1,8 @@
 ---
 name: brainstorm
 description: Compare requirements, evidence, and options with 5W1H before choosing an approach or escalating an unresolved decision.
+metadata:
+  capabilities: decision-analysis
 ---
 
 # Brainstorm

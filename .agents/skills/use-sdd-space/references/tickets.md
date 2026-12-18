@@ -38,7 +38,7 @@ A Jira, external Kanban, Linear, GitHub Issue, or similar human-managed ticket i
 
 ### Reading One
 
-Read the source through the plugin skill that fits it (for example `github-source` for GitHub issues) or the tool the user supplies. When nothing fits, ask the user for the content rather than guessing.
+Resolve the source through the project's `requirement-source` capability using [Context capabilities](context-capabilities.md). Use the configured provider or authorized supplied source material. If neither is available, ask for the content needed to proceed.
 
 ### Storing It On The Work Ticket
 

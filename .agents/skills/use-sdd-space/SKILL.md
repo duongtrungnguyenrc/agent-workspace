@@ -2,6 +2,7 @@
 name: use-sdd-space
 description: Use SDD Space for specification-driven software development grounded in its project Knowledge Graph, context bundles, workflow checkpoints, and verification tools. Apply when planning, implementing, reviewing, or tracing work in an SDD Space project.
 metadata:
+  capabilities: workflow-coordination
   short-description: Develop from specifications and project knowledge
 ---
 
@@ -69,7 +70,7 @@ Use the MCP tool schemas for agent input. If the project server is unavailable, 
 - [Knowledge and workflow tools](references/knowledge-and-workflow.md) — configure project MCP, find the corresponding tool schemas and operate the run.
 - [Ticket and workspace workflow operations](references/tickets.md) — group/feature/task hierarchy, source ticket evidence, planning, approval, questions, progress and local review. Read this for workspace ticket work.
 
-Use CodeGraph for source-code structure and AgentMemory for prior agent context when available. Check those findings against the SDD project knowledge and current repository revision before making specification decisions.
+Resolve `code-exploration` and `project-memory` through [Context capabilities](references/context-capabilities.md) when the workflow needs them. Check those findings against the SDD project knowledge and current repository revision before making specification decisions.
 
 ## How to Verify
 

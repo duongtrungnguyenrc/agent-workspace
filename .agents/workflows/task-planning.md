@@ -36,17 +36,17 @@ Stop and ask the user when:
 
 ## Read the ticket and its source context
 
-> key: `intake` · gate: `none` · next: `explore`
+> key: `intake` · gate: `none` · next: `explore` · capabilities: `requirement-source`
 
-If the request names external source tickets instead of SDD Space ids, read them through the fitting plugin (for example `github-source` for GitHub issues) or the tool the user supplies; otherwise ask the user for the content. Follow [the Source Tickets section of the use-sdd-space skill](../skills/use-sdd-space/references/tickets.md#source-tickets) for what to store and how.
+For an external ticket, resolve `requirement-source` for its source type and project using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Read the selected provider, check readiness, fetch the referenced item, and capture its stable source identity and cited evidence. If retrieval fails, use explicitly supplied source material if available or ask for the missing source. Follow [Source Tickets](../skills/use-sdd-space/references/tickets.md#source-tickets) to store the result on the SDD work ticket.
 
 Read the requested ticket with `get <ticket-id> --json`. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
 
 ## Explore the codebase
 
-> key: `explore` · gate: `none` · next: `plan` · skills: `brainstorm`
+> key: `explore` · gate: `none` · next: `plan` · skills: `brainstorm` · capabilities: `project-knowledge, project-memory, code-exploration`
 
-Recall project memory first when a memory plugin is available, then explore the product area with CodeGraph. If the repository has no `.codegraph/` index and no exploration plugin fits, use targeted reads and record that limitation in the task `specification`.
+Resolve and run the applicable `project-knowledge`, `project-memory`, and `code-exploration` providers using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Preserve applicable approved knowledge and mandatory pinned inputs. Treat unavailable optional memory as a recorded limitation. Use targeted repository reads when no compatible exploration provider is ready and the project permits that fallback. Record the chosen providers, provenance, and limitations in the work ticket or specification.
 
 Use `smart-search "<query>" --parent-for task --json` to find related tickets and the likely parent before deciding context is missing. Read `kind_detection` and `parent_suggestion` from its output.
 

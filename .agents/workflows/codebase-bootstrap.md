@@ -1,6 +1,6 @@
 ---
 name: codebase-bootstrap
-description: Scan an existing codebase with CodeGraph and create the SDD Space group and feature tickets that describe the product it already implements.
+description: Explore an existing codebase and create the SDD Space group and feature tickets that describe the product it already implements.
 default: false
 start: confirm_index
 ---
@@ -14,22 +14,22 @@ Run this workflow only when the user explicitly asks to auto-generate, infer, sc
 Holds for every stage:
 
 - The output is a product map inferred from code: `group -> feature[]` and never `task` tickets. This is documentation discovery, not implementation planning.
-- Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields such as `source_type=codegraph`.
+- Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields using the actual exploration source type.
 - See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
 
 ## Confirm the index
 
-> key: `confirm_index` · gate: `none` · next: `scan`
+> key: `confirm_index` · gate: `none` · next: `scan` · capabilities: `code-exploration`
 
-Confirm that setup has run and the repository has a `.codegraph/` index, or that another code-exploration plugin the project prefers is available. If neither exists, stop and tell the user to run `./scripts/setup.sh` or `codegraph init`. Do not infer a whole feature map from ad hoc file search.
+Resolve `code-exploration` using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Confirm the selected provider has a usable project index or a supported structural scan. If neither is available, report the provider-specific setup needed before scanning. Whole-project mapping requires this coverage.
 
 ## Scan the product surface
 
 > key: `scan` · gate: `none` · next: `cluster`
 
-Explore with CodeGraph first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
+Explore with the selected provider first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
 
-Use text search only for literal labels, menu text, route strings, or after CodeGraph has identified a file.
+Use text search only for literal labels, menu text, route strings, or after the selected provider has identified a file.
 
 ## Cluster into features
 
@@ -62,8 +62,8 @@ Ask one concise question naming the discovered options. When the question belong
 Create a `group` per capability and `feature` children for distinct actor goals, scenarios, or acceptance areas. Record the evidence and the assumptions in `specification`, and mark the origin with source fields:
 
 ```bash
-pnpm sdd ticket create --type group --title "<feature>" --specification "<markdown>" --source-type codegraph --source-snapshot "<evidence>"
-pnpm sdd ticket create --type feature --parent-id <group-id> --title "<Verb Noun>" --specification "<markdown>" --source-type codegraph --source-snapshot "<evidence>"
+pnpm sdd ticket create --type group --title "<feature>" --specification "<markdown>" --source-type "<exploration-source>" --source-snapshot "<evidence>"
+pnpm sdd ticket create --type feature --parent-id <group-id> --title "<Verb Noun>" --specification "<markdown>" --source-type "<exploration-source>" --source-snapshot "<evidence>"
 ```
 
 Do not create `task` tickets here. If an inferred area is not story-shaped, ask before representing it as a top-level task.

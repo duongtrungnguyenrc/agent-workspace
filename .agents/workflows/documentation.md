@@ -20,11 +20,11 @@ Holds for every stage:
 
 ## Read the product source
 
-> key: `read_source` · gate: `none` · next: `shape`
+> key: `read_source` · gate: `none` · next: `shape` · capabilities: `requirement-source`
 
 Read `PROJECTS.md` when it exists and follow it.
 
-If the user references external source tickets, read them through the fitting plugin (for example `github-source`) or the tool the user supplies; if none fits, ask for the content. Follow [the Source Tickets section of the use-sdd-space skill](../skills/use-sdd-space/references/tickets.md#source-tickets) for what to store and how.
+If the user references an external ticket, resolve the `requirement-source` provider for the project's source type using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Use supplied source material if the provider is unavailable, or ask the user for the content. Follow [Source Tickets](../skills/use-sdd-space/references/tickets.md#source-tickets) for what to store.
 
 Use `smart-search` to find groups, features, and source ids that already cover this material before creating anything new.
 

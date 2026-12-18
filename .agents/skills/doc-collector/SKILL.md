@@ -1,14 +1,16 @@
 ---
 name: doc-collector
-description: Explicitly scan a project with CodeGraph to infer feature clusters and create SDD Space group/feature tickets on request.
+description: Explicitly scan a project with the project's code-exploration provider to infer feature clusters and create SDD Space group/feature tickets on request.
 workflow: codebase-bootstrap
+metadata:
+  capabilities: product-map-authoring
 ---
 
 # Document Collector
 
 ## Overview
 
-Use CodeGraph to derive a ticket hierarchy from observed project capabilities.
+Use the project's `code-exploration` capability to derive a ticket hierarchy from observed project capabilities.
 
 ## When to Use
 

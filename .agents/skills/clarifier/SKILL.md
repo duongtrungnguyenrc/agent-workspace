@@ -2,6 +2,8 @@
 name: clarifier
 description: Investigate blocking uncertainty with 5W1H, classify unresolved decisions by audience (BA, designer, tech lead, ops), record questions on the SDD Space ticket, and confirm the delivery channel with the developer before sending.
 workflow: clarification
+metadata:
+  capabilities: decision-clarification
 ---
 
 # Clarifier

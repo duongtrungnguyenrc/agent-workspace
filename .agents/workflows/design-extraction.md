@@ -22,9 +22,9 @@ Start from the nearest existing `DESIGN.md` and preserve its schema unless the u
 
 ## Inspect the real visual behavior
 
-> key: `inspect` · gate: `none` · next: `conflicting` · skills: `brainstorm`
+> key: `inspect` · gate: `none` · next: `conflicting` · skills: `brainstorm` · capabilities: `code-exploration`
 
-Inspect the sources that define how the UI actually looks: theme files, CSS variables, Tailwind config, component libraries, route and page composition, shared primitives, icons, typography imports, image assets, and screenshots when available. Use CodeGraph for structural exploration and text search for literal class names, CSS variables, asset names, and copied color values.
+Inspect the sources that define how the UI actually looks: theme files, CSS variables, Tailwind config, component libraries, route and page composition, shared primitives, icons, typography imports, image assets, and screenshots when available. Use the project's `code-exploration` capability for structural exploration and text search for literal class names, CSS variables, asset names, and copied color values. See [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md).
 
 Prefer exact values from source over visual approximation, and label anything approximated from an image. Where there is no evidence for a token or behavior, mark it an assumption or leave it out rather than inventing it.
 

@@ -48,9 +48,9 @@ pnpm sdd ticket progress-log <task-ticket-id> --step "Checkout branch" --descrip
 
 ## Implement the approved plan
 
-> key: `implement` · gate: `none` · next: `blocked` · skills: `brainstorm`
+> key: `implement` · gate: `none` · next: `blocked` · skills: `brainstorm` · capabilities: `code-exploration`
 
-Re-check the scopes the plan names with CodeGraph before editing them. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
+Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
 
 When the approved plan and current code appear inconsistent, use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
 

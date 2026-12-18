@@ -2,6 +2,8 @@
 name: documenter
 description: Create and update product group (user story) and feature (use case) tickets and work-ticket documentation directly in SDD Space.
 workflow: documentation
+metadata:
+  capabilities: specification-authoring
 ---
 
 # Documenter

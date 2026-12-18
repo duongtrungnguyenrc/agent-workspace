@@ -19,6 +19,14 @@ Describe the concrete situations that call for this skill and any boundaries tha
 
 Describe the steps, inputs, outputs, and relevant tools. Link supporting references where they are needed.
 
+Declare the capability names the skill supplies in the frontmatter `metadata.capabilities` as a comma-separated scalar. Requirement-source providers declare supported systems in `metadata.source-types`, for example `notion`. The capability contract and project selection rules are in `.agents/skills/use-sdd-space/references/context-capabilities.md`.
+
+```yaml
+metadata:
+  capabilities: requirement-source
+  source-types: notion
+```
+
 ### Integration contract (when applicable)
 
 - Requires: <the CLI, webhook, MCP server, or credential this needs, and how to check it responds>.

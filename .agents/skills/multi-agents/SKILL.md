@@ -1,6 +1,8 @@
 ---
 name: multi-agents
 description: Use when facing over 2 independent tasks that can be worked in parallel without shared state or sequential dependencies
+metadata:
+  capabilities: parallel-execution
 ---
 
 # Multiple Parallel Agents

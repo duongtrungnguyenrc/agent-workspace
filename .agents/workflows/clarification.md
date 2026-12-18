@@ -76,10 +76,10 @@ The command rejects code evidence in `requirement` and `design`, rejects secrets
 
 ## Find a channel and ask the developer
 
-> key: `channel` · gate: `ask_user` · next: `sent`
+> key: `channel` · gate: `ask_user` · next: `sent` · capabilities: `clarification-channel`
 > Gate: stop and ask the user before continuing past this stage.
 
-Read the installed skills and keep the ones that can post to a human channel (Teams, Slack, Jira comment, Linear, email, or `github-source` for the source issue). Check `PROJECTS.md` for channel rules. Map each category to where its audience reads, and send separate messages so each audience sees only its own questions.
+Resolve `clarification-channel` using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for the project and channel type, and verify that the selected skill reaches the intended audience. Check `PROJECTS.md` for channel rules. Map each question category to where its audience reads, and send separate messages so each audience sees only its own questions. If no registered provider fits, offer an explicitly supplied channel tool or answers in the current conversation.
 
 Ask the developer in the current chat, one question per category, before sending anything: name the skill, the channel, and the audience, and offer the alternatives (send through that skill, answer here now, or hold without sending). Include the ticket context and the audience-specific questions in the message for review. Use verified channel mentions only when the developer confirms sending, and include sources accessible to that audience.
 

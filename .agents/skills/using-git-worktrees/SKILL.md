@@ -1,6 +1,8 @@
 ---
 name: using-git-worktrees
 description: Set up isolated Git worktrees for implementation plans, including ticket-specific worktrees for SDD Space subprojects under source/.
+metadata:
+  capabilities: workspace-isolation
 ---
 
 # Using Git Worktrees

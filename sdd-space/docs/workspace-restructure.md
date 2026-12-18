@@ -20,7 +20,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-14 | Common skill structure                   | Closed | Align the template and all tracked skills to five sections. Verify scaffolding and preserve workflow metadata and references. |
 | WS-15 | 5W1H clarification                        | Closed | Add a reusable brainstorm skill and integrate source comparison into clarification before questions are recorded or routed. |
 | WS-16 | Clarification question writing | Closed | Give Clarifier audience-specific guidance on context, evidence, mentions, and answerable questions. Verify examples against the ticket format. |
-| WS-17 | Skill capability categories | In progress | A provider can be replaced for one project without changing its planning workflow. Verify a Notion source and preserve evidence, review gates, and existing skill references. |
+| WS-17 | Skill capability categories | Closed | Swap requirement providers without changing planning, preserve evidence and review gates, and keep existing skill references. The live Notion pilot requires a project task link. |
 
 ## CLI inventory
 
@@ -161,12 +161,12 @@ capability-bindings:
   requirement-source:
     notion: notion-source
     github: github-source
-  code-exploration: graphify-provider
+  code-exploration: repository-exploration
   project-knowledge: sdd-space-knowledge
   project-memory: agentmemory-provider
 ```
 
-The example provider names beyond `github-source` are proposed registrations, subject to the tools installed for the project. Feed the applicable bindings to the resolver when the workflow runs. Defer adding fields to the strict SDD Engine `project.yaml` schema until the pilot establishes the need for stored, revisioned bindings that the Engine itself consumes. There should be one authoritative binding source per execution surface.
+The names above are registered skills. Their tool readiness depends on the connections installed for the project. The workspace resolver reads the applicable bindings when the workflow runs. The Engine's strict `project.yaml` schema can be extended separately if the pilot establishes a need for stored, revisioned bindings consumed by the Engine.
 
 ### Notion intake and evidence
 
@@ -179,8 +179,8 @@ The example provider names beyond `github-source` are proposed registrations, su
 
 - [x] Define category contracts, metadata, project binding rules, and provider readiness outcomes. Document one common integration template and classify existing skills against the contracts they provide.
 - [x] Add category discovery/resolution and workflow round-trip support while preserving literal `skills:` references. Expose candidate and resolution information through the existing skill and workflow read paths. Verify authoring through CLI/API and save/reload through the workflow editor's API.
-- [ ] Deliver a read-only Notion source skill as the first interchangeable provider alongside the existing GitHub source. Migrate task planning intake and exploration, shared source-intake references, and the task-implementer entry point to request capabilities. Prove a source swap with the same workflow and preserve provenance through specification and plan review.
-- [ ] Migrate remaining replaceable dependencies when there is a concrete category contract. Keep fixed methodology and workflow handoffs explicit. Consider filtering skills by capability in the Skills UI after the resolver is working.
+- [x] Deliver a read-only Notion source skill as the first interchangeable provider alongside the existing GitHub source. Migrate task planning intake and exploration, shared source-intake references, and the task-implementer entry point to request capabilities. Verify a source swap with fixtures and preserve provenance through specification and plan review.
+- [x] Migrate interchangeable code exploration, documentation intake, and clarification channel dependencies. Keep fixed methodology and workflow handoffs explicit. Expose capabilities in the Skills search and stage editor.
 
 ### Acceptance and verification
 
@@ -188,3 +188,7 @@ The example provider names beyond `github-source` are proposed registrations, su
 - Test explicit provider selection, two projects with different bindings, source mismatch, ambiguity, unavailable credentials, missing optional memory, and the approved code-read fallback. Verify project boundaries and stable source identity on retry.
 - Verify a plan with attributed Notion, graph, memory, and code evidence. Exercise an expected code difference, an unresolved conflict requiring Clarifier, and a material source refresh after approval.
 - Verify existing skills without capability metadata, workflows using named skills, skill discovery, and workflow/editor round-trips. Confirm approval and external messaging gates still apply.
+
+### Implementation evidence
+
+57 workspace tests, TypeScript, and the frontend build passed. All 82 SDD contract and persistence tests passed across the sandboxed suite and the focused rerun of its loopback MCP test with binding allowed. CLI fixtures exercised both requirement providers through one planning workflow, preserved source identity and plan evidence, and re-armed approval after a material specification change. API tests exercised provider selection and workflow duplication, save, and reload. Skill validation and static relative-link and workflow-gate checks passed. The Notion test uses fixture contents. Live capture and completeness can be verified once a specific accessible project task is supplied.

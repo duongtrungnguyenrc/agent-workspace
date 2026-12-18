@@ -2,21 +2,21 @@
 
 Use this tracker for the root workspace restructure. Preserve current CLI, HTTP, and SQLite behavior while organizing implementation by responsibility.
 
-| Item  | Scope                                     | Status      | Acceptance                                                                                                                   |
-| ----- | ----------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| WS-1  | Repository instructions and CLI inventory | Closed      | Record both entry points and their module ownership.                                                                         |
-| WS-2  | Shared ticket modules                     | Closed      | Use responsibility-based names for shared ticket code and verify the existing consumers.                                     |
-| WS-3  | Split CLI coordination                    | Closed      | Extract cohesive implementation from the CLI facade and verify the supported entry points.                                   |
-| WS-4  | Integration verification                  | Closed      | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                                        |
-| WS-5  | Migration and runtime naming              | Closed      | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.                           |
-| WS-6  | Source README                             | Closed      | Document architecture, setup, workflows, security, operations and verification of the restructured workspace.                |
-| WS-7  | Unified SDD command naming                | Closed      | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.                |
-| WS-8  | SDD Space product rename                  | Closed      | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data.             |
-| WS-9  | Knowledge-driven SDD skill                | Closed      | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references.        |
-| WS-10 | Agent project MCP tools                   | Closed      | Provide project intake, graph retrieval, proposal and workflow tools over MCP. Keep review and runner authority scoped.      |
-| WS-11 | Ticket worktrees for source projects      | Closed      | Require one ticket-named worktree per affected source repository, with reuse and repository checks.                          |
-| WS-12 | Ticket worktree command                   | Closed      | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
-| WS-13 | Remove model Gateway                      | In progress | Remove Gateway server, UI, runtime and SDK dependencies. Verify SDD, MCP, workspace security and stored data.                |
+| Item  | Scope                                     | Status | Acceptance                                                                                                                   |
+| ----- | ----------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| WS-1  | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership.                                                                         |
+| WS-2  | Shared ticket modules                     | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers.                                     |
+| WS-3  | Split CLI coordination                    | Closed | Extract cohesive implementation from the CLI facade and verify the supported entry points.                                   |
+| WS-4  | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                                        |
+| WS-5  | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.                           |
+| WS-6  | Source README                             | Closed | Document architecture, setup, workflows, security, operations and verification of the restructured workspace.                |
+| WS-7  | Unified SDD command naming                | Closed | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.                |
+| WS-8  | SDD Space product rename                  | Closed | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data.             |
+| WS-9  | Knowledge-driven SDD skill                | Closed | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references.        |
+| WS-10 | Agent project MCP tools                   | Closed | Provide project intake, graph retrieval, proposal and workflow tools over MCP. Keep review and runner authority scoped.      |
+| WS-11 | Ticket worktrees for source projects      | Closed | Require one ticket-named worktree per affected source repository, with reuse and repository checks.                          |
+| WS-12 | Ticket worktree command                   | Closed | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
+| WS-13 | Remove model Gateway                      | Closed | Remove Gateway server, UI, runtime and SDK dependencies. Verify SDD, MCP, workspace security and stored data.                |
 
 ## CLI inventory
 
@@ -82,3 +82,11 @@ Skill Creator validation passed. Two temporary repositories at different depths 
 Project MCP uses the same authenticated local API contracts as the CLI, with a private project session file and a fixed tool catalog for intake, knowledge, proposals, workflow state, notification and evidence operations. The run MCP retains its machine credential and checkpoint lease restrictions. Review decisions, identity administration and trusted executor operations remain outside the project tool catalog. CLI commands remain available for developer use and existing callers. The skill and README now show project MCP setup and tool selection.
 
 TypeScript, 82 contract tests, release packaging and the local CLI/API/MCP smoke test passed. The smoke test verifies developer source import, work-item creation, knowledge retrieval, proposal staging, start/retry and inspection over MCP, denial of viewer writes and immediate revocation. Existing run MCP tests continue to cover scope and lease binding.
+
+## WS-13 evidence
+
+Removed the model Gateway, provider and model routing, model proxy, integrated agent runtimes, dispatch and model-assist services, their UI and API surfaces, and Claude SDK dependencies. External agents continue to use project and run MCP with the SDD Engine. Shared workspace security and connector credentials retain their existing records through a transactional schema migration. Historical model execution tables are preserved as inactive data and are no longer initialized.
+
+Verification passed: frozen offline dependency installation, TypeScript, 52 workspace tests, 82 SDD contract tests, eight offline evaluations, production release build and one end-to-end CLI/API/MCP smoke test. The database migration regression verifies security records and historical run preservation. The release has no model SDK dependencies. Restarted the idle local workspace after taking a checked SQLite backup. The live health endpoint returned 200 and the removed proxy, registry, assist, agent and operations endpoints returned 404. SQLite quick_check returned ok and the three shared security tables are present under workspace names.
+
+Implementation commit: `5f5eb17`. All acceptance criteria passed.

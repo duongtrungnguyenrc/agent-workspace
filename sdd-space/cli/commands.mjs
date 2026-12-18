@@ -111,7 +111,7 @@ function runCommand(db, command, id, args) {
     case "events":
       return ticketEvents(db, id);
     case "skills":
-      return listSkills();
+      return listSkills(args);
     case "marketplace":
       return marketplaceCommand(db, id, args);
     case "workflows":

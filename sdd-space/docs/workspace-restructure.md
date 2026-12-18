@@ -20,7 +20,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-14 | Common skill structure                   | Closed | Align the template and all tracked skills to five sections. Verify scaffolding and preserve workflow metadata and references. |
 | WS-15 | 5W1H clarification                        | Closed | Add a reusable brainstorm skill and integrate source comparison into clarification before questions are recorded or routed. |
 | WS-16 | Clarification question writing | Closed | Give Clarifier audience-specific guidance on context, evidence, mentions, and answerable questions. Verify examples against the ticket format. |
-| WS-17 | Skill capability categories | Proposed | A provider can be replaced for one project without changing its planning workflow. Verify a Notion source and preserve evidence, review gates, and existing skill references. |
+| WS-17 | Skill capability categories | In progress | A provider can be replaced for one project without changing its planning workflow. Verify a Notion source and preserve evidence, review gates, and existing skill references. |
 
 ## CLI inventory
 
@@ -177,8 +177,8 @@ The example provider names beyond `github-source` are proposed registrations, su
 
 ### Implementation slices after plan approval
 
-- [ ] Define category contracts, metadata, project binding rules, and provider readiness outcomes. Document one common integration template and classify existing skills against the contracts they provide.
-- [ ] Add category discovery/resolution and workflow round-trip support while preserving literal `skills:` references. Expose candidate and resolution information through the existing skill and workflow read paths. Verify authoring through CLI/API and save/reload through the workflow editor before migrating stages.
+- [x] Define category contracts, metadata, project binding rules, and provider readiness outcomes. Document one common integration template and classify existing skills against the contracts they provide.
+- [x] Add category discovery/resolution and workflow round-trip support while preserving literal `skills:` references. Expose candidate and resolution information through the existing skill and workflow read paths. Verify authoring through CLI/API and save/reload through the workflow editor's API.
 - [ ] Deliver a read-only Notion source skill as the first interchangeable provider alongside the existing GitHub source. Migrate task planning intake and exploration, shared source-intake references, and the task-implementer entry point to request capabilities. Prove a source swap with the same workflow and preserve provenance through specification and plan review.
 - [ ] Migrate remaining replaceable dependencies when there is a concrete category contract. Keep fixed methodology and workflow handoffs explicit. Consider filtering skills by capability in the Skills UI after the resolver is working.
 

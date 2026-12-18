@@ -26,6 +26,7 @@ import {
 } from "../cli/workflow-document.mjs";
 import { skillsDir, skillTemplateDir, workspaceRoot, toPosix, walkFiles } from "./paths.mjs";
 import { DEFAULT_WORKFLOW_NAME, workflowFiles } from "./workflows.mjs";
+import { capabilityNames, resolveSkillCapability } from "./skill-capabilities.mjs";
 import { recordWorkspaceRevision, setting, setSetting } from "./settings.mjs";
 
 import { now } from "./command-values.mjs";
@@ -108,6 +109,11 @@ function readSkill(name, index = null) {
   if (data.name && data.name !== name)
     warnings.push(`frontmatter name "${data.name}" differs from the directory name "${name}"`);
   const workflow = typeof data.workflow === "string" && data.workflow.trim() ? data.workflow.trim() : null;
+  const capabilities = capabilityNames(data.metadata?.capabilities);
+  const sourceTypes = capabilityNames(data.metadata?.["source-types"]);
+  for (const name of [...capabilities, ...sourceTypes]) {
+    if (!SKILL_NAME_PATTERN.test(name)) warnings.push(`invalid capability or source type: ${name}`);
+  }
   if (workflow && index && !index.workflows.has(workflow)) {
     warnings.push(`names the workflow "${workflow}", which does not exist; pick another one or clear it`);
   }
@@ -125,6 +131,8 @@ function readSkill(name, index = null) {
     // The workflow this skill executes. Agents read it from the frontmatter; the UI sets it from the skill page.
     workflow,
     metadata: data.metadata && typeof data.metadata === "object" ? data.metadata : {},
+    capabilities: capabilities.filter((name) => SKILL_NAME_PATTERN.test(name)),
+    source_types: sourceTypes.filter((name) => SKILL_NAME_PATTERN.test(name)),
     // Part of the flow when it runs a workflow or a stage hands off to it; otherwise an optional connector.
     role: index && (index.required.has(name) || (workflow && index.workflows.has(workflow))) ? "core" : "plugin",
     files: files.map((file) => ({
@@ -478,7 +486,7 @@ function updateMarketplaceSkill(db, args) {
   });
 }
 
-function listSkills() {
+function listSkills(options = {}) {
   const skills = [];
   const index = workflowSkillIndex();
   if (existsSync(skillsDir)) {
@@ -487,6 +495,7 @@ function listSkills() {
       skills.push(readSkill(entry, index));
     }
   }
+  if (options.capability) return resolveSkillCapability(skills, workspaceRoot, options);
   const snapshot = Object.fromEntries(skills.map((skill) => [skill.name, skill.hash]));
   return {
     root: toPosix(relative(workspaceRoot, skillsDir)),

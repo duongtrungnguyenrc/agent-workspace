@@ -86,6 +86,11 @@ function StageNode({ data, selected }: NodeProps<Node<StageData>>) {
             {skill}
           </Badge>
         ))}
+        {node.capabilities?.map((capability) => (
+          <Badge key={`capability:${capability}`} tone="indigo">
+            {capability}
+          </Badge>
+        ))}
         {node.instructions.trim() ? (
           <span className="flex items-center gap-0.5 text-[10px] text-muted-foreground">
             <FileTextIcon className="size-3" /> instructions

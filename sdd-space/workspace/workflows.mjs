@@ -31,8 +31,9 @@ const BUILTIN_WORKFLOW = {
       type: "stage",
       gate: "none",
       next: "explore",
+      capabilities: ["requirement-source"],
       instructions:
-        "Read the task with `get <id> --json`, its parent feature and group, and any external source ticket through the fitting plugin. Store source snapshots and evidence on the work ticket.",
+        "Read the task with `get <id> --json` and its parent feature and group. For an external ticket, resolve `requirement-source` with `pnpm sdd skills --capability requirement-source --source-type <type> --project <path> --json`. Check provider readiness, then store the captured source snapshot and evidence on the work ticket. Ask for the source if access fails and its contents were not supplied.",
     },
     {
       key: "explore",
@@ -40,8 +41,9 @@ const BUILTIN_WORKFLOW = {
       type: "stage",
       gate: "none",
       next: "plan",
+      capabilities: ["project-knowledge", "project-memory", "code-exploration"],
       instructions:
-        "Recall project memory when a memory plugin exists, then explore the affected scope with CodeGraph first and targeted reads second. Use `smart-search` to find related tickets and likely parents.",
+        "Resolve project knowledge, available project memory, and code exploration using `pnpm sdd skills --capability <category> --project <path> --json`. Compare their findings with the source requirement. Cite evidence, use targeted reads when permitted if exploration tooling is unavailable, and use `smart-search` for related tickets and likely parents.",
     },
     {
       key: "plan",
@@ -393,7 +395,7 @@ function createWorkflow(args) {
     description: String(args.description || "").trim() || template.description,
     default: false,
     nodes: template.nodes.map(
-      ({ key, title, type, gate, next, branches, skills, workflow, instructions, position }) => ({
+      ({ key, title, type, gate, next, branches, skills, capabilities, workflow, instructions, position }) => ({
         key,
         title,
         type,
@@ -401,6 +403,7 @@ function createWorkflow(args) {
         next,
         branches,
         skills,
+        capabilities,
         workflow,
         instructions,
         position,

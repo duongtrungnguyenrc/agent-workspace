@@ -68,11 +68,16 @@ function print(value, jsonOutput, quiet = false) {
           .map(([agent]) => agent)
           .join(",") || "none";
       console.log(
-        `${skill.name} [${skill.role}] linked=${linked}${skill.workflow ? ` workflow=${skill.workflow}` : ""} ${skill.description}`,
+        `${skill.name} [${skill.role}] linked=${linked}${skill.workflow ? ` workflow=${skill.workflow}` : ""}${skill.capabilities?.length ? ` capabilities=${skill.capabilities.join(",")}` : ""} ${skill.description}`,
       );
       for (const warning of skill.warnings) console.log(`  ! ${warning}`);
     }
     if (!value.skills.length) console.log(`no skills under ${value.root}`);
+    return;
+  }
+  if (value && value.capability && Array.isArray(value.candidates)) {
+    console.log(`${value.capability}: ${value.selected?.name || value.status} (${value.reason})`);
+    for (const candidate of value.candidates) console.log(`- ${candidate.name}: ${candidate.path}`);
     return;
   }
   if (value && value.deleted && value.name) return console.log(`deleted ${value.name}`);

@@ -104,7 +104,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     methodNotAllowed(req, res);
   });
 
-  router.get("/skills", (_req, res) => res.json(listSkills()));
+  router.get("/skills", (req, res) => res.json(listSkills(req.query)));
 
   // Skills other people wrote. Fetching and installing both touch the network and the workspace, so both are explicit.
   router.get("/marketplace", (_req, res) => res.json(listMarketplaces(db)));

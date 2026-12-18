@@ -51,7 +51,7 @@ function toInput(workflow: Workflow): WorkflowInput {
     settings: { ...workflow.settings },
     start: workflow.start,
     nodes: workflow.nodes.map(
-      ({ key, title, type, gate, next, branches, skills, workflow: target, instructions, position }) => ({
+      ({ key, title, type, gate, next, branches, skills, capabilities, workflow: target, instructions, position }) => ({
         key,
         title,
         type,
@@ -59,6 +59,7 @@ function toInput(workflow: Workflow): WorkflowInput {
         next,
         branches: branches.map((branch) => ({ ...branch })),
         skills: [...(skills || [])],
+        capabilities: [...(capabilities || [])],
         workflow: target || null,
         instructions,
         position: position ? { ...position } : null,
@@ -81,6 +82,9 @@ function problems(draft: WorkflowInput, endKey: string, workflowNames: string[])
       issues.push(`Branch ${node.key} has a condition without a label`);
     for (const skill of node.skills)
       if (!/^[a-z0-9][a-z0-9-]*$/.test(skill)) issues.push(`Stage ${node.key} names an invalid skill "${skill}"`);
+    for (const capability of node.capabilities || [])
+      if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(capability))
+        issues.push(`Stage ${node.key} names an invalid capability "${capability}"`);
     if (node.type === "workflow") {
       if (!node.workflow) issues.push(`Stage ${node.key} runs another workflow but does not say which one`);
       else if (node.workflow === draft.name)

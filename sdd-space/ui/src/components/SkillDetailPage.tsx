@@ -253,6 +253,11 @@ export function SkillDetailPage({ name, refreshKey, onBack, onOpenWorkflow, onEr
           </p>
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Badge tone={roleTone(skill.role)}>{skill.role === "core" ? "Flow" : "Standalone"}</Badge>
+            {skill.capabilities?.map((capability) => (
+              <Badge key={capability} tone="indigo">
+                {capability}
+              </Badge>
+            ))}
             {linkedAgents.length ? (
               linkedAgents.map((agent) => (
                 <Badge tone="emerald" key={agent}>

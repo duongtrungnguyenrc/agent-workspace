@@ -301,10 +301,13 @@ export function WorkflowInspector({
       <div className="grid gap-1.5">
         <Label className="text-xs text-muted-foreground">Skills</Label>
         <StageSkillPicker value={node.skills} skills={skills} onChange={(next) => patch({ skills: next })} />
-        <span className="text-xs text-muted-foreground">
-          Name a plugin here when this stage should always use it. Leave it empty to let the agent pick one by
-          description at the decision point.
-        </span>
+        <Label className="mt-2 text-xs text-muted-foreground">Capabilities</Label>
+        <StageSkillPicker
+          capability
+          value={node.capabilities || []}
+          skills={skills}
+          onChange={(next) => patch({ capabilities: next })}
+        />
       </div>
 
       <div className="grid gap-1.5">

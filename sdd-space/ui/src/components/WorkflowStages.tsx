@@ -274,11 +274,19 @@ export function WorkflowStages({
                   </div>
                 </CardHeader>
                 <CardContent className="grid gap-2 px-4 sm:grid-cols-[220px_minmax(0,1fr)]">
-                  <StageSkillPicker
-                    value={node.skills}
-                    skills={skills}
-                    onChange={(next) => patch(node.key, { skills: next })}
-                  />
+                  <div className="grid content-start gap-2">
+                    <StageSkillPicker
+                      value={node.skills}
+                      skills={skills}
+                      onChange={(next) => patch(node.key, { skills: next })}
+                    />
+                    <StageSkillPicker
+                      capability
+                      value={node.capabilities || []}
+                      skills={skills}
+                      onChange={(next) => patch(node.key, { capabilities: next })}
+                    />
+                  </div>
                   <Textarea
                     value={node.instructions}
                     rows={6}

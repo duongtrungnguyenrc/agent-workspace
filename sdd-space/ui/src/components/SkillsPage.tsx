@@ -138,6 +138,11 @@ function SkillCard({
             </Tooltip>
           ) : null}
           <Badge tone={roleTone(skill.role)}>{skill.role === "core" ? "Flow" : "Standalone"}</Badge>
+          {skill.capabilities?.map((capability) => (
+            <Badge key={capability} tone="indigo">
+              {capability}
+            </Badge>
+          ))}
         </div>
       </div>
       <p className="m-0 line-clamp-3 text-sm leading-6 text-foreground/80">
@@ -220,7 +225,17 @@ export function SkillsPage({ refreshKey, onBack, onOpen, onError }: SkillsPagePr
     const skills = collection?.skills || [];
     if (!needle) return skills;
     return skills.filter((skill) =>
-      [skill.name, skill.title, skill.description, skill.role].join(" ").toLowerCase().includes(needle),
+      [
+        skill.name,
+        skill.title,
+        skill.description,
+        skill.role,
+        ...(skill.capabilities || []),
+        ...(skill.source_types || []),
+      ]
+        .join(" ")
+        .toLowerCase()
+        .includes(needle),
     );
   }, [collection, query]);
 

@@ -18,14 +18,22 @@ export function StageSkillPicker({
   skills,
   onChange,
   className,
+  capability = false,
 }: {
   value: string[];
   skills: SkillSummary[];
   onChange: (next: string[]) => void;
   className?: string;
+  capability?: boolean;
 }) {
-  const installed = new Set(skills.map((skill) => skill.name));
+  const choices = capability
+    ? [...new Set(skills.flatMap((skill) => skill.capabilities || []))].sort().map((name) => ({ name, title: "" }))
+    : skills;
+  const installed = new Set(choices.map((choice) => choice.name));
   const missing = value.filter((name) => !installed.has(name));
+  const noun = capability ? "capability" : "skill";
+  const plural = capability ? "capabilities" : "skills";
+  const missingLabel = capability ? "no installed provider" : "missing";
   const toggle = (name: string) =>
     onChange(value.includes(name) ? value.filter((item) => item !== name) : [...value, name]);
 
@@ -36,15 +44,15 @@ export function StageSkillPicker({
           <Button variant="outline" size="sm" className="w-full justify-between">
             <span className="flex min-w-0 items-center gap-1.5">
               <BlocksIcon className="size-3.5 opacity-70" />
-              {value.length ? `${value.length} skill${value.length === 1 ? "" : "s"}` : "No skill"}
+              {value.length ? `${value.length} ${value.length === 1 ? noun : plural}` : `No ${noun}`}
             </span>
             <ChevronDownIcon className="size-3.5 opacity-60" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-72 w-64 overflow-y-auto">
-          <DropdownMenuLabel>Skills used in this stage</DropdownMenuLabel>
+          <DropdownMenuLabel>{capability ? "Capabilities requested" : "Skills used in this stage"}</DropdownMenuLabel>
           <DropdownMenuSeparator />
-          {skills.map((skill) => (
+          {choices.map((skill) => (
             <DropdownMenuCheckboxItem
               key={skill.name}
               checked={value.includes(skill.name)}
@@ -53,7 +61,7 @@ export function StageSkillPicker({
             >
               <span className="grid min-w-0">
                 <span className="truncate font-mono text-xs">{skill.name}</span>
-                <span className="truncate text-[11px] text-muted-foreground">{skill.title}</span>
+                {skill.title ? <span className="truncate text-[11px] text-muted-foreground">{skill.title}</span> : null}
               </span>
             </DropdownMenuCheckboxItem>
           ))}
@@ -64,11 +72,13 @@ export function StageSkillPicker({
               onCheckedChange={() => toggle(name)}
               onSelect={(event) => event.preventDefault()}
             >
-              <span className="truncate font-mono text-xs text-destructive">{name} · missing</span>
+              <span className="truncate font-mono text-xs text-destructive">
+                {name} · {missingLabel}
+              </span>
             </DropdownMenuCheckboxItem>
           ))}
-          {skills.length === 0 && missing.length === 0 ? (
-            <span className="block px-2 py-1.5 text-xs text-muted-foreground">No skills installed.</span>
+          {choices.length === 0 && missing.length === 0 ? (
+            <span className="block px-2 py-1.5 text-xs text-muted-foreground">No {plural} available.</span>
           ) : null}
         </DropdownMenuContent>
       </DropdownMenu>
@@ -77,7 +87,7 @@ export function StageSkillPicker({
           {value.map((name) => (
             <Badge key={name} tone={installed.has(name) ? "teal" : "rose"}>
               {name}
-              {installed.has(name) ? "" : " · missing"}
+              {installed.has(name) ? "" : ` · ${missingLabel}`}
             </Badge>
           ))}
         </div>

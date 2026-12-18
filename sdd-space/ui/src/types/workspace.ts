@@ -16,6 +16,8 @@ export interface SkillSummary {
   description: string;
   workflow: string | null;
   metadata: Record<string, string>;
+  capabilities?: string[];
+  source_types?: string[];
   role: SkillRole;
   files: SkillFile[];
   links: Record<SkillAgent, boolean>;
@@ -117,6 +119,7 @@ export interface WorkflowNodeInput {
   branches: WorkflowBranch[];
   /** Skills the agent must use in this stage. */
   skills: string[];
+  capabilities?: string[];
   /** For a `workflow` node: the workflow this stage runs. `next` decides whether control returns here. */
   workflow: string | null;
   instructions: string;

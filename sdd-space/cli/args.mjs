@@ -33,7 +33,7 @@ Commands:
   action-log <ticket-id> --description <text|@file> [--action-type <type>] [--status <status>] [--url <url>] [--quiet]
   events <ticket-id> [--json]
   activity [--json] [--limit <n>] [--before <event-id>]
-  skills [--json]
+  skills [--json] [--capability <category> [--project <path>] [--source-type <type>] [--provider <name>]]
   marketplace list [--json]
   marketplace add --url <repository or folder link> [--name <label>] [--ref <branch>] [--path <folder>]
   marketplace remove --id <source-id>

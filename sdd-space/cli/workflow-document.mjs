@@ -127,6 +127,7 @@ export function parseWorkflowDocument(text, name) {
         .split(",")
         .map((item) => item.trim())
         .filter(Boolean),
+      ...(inline.capabilities && { capabilities: splitNames(inline.capabilities) }),
       instructions: current.lines.join("\n").trim(),
       position: parsePosition(layout[key]),
     });
@@ -183,6 +184,16 @@ export function parseWorkflowDocument(text, name) {
   };
 }
 
+function splitNames(value) {
+  return [
+    ...new Set(
+      (Array.isArray(value) ? value : String(value ?? "").split(","))
+        .map((item) => String(item ?? "").trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
 export function renderWorkflowDocument(workflow) {
   const positioned = workflow.nodes.filter((node) => node.position);
   const front = [
@@ -205,22 +216,22 @@ export function renderWorkflowDocument(workflow) {
   if (workflow.intro) lines.push(workflow.intro, "");
   for (const node of orderedNodes(workflow)) {
     lines.push(`## ${node.title}`, "");
+    const dependencies = ["skills", "capabilities"]
+      .filter((key) => node[key]?.length)
+      .map((key) => ` · ${key}: \`${node[key].join(", ")}\``)
+      .join("");
     if (node.type === "branch") {
-      lines.push(
-        `> key: \`${node.key}\` · type: \`branch\`${node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : ""}`,
-      );
+      lines.push(`> key: \`${node.key}\` · type: \`branch\`${dependencies}`);
       for (const branch of node.branches) lines.push(`> - **${branch.label}** → \`${branch.next}\``);
       lines.push("");
     } else if (node.type === "workflow") {
-      const skills = node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : "";
       lines.push(
-        `> key: \`${node.key}\` · type: \`workflow\` · workflow: \`${node.workflow}\` · next: \`${node.next || END_KEY}\`${skills}`,
+        `> key: \`${node.key}\` · type: \`workflow\` · workflow: \`${node.workflow}\` · next: \`${node.next || END_KEY}\`${dependencies}`,
       );
       lines.push(`> ${handoffText(node)}`);
       lines.push("");
     } else {
-      const skills = node.skills?.length ? ` · skills: \`${node.skills.join(", ")}\`` : "";
-      lines.push(`> key: \`${node.key}\` · gate: \`${node.gate}\` · next: \`${node.next || END_KEY}\`${skills}`);
+      lines.push(`> key: \`${node.key}\` · gate: \`${node.gate}\` · next: \`${node.next || END_KEY}\`${dependencies}`);
       // Generated lines live inside the blockquote: the parser ignores them, so re-saving never duplicates them.
       if (GATE_TEXT[node.gate]) lines.push(`> ${GATE_TEXT[node.gate]}`);
       lines.push("");
@@ -282,6 +293,11 @@ export function normalizeWorkflow(input, fallbackName) {
     for (const skill of skills) {
       if (!SKILL_NAME_PATTERN.test(skill)) fail(`stage ${key} names an invalid skill: ${skill}`);
     }
+    const capabilities = splitNames(node.capabilities);
+    for (const capability of capabilities) {
+      if (!SKILL_NAME_PATTERN.test(capability)) fail(`stage ${key} names an invalid capability: ${capability}`);
+    }
+    const capabilityField = capabilities.length ? { capabilities } : {};
     if (type === "branch") {
       const branches = (Array.isArray(node.branches) ? node.branches : []).map((branch, branchIndex) => {
         const label = String(branch?.label || "").trim();
@@ -299,6 +315,7 @@ export function normalizeWorkflow(input, fallbackName) {
         next: null,
         branches,
         skills,
+        ...capabilityField,
         workflow: null,
         instructions: String(node.instructions || "")
           .replace(/\r\n/g, "\n")
@@ -319,6 +336,7 @@ export function normalizeWorkflow(input, fallbackName) {
         next: String(node.next || END_KEY).trim() || END_KEY,
         branches: [],
         skills,
+        ...capabilityField,
         workflow: target,
         instructions: String(node.instructions || "")
           .replace(/\r\n/g, "\n")
@@ -337,6 +355,7 @@ export function normalizeWorkflow(input, fallbackName) {
       next: String(node.next || END_KEY).trim() || END_KEY,
       branches: [],
       skills,
+      ...capabilityField,
       workflow: null,
       instructions: String(node.instructions || "")
         .replace(/\r\n/g, "\n")
@@ -375,7 +394,7 @@ export function workflowVersion(workflow) {
       settings: workflow.settings,
       start: workflow.start,
       nodes: workflow.nodes
-        .map(({ key, title, type, gate, next, branches, skills, workflow, instructions }) => ({
+        .map(({ key, title, type, gate, next, branches, skills, capabilities, workflow, instructions }) => ({
           key,
           title,
           type,
@@ -383,6 +402,7 @@ export function workflowVersion(workflow) {
           next,
           branches,
           skills,
+          ...(capabilities?.length && { capabilities }),
           workflow,
           instructions,
         }))

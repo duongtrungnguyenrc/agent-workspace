@@ -40,9 +40,11 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 ## Implement the approved plan
 
-> key: `implement` · gate: `none` · next: `blocked` · skills: `analyze-evidence` · capabilities: `code-exploration`
+> key: `implement` · gate: `none` · next: `blocked` · skills: `analyze-evidence, extract-project-characteristics` · capabilities: `code-exploration`
 
 Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
+
+Refresh the applicable project profile using [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) in each actual checkout before changing code. Follow its scoped project rules and internal component ownership throughout implementation.
 
 When the approved plan and current code appear inconsistent, use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
 
@@ -52,7 +54,7 @@ Call `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implemen
 
 Before writing or changing tests, read [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md). For each small behavior change, repeat Red–Green–Refactor:
 
-1. Red: select an acceptance criterion or invariant and write a native test for one observable behavior in the affected source module, next to the code or in the module's native test source set. Run it before changing the corresponding production behavior. Preserve a clean test-only Git checkpoint and record its stable test identity, test inputs, exact command and expected assertion failure. An empty selection, skip, timeout or setup error is inconclusive.
+1. Red: select an acceptance criterion or invariant and write a native test for one observable behavior in the target project's native test source set for the affected module. Run it before changing the corresponding production behavior. Preserve a clean test-only Git checkpoint and record its stable test identity, test inputs, exact command and expected assertion failure. An empty selection, skip, timeout or setup error is inconclusive.
 2. Green: make the smallest production change that satisfies the test. Run the same test and relevant regression tests. Preserve a clean Green checkpoint and record the runner output. When the test inputs change, establish a fresh Red on the pre-implementation behavior.
 3. Refactor: improve structure with the tests green, running the relevant tests after each refactoring change. For behavior-preserving work, maintain the passing characterization baseline.
 
@@ -77,6 +79,8 @@ Hand over this ticket id and the situation, and stop coding until it is answered
 ## Focused verification
 
 > key: `verify` · gate: `none` · next: `local_review`
+
+Compare the final diff with the extracted source-project rules, including component ownership, interfaces, naming, file placement and native tests. Record evidence and any approved deviations in verification.
 
 Run the project's documented regression suites on the final candidate and record failing tests by name, including known failures. Run applicable type checks, lint and build. Re-run the acceptance tests and check that each approved behavior has corresponding Red and Green evidence, or a passing characterization baseline for refactoring. Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` with the planned Red assertion ID for every behavioral TDD cycle, or use the equivalent configured blocking managed verification check. Test code, executed results and a zero exit status are required before local review. A missing or failed check holds the ticket in verification. Record the exact commands, results and candidate snapshot on the verification step.
 

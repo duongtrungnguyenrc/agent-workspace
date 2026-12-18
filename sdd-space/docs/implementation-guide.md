@@ -571,9 +571,11 @@ pnpm sdd:build
 pnpm sdd:test:local
 ```
 
-- Workspace coverage includes ticket approval and invalidation, SQLite migration, snapshot recovery, workflow round-tripping, and LAN authentication. [Workspace migration regression](../cli/database-baseline.test.ts)
-- Contract coverage includes checkpoint and lease scope, project authority, revision pins, managed policy, Git delivery, and exact test evidence. [Workflow runtime regression](../sdd/persistence/workflow-runs.test.ts) · [Native TDD execution regression](../sdd/filesystem/tdd-execution.test.ts)
+Tests live under `sdd-space/tests/`, organized by the source modules they exercise. Test-only fixtures live in `tests/fixtures/`. The production build and release consume runtime entry points and assets.
+
+- Workspace coverage includes ticket approval and invalidation, SQLite migration, snapshot recovery, workflow round-tripping, and LAN authentication. [Workspace migration regression](../tests/cli/database-baseline.test.ts)
+- Contract coverage includes checkpoint and lease scope, project authority, revision pins, managed policy, Git delivery, and exact test evidence. [Workflow runtime regression](../tests/sdd/persistence/workflow-runs.test.ts) · [Native TDD execution regression](../tests/sdd/filesystem/tdd-execution.test.ts)
 - Evaluation checks use a synthetic corpus to exercise retrieval and advisory conflict scoring. [Evaluation suites](../sdd/evaluation/)
-- The local smoke test starts the built application with private temporary SQLite state and exercises CLI, HTTP, MCP, and the Kanban shell. [Local smoke test](../scripts/local-smoke.test.mjs)
+- The local smoke test starts the built application with private temporary SQLite state and exercises CLI, HTTP, MCP, and the Kanban shell. [Local smoke test](../tests/scripts/local-smoke.test.mjs)
 
 Record the exact candidate snapshot, configuration and input revisions, commands, and outcomes. Include every failure by name and distinguish host restrictions from observed application failures. Use the production build for UI checks and the release build to verify distribution packaging.

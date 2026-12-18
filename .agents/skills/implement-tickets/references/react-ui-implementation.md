@@ -1,6 +1,6 @@
 # React UI Implementation
 
-Read this reference when an approved implementation task materially changes React screens, routes, layouts, visual states, or interaction-heavy components. The `implementation` workflow remains authoritative for scope, approval, progress, Git, and PR handling.
+Read this reference when an approved implementation task materially changes React screens, routes, layouts, visual states, or interaction-heavy components. The `task-implementation` workflow remains authoritative for scope, approval, progress, Git, and PR handling.
 
 ## Required Context
 

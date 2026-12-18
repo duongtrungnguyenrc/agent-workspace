@@ -22,7 +22,7 @@ Run this workflow when the user asks to implement a SDD Space `group`, `feature`
 
 Holds for every stage:
 
-- Read `PROJECTS.md` in the repository and any applicable project directory, and follow it as mandatory project-specific instruction.
+- Read applicable `AGENTS.md` and `PROJECTS.md` files where present, including nested source-project instructions, and follow their scoped rules.
 - Every stage runs against SDD Space: read with `ticket_get` and record progress with `ticket_progress_log`. See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and MCP tools.
 - Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files. The ticket is the record.
 - Do not change implementation code here, not even a small fix found while exploring.
@@ -44,13 +44,13 @@ Read the requested ticket with `ticket_get`. For a `group`, read its `feature` c
 
 ## Explore the codebase
 
-> key: `explore` · gate: `none` · next: `plan` · skills: `analyze-evidence` · capabilities: `project-knowledge, project-memory, code-exploration`
+> key: `explore` · gate: `none` · next: `plan` · skills: `analyze-evidence, extract-project-characteristics` · capabilities: `project-knowledge, project-memory, code-exploration`
 
 Resolve and run the applicable `project-knowledge`, `project-memory`, and `code-exploration` providers using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Preserve applicable approved knowledge and mandatory pinned inputs. Treat unavailable optional memory as a recorded limitation. Use targeted repository reads when no compatible exploration provider is ready and the project permits that fallback. Record the chosen providers, provenance, and limitations in the work ticket or specification.
 
 Use `ticket_search` with `query` and `parent_for: "task"` to find related tickets and the likely parent before deciding context is missing. Read `kind_detection` and `parent_suggestion` from its output.
 
-Understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, and test coverage before writing any plan. A plan written without this is guesswork.
+Use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) for every affected source repository. Capture the applicable unit structure, internal components, engineering rules, evidence and revision. Include these in the task specification and derive file placement, boundaries, native test paths and verification commands in the execution plan from that evidence.
 
 Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the request, ticket context, project rules, and explored behavior through 5W1H. If a material decision remains unresolved, run `clarification` with the ticket and the conflicting or missing inputs before drafting or requesting approval for the plan. Continue with supported conclusions and recorded local assumptions.
 
@@ -67,7 +67,7 @@ Rewrite the raw requirement into a Markdown specification (Objective, Context, R
 
 Write the execution plan as top-level Markdown checklist items (`- [ ]` at column 0); indented items are supporting detail and are not tracked. Group the plan by the child projects that actually exist inside the implementation scope. Name what changes, why, the files or modules, the order, dependencies, tests to add or change, and the real risks. `approve` refuses a plan with no top-level checklist item.
 
-Give each observable acceptance criterion a stable ID and identify its native test runner, colocated test path and fixtures, expected behavior, and stable ID for the expected Red assertion failure. Plan tests next to the affected code or in the affected module's native test source set in the target project, not in a centralized test tree. Plan small Red–Green–Refactor cycles before implementation using [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md). For behavior-preserving changes, identify passing characterization tests to run before and after refactoring. For outcomes requiring specialized or manual verification, specify the observable check and required evidence. Include the project's complete documented regression-suite commands and final candidate verification in the checklist.
+Give each observable acceptance criterion a stable ID and identify its native test runner, test path and fixtures, expected behavior, and stable ID for the expected Red assertion failure. Use the target project's documented native test source set for the affected module. Plan small Red–Green–Refactor cycles before implementation using [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md). For behavior-preserving changes, identify passing characterization tests to run before and after refactoring. For outcomes requiring specialized or manual verification, specify the observable check and required evidence. Include the project's complete documented regression-suite commands and final candidate verification in the checklist.
 
 For a `group`, `feature`, or source-ticket request, use `ticket_create` or `ticket_update` for the smallest independently reviewable tasks by matching existing child titles or source identifiers. Provide `kind` and `parent_id` where applicable. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
 

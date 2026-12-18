@@ -135,7 +135,7 @@ Skip this check if the selected directory is outside the repository (for example
 git check-ignore -q "<project-local-worktree-dir>/"
 ```
 
-**If NOT ignored (exit 1):** Add to `.gitignore`, commit the change, then proceed.
+**If not ignored (exit 1):** Select an appropriate ignored or external location, or include the ignore change in the approved scope and follow the local-review gate before committing.
 
 **Why critical:** Prevents accidentally committing worktree contents to repository.
 
@@ -153,33 +153,13 @@ cd "$worktree_path"
 
 ### Step 2: Project Setup
 
-Auto-detect and run appropriate setup:
-
-```bash
-# Node.js
-if [ -f package.json ]; then npm install; fi
-
-# Rust
-if [ -f Cargo.toml ]; then cargo build; fi
-
-# Python
-if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
-if [ -f poetry.lock ] || grep -q '\[tool\.poetry\]' pyproject.toml 2>/dev/null; then poetry install; fi
-
-# Go
-if [ -f go.mod ]; then go mod download; fi
-```
+Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) to inspect the actual checkout's manifests, lockfiles and applicable instructions. Run its documented setup command with its package manager and dependency constraints. For the SDD Space workspace, use `pnpm install --frozen-lockfile`.
 
 ## How to Verify
 
 ### Step 3: Verify Clean Baseline
 
-Run tests to ensure workspace starts clean:
-
-```bash
-# Use project-appropriate command
-npm test / cargo test / pytest / go test ./...
-```
+Run the affected project's documented baseline and native test commands from its checkout. Record commands and known failures for the implementation workflow.
 
 **If tests fail:** Report failures, ask whether to proceed or investigate.
 

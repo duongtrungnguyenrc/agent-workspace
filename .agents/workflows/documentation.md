@@ -14,7 +14,7 @@ Run this workflow when the user asks to create, organize, or update product docu
 Holds for every stage:
 
 - All product documentation lives in SDD Space ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
-- This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, that is the `implementation` workflow, which rescans the code first.
+- This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, start with the `task-planning` workflow, which explores the code before handing an approved task to `task-implementation`.
 - Source fields carry external references or imported raw input, never local document paths.
 - See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard.
 

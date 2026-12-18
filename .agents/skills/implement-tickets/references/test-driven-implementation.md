@@ -2,7 +2,7 @@
 
 Each changed behavior needs an observable acceptance criterion and one or more small Red–Green–Refactor cycles. Use the native framework and the actual project runner.
 
-Keep native tests in the target project, alongside the code they verify or in the affected module's native test source set. Extend existing colocated suites rather than creating a central test tree. The tests ship with the implementation in Git; they are not production code and must not be bundled into production artifacts.
+Keep native tests in the target project and follow its test layout. Extend the suite for the affected module when possible. Keep tests with the implementation in Git and exclude them from production artifacts.
 
 Record the criterion, stable case ID, command, test and fixture fingerprint, source snapshot, expected failure and actual result in the ticket progress log. Run the same test after the minimal production change and during refactoring. If the test changes, establish Red again against the preceding production behavior. For behavior-preserving changes, run characterization tests before and after refactoring.
 
@@ -33,7 +33,16 @@ verification:
 Register the adapter executable outside the workspace using the project's existing verifier configuration. The adapter invokes the native runner, emits one JSON object on stdout and maps the exit status to 0 or 1. The report contains stable, unique IDs and case outcomes. Failed cases include the failure category.
 
 ```json
-{"cases":[{"id":"registration.rejects-empty-email","outcome":"failed","failure":"assertion","assertionId":"empty-email-rejected"}]}
+{
+  "cases": [
+    {
+      "id": "registration.rejects-empty-email",
+      "outcome": "failed",
+      "failure": "assertion",
+      "assertionId": "empty-email-rejected"
+    }
+  ]
+}
 ```
 
 Allowed outcomes are `passed`, `failed` and `skipped`. Failed cases require `failure: assertion` or `failure: runner`. Use the native failure details to establish why a test failed. Report setup or collection errors as runner failures. An empty selection, skipped test, missing expected ID, runner failure, or contradictory exit code cannot establish a passing check.

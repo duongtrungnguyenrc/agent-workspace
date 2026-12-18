@@ -5,7 +5,7 @@ Read this reference when an approved task creates shared UI primitives, extracts
 ## Discovery And Ownership
 
 - Search existing shared and feature components first. Reuse, extend, or compose them when their API and styling fit.
-- Keep domain-specific UI near its owning feature. Promote code into `src/shared/ui` only when responsibility and reuse are genuinely cross-feature.
+- Keep domain-specific UI near its owning feature. Promote code into the project's existing shared UI location only when responsibility and reuse are genuinely cross-feature. Derive its path and layout from the source-project profile.
 - For visual components, follow the nearest `DESIGN.md` tokens, states, spacing, and component tone.
 
 Create or extract a reusable component when the structure or interaction repeats, when state/accessibility/variants are valuable to centralize, or when presentation logic makes a route difficult to scan. Do not add an abstraction merely to shorten a small one-off block.

@@ -4,6 +4,7 @@
 
 SDD Space is a local-first specification-driven development workspace. Read this file, applicable project instructions, the relevant skill, and the current tracker before editing code.
 
+- Use [extract-project-characteristics](.agents/skills/extract-project-characteristics/SKILL.md) to establish the applicable structure and engineering conventions of each affected source project before planning or editing. Skills, references, and workflows must follow these scoped rules. Refresh evidence against the checkout and check the final diff for compliance. Keep shared guidance independent of any one source project's layout.
 - Preserve unrelated working-tree changes. Inspect `git status --short` before selecting files.
 - Use the existing skills and workflows in `.agents/`. Ticket work follows `task-planning` and `task-implementation`.
 - Create or update a tracker item before each refactoring slice. Use `sdd-space/docs/workspace-restructure.md` for workspace restructuring. Update the relevant Notion item for other SDD work unless the user directs another tracker.
@@ -31,7 +32,7 @@ Use these conventions throughout the repository.
 Apply Red–Green–Refactor to every feature, bug fix, behavior change, and refactor.
 
 1. Define one observable behavior and the production break the test should catch.
-2. Write the smallest real test using the native framework. Keep it in the target project's source module, next to the code it verifies or in that module's native test source set. Extend an existing colocated suite when possible. Do not create a centralized test tree or keep the test only in workspace tooling or verification artifacts. Use hand-derived expected values and real components at their public boundary. Mock only a slow or external dependency whose side effects are understood.
+2. Write the smallest real test using the native framework. For SDD Space, place tests in the module-mirrored source set under `sdd-space/tests/` and extend the existing suite when possible. For source projects, follow their native test layout. Keep executable tests in the target project alongside the implementation in Git. Use hand-derived expected values and real components at their public boundary. Mock only a slow or external dependency whose side effects are understood.
 3. Run the test before production code changes. Confirm it fails because the intended behavior is missing or wrong. Fix setup or assertion errors until the failure is meaningful.
 4. Implement the smallest production change that makes the test pass. Run the same test and relevant regression tests.
 5. Refactor only while tests are green. Run the focused test after each refactoring change.
@@ -46,7 +47,7 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 ### Planning
 
 - Read source requirements, parent context, project knowledge, decisions, constraints, current implementation, and existing tests.
-- Assign stable IDs to acceptance criteria. Identify the colocated native test path, fixtures, expected Red assertion, regression command, and final evidence.
+- Assign stable IDs to acceptance criteria. Identify the target project's native test path, fixtures, expected Red assertion, regression command, and final evidence.
 - Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
 - Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
 

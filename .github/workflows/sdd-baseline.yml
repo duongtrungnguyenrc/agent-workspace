@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install --frozen-lockfile
-      - run: pnpm exec prettier --check scripts/backup-workspace.mjs sdd-space/cli/database-baseline.test.ts sdd-space/scripts/local-smoke.test.mjs sdd-space/sdd
+      - run: pnpm exec prettier --check scripts/backup-workspace.mjs sdd-space/tests sdd-space/sdd
       - run: pnpm sdd:check
 
   test:

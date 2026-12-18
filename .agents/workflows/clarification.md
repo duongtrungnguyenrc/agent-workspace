@@ -13,7 +13,7 @@ Run this workflow whenever another workflow hits a decision it cannot make alone
 
 Holds for every stage:
 
-- Ask only what you cannot find out yourself. One decision per question, each ending with `?`, with the options you already know stated inline.
+- Ask only what you cannot find out yourself. One decision per question, each ending with `?`, with concise answer choices when they are known.
 - Write every question in the language of the audience who must answer it. A `requirement` or `design` question carries no code evidence; a `technical` question carries the evidence that makes it answerable; an `operations` question names systems and owners but never secret values.
 - The `questions` command enforces those rules. When it rejects text, fix the wording rather than changing the category to get it through.
 - Never send anything to a human channel without the developer's confirmation in the current chat, and never post technical questions to a product audience.
@@ -57,7 +57,9 @@ One situation often produces two questions for two audiences; never send the tec
 | `technical`   | Tech Lead / Developers | Cite the evidence: path, symbol, log line, endpoint, data shape, and the options with their cost.                                                                                             |
 | `operations`  | DevOps / Admin / PM    | Name systems and owners; never paste secret values.                                                                                                                                           |
 
-Write each item as a single question ending with `?`, with the options inline when they exist.
+Read [Question writing](../skills/clarifier/references/question-writing.md). Build each question from the relevant context, cited evidence and uncertainty, impact, and one decision for the recipient. Use exact short quotations when wording matters, neutral wording, and realistic alternatives. Cite product or design sources for product-facing questions and revision-specific code or reproducible observations for technical questions. Mention the intended owner or audience in the delivery message.
+
+Write each question as one top-level list item on one line ending with `?`. Keep evidence references in that line. Use indented bullets only for short answer choices when appropriate, and leave room for the recipient to provide their own answer.
 
 ## Record on the ticket
 
@@ -70,7 +72,7 @@ pnpm sdd ticket questions <ticket-id> --category requirement --questions @requir
 pnpm sdd ticket questions <ticket-id> --category requirement --questions @requirement.md --description "Blocked pending BA decision on <topic>" --quiet
 ```
 
-The command rejects code evidence in `requirement` and `design`, rejects secrets anywhere, and warns when a `technical` question cites nothing. Fix the wording; never force it through by changing the category. The ticket moves to `hold`.
+The command rejects code evidence in `requirement` and `design`, rejects secrets anywhere, and warns when a `technical` question cites nothing. Fix the wording and review warnings before recording. The command replaces the category text, so preserve existing questions and attributed answers when updating it. Read the ticket back to verify the questions are present in the correct category. The ticket moves to `hold`.
 
 ## Find a channel and ask the developer
 
@@ -79,7 +81,7 @@ The command rejects code evidence in `requirement` and `design`, rejects secrets
 
 Read the installed skills and keep the ones that can post to a human channel (Teams, Slack, Jira comment, Linear, email, or `github-source` for the source issue). Check `PROJECTS.md` for channel rules. Map each category to where its audience reads, and send separate messages so each audience sees only its own questions.
 
-Ask the developer in the current chat, one question per category, before sending anything: name the skill, the channel, and the audience, and offer the alternatives (send through that skill, answer here now, or hold without sending).
+Ask the developer in the current chat, one question per category, before sending anything: name the skill, the channel, and the audience, and offer the alternatives (send through that skill, answer here now, or hold without sending). Include the ticket context and the audience-specific questions in the message for review. Use verified channel mentions only when the developer confirms sending, and include sources accessible to that audience.
 
 ## Was it delivered?
 

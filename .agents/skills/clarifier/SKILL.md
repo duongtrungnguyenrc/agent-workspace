@@ -20,11 +20,13 @@ Use this whenever another flow hits a decision it cannot make alone: competing i
 pnpm sdd workflow clarification
 ```
 
-Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Brainstorm](../brainstorm/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue. For a material decision that remains open, classify and write one question for the person who can answer it. Carry forward the impact and available options, using evidence and wording appropriate to that audience.
+Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Brainstorm](../brainstorm/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue.
+
+At `classify`, read [Question writing](references/question-writing.md) for the question structure, source citations, audience-specific wording, mentions, and ticket format. Include the relevant context, evidence and uncertainty, impact, and the decision needed. Cite actual sources and present plausible choices where available. Use one self-contained question per decision.
 
 ## How to Verify
 
-Check that each question addresses an unresolved decision and states what the answer changes. Confirm the questions are recorded in the right category and the ticket stays on hold while awaiting answers. When an answer arrives, check its wording and attribution under the matching question.
+Check that each question addresses an unresolved decision, identifies the relevant sources, and states what the answer changes. Read each question from the recipient's perspective, validate the category with `--dry-run --json`, and check the recorded questions and choices. Confirm the ticket stays on hold while awaiting answers. When an answer arrives, check its wording and attribution under the matching question.
 
 ## Do and Don’t
 

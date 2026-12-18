@@ -13,6 +13,12 @@ importers:
 
   sdd-space:
     dependencies:
+      "@anthropic-ai/claude-agent-sdk":
+        specifier: ^0.3.274
+        version: 0.3.274(@anthropic-ai/sdk@0.93.0(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.0(zod@4.6.5))(zod@4.6.5)
+      "@anthropic-ai/sdk":
+        specifier: ^0.93.0
+        version: 0.93.0(zod@4.6.5)
       "@marcbachmann/cel-js":
         specifier: 8.0.0
         version: 8.0.0
@@ -109,6 +115,77 @@ importers:
         version: 7.3.6(@types/node@26.4.1)(jiti@2.7.0)(lightningcss@1.32.0)(yaml@2.9.1)
 
 packages:
+  "@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.274":
+    resolution:
+      { integrity: sha512-B0uAdUIbUhWuybOT5FkhbdsALGNduyaHYo+bEggKBSQS3RFRjgNbX/ah1+IwkmTn4UKDN7AX86DkTEjpj6TSWQ== }
+    cpu: [arm64]
+    os: [darwin]
+
+  "@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.274":
+    resolution:
+      { integrity: sha512-l5pp3Z+z2mti0H3y1O0MRbTg/r+MDm0hly4WpoKmZyIZSOrDQR7jhCqS6Ihj3Vvd7CMP9NZ8t6F0oXVBDCM6YQ== }
+    cpu: [x64]
+    os: [darwin]
+
+  "@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.274":
+    resolution:
+      { integrity: sha512-pNjZQRF3f1O5JwnoifuAD7tSRfk9LSwwBzEPiUHB4sJgatF6hzqyDgTN05hcDx28xg44j0jpKpyVwsjveI/s4g== }
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
+  "@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.274":
+    resolution:
+      { integrity: sha512-kYsmSN6zieDwVS3QZBBay9fxNp+h4t4OXleuk6xWhrUDEQRfRQEFlD7JVWWWjJIiHILnniycOxarwo4VpqTf1Q== }
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  "@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.274":
+    resolution:
+      { integrity: sha512-a9eIkmgJ5sSywHwWJcComogjIMsfHsurckQ85ljPNTUSFguzl/ZvbTXGiWNRK5rHsoNd3amwQf2fVC/vFyv3eg== }
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
+  "@anthropic-ai/claude-agent-sdk-linux-x64@0.3.274":
+    resolution:
+      { integrity: sha512-QLeK9LzTtTdCjCDRYUVRHj1I3U6AfMvpXYI4Ur1s+vrUcad/C20kShS5/kgug+rERU5CNxNA9v0A052rt47ZXQ== }
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  "@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.274":
+    resolution:
+      { integrity: sha512-A5wvZAXL3nhuabIXUcRuoYhuPPdEIt3LoA3jUkVLT3c0H+7SH0rv5bylpM9n+apf7lwLCm2TdMZ6x1Ze1Vzekg== }
+    cpu: [arm64]
+    os: [win32]
+
+  "@anthropic-ai/claude-agent-sdk-win32-x64@0.3.274":
+    resolution:
+      { integrity: sha512-dGcaLfEpV4kwcSijPAIJru+iEiVhHvbBdkyixPyhhf8pniV9B62nUMFFsjNtYL37xIPHxixh2Gsx9/A+Yk4oww== }
+    cpu: [x64]
+    os: [win32]
+
+  "@anthropic-ai/claude-agent-sdk@0.3.274":
+    resolution:
+      { integrity: sha512-kFmWMsh/BEd4jKkOxUeihr0xMkaMdOxONhNNkZ2pGmP0ElHkArvFvuZxqJTPvREnhCsPZByv5f0EzyAb/hkRZw== }
+    engines: { node: ">=18.0.0" }
+    peerDependencies:
+      "@anthropic-ai/sdk": ">=0.93.0"
+      "@modelcontextprotocol/sdk": ^1.29.0
+      zod: ^4.0.0
+
+  "@anthropic-ai/sdk@0.93.0":
+    resolution:
+      { integrity: sha512-q9vaSZQVFx6B/gPxetGYfLXSJD5v0sOmh0OpZDq7yCrTSA+Rscvrtyol7JJTW40wEpQB4U1B4JXzxQitbQ3CAA== }
+    hasBin: true
+    peerDependencies:
+      zod: ^3.25.0 || ^4.0.0
+    peerDependenciesMeta:
+      zod:
+        optional: true
+
   "@babel/code-frame@7.29.7":
     resolution:
       { integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw== }
@@ -195,6 +272,11 @@ packages:
     engines: { node: ">=6.9.0" }
     peerDependencies:
       "@babel/core": ^7.0.0-0
+
+  "@babel/runtime@7.29.7":
+    resolution:
+      { integrity: sha512-Nq8OhGWiZIZGV6hLHoyAKLLcJihP/xFeBMGJoUrxTX2psI8dCifzLhZISFb+VWS3wFMRDmCGw5R+dOySCqPLhw== }
+    engines: { node: ">=6.9.0" }
 
   "@babel/template@7.29.7":
     resolution:
@@ -2199,6 +2281,11 @@ packages:
     engines: { node: ">=6" }
     hasBin: true
 
+  json-schema-to-ts@3.1.1:
+    resolution:
+      { integrity: sha512-+DWg8jCJG2TEnpy7kOm/7/AxaYoaRbjVB4LFZLySZlWn8exGs3A4OLJR966cVvU26N7X9TWxl+Jsw7dzAqKT6g== }
+    engines: { node: ">=16" }
+
   json-schema-traverse@1.0.0:
     resolution:
       { integrity: sha512-NM8/P9n3XjXhIZn1lLhkFaACTOURQXjWhV4BA/RnOv8xvgqtqpAX9IO4mRQxSx1Rlo4tqzeqb0sOlruaOy3dug== }
@@ -2923,6 +3010,10 @@ packages:
     resolution:
       { integrity: sha512-tmMpK00BjZiUyVyvrBK7knerNgmgvcV/KLVyuma/SC+TQN167GrMRciANTz09+k3zW8L8t60jWO1GpfkZdjTaw== }
 
+  ts-algebra@2.0.0:
+    resolution:
+      { integrity: sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw== }
+
   tslib@2.8.1:
     resolution:
       { integrity: sha512-oJFu94HQb+KVduSUQL7wnpmqnfmLsOA/nAh6b6EH0wCEoK0/mPeXU6c3wKDV83MkOuHPRHtSXKKU99IBazS/2w== }
@@ -3133,6 +3224,51 @@ packages:
       { integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A== }
 
 snapshots:
+  "@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-darwin-x64@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-linux-arm64-musl@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-linux-arm64@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-linux-x64-musl@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-linux-x64@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-win32-arm64@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk-win32-x64@0.3.274":
+    optional: true
+
+  "@anthropic-ai/claude-agent-sdk@0.3.274(@anthropic-ai/sdk@0.93.0(zod@4.6.5))(@modelcontextprotocol/sdk@1.30.0(zod@4.6.5))(zod@4.6.5)":
+    dependencies:
+      "@anthropic-ai/sdk": 0.93.0(zod@4.6.5)
+      "@modelcontextprotocol/sdk": 1.30.0(zod@4.6.5)
+      zod: 4.6.5
+    optionalDependencies:
+      "@anthropic-ai/claude-agent-sdk-darwin-arm64": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-darwin-x64": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-linux-arm64": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-linux-arm64-musl": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-linux-x64": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-linux-x64-musl": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-win32-arm64": 0.3.274
+      "@anthropic-ai/claude-agent-sdk-win32-x64": 0.3.274
+
+  "@anthropic-ai/sdk@0.93.0(zod@4.6.5)":
+    dependencies:
+      json-schema-to-ts: 3.1.1
+    optionalDependencies:
+      zod: 4.6.5
+
   "@babel/code-frame@7.29.7":
     dependencies:
       "@babel/helper-validator-identifier": 7.29.7
@@ -3221,6 +3357,8 @@ snapshots:
     dependencies:
       "@babel/core": 7.29.7
       "@babel/helper-plugin-utils": 7.29.7
+
+  "@babel/runtime@7.29.7": {}
 
   "@babel/template@7.29.7":
     dependencies:
@@ -4907,6 +5045,11 @@ snapshots:
 
   jsesc@3.1.0: {}
 
+  json-schema-to-ts@3.1.1:
+    dependencies:
+      "@babel/runtime": 7.29.7
+      ts-algebra: 2.0.0
+
   json-schema-traverse@1.0.0: {}
 
   json-schema-typed@8.0.2: {}
@@ -5790,6 +5933,8 @@ snapshots:
   trim-lines@3.0.1: {}
 
   trough@2.2.0: {}
+
+  ts-algebra@2.0.0: {}
 
   tslib@2.8.1: {}
 

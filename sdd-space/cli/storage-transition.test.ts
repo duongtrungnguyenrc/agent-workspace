@@ -33,7 +33,11 @@ test("the renamed workspace still opens existing databases and restores previous
   assert.equal(existsSync(currentStorage), false);
 
   const bundle = join(root, "backup");
-  run(backup, "--bundle", bundle);
+  execFileSync(process.execPath, ["--disable-warning=ExperimentalWarning", backup, "--bundle", bundle], {
+    cwd: tmpdir(),
+    env,
+    encoding: "utf8",
+  });
   renameSync(join(bundle, "workspace.sqlite"), join(bundle, previousName + ".sqlite"));
   run(restore, bundle, currentStorage);
   assert.ok(existsSync(join(currentStorage, "workspace.sqlite")));

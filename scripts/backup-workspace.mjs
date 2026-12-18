@@ -1,4 +1,5 @@
 import { workspaceDatabasePath } from "../sdd-space/workspace/storage.ts";
+import { workspaceRoot } from "../sdd-space/workspace/paths.mjs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { backupDatabase, backupWorkspace } from "./workspace-backup.mjs";
@@ -13,7 +14,7 @@ if (!output || extra) {
   process.exit(2);
 }
 
-const source = workspaceDatabasePath(process.cwd());
+const source = workspaceDatabasePath(workspaceRoot);
 const destination = resolve(output);
 await (values.bundle ? backupWorkspace : backupDatabase)(source, destination);
 console.log(destination);

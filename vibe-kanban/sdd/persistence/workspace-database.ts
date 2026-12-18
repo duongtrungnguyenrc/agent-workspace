@@ -420,12 +420,12 @@ function initializeSchema(db: DatabaseSync) {
   ensureColumn(db, "ticket_commits", "url", "TEXT");
   ensureColumn(db, "gateway_inputs", "request_kind", "TEXT NOT NULL DEFAULT 'text'");
   ensureColumn(db, "gateway_inputs", "metadata", "TEXT NOT NULL DEFAULT '{}'");
-  migrateLegacyTypes(db);
+  migrateTicketTypeAliases(db);
   backfillPlanSteps(db);
 }
 
 // Older databases used US / use_case / uat_feedback / qc_feedback ticket types.
-function migrateLegacyTypes(db: DatabaseSync) {
+function migrateTicketTypeAliases(db: DatabaseSync) {
   db.exec(`
     UPDATE tickets SET type = 'group' WHERE type = 'US';
     UPDATE tickets SET type = 'feature' WHERE type = 'use_case';

@@ -286,8 +286,8 @@ export function createRuntimeManager(
     codexHomeRoot?: string;
   } = {},
 ) {
-  const legacyDefinitions = options.runtimes || [codexRuntime, claudeRuntime];
-  const cli = new Map(legacyDefinitions.map((item) => [item.id, cliBackend(item)]));
+  const cliRuntimeDefinitions = options.runtimes || [codexRuntime, claudeRuntime];
+  const cli = new Map(cliRuntimeDefinitions.map((item) => [item.id, cliBackend(item)]));
   const primary = new Map<RuntimeBackend["id"], RuntimeBackend>();
   if (options.backends) for (const backend of options.backends) primary.set(backend.id, backend);
   else if (!options.runtimes) {

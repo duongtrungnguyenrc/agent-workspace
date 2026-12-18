@@ -4,7 +4,7 @@
 
 SDD Space is a local-first specification-driven development workspace. Read this file, applicable project instructions, the relevant skill, and the current tracker before editing code.
 
-- Use [extract-project-characteristics](.agents/skills/extract-project-characteristics/SKILL.md) to establish the applicable structure and engineering conventions of each affected source project before planning or editing. Skills, references, and workflows must follow these scoped rules. Refresh evidence against the checkout and check the final diff for compliance. Keep shared guidance independent of any one source project's layout.
+- For each affected source project, read its required `structure.md` and `conventions.md` from the project rule index at `.agents/project-rules/README.md` before planning, setup, implementation or review. If the index or project files are missing, use [extract-project-characteristics](.agents/skills/extract-project-characteristics/SKILL.md) to create them. Follow their scoped mandatory rules and cite applicable rule IDs in the plan and final verification.
 - Preserve unrelated working-tree changes. Inspect `git status --short` before selecting files.
 - Use the existing skills and workflows in `.agents/`. Ticket work follows `task-planning` and `task-implementation`.
 - Create or update a tracker item before each refactoring slice. Use `sdd-space/docs/workspace-restructure.md` for workspace restructuring. Update the relevant Notion item for other SDD work unless the user directs another tracker.

@@ -153,7 +153,7 @@ cd "$worktree_path"
 
 ### Step 2: Project Setup
 
-Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) to inspect the actual checkout's manifests, lockfiles and applicable instructions. Run its documented setup command with its package manager and dependency constraints. For the SDD Space workspace, use `pnpm install --frozen-lockfile`.
+For a source project, read the original project's `structure.md` and `conventions.md` through `.agents/project-rules/README.md` before setup. Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) to create missing documents. Verify the documented setup command against the actual checkout's manifests and lockfiles, and run it with the project's package manager and dependency constraints. For the SDD Space workspace, use `pnpm install --frozen-lockfile`.
 
 ## How to Verify
 

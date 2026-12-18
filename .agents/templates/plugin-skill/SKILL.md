@@ -17,7 +17,7 @@ Describe the concrete situations that call for this skill and any boundaries tha
 
 ## How to Use
 
-Describe the steps, inputs, outputs, and relevant tools. Link supporting references where they are needed. For source-project work, use the applicable rules and layout identified by `extract-project-characteristics`.
+Describe the steps, inputs, outputs, and relevant tools. Link supporting references where they are needed. For source-project work, read and follow both mandatory rule documents registered for the project in `.agents/project-rules/README.md`.
 
 Declare the capability names the skill supplies in the frontmatter `metadata.capabilities` as a comma-separated scalar. Providers that vary by source or channel declare their supported classes in `metadata.source-types`. The capability contract and project selection rules are in `.agents/skills/use-sdd-space/references/context-capabilities.md`.
 

@@ -24,7 +24,9 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 ## Create the working branch
 
-> key: `checkout` · gate: `none` · next: `test_baseline`
+> key: `checkout` · gate: `none` · next: `test_baseline` · skills: `extract-project-characteristics`
+
+Before preparing the checkout, resolve each affected original source repository in `.agents/project-rules/README.md` and read its required `structure.md` and `conventions.md`. If missing, use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) to create them. Cite the applicable rules when recording checkout and setup decisions.
 
 Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
 
@@ -44,7 +46,7 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
 
-Refresh the applicable project profile using [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) in each actual checkout before changing code. Follow its scoped project rules and internal component ownership throughout implementation.
+Read both registered rule files for every affected source project before editing, including when resuming directly at this stage. Resolve ticket worktrees to their original project key. Create missing rule files with the extraction skill before editing. Verify the applicable structure and conventions against the actual checkout and use their rule IDs in implementation decisions. Route material conflicts through planning or clarification before editing affected code.
 
 When the approved plan and current code appear inconsistent, use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
 
@@ -80,7 +82,7 @@ Hand over this ticket id and the situation, and stop coding until it is answered
 
 > key: `verify` · gate: `none` · next: `local_review`
 
-Compare the final diff with the extracted source-project rules, including component ownership, interfaces, naming, file placement and native tests. Record evidence and any approved deviations in verification.
+Read both registered project rule files and compare the final diff with their mandatory rules, including component ownership, interfaces, naming, file placement and native tests. Record evidence and any approved deviations by rule ID in verification.
 
 Run the project's documented regression suites on the final candidate and record failing tests by name, including known failures. Run applicable type checks, lint and build. Re-run the acceptance tests and check that each approved behavior has corresponding Red and Green evidence, or a passing characterization baseline for refactoring. Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` with the planned Red assertion ID for every behavioral TDD cycle, or use the equivalent configured blocking managed verification check. Test code, executed results and a zero exit status are required before local review. A missing or failed check holds the ticket in verification. Record the exact commands, results and candidate snapshot on the verification step.
 

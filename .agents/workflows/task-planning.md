@@ -50,7 +50,7 @@ Resolve and run the applicable `project-knowledge`, `project-memory`, and `code-
 
 Use `ticket_search` with `query` and `parent_for: "task"` to find related tickets and the likely parent before deciding context is missing. Read `kind_detection` and `parent_suggestion` from its output.
 
-Use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) for every affected source repository. Capture the applicable unit structure, internal components, engineering rules, evidence and revision. Include these in the task specification and derive file placement, boundaries, native test paths and verification commands in the execution plan from that evidence.
+Resolve each affected original source repository in `.agents/project-rules/README.md`. Read its required `structure.md` and `conventions.md`. Use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) to create missing files and refresh stale applicable evidence. Cite the documents, rule IDs and inspected revision in the task specification. Derive file placement, boundaries, native test paths and verification commands in the execution plan from the registered rules.
 
 Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the request, ticket context, project rules, and explored behavior through 5W1H. If a material decision remains unresolved, run `clarification` with the ticket and the conflicting or missing inputs before drafting or requesting approval for the plan. Continue with supported conclusions and recorded local assumptions.
 

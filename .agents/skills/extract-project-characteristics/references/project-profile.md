@@ -1,44 +1,71 @@
-# Project Profile
+# Project Rule File Layouts
 
-Use this structure for a full project profile. For a ticket, carry only the relevant units and rules into its specification.
+Write these files as durable Markdown in the workspace. Use project-relative paths for code evidence and workspace-relative paths for locating rule files.
 
-## 1. Scope and revision
+```text
+.agents/project-rules/
+  README.md
+  backend/
+    structure.md
+    conventions.md
+  apps/web/
+    structure.md
+    conventions.md
+```
 
-Name the repository, checkout revision, affected source roots, and relevant working-tree changes. Give a short description of the project's purpose, runtime and build or test tooling. Identify undiscovered or uninspected areas.
+The directory names above illustrate project keys. Use the actual path of the original project relative to `source/`.
 
-## 2. Project structure
+## README.md
 
-Show meaningful roots in a short annotated tree. Identify how they are built, deployed, or used. Include nested units that have distinct interfaces, ownership, or local rules.
+List every registered project, its original source path, and links to both rule files. Preserve entries for other projects when refreshing one.
 
-| Unit and path                          | Responsibility     | Public entry point | Consumers or dependencies   |
-| -------------------------------------- | ------------------ | ------------------ | --------------------------- |
-| Billing service at `services/billing/` | Invoice processing | `http/router.ts`   | Dashboard API and SQL store |
+| Project | Source            | Required documents                                                       |
+| ------- | ----------------- | ------------------------------------------------------------------------ |
+| backend | `source/backend/` | [Structure](backend/structure.md), [Conventions](backend/conventions.md) |
 
-Illustrative entry. Derive actual folder names and roles from the repository.
+Include a sentence requiring agents to read both documents for each affected project before implementation. Add the index link to the workspace's instructions if necessary.
 
-## 3. Components inside each unit
+## structure.md
 
-Create a subsection for each relevant unit. Use its own vocabulary for domains, handlers, adapters, state, views, tests and other responsibilities.
+### Scope and revision
 
-| Component and path        | Responsibility and boundary                          | Evidence                               |
-| ------------------------- | ---------------------------------------------------- | -------------------------------------- |
-| `http/router.ts`          | Registers invoice endpoints and delegates processing | Route registration and handler imports |
-| `invoice/service.ts`      | Owns invoice calculations and orchestration          | Service exports, caller and tests      |
-| `persistence/invoices.ts` | Implements invoice storage                           | Store interface and migration schema   |
-| `tests/invoice.test.ts`   | Exercises the invoice boundary with native tests     | Test runner configuration and suite    |
+State the repository path, inspected commit, date, dirty-file relevance, technology and build/test tooling. Identify inspection limits.
 
-If necessary, trace one real request, command, event or build target from entry to outcome. Indicate important cross-unit dependencies. Include paths for test fixtures, runtime configuration and build artifacts when they explain maintenance or integration.
+### Required project structure
 
-## 4. Engineering conventions
+Show the actual root and nested units in an annotated tree. For each type of unit, show where each kind of component must live. Document unit ownership, public interfaces, allowed dependency directions, and entry points. Give placement and naming rules stable IDs such as `STR-001`; record path or symbol evidence and scope.
 
-Express each rule so a reader can apply it to a change. Cover relevant topics such as naming, module placement, imports and dependency direction, interface ownership, configuration, persistence, error handling, testing, formatting, release and review.
+Example component breakdown for a service:
 
-| Rule                                                        | Scope               | Basis                   | Source and exceptions                 |
-| ----------------------------------------------------------- | ------------------- | ----------------------- | ------------------------------------- |
-| Database changes require a paired migration and schema test | Billing persistence | Documented and enforced | Migration instructions and CI command |
+| ID      | Component and example path | Responsibility and required placement                            | Evidence                               |
+| ------- | -------------------------- | ---------------------------------------------------------------- | -------------------------------------- |
+| STR-001 | `http/router.ts`           | Put HTTP registration and dispatch in the HTTP boundary          | Route registration and handler imports |
+| STR-002 | `invoice/service.ts`       | Put invoice orchestration and calculations in its owning service | Service exports, callers and tests     |
+| STR-003 | `persistence/invoices.ts`  | Keep invoice storage within the persistence boundary             | Store interfaces and migrations        |
+| STR-004 | `tests/invoice.test.ts`    | Place native tests in the established test source set            | Runner configuration                   |
 
-Use the rule labels defined in the skill. For a recurring source pattern, cite multiple examples. For a documented rule, identify its governing instructions. For an enforced rule, identify what invokes the check.
+The example is illustrative; derive actual paths and component roles from source. Include relevant internal parts of modules, features, packages or services, and note what belongs in generated outputs. If the codebase uses more than one layout, document each scope.
 
-## 5. Verification and open items
+### Execution and integration
 
-Record the actual install, test, type check, lint, build or smoke commands that apply, the checkout and working directory they expect, and whether they were verified or only discovered. Note conflicts, exceptions and gaps that might affect implementation or review. Citations should let a reviewer reproduce each significant claim.
+Trace representative request, command, event or build flows across components. Identify configuration, runtime resources, public contracts and build artifacts.
+
+## conventions.md
+
+### Authority and scope
+
+State the source revision and that the following requirements apply to changes in the identified project. Follow repository instructions and approved decisions when evidence conflicts.
+
+### Mandatory rules
+
+Express each requirement as an actionable instruction. Give it a stable ID such as `CON-001`. Cover relevant naming, placement, dependency boundaries, public interfaces, data and configuration, error handling, formatting, test organization, build, release and review.
+
+| ID      | Required rule                                                   | Scope       | Basis                | Evidence and exceptions               |
+| ------- | --------------------------------------------------------------- | ----------- | -------------------- | ------------------------------------- |
+| CON-001 | Pair database schema changes with a migration and a schema test | Persistence | Documented, enforced | Migration instructions and CI command |
+
+Basis values are **Documented** (applicable instructions), **Enforced** (tool, build or CI), and **Observed** (recurring source practice). Cite multiple independent examples for observed rules and identify material exceptions. The extracted, compatible rules are required for subsequent implementation. Unresolved inconsistencies and unsupported patterns belong in open items, with evidence and the decision required.
+
+### Verification
+
+List commands and working directories for setup, native tests, type check, lint, build and smoke checks. Mark which commands were discovered and which were executed. Identify the applicable rule IDs for verification. For each material exception or open item, record scope, evidence and impact. Keep these records current through explicit extraction or planning refresh; do not remove a rule because the current task violates it.

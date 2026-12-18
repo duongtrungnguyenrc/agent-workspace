@@ -26,7 +26,7 @@ Read the document before writing a specification or an execution plan, and follo
 
 Resolve the project's `requirement-source`, `project-knowledge`, `project-memory`, and `code-exploration` capabilities where the workflow requests them. [Context capabilities](../use-sdd-space/references/context-capabilities.md) defines selection, evidence, and fallbacks. Use [Analyze Evidence](../analyze-evidence/SKILL.md) to reconcile the sources and [Clarify Decisions](../clarify-decisions/SKILL.md) for unresolved decisions that materially affect the plan.
 
-Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) during planning and implementation to derive scoped structure and engineering rules from the actual source repositories. Apply those rules alongside the approved task and check the final diff against them.
+Read each affected source project's mandatory `structure.md` and `conventions.md` through the workspace index `.agents/project-rules/README.md` before implementation. Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) to create missing rules during planning or checkout. Cite rule IDs in the plan and verify compliance against the final diff.
 
 This skill carries the lookup material the workflow points at: [references/git-workflow.md](references/git-workflow.md) for branch naming, commit and PR contents, the local review gate and the review stance; [references/react-ui-implementation.md](references/react-ui-implementation.md) for approved React UI work; and [references/react-reusable-components.md](references/react-reusable-components.md) when a task creates, extracts, or materially refactors reusable components. Read one only when a stage asks for it.
 

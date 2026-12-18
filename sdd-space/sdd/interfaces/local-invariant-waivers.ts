@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { hashJson } from "../application/content-hash.ts";
 import { invariantWaiverInput } from "../contracts/invariant-waivers.ts";
 import { id } from "../contracts/v0.ts";

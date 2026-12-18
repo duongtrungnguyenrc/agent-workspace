@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import {
   repositoryPath,
   verificationCommandReport,

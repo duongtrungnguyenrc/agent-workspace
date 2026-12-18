@@ -1,4 +1,4 @@
-import { redactSensitiveValue } from "./gateway/security.ts";
+import { redactSensitiveValue } from "./security/redaction.ts";
 
 function write(level: string, message: string, detail?: unknown) {
   const record = redactSensitiveValue({

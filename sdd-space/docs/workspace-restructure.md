@@ -2,20 +2,21 @@
 
 Use this tracker for the root workspace restructure. Preserve current CLI, HTTP, and SQLite behavior while organizing implementation by responsibility.
 
-| Item  | Scope                                     | Status | Acceptance                                                                                                              |
-| ----- | ----------------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------- |
-| WS-1  | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership.                                                                    |
-| WS-2  | Shared ticket modules                     | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers.                                |
-| WS-3  | Split CLI coordination                    | Closed | Extract cohesive implementation from the CLI facade and verify the supported entry points.                              |
-| WS-4  | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                                   |
-| WS-5  | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.                      |
-| WS-6  | Source README                             | Closed | Document architecture, setup, workflows, security, operations and verification of the restructured workspace.           |
-| WS-7  | Unified SDD command naming                | Closed | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.           |
-| WS-8  | SDD Space product rename                  | Closed | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data.        |
-| WS-9  | Knowledge-driven SDD skill                | Closed | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references.   |
-| WS-10 | Agent project MCP tools                   | Closed | Provide project intake, graph retrieval, proposal and workflow tools over MCP. Keep review and runner authority scoped. |
-| WS-11 | Ticket worktrees for source projects      | Closed | Require one ticket-named worktree per affected source repository, with reuse and repository checks.                     |
-| WS-12 | Ticket worktree command | Closed | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
+| Item  | Scope                                     | Status      | Acceptance                                                                                                                   |
+| ----- | ----------------------------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| WS-1  | Repository instructions and CLI inventory | Closed      | Record both entry points and their module ownership.                                                                         |
+| WS-2  | Shared ticket modules                     | Closed      | Use responsibility-based names for shared ticket code and verify the existing consumers.                                     |
+| WS-3  | Split CLI coordination                    | Closed      | Extract cohesive implementation from the CLI facade and verify the supported entry points.                                   |
+| WS-4  | Integration verification                  | Closed      | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                                        |
+| WS-5  | Migration and runtime naming              | Closed      | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.                           |
+| WS-6  | Source README                             | Closed      | Document architecture, setup, workflows, security, operations and verification of the restructured workspace.                |
+| WS-7  | Unified SDD command naming                | Closed      | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.                |
+| WS-8  | SDD Space product rename                  | Closed      | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data.             |
+| WS-9  | Knowledge-driven SDD skill                | Closed      | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references.        |
+| WS-10 | Agent project MCP tools                   | Closed      | Provide project intake, graph retrieval, proposal and workflow tools over MCP. Keep review and runner authority scoped.      |
+| WS-11 | Ticket worktrees for source projects      | Closed      | Require one ticket-named worktree per affected source repository, with reuse and repository checks.                          |
+| WS-12 | Ticket worktree command                   | Closed      | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
+| WS-13 | Remove model Gateway                      | In progress | Remove Gateway server, UI, runtime and SDK dependencies. Verify SDD, MCP, workspace security and stored data.                |
 
 ## CLI inventory
 

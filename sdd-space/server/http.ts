@@ -1,15 +1,13 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import express, { type ErrorRequestHandler, type Express } from "express";
-import { redactSensitiveValue } from "./gateway/security.ts";
+import { redactSensitiveValue } from "./security/redaction.ts";
 import { logger } from "./logging.ts";
 
 const SPA_ROUTES = [
   "/",
   "/index.html",
   "/activity",
-  "/agent",
-  "/operations",
   "/sdd/reviews",
   "/instructions",
   "/workflows",

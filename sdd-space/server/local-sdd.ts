@@ -21,7 +21,7 @@ import { createLocalHumanCredentials } from "../sdd/persistence/local-human-cred
 import { createLocalProjectAuthority } from "../sdd/persistence/local-project-authority.ts";
 import { createProjectConfigStore } from "../sdd/persistence/project-config.ts";
 import { createWorkflowRuns } from "../sdd/persistence/workflow-runs.ts";
-import { containsSensitiveKey, redactSensitiveValue } from "./gateway/security.ts";
+import { containsSensitiveKey, redactSensitiveValue } from "./security/redaction.ts";
 import { isLoopbackHost } from "./security/config.ts";
 
 const statusFor = {
@@ -158,7 +158,9 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
   register("inspectSource", (actor, project, req) => service.inspectSource(actor, project, req.body));
   register("listSourceChanges", (actor, project, req) => service.listSourceChanges(actor, project, req.query));
   register("workflowNotifications", (actor, project, req) => service.workflowNotifications(actor, project, req.query));
-  register("acknowledgeWorkflowNotification", (actor, project, req) => service.acknowledgeWorkflowNotification(actor, project, req.body));
+  register("acknowledgeWorkflowNotification", (actor, project, req) =>
+    service.acknowledgeWorkflowNotification(actor, project, req.body),
+  );
   register("conflictFeedbackReport", (actor, project, req) => service.conflictFeedbackReport(actor, project, req.body));
   register("sourceChangeAttention", (actor, project) => service.sourceChangeAttention(actor, project));
   register("resolveSourceChange", (actor, project, req) =>
@@ -209,12 +211,7 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
     service.answerRun(actor, project, id.parse(req.params.runId), req.body),
   );
   register("feedbackRunConflict", (actor, project, req) =>
-    service.feedbackRunConflict(
-      actor,
-      project,
-      id.parse(req.params.runId),
-      req.body,
-    ),
+    service.feedbackRunConflict(actor, project, id.parse(req.params.runId), req.body),
   );
   register("cancelRun", (actor, project, req) =>
     service.cancelRun(actor, project, id.parse(req.params.runId), req.body),

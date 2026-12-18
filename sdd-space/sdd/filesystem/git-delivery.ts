@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { evaluateDeliveryPaths } from "../application/managed-policy.ts";
 import { verificationBinding } from "../contracts/artifacts.ts";
 import { gitWorktree, type GitWorktree } from "../contracts/git-worktree.ts";

@@ -1,7 +1,7 @@
 import { compileWorkflow, schemaDiagnostics, type ConfigDiagnostic } from "./compile-workflow.ts";
 import { hashJson } from "./content-hash.ts";
 import { projectManifest, type ProjectConfigBundle, type ProjectManifest } from "../contracts/project-config.ts";
-import { containsSensitiveKey, redactSensitiveValue } from "../../server/gateway/security.ts";
+import { containsSensitiveKey, redactSensitiveValue } from "../../server/security/redaction.ts";
 
 export const manifestFile = "project.yaml";
 

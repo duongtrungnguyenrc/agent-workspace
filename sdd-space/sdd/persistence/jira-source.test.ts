@@ -326,6 +326,6 @@ test("Jira refresh distinguishes issue denial from MCP failure and fences concur
     availability: "restricted",
   });
   assert.equal(sources.inspect("pilot", ref), undefined);
-  assert.ok(db.prepare("SELECT 1 FROM gateway_audit_events WHERE action = 'sdd.source.restricted'").get());
+  assert.ok(db.prepare("SELECT 1 FROM workspace_audit_events WHERE action = 'sdd.source.restricted'").get());
   assert.equal(provenance.isCurrentVisible("other", ref), true);
 });

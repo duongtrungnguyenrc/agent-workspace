@@ -2,22 +2,20 @@
 
 A local control plane for building software with coding agents.
 
-SDD Space gives an AI coding agent the one thing it normally lacks: a durable record of what it was asked to do, what it decided, what you approved, and what it changed. Tickets, plans, approvals, questions, progress, commits, and pull requests live in a single SQLite file next to your code. The agent reads and writes it through a CLI; you read and steer it through a local web UI.
+SDD Space gives an AI coding agent the one thing it normally lacks: a durable record of what it was asked to do, what it decided, what you approved, and what it changed. Tickets, plans, approvals, questions, progress, commits, and pull requests live in a single SQLite file next to your code. The agent reads and writes project data through MCP and workspace tickets through the CLI; you read and steer it through a local web UI.
 
-It runs entirely on your machine. Nothing is sent anywhere except to the model provider you configure yourself.
+It runs entirely on your machine. The local Engine and MCP operate on project data. External connectors use their configured source services.
 
 ```
                       ┌──────────────────────────────┐
   you ───────────────▶│  Web UI at 127.0.0.1:8765    │
-                      │  board · agent panel · ops   │
+                      │  board · SDD review          │
                       └──────────────┬───────────────┘
                                      │
                       ┌──────────────▼───────────────┐
   Claude Code ───────▶│  SDD Space                 │──▶ .sdd-space/workspace.sqlite
-  Codex       ───────▶│  CLI · server · gateway      │──▶ .agents/ (skills, workflows)
+  Codex       ───────▶│  CLI · API · MCP server      │──▶ .agents/ (skills, workflows)
                       └──────────────┬───────────────┘
-                                     │
-                            your model provider
 ```
 
 ---
@@ -28,13 +26,11 @@ It runs entirely on your machine. Nothing is sent anywhere except to the model p
 - [Requirements](#requirements)
 - [Install from scratch](#install-from-scratch)
 - [Where your work lives](#where-your-work-lives)
-- [Connect a model provider](#connect-a-model-provider)
 - [Connect a coding agent](#connect-a-coding-agent)
 - [The working loop](#the-working-loop)
 - [Workflows](#workflows)
 - [Skills](#skills)
 - [Instructions: AGENTS.md and PROJECTS.md](#instructions-agentsmd-and-projectsmd)
-- [Operations](#operations)
 - [Security and your data](#security-and-your-data)
 - [Updating](#updating)
 - [CLI reference](#cli-reference)
@@ -47,15 +43,15 @@ It runs entirely on your machine. Nothing is sent anywhere except to the model p
 
 This is the **compiled distribution**. The TypeScript and React sources are maintained separately and are not published here; what you get is everything needed to run it:
 
-| Path                           | What it is                                                                                        |
-| ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `cli/sdd.mjs`                  | The whole application — CLI, HTTP server, Socket.IO, and the model gateway, bundled into one file |
-| `assets/dist/`                 | The compiled web UI                                                                               |
-| `.agents/workflows/`           | What the agents do, stage by stage. Plain Markdown you can edit                                   |
-| `.agents/skills/`              | How an agent discovers what this workspace can do                                                 |
-| `.agents/templates/`           | Starting point for a skill of your own                                                            |
-| `AGENTS.md`                    | The rules every agent reads before it starts                                                      |
-| `scripts/update-workspace.mjs` | Pulls a newer release into your workspace without losing your edits                               |
+| Path                           | What it is                                                                                       |
+| ------------------------------ | ------------------------------------------------------------------------------------------------ |
+| `cli/sdd.mjs`                  | The whole application — CLI, HTTP server, Socket.IO, and the local Engine, bundled into one file |
+| `assets/dist/`                 | The compiled web UI                                                                              |
+| `.agents/workflows/`           | What the agents do, stage by stage. Plain Markdown you can edit                                  |
+| `.agents/skills/`              | How an agent discovers what this workspace can do                                                |
+| `.agents/templates/`           | Starting point for a skill of your own                                                           |
+| `AGENTS.md`                    | The rules every agent reads before it starts                                                     |
+| `scripts/update-workspace.mjs` | Pulls a newer release into your workspace without losing your edits                              |
 
 Everything under `.agents/` is yours to change. That is the point: behaviour lives in Markdown you own, not in the binary.
 
@@ -71,8 +67,7 @@ Everything under `.agents/` is yours to change. That is the point: behaviour liv
 
 **Optional, but this is most of the value**
 
-- **A coding agent CLI** on your `PATH` — [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://developers.openai.com/codex/cli) (`codex`). Without one you still get the board, the tickets, and the workflows; with one you get agent sessions driven from the UI.
-- **A model provider.** Either an Anthropic account you sign into with `claude`, or an API key for any OpenAI- or Anthropic-compatible endpoint.
+- **A coding agent CLI** on your `PATH` — [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://developers.openai.com/codex/cli) (`codex`). Without one you still get the board, the tickets, and the workflows; with one you can connect the external agent to the project MCP.
 - **GitHub CLI** (`gh`), if you want the agent to open pull requests.
 
 SDD Space runs on macOS, Linux, and Windows (WSL recommended on Windows).
@@ -193,65 +188,9 @@ SDD_DB=/path/to/your-project/.sdd-space/workspace.sqlite \
 
 ---
 
-## Connect a model provider
-
-SDD Space talks to models through its own small gateway: you register providers and models once, and everything else — the agent panel, the assistant that reviews plans and diffs, the OpenAI-compatible proxy — goes through them. It is vendor-neutral; there is no built-in account and no telemetry.
-
-Open **Settings → Providers** and choose **Add provider**.
-
-### Option 1 — sign in with your Claude account
-
-If you already use Claude Code, you do not need an API key at all.
-
-1. In a terminal, run `claude auth login` and complete the sign-in.
-2. In **Settings → Providers**, add a provider with:
-   - **Protocol**: `anthropic-compatible`
-   - **Authentication**: _Claude account on this machine_
-3. Save, then press **Probe**. A healthy provider reports the account it found.
-
-SDD Space shells out to `claude auth status` to check this and never reads or stores your credentials. If the probe says you are not logged in, run `claude auth login` again.
-
-### Option 2 — an API key, stored encrypted
-
-Works with Anthropic, OpenAI, OpenRouter, a company gateway, a local llama.cpp or Ollama endpoint — anything that speaks one of the two wire formats.
-
-1. Go to **Settings → Credentials** and add the key. It is encrypted with AES-GCM before it touches the database, and no read API ever returns it.
-2. Go to **Settings → Providers → Add provider** and fill in:
-   - **Protocol**: `openai-compatible` or `anthropic-compatible`
-   - **Base URL**: for example `https://api.openai.com/v1` or your gateway's URL
-   - **Authentication**: _API key from the vault_, then pick the credential you just created
-   - **API surface**: `responses` (the default) or `chat`. If requests fail with a 404 on the path, this is usually the setting to change
-   - **Timeout**: milliseconds, between 1,000 and 300,000
-3. Save and press **Probe**.
-
-> Secrets belong in the vault. The extra environment variables a provider can set are for things like region or project id — the form refuses anything that looks like a key.
-
-### Add models
-
-With a healthy provider, open it and choose **Load models**. SDD Space asks the provider what it serves and lists them; tick the ones you want. If a provider does not expose a model list, add them by hand — you supply the upstream id, a display name, the context window, and what the model can do (streaming, tools, vision, reasoning). Pricing is optional and only feeds the cost estimates on the Operations page.
-
-### Routes
-
-A route is a stable alias — `default`, `fast`, `reviewer` — pointing at a model, so you can swap the model underneath without touching anything else. Routing policies decide how a route resolves: a fixed model, by capability, a fallback chain, weighted, or learned from past runs.
-
-### Use it as an OpenAI-compatible endpoint
-
-Any tool that speaks the OpenAI API can point at SDD Space:
-
-```bash
-curl http://127.0.0.1:8765/v1/models
-curl http://127.0.0.1:8765/v1/chat/completions \
-  -H 'content-type: application/json' \
-  -d '{"model":"default","messages":[{"role":"user","content":"hello"}]}'
-```
-
-Usage, cost, and errors for these calls show up on the Operations page alongside everything else.
-
----
-
 ## Connect a coding agent
 
-The agent panel and ticket dispatch drive a real coding agent on your machine.
+Connect an external coding agent to the local project MCP server.
 
 1. **Install one.** `claude` or `codex` must be on your `PATH`. Check with `which claude` or `which codex`.
 2. **Create the folder it reads.** A skill becomes visible to an agent through a symlink from that agent's own skills directory. Create the folder once in your workspace root and the link toggles turn on:
@@ -263,9 +202,13 @@ The agent panel and ticket dispatch drive a real coding agent on your machine.
 
 3. **Link the skills.** Open the **Skills** page and switch on _Claude Code_ or _Codex_ for each skill you want that agent to see. The symlink points into `.agents/skills/`, so editing a skill changes it everywhere at once.
 
-4. **Open a session.** With at least one healthy provider configured, an agent button appears in the app bar. The panel is docked, not modal — drag its edge to resize, keep working on the board beside it. On a ticket, **Agent dispatch** starts a session already carrying that ticket's plan and context; it stays hidden while no provider can take the work.
+4. **Connect MCP.** Start the SDD server and provision a dedicated developer session for the configured project using an administrator credential:
 
-Conversations survive a reload: reopening a session resumes the thread the agent was already in rather than starting a blank one.
+   ```bash
+   pnpm sdd member-session --member coding-agent --role developer --output /private/path/agent.json
+   ```
+
+   Configure a stdio server in your agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --credential-file /private/path/agent.json`. The `.agents/skills/use-sdd-space/SKILL.md` skill documents project and run tools. Launch and configure your coding agent in its own environment.
 
 ---
 
@@ -287,7 +230,7 @@ Nothing is implemented before this. Approval applies to **task** tickets — the
 
 **4. It implements.** Branch, change, verify, with progress written back to the ticket as it goes. The plan stepper follows along.
 
-**5. You review locally.** The agent asks for a local review before it commits anything. Confirm it, or ask for changes — either answer is delivered straight into the agent's open session, so it picks the work back up without you retyping anything.
+**5. You review locally.** The agent asks for a local review before it commits anything. Confirm it, or ask for changes — the answer is saved in the ticket for the external agent to read.
 
 ```bash
 pnpm sdd ticket local-review <ticket-id> --status confirmed
@@ -380,19 +323,9 @@ The **Instructions** page shows both side by side as editable Markdown with a li
 
 ---
 
-## Operations
-
-The **Operations** page is the live view of everything the gateway is doing: token usage and estimated cost, provider health, route decisions, errors, active agent sessions, and a cancel button for each.
-
-Spending and concurrency caps are set under **Settings → Limits & retention**, either globally or scoped to one provider, model, runtime, or routing policy. A request over its limit is rejected _before_ the provider is called and writes a redacted audit record. History retention is configured in the same place.
-
-Dispatch runs hold a lease that heartbeats while the child process is alive, so a worker that dies is cancelled rather than left running forever.
-
----
-
 ## Security and your data
 
-**It listens on loopback only.** `127.0.0.1` is the default, and binding to anything else is refused outright unless you enable LAN mode under **Settings → Network & access** _and_ set a password of at least twelve characters. With that on, authentication covers the API, the proxy, agent controls, and the realtime connection.
+**It listens on loopback only.** `127.0.0.1` is the default, and binding to anything else is refused outright unless you enable LAN mode under **Settings → Network & access** _and_ set a password of at least twelve characters. With that on, authentication covers workspace API and realtime connections.
 
 **Credentials are encrypted.** API keys are sealed with AES-GCM under a 32-byte master key before they reach the database, and no read API returns a secret.
 
@@ -518,15 +451,6 @@ You are in a different workspace than you think. The CLI prints the database pat
 **"non-loopback binding requires LAN mode and a configured password"**
 You asked it to bind to a public interface. Enable LAN mode and set a password under **Settings → Network & access** first, or bind to `127.0.0.1`.
 
-**A provider probe fails with "Missing environment variable: `SOMETHING_API_KEY`"**
-The provider names a credential variable, but no credential from the vault is attached to it. Open the provider, pick a credential under **Authentication**, and save. This message comes from the agent runtime, which is told the variable name but never the secret.
-
-**A provider returns 404 on every request**
-The wrong wire format. Switch **API surface** between `responses` and `chat` on the provider and probe again.
-
-**The agent button or Agent dispatch is missing**
-Both appear only when a provider exists that is enabled and not unavailable. Check **Settings → Providers** and press **Probe**.
-
 **The Skills page shows the agent toggles greyed out**
 The `.claude` or `.codex` folder does not exist in the workspace root. `mkdir -p .claude/skills` (or `.codex/skills`) and reload the page.
 
@@ -540,10 +464,10 @@ Harmless, and from Codex itself rather than SDD Space. It is a leftover temp dir
 An agent role in your Codex configuration is missing its `description` key. Fix it in `~/.codex/config.toml`; Codex continues without that role in the meantime.
 
 **A run is stuck in progress after the process died**
-Dispatch leases expire. The run is cancelled once its lease times out, or you can cancel it yourself on the Operations page.
+Inspect the run in SDD Review or with the workflow status tools. Expired automatic steps follow the configured retry policy, while interrupted effects can require review.
 
 ---
 
 ## Getting help
 
-Open an issue on this repository. Include what you ran, what you expected, what happened, your Node version, and — if the gateway is involved — the provider protocol and API surface, never the key itself.
+Open an issue on this repository. Include what you ran, what you expected, what happened, your Node version, and the relevant API or MCP tool, never credentials itself.

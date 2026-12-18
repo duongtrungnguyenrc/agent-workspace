@@ -10,7 +10,7 @@ import { agentTicket, contextBundle, executableTicket, revisionRef } from "../co
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createProjectConfigStore } from "./project-config.ts";
 import { createContextReplay } from "./context-replay.ts";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { conflictRuleVersion } from "./knowledge-conflicts.ts";
 
 type Ref = z.infer<typeof revisionRef>;

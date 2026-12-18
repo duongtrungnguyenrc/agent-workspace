@@ -12,14 +12,14 @@ import { createAuthService, hashPassword } from "./auth.ts";
 import { isLoopbackHost, resolveServerHost, type NetworkSecurityConfig } from "./config.ts";
 import { createSecurity } from "./index.ts";
 import { createCredentialVault } from "./vault.ts";
-import { redactSensitiveValue, registerSensitiveValue } from "../gateway/security.ts";
+import { redactSensitiveValue, registerSensitiveValue } from "./redaction.ts";
 
 function database() {
   const db = new DatabaseSync(":memory:");
   db.exec(`
-    CREATE TABLE gateway_credentials (id TEXT PRIMARY KEY, label TEXT NOT NULL, ciphertext TEXT NOT NULL, nonce TEXT NOT NULL, auth_tag TEXT NOT NULL, algorithm TEXT NOT NULL, key_version INTEGER NOT NULL DEFAULT 1, secret_hint TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
-    CREATE TABLE gateway_auth_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT, remote_address TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
-    CREATE TABLE gateway_audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, status TEXT NOT NULL, actor TEXT NOT NULL, remote_address TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
+    CREATE TABLE workspace_credentials (id TEXT PRIMARY KEY, label TEXT NOT NULL, ciphertext TEXT NOT NULL, nonce TEXT NOT NULL, auth_tag TEXT NOT NULL, algorithm TEXT NOT NULL, key_version INTEGER NOT NULL DEFAULT 1, secret_hint TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE workspace_auth_sessions (id TEXT PRIMARY KEY, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, revoked_at TEXT, remote_address TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '');
+    CREATE TABLE workspace_audit_events (id INTEGER PRIMARY KEY AUTOINCREMENT, action TEXT NOT NULL, status TEXT NOT NULL, actor TEXT NOT NULL, remote_address TEXT NOT NULL DEFAULT '', detail TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL);
     CREATE TABLE workspace_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL);
   `);
   return db;
@@ -44,7 +44,7 @@ test("credential vault encrypts at rest and returns masked metadata only", () =>
       label: "OpenAI",
       secret: "sk-sensitive-secret-value",
     });
-    const row = db.prepare("SELECT * FROM gateway_credentials WHERE id = 'openai'").get() as any;
+    const row = db.prepare("SELECT * FROM workspace_credentials WHERE id = 'openai'").get() as any;
     assert.equal(metadata.hint, "sk-...alue");
     assert.equal("secret" in metadata, false);
     assert.doesNotMatch(JSON.stringify(row), /sensitive-secret-value/);
@@ -127,7 +127,7 @@ test("failed login, session authentication, and revocation are enforced", () => 
   auth.revoke(session.id);
   assert.equal(auth.authenticateSocket({ cookie: `sdd_session=${session.token}` }), null);
   const failures = db
-    .prepare("SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action = 'auth.login' AND status = 'failed'")
+    .prepare("SELECT COUNT(*) AS count FROM workspace_audit_events WHERE action = 'auth.login' AND status = 'failed'")
     .get() as { count: number };
   assert.equal(failures.count, 1);
 });
@@ -157,12 +157,12 @@ test("redaction removes configured credentials without relying on token prefixes
   );
 });
 
-test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boundary", async () => {
+test("LAN HTTP, origin, and Socket.IO paths share the authentication boundary", async () => {
   const db = database();
   const values = new Map<string, string>([
-    ["gateway_lan_enabled", "true"],
-    ["gateway_bind_host", "0.0.0.0"],
-    ["gateway_password_hash", hashPassword("correct horse battery staple")],
+    ["workspace_lan_enabled", "true"],
+    ["workspace_bind_host", "0.0.0.0"],
+    ["workspace_password_hash", hashPassword("correct horse battery staple")],
   ]);
   const setting = (_db: any, key: string, fallback: string | null = null) => values.get(key) ?? fallback;
   const setSetting = (_db: any, key: string, value: string) => {
@@ -173,8 +173,6 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
   app.use(express.json());
   app.use("/api", security.publicRouter, security.protectedRouter);
   app.get("/api/private", (_req, res) => res.json({ ok: true }));
-  app.use("/v1", security.protect);
-  app.get("/v1/models", (_req, res) => res.json({ data: [] }));
   const server = createServer(app);
   const io = new SocketServer(server);
   io.use((socket, next) =>
@@ -188,7 +186,6 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
   const base = `http://127.0.0.1:${address.port}`;
   try {
     assert.equal((await fetch(`${base}/api/private`)).status, 401);
-    assert.equal((await fetch(`${base}/v1/models`)).status, 401);
     const socketError = await new Promise<string>((resolve) => {
       const socket = socketClient(base, {
         transports: ["websocket"],
@@ -235,7 +232,7 @@ test("LAN HTTP, proxy, origin, and Socket.IO paths share the authentication boun
     assert.equal(tokenLogin.headers.get("set-cookie"), null);
     assert.equal(
       (
-        await fetch(`${base}/v1/models`, {
+        await fetch(`${base}/api/private`, {
           headers: { authorization: `Bearer ${tokenBody.token}` },
         })
       ).status,

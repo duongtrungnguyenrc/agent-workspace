@@ -1,7 +1,7 @@
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { hashJson } from "../application/content-hash.ts";
 import type { contextBundle, revisionRef } from "../contracts/v0.ts";
 import type { historicalContext } from "../contracts/local-api.ts";

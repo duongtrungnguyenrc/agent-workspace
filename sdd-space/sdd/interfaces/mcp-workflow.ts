@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { knowledgeLookupInput, knowledgeRetrievalInput, localGraphInput } from "../contracts/knowledge.ts";
 import type { createKnowledgeRetrieval } from "../persistence/knowledge-retrieval.ts";
 import type { createKnowledgeGraph } from "../persistence/knowledge-graph.ts";

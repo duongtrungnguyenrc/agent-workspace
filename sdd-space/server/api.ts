@@ -7,8 +7,6 @@ type ApiContext = {
   db: any;
   notify: () => void;
   notifyWorkspace: (kind: string, name?: string) => void;
-  /** Lets the server tell the agent working on a ticket what a person just did. */
-  onInteraction?: (ticketId: number, interaction: { kind: string; status?: string; note: string }) => void;
 };
 
 function methodNotAllowed(_req: Request, res: Response) {
@@ -246,31 +244,10 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     else if (action === "approve") result = approve(db, id, body.actor || "user", body);
     else if (action === "start") result = start(db, id, body);
     else if (action === "hold") result = transition(db, id, "hold", "ticket.status_changed", body);
-    else if (action === "comment") {
-      result = commentTicket(db, id, body);
-      options.onInteraction?.(id, {
-        kind: "comment",
-        note: String(body.comment || ""),
-      });
-    } else if (action === "questions") {
-      result = setOpenQuestions(db, id, body);
-      // Only an answer is news for the agent: it asked the question in the first place.
-      if (body.answer !== undefined)
-        options.onInteraction?.(id, {
-          kind: "question-answered",
-          note: `${String(body.question || "")}\n${String(body.answer || "")}`.trim(),
-        });
-    } else if (action === "local-review") {
-      result = localReview(db, id, body);
-      // Either answer at review is the start of the next step, not the end of the work.
-      const reviewed = String(body.status || "");
-      if (reviewed === "changes_requested" || reviewed === "confirmed")
-        options.onInteraction?.(id, {
-          kind: "local-review",
-          status: reviewed,
-          note: String(body.description || ""),
-        });
-    } else if (action === "review") result = transition(db, id, "in_review", "ticket.review_requested", body);
+    else if (action === "comment") result = commentTicket(db, id, body);
+    else if (action === "questions") result = setOpenQuestions(db, id, body);
+    else if (action === "local-review") result = localReview(db, id, body);
+    else if (action === "review") result = transition(db, id, "in_review", "ticket.review_requested", body);
     else if (action === "close") result = transition(db, id, "closed", "ticket.closed", body);
     else if (action === "cancel") result = transition(db, id, "cancelled", "ticket.status_changed", body);
     else if (action === "update") result = updateTicket(db, id, body);

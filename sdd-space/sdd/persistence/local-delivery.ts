@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import type { WorkflowExecutor } from "../application/workflow-worker.ts";
 import { localGitDelivery, type localDeliveryInput } from "../contracts/artifacts.ts";
 import type { ProjectConfigBundle } from "../contracts/project-config.ts";

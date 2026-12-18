@@ -10,7 +10,7 @@ import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createKnowledgeGraph } from "./knowledge-graph.ts";
 import { readTransaction } from "./transaction.ts";
 import { visibleClaim } from "./knowledge-visibility.ts";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 
 type Ref = z.infer<typeof revisionRef>;
 type Discovery = Omit<z.infer<typeof contextBundle>, "ref" | "reanalysisInputs">;

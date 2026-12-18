@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
   ArrowLeftIcon,
   CheckCircle2Icon,
-  GaugeIcon,
   KeyRoundIcon,
   LoaderCircleIcon,
   LockKeyholeIcon,
@@ -10,7 +9,6 @@ import {
   RefreshCwIcon,
   RotateCcwKeyIcon,
   SaveIcon,
-  ServerIcon,
   ShieldAlertIcon,
   Trash2Icon,
 } from "lucide-react";
@@ -19,8 +17,6 @@ import { api } from "../lib/api";
 import { formatDate } from "../lib/format";
 import type { CredentialMetadata, SecuritySettings } from "../types/workspace";
 import { Badge } from "./Badge";
-import { GatewayLimitsPanel } from "./GatewayLimitsPanel";
-import { ProvidersPanel } from "./ProvidersPanel";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -161,8 +157,7 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
             <LockKeyholeIcon className="size-5 text-primary" /> Settings
           </h1>
           <p className="m-0 max-w-3xl text-sm leading-6 text-muted-foreground">
-            The providers your agents talk to, the secrets behind them, the budgets they run under, who may reach this
-            workspace, and what has happened recently.
+            Manage source connector credentials, workspace access, sessions and audit activity.
           </p>
         </div>
         {settings.lanEnabled ? (
@@ -180,9 +175,6 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
 
       <Tabs value={tab} onValueChange={onTabChange}>
         <TabsList variant="line" className="mb-2 w-full justify-start overflow-x-auto">
-          <TabsTrigger value="providers" className="flex-none">
-            <ServerIcon className="size-4" /> Providers
-          </TabsTrigger>
           <TabsTrigger value="credentials" className="flex-none">
             <KeyRoundIcon className="size-4" /> Credentials
             {settings.credentials.length ? (
@@ -190,9 +182,6 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
                 {settings.credentials.length}
               </Badge>
             ) : null}
-          </TabsTrigger>
-          <TabsTrigger value="limits" className="flex-none">
-            <GaugeIcon className="size-4" /> Limits &amp; retention
           </TabsTrigger>
           <TabsTrigger value="access" className="flex-none">
             <NetworkIcon className="size-4" /> Network &amp; access
@@ -206,10 +195,6 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
             ) : null}
           </TabsTrigger>
         </TabsList>
-
-        <TabsContent value="providers">
-          <ProvidersPanel credentials={settings.credentials} onError={onError} onCredentialsChanged={load} />
-        </TabsContent>
 
         <TabsContent value="credentials">
           <Card className="p-5">
@@ -243,7 +228,7 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
                 <Label htmlFor="credential-label">Label</Label>
                 <Input
                   id="credential-label"
-                  placeholder="OpenAI production"
+                  placeholder="Jira production"
                   value={credential.label}
                   onChange={(event) =>
                     setCredential((value) => ({
@@ -360,10 +345,6 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
               </Button>
             </div>
           </Card>
-        </TabsContent>
-
-        <TabsContent value="limits">
-          <GatewayLimitsPanel onError={onError} />
         </TabsContent>
 
         <TabsContent value="access">

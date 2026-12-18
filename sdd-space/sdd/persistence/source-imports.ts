@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { hashJson } from "../application/content-hash.ts";
 import { SourceConnectorError } from "../application/source-connector.ts";
 import { importedSource, sourceItemInput, type manualSourceInput } from "../contracts/sources.ts";

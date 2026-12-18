@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { hashJson } from "../application/content-hash.ts";
 import { gitObservationInput } from "../contracts/git-observation.ts";
 import { readGitDeliveryState, readGitHead } from "../filesystem/git-delivery.ts";

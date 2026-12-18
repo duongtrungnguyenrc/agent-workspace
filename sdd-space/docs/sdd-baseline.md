@@ -4,16 +4,14 @@ The [Phase 0 E0.3 ticket](https://app.notion.com/p/8f45abba56b38231b1d7018c09784
 
 The [delivery rebaseline](sdd-rebaseline.md) maps Phase 0–2 tickets to this inventory and records the draft estimates and critical path for owner review.
 
-| Existing component                                                   | Approach | SDD scope                                                                                                                    |
-| -------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Root pnpm workspace, `sdd-space/cli/sdd.mjs`, `sdd-space/ui`   | Reuse    | Local CLI and Kanban entry points                                                                                            |
-| `sdd-space/cli/domain.mjs`                                         | Refactor | Separate domain rules, application services, and SQLite migrations behind repository interfaces                              |
-| `sdd-space/server/api.ts`, `sdd-space/server/http.ts`            | Reuse    | Keep the Express adapter over local application services                                                                     |
-| `sdd-space/server/gateway/dispatch` and `gateway/persistence`      | Refactor | Reuse dispatch context assembly and durable run records where compatible with Context Bundles and Context Sessions           |
-| `sdd-space/server/gateway/runtimes`, `sdd-space/server/security` | Reuse    | Local runtime adapters and credential handling                                                                               |
-| `.agents/workflows` and `.agents/skills`                             | Reuse    | Preserve current ticket workflows while adding versioned SDD workflow definitions                                            |
-| Knowledge core                                                       | Build    | Entity, Claim, Relationship, and Evidence contracts with claim-level provenance, immutable revisions, and freshness metadata |
-| Source adapters and context compiler                                 | Build    | Source ticket snapshots, graph lookup, compiled Context Bundles, and execution-scoped Context Sessions                       |
+| Existing component                                           | Approach | SDD scope                                                                                                                    |
+| ------------------------------------------------------------ | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Root pnpm workspace, `sdd-space/cli/sdd.mjs`, `sdd-space/ui` | Reuse    | Local CLI and Kanban entry points                                                                                            |
+| `sdd-space/cli/domain.mjs`                                   | Refactor | Separate domain rules, application services, and SQLite migrations behind repository interfaces                              |
+| `sdd-space/server/api.ts`, `sdd-space/server/http.ts`        | Reuse    | Keep the Express adapter over local application services                                                                     |
+| `.agents/workflows` and `.agents/skills`                     | Reuse    | Preserve current ticket workflows while adding versioned SDD workflow definitions                                            |
+| Knowledge core                                               | Build    | Entity, Claim, Relationship, and Evidence contracts with claim-level provenance, immutable revisions, and freshness metadata |
+| Source adapters and context compiler                         | Build    | Source ticket snapshots, graph lookup, compiled Context Bundles, and execution-scoped Context Sessions                       |
 
 ## Workspace feature boundaries
 
@@ -33,7 +31,7 @@ Use Node 24 and the pnpm version pinned in the root manifest. From the repositor
 ```sh
 pnpm install --frozen-lockfile
 pnpm sdd:check
-pnpm --filter sdd-space test:gateway
+pnpm --filter sdd-space test:workspace
 pnpm sdd:test:contracts
 pnpm sdd:test:evaluation
 pnpm sdd:build
@@ -45,21 +43,21 @@ The test suite opens loopback ports. Use the URL printed by `sdd:serve` to open 
 
 `GET /api/health` follows the existing API authentication policy and reports whether the server can query the ticket database. The local smoke test creates an isolated SQLite database, starts the server on an ephemeral loopback port, writes a ticket through the CLI, reads it through the API, and checks that the built Kanban shell loads.
 
-A temporary checkout with an empty pnpm store passed frozen installation, type checking, the SDD contract and evaluation suites, the production build, and the local smoke test under Node 24.14.0 and pnpm 11.0.9. The workspace gateway suite passed 261 tests with one skip. GitHub CI and required-check configuration still need repository-side verification.
+A temporary checkout with an empty pnpm store passed frozen installation, type checking, the SDD contract and evaluation suites, the production build, and the local smoke test under Node 24.14.0 and pnpm 11.0.9. GitHub CI and required-check configuration still need repository-side verification.
 
 ### Automated acceptance evidence
 
-The SDD baseline workflow runs Gateway regression, SDD contract, offline evaluation, and local smoke as separate jobs. Each test job writes JUnit results associated with the commit and run attempt. The aggregate `verify` check requires static verification and every test job to pass.
+The SDD baseline workflow runs workspace regression, SDD contract, offline evaluation, and local smoke as separate jobs. Each test job writes JUnit results associated with the commit and run attempt. The aggregate `verify` check requires static verification and every test job to pass.
 
-| Acceptance area                            | Job                | Fixtures and checks                                                                                                                                                        |
-| ------------------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Legacy data and SQLite migration           | Gateway            | `database-baseline.test.ts` exercises a synthetic legacy WAL database, interrupted migrations, foreign keys, and approval invalidation.                                    |
-| Workspace snapshot and artifact recovery   | Gateway, Contracts | `database-baseline.test.ts` rejects corrupt blobs and cleans up failed restores. `workflow-runs.test.ts` checks restored run state, artifact bytes, and verifier evidence. |
-| Exact workflow, approval, and context pins | Contracts          | `workflow-runs.test.ts` exercises review, trusted verification, restart, lease recovery, stale inputs, and repeated approval requests.                                     |
-| Connector provenance and access            | Contracts          | `jira-source.test.ts` and `source-imports.test.ts` exercise fake MCP responses, the real vault and SQLite store, and concurrent source refresh.                            |
-| Claims, traversal, and conflict detection  | Contracts          | `knowledge-assertions.test.ts` exercises scope, freshness, graph paths, evidence, and confirmed claim comparisons.                                                         |
-| Context quality                            | Evaluation         | `retrieval-benchmark.test.ts` and `score.test.ts` replay the synthetic corpus against SQLite and check split isolation and citation scoring.                               |
-| CLI, HTTP, and built Kanban                | Local              | `local-smoke.test.mjs` starts the built application against a private temporary SQLite workspace and exercises the authenticated entry points.                             |
+| Acceptance area                            | Job                  | Fixtures and checks                                                                                                                                                        |
+| ------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Legacy data and SQLite migration           | Workspace            | `database-baseline.test.ts` exercises a synthetic legacy WAL database, interrupted migrations, foreign keys, and approval invalidation.                                    |
+| Workspace snapshot and artifact recovery   | Workspace, Contracts | `database-baseline.test.ts` rejects corrupt blobs and cleans up failed restores. `workflow-runs.test.ts` checks restored run state, artifact bytes, and verifier evidence. |
+| Exact workflow, approval, and context pins | Contracts            | `workflow-runs.test.ts` exercises review, trusted verification, restart, lease recovery, stale inputs, and repeated approval requests.                                     |
+| Connector provenance and access            | Contracts            | `jira-source.test.ts` and `source-imports.test.ts` exercise fake MCP responses, the real vault and SQLite store, and concurrent source refresh.                            |
+| Claims, traversal, and conflict detection  | Contracts            | `knowledge-assertions.test.ts` exercises scope, freshness, graph paths, evidence, and confirmed claim comparisons.                                                         |
+| Context quality                            | Evaluation           | `retrieval-benchmark.test.ts` and `score.test.ts` replay the synthetic corpus against SQLite and check split isolation and citation scoring.                               |
+| CLI, HTTP, and built Kanban                | Local                | `local-smoke.test.mjs` starts the built application against a private temporary SQLite workspace and exercises the authenticated entry points.                             |
 
 Use the commit and run attempt to associate a failure with its exact test report, then reproduce the named suite locally. Track any proposed quarantine of an acceptance-critical test with an owner, expiry, and approved risk decision. Hosted workflow verification, full P0 traceability, and independent real-harness evidence remain open.
 
@@ -71,7 +69,7 @@ copied pre-SDD database remains open.
 
 ## Versioned SDD contracts
 
-[E0.5](https://app.notion.com/p/e655abba56b38385bc61810e5091b913) defines the first transport-neutral schemas in [v0.ts](../sdd/contracts/v0.ts). The CLI currently enters through `cli/commands.mjs`, the local HTTP API through `server/api.ts`, and Gateway through its own routers. Existing tickets continue to use the legacy contract at those entry points.
+[E0.5](https://app.notion.com/p/e655abba56b38385bc61810e5091b913) defines the first transport-neutral schemas in [v0.ts](../sdd/contracts/v0.ts). The CLI enters through `cli/commands.mjs`, the local HTTP API through `server/api.ts`, and agent tools through SDD MCP.
 
 The CLI and the protected local HTTP API share a validator for workflow JSON:
 
@@ -115,7 +113,7 @@ Increase the manifest revision when bundle content changes, and increase each ch
 
 An expired automatic step can retry within its configured attempt and backoff limits. An interrupted side-effect step is held for review because expiry cannot establish whether its effect completed. The runtime generates and stores the Context Session during discovery. Before granting a sensitive action, it rechecks the current context, the exact ExecutableTicket revision, and the approval that bound them. Changing the Work Item, configuration, or relevant evidence can invalidate that authority.
 
-The fake runner verifies restart, review, execution, verification, and delivery through this interface. Completing verification requires the receipt produced under the current lease. The runtime records the receipt in the timeline and checks the report's hash again before authorizing delivery. The local API exposes start, status, answer, and cancel. The live Gateway executor adapter remains pending.
+The fake runner verifies restart, review, execution, verification, and delivery through this interface. Completing verification requires the receipt produced under the current lease. The runtime records the receipt in the timeline and checks the report's hash again before authorizing delivery. The local API exposes start, status, answer, and cancel. External live runner integration remains pending.
 
 The local worker adapter checks the Git worktree before invoking a registered delivery action. It resolves the repository path from the pinned project configuration, requires a clean worktree, and compares HEAD and the SHA-256 of the binary base-to-HEAD diff with the verification receipt. A failed check holds the side-effect step. Push and PR execution still require their own approved executor.
 
@@ -514,51 +512,9 @@ and recall. To disable a sensitivity configuration, activate a validated
 manifest revision without the optional setting or use the existing
 authorized configuration rollback.
 
-## Runtime adapter evidence
+## External agent integration
 
-For [E0.1](https://app.notion.com/p/9d65abba56b383f1970981087e8dc8c0), run the Codex App Server and Claude Agent SDK suites from the same pinned checkout:
-
-```sh
-node --experimental-strip-types --test sdd-space/server/gateway/runtimes/codex-app-server.test.ts sdd-space/server/gateway/runtimes/claude-sdk.test.ts
-```
-
-| Capability         | Codex App Server evidence                                            | Claude Agent SDK evidence                                                     |
-| ------------------ | -------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Context handoff    | Fake JSONL server receives thread and turn requests                  | Injected SDK receives a prompt and streams turns                              |
-| Tool observation   | JSONL events are normalized                                          | SDK tool events and usage are normalized                                      |
-| Approval           | Requests and replies correlate through JSONL IDs                     | Permission and question callbacks become durable requests                     |
-| Lifecycle          | Resume, steer, interrupt, and forced cleanup through the fake server | Follow-up turns, pending permission cancellation, and SDK failure propagation |
-| Execution boundary | Tests verify requested restrictions and rejected configurations      | Tests verify runtime options and workspace policy mapping                     |
-
-Run the adapter contract checks from the repository root:
-
-```sh
-node --test --test-isolation=none sdd-space/server/gateway/runtimes/codex-config.test.ts sdd-space/server/gateway/runtimes/codex-app-server.test.ts sdd-space/server/gateway/runtimes/claude-sdk.test.ts
-```
-
-On Windows with Node v25.5.0, 36 checks passed and one was skipped. The host
-denied file symlink creation. The test verified that the managed home left
-`auth.json` absent in that case. Verifying the symlink itself requires a host
-that permits file symlinks.
-
-The adapter contract tests use test doubles. The following probes use the
-installed runtimes and a deterministic provider on loopback.
-
-```sh
-node sdd-space/scripts/sdd-codex-probe.mjs
-node sdd-space/scripts/sdd-claude-probe.mjs
-```
-
-Both probes carry the same synthetic Context Bundle and Context Session,
-validate the returned Agent Ticket with the SDD schema, then close and resume
-the runtime session with review feedback. The reports include the runtime
-version, adapter source hash, and host platform. Codex also tests an approval
-denial and measures the behavior of synthetic filesystem, subprocess,
-credential, and loopback canaries. The structured drafts are validated in
-the probe and remain fixture outputs.
-
-The [local execution boundary](sdd-local-boundary.md) records the observed
-limits and the remaining Gate A decisions.
+External coding agents connect through project MCP and lease-scoped run MCP. The external host owns its runtime, model configuration, network and filesystem controls. The local engine verifies managed operations and evidence. See [the execution boundary](sdd-local-boundary.md).
 
 ## Back up and rehearse a migration
 
@@ -830,5 +786,5 @@ differed, or could not be run.
 Graph archives are deduplicated by content within each project. Capture is
 limited to 4,096 rows and 2 MiB per archive. Replay can still return the
 original bundle for older runs or when graph capture exceeds those limits.
-Raw source text, live provider responses, and execution environment inputs
+Raw source text and execution environment inputs
 remain outside this replay. Replay leaves workflow state unchanged.

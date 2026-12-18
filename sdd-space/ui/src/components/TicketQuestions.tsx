@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { CheckIcon, CornerDownLeftIcon, LoaderCircleIcon, MessageCircleQuestionIcon, SparklesIcon } from "lucide-react";
 import { toast } from "sonner";
 import { parseTicketQuestions, unansweredCount, type TicketQuestion } from "../lib/ticket-questions";
-import { AssistCard } from "./AssistCard";
 import { Badge } from "./Badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -13,12 +12,10 @@ import { cn } from "@/lib/utils";
  * to a question by whoever reads it; answered here it lands under the question itself, which is where the agent looks.
  */
 export function TicketQuestions({
-  ticketId,
   markdown,
   onAnswer,
   onError,
 }: {
-  ticketId: number;
   markdown: string;
   /** Goes through the ticket's own action path, so the page refreshes the way every other ticket change does. */
   onAnswer: (category: string, position: number, answer: string) => Promise<void>;
@@ -118,25 +115,6 @@ export function TicketQuestions({
                         ))}
                       </div>
                     ) : null}
-                    <AssistCard
-                      subjectType="question"
-                      subjectId={`${ticketId}:${group.category}:${question.position}`}
-                      kind="question-answer"
-                      label="Draft an answer from the repository"
-                      requestBody={{
-                        ticketId,
-                        category: group.category,
-                        position: question.position,
-                        question: question.text,
-                      }}
-                      onError={onError}
-                      onAccept={(suggestion) =>
-                        setDrafts((current) => ({
-                          ...current,
-                          [key]: String(suggestion.payload.answer || suggestion.title),
-                        }))
-                      }
-                    />
                     <div className="flex items-end gap-2">
                       <Textarea
                         rows={1}

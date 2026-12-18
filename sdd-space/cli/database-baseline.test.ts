@@ -345,3 +345,48 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   assert.match(failedCreate.stderr, /create audit interrupted/);
   assert.deepEqual(rowCounts(), beforeCreate);
 });
+
+test("workspace upgrade retains security records and stops creating model execution tables", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "sdd-workspace-security-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, "workspace.sqlite");
+  const run = () =>
+    spawnSync(process.execPath, [cli, "list", "--json"], {
+      env: { ...process.env, SDD_DB: path },
+      encoding: "utf8",
+    });
+  assert.equal(run().status, 0);
+  const original = new DatabaseSync(path);
+  assert.equal(
+    original.prepare("SELECT count(*) AS count FROM sqlite_schema WHERE name LIKE 'gateway_%'").get()!.count,
+    0,
+  );
+  original.exec(`
+    ALTER TABLE workspace_credentials RENAME TO gateway_credentials;
+    ALTER TABLE workspace_auth_sessions RENAME TO gateway_auth_sessions;
+    ALTER TABLE workspace_audit_events RENAME TO gateway_audit_events;
+    INSERT INTO gateway_audit_events(action,status,actor,created_at) VALUES ('sdd.test','succeeded','test','2026-01-01');
+    INSERT INTO workspace_settings(key,value,updated_at) VALUES ('gateway_lan_enabled','true','2026-01-01');
+    CREATE TABLE gateway_runs(id TEXT PRIMARY KEY);
+    INSERT INTO gateway_runs VALUES ('historical-run');
+  `);
+  original.close();
+  const upgraded = run();
+  assert.equal(upgraded.status, 0, upgraded.stderr);
+  const db = new DatabaseSync(path);
+  try {
+    assert.equal(db.prepare("SELECT action FROM workspace_audit_events").get()!.action, "sdd.test");
+    assert.equal(
+      db.prepare("SELECT value FROM workspace_settings WHERE key = 'workspace_lan_enabled'").get()!.value,
+      "true",
+    );
+    assert.equal(db.prepare("SELECT id FROM gateway_runs").get()!.id, "historical-run");
+    assert.equal(
+      db.prepare("SELECT count(*) AS count FROM sqlite_schema WHERE name = 'gateway_providers'").get()!.count,
+      0,
+    );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});

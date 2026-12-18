@@ -1,4 +1,4 @@
-import { redactSensitiveValue } from "../gateway/security.ts";
+import { redactSensitiveValue } from "./redaction.ts";
 
 export function recordAudit(
   db: any,
@@ -12,7 +12,7 @@ export function recordAudit(
 ) {
   const detail = JSON.stringify(redactSensitiveValue(input.detail || {}));
   db.prepare(
-    "INSERT INTO gateway_audit_events(action, status, actor, remote_address, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+    "INSERT INTO workspace_audit_events(action, status, actor, remote_address, detail, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).run(
     input.action,
     input.status,
@@ -27,7 +27,7 @@ export function listAudit(db: any, limit = 50) {
   const safeLimit = Math.max(1, Math.min(Number(limit) || 50, 200));
   return db
     .prepare(
-      "SELECT id, action, status, actor, remote_address, detail, created_at FROM gateway_audit_events ORDER BY id DESC LIMIT ?",
+      "SELECT id, action, status, actor, remote_address, detail, created_at FROM workspace_audit_events ORDER BY id DESC LIMIT ?",
     )
     .all(safeLimit)
     .map((row: any) => ({ ...row, detail: JSON.parse(row.detail || "{}") }));

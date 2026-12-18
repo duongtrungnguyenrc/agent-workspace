@@ -7,27 +7,6 @@ import { configureHttp, handleHttpError } from "./http.ts";
 import { watchWorkspaceFiles } from "./watchers.ts";
 import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
 import { createSecurity } from "./security/index.ts";
-import { createProviderRegistry } from "./gateway/providers/service.ts";
-import { createProviderRouter } from "./gateway/providers/router.ts";
-import { createGatewayPersistence } from "./gateway/persistence/service.ts";
-import { createGatewayPersistenceRouter } from "./gateway/persistence/router.ts";
-import { createRuntimeManager } from "./gateway/runtimes/service.ts";
-import { createRuntimeRouter } from "./gateway/runtimes/router.ts";
-import { createMentionsRouter } from "./gateway/mentions-router.ts";
-import { createMentionCatalog } from "./gateway/mentions-catalog.ts";
-import { expandMentions } from "./gateway/mentions.ts";
-import { createRoutingService } from "./gateway/routing/service.ts";
-import { createRoutingRouter } from "./gateway/routing/router.ts";
-import { createProxyService } from "./gateway/proxy/service.ts";
-import { createProxyRouter } from "./gateway/proxy/router.ts";
-import { createDispatchService } from "./gateway/dispatch/service.ts";
-import { createDispatchRouter } from "./gateway/dispatch/router.ts";
-import { createOperationsService } from "./gateway/operations/service.ts";
-import { createOperationsRouter } from "./gateway/operations/router.ts";
-import { createAssistService } from "./assist/service.ts";
-import { createAssistRouter } from "./assist/router.ts";
-import { runDigest, triage } from "./assist/features.ts";
-import { createEmbeddingIndex } from "./assist/embeddings.ts";
 import { logger } from "./logging.ts";
 import { invalidWorkflow } from "../sdd/application/validate-workflow.ts";
 import { createLocalSddRouter } from "./local-sdd.ts";
@@ -115,193 +94,14 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
       res.status(503).json({ status: "unavailable" });
     }
   });
-  const providerRegistry = createProviderRegistry(db, security.vault);
-  let dispatch: any;
-  let operations: any;
-  let triageFailedRun: ((event: any) => void) | null = null;
-  const gatewayPersistence = createGatewayPersistence(
-    db,
-    (event) => {
-      io?.emit("gateway:event", event);
-      triageFailedRun?.(event);
-    },
-    (run, usage) => operations?.enforceUsage(run, usage),
-  );
-  const runtimeManager = createRuntimeManager(gatewayPersistence, {
-    withLaunchConfig: (input, action) => providerRegistry.withRuntimeConfig(input.model, input.runtimeId, action),
-    // Configured providers that nothing routed to would otherwise be invisible: the agent quietly uses its own settings.
-    unroutedNotice: () => {
-      const registry = providerRegistry.list();
-      if (!registry.providers.some((provider: any) => provider.enabled)) return null;
-      const reachable =
-        registry.models.some((model: any) => model.enabled) || registry.routes.some((route: any) => route.enabled);
-      return reachable
-        ? "No model or route was selected, so this run used the agent's own configuration instead of a configured provider."
-        : "No provider was applied: the configured providers have no enabled model, so this run used the agent's own configuration.";
-    },
-    onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId),
-    // A skill or a workflow someone tagged travels with the message instead of being a name the agent has to chase.
-    expandPrompt: (text, workspaceRoot) => expandMentions(text, createMentionCatalog(deps, { db, workspaceRoot })),
-    // Codex runs from a home SDD Space owns, beside its database, rather than from the one this machine uses by hand.
-    codexHomeRoot: join(dirname(databasePath), "codex"),
-  });
-  const routing = createRoutingService(db, providerRegistry, runtimeManager);
-  operations = createOperationsService(db, gatewayPersistence, providerRegistry);
-  const proxy = createProxyService(providerRegistry, routing, gatewayPersistence, { operations });
-  const assist = createAssistService({
-    db,
-    proxy,
-    registry: providerRegistry,
-    routing,
-    persistence: gatewayPersistence,
-  });
-  const embeddings = createEmbeddingIndex({
-    db,
-    registry: providerRegistry,
-    vault: security.vault,
-  });
-  dispatch = createDispatchService({
-    db,
-    deps,
-    persistence: gatewayPersistence,
-    runtimes: runtimeManager,
-    routing,
-    registry: providerRegistry,
-    operations,
-  });
-  app.use("/api", createProviderRouter(providerRegistry));
-  app.use("/api", createGatewayPersistenceRouter(gatewayPersistence));
-  app.use("/api", createRuntimeRouter(runtimeManager));
-  app.use("/api", createMentionsRouter(deps, { db, persistence: gatewayPersistence }));
-  app.use("/api", createRoutingRouter(routing));
-  app.use("/api", createDispatchRouter(dispatch));
-  app.use("/api", createOperationsRouter(operations));
-  /**
-   * A failed run explains itself. The diagnosis is written back as an event, so it appears in the conversation and in
-   * Operations next to the failure. Runs the workspace started to ask a model something are skipped: triaging the
-   * triage would loop, and one attempt per run keeps a broken provider from being asked about itself repeatedly.
-   */
-  const triaged = new Set<string>();
-  triageFailedRun = (event: any) => {
-    if (event?.type !== "run.error" || !event.runId || triaged.has(event.runId)) return;
-    if (!assist.available()) return;
-    const run = gatewayPersistence.repository.run(event.runId);
-    if (!run || run.kind !== "agent") return;
-    triaged.add(event.runId);
-    if (triaged.size > 200) triaged.delete(triaged.values().next().value as string);
-    setTimeout(() => {
-      void (async () => {
-        try {
-          const digest = runDigest(gatewayPersistence, event.runId);
-          const suggestion = await assist.suggest({
-            kind: triage.kind,
-            subjectType: "run",
-            subjectId: event.runId,
-            system: triage.system,
-            prompt: triage.prompt(digest),
-            expectJson: true,
-            shape: triage.shape,
-          });
-          gatewayPersistence.appendEvent(event.runId, "run.triage", {
-            cause: suggestion.title,
-            fix: suggestion.body,
-            confidence: suggestion.payload.confidence,
-            suggestionId: suggestion.id,
-          });
-        } catch (error) {
-          logger.warn("run triage failed", {
-            runId: event.runId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      })();
-      // A moment after the failure, so the run has finished writing its own story before it is read back.
-    }, 1_500);
-  };
-
-  app.use(
-    "/api",
-    createAssistRouter(assist, {
-      db,
-      embeddings,
-      ticket: (id: number) => deps.ticketWithGuidance(db, id),
-      workspaceRoot: () => deps.workspaceRoot,
-      workflow: (name: string) => {
-        const value = deps.loadWorkflow(name);
-        return value ? { name: value.name, document: value.rendered || "" } : null;
-      },
-    }),
-  );
   app.use(
     "/api",
     createApiRouter(deps, {
       db,
       notify: () => emitNewEvents("api"),
       notifyWorkspace,
-      /**
-       * What a person decides on a ticket reaches the agent that is doing the work. A live session is told directly,
-       * in the conversation it is already in. When nothing is listening, a review answer starts the next run instead,
-       * and anything else is left in the ticket where the agent reads it at its next step.
-       */
-      onInteraction: (ticketId: number, interaction: { kind: string; status?: string; note: string }) => {
-        const said =
-          {
-            approve: "The execution plan was approved. Carry on with it.",
-            comment: "A reviewer left a comment on the ticket.",
-            "question-answered": "A question you asked on the ticket has been answered.",
-            cancel: "This ticket was cancelled. Stop work and leave the branch as it is.",
-            "local-review":
-              interaction.status === "confirmed"
-                ? "Local review is confirmed. Record the commits, open the pull request, and take the ticket to its next state."
-                : "Local review asked for changes before this work can be committed.",
-          }[interaction.kind] || "The ticket changed.";
-        const message = [said, interaction.note.trim()].filter(Boolean).join("\n\n");
-        try {
-          const { delivered } = dispatch.notifyTicket(ticketId, message);
-          if (delivered) {
-            logger.info("told the agent what changed on the ticket", {
-              ticketId,
-              kind: interaction.kind,
-              delivered,
-            });
-            return;
-          }
-        } catch (error) {
-          logger.warn("could not reach the agent session for this ticket", {
-            ticketId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-        if (interaction.kind !== "local-review" || !interaction.status) return;
-        void (
-          interaction.status === "confirmed"
-            ? dispatch.reviewConfirmed(ticketId, interaction.note)
-            : dispatch.changesRequested(ticketId, interaction.note)
-        )
-          .then((lease: any) => {
-            if (lease)
-              logger.info("continued the agent after local review", {
-                ticketId,
-                status: interaction.status,
-                leaseId: lease.primary?.id,
-              });
-            else
-              logger.info("local review answered with no agent session to continue", {
-                ticketId,
-                status: interaction.status,
-              });
-          })
-          .catch((error: unknown) =>
-            logger.error("could not continue the agent after local review", {
-              ticketId,
-              error: error instanceof Error ? error.message : String(error),
-            }),
-          );
-      },
     }),
   );
-  // OpenAI-compatible proxy routes inherit the same boundary before their implementation is mounted.
-  app.use("/v1", security.protect, createProxyRouter(proxy));
   configureHttp(app, dist);
   app.use(handleHttpError);
   const server = createServer(app);
@@ -336,40 +136,13 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
       socket.handshake.headers as Record<string, string | string[] | undefined>,
     );
     if (!session) return next(new Error("authentication required"));
-    socket.data.gatewaySession = session;
     next();
   });
   io.on("connection", (socket) => {
     socket.emit("tickets:ready", { connected: true });
-    socket.on(
-      "gateway:catch-up",
-      (request: { runId?: string; after?: number }, acknowledge?: (events: unknown[]) => void) => {
-        try {
-          const events = request?.runId
-            ? gatewayPersistence.events(request.runId, Number(request.after) || 0, 1000)
-            : [];
-          if (acknowledge) acknowledge(events);
-          else socket.emit("gateway:catch-up", { runId: request?.runId, events });
-        } catch (error) {
-          socket.emit("gateway:error", { message: "Gateway catch-up failed" });
-          logger.error("gateway catch-up failed", {
-            runId: request?.runId,
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      },
-    );
   });
-  gatewayPersistence.recover();
 
   const poll = setInterval(() => emitNewEvents("sqlite"), 500);
-  const dispatchPoll = setInterval(() => {
-    void dispatch.pump().catch((error: unknown) =>
-      logger.error("dispatch pump failed", {
-        error: error instanceof Error ? error.message : String(error),
-      }),
-    );
-  }, 1000);
   const closeWatchers = watchWorkspaceFiles({
     agentsDir: deps.agentsDir,
     workspaceRoot: deps.workspaceRoot,
@@ -384,9 +157,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   });
   server.on("close", () => {
     clearInterval(poll);
-    clearInterval(dispatchPoll);
     closeWatchers();
-    void runtimeManager.close();
   });
 
   process.on("uncaughtException", (error) =>

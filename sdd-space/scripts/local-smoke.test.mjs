@@ -84,6 +84,10 @@ test(
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { status: "ready" });
 
+    for (const path of ["/v1/models", "/api/gateway/registry", "/api/assist", "/agent", "/operations"]) {
+      assert.equal((await request(new URL(path, url), { signal: t.signal })).status, 404, path);
+    }
+
     const title = "Local SDD baseline smoke ticket";
     const ticket = JSON.parse(run("ticket", "create", "--title", title, "--type", "group", "--json"));
     const query = `sdd-${ticket.id}`;
@@ -591,7 +595,7 @@ steps:
     try {
       const entries = auditDb
         .prepare(
-          "SELECT actor, action, detail FROM gateway_audit_events WHERE action LIKE 'sdd.identity.%' ORDER BY id",
+          "SELECT actor, action, detail FROM workspace_audit_events WHERE action LIKE 'sdd.identity.%' ORDER BY id",
         )
         .all();
       assert.deepEqual(

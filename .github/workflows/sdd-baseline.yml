@@ -29,9 +29,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - suite: gateway
+          - suite: workspace
             os: ubuntu-latest
-            command: pnpm --filter sdd-space test:gateway
+            command: pnpm --filter sdd-space test:workspace
           - suite: contracts
             os: ubuntu-latest
             command: pnpm sdd:test:contracts

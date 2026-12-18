@@ -32,15 +32,15 @@ export function readNetworkConfig(
   db: any,
   setting: (db: any, key: string, fallback?: string | null) => string | null,
 ): NetworkSecurityConfig {
-  const origins = String(setting(db, "gateway_allowed_origins", "") || "")
+  const origins = String(setting(db, "workspace_allowed_origins", "") || "")
     .split(",")
     .map((origin) => origin.trim())
     .filter(Boolean);
-  const ttl = Number(setting(db, "gateway_session_ttl_hours", "12"));
+  const ttl = Number(setting(db, "workspace_session_ttl_hours", "12"));
   return {
-    lanEnabled: booleanSetting(setting(db, "gateway_lan_enabled", "false")),
-    bindHost: String(setting(db, "gateway_bind_host", "0.0.0.0") || "0.0.0.0"),
-    authConfigured: Boolean(setting(db, "gateway_password_hash", "")),
+    lanEnabled: booleanSetting(setting(db, "workspace_lan_enabled", "false")),
+    bindHost: String(setting(db, "workspace_bind_host", "0.0.0.0") || "0.0.0.0"),
+    authConfigured: Boolean(setting(db, "workspace_password_hash", "")),
     sessionTtlHours: Number.isFinite(ttl) && ttl >= 1 && ttl <= 168 ? ttl : 12,
     allowedOrigins: origins,
   };

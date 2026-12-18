@@ -1921,7 +1921,7 @@ test("stdio MCP scopes the catalog and delegates one automatic checkpoint", asyn
   credentials.revoke(issued.id, projectId);
   assert.equal((await worker.callTool({ name: "workflow_status", arguments: {} })).isError, true);
   const audited = f.db
-    .prepare("SELECT status, detail FROM gateway_audit_events WHERE action = 'sdd.mcp.workflow_submit' ORDER BY id")
+    .prepare("SELECT status, detail FROM workspace_audit_events WHERE action = 'sdd.mcp.workflow_submit' ORDER BY id")
     .all();
   assert.deepEqual(
     audited.map(({ status }) => status),

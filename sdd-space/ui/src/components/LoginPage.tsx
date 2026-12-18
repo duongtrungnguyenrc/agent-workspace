@@ -36,8 +36,8 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Secure workspace access</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            This SDD Space instance is available on the local network. Authenticate before opening tickets, agents, or
-            gateway controls.
+            This SDD Space instance is available on the local network. Authenticate before opening workspace tickets and
+            settings.
           </p>
         </div>
         <form className="grid gap-4 px-7 py-6" onSubmit={submit}>

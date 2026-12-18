@@ -1,4 +1,4 @@
-import { Router, type NextFunction, type Request, type Response } from "express";
+import { Router, type Request, type Response } from "express";
 import { clearSessionCookie, createAuthService, hashPassword, sessionCookie } from "./auth.ts";
 import { listAudit, recordAudit } from "./audit.ts";
 import { readNetworkConfig } from "./config.ts";
@@ -19,7 +19,7 @@ export function createSecurity(deps: SecurityDependencies) {
   const { db, setting, setSetting } = deps;
   const config = readNetworkConfig(db, setting);
   const vault = createCredentialVault(db);
-  const auth = createAuthService(db, config, () => String(setting(db, "gateway_password_hash", "") || ""));
+  const auth = createAuthService(db, config, () => String(setting(db, "workspace_password_hash", "") || ""));
   const publicRouter = Router();
   const protectedRouter = Router();
   const loginLimit = createRateLimit({ windowMs: 60_000, limit: 10 });
@@ -73,7 +73,7 @@ export function createSecurity(deps: SecurityDependencies) {
   protectedRouter.post("/security/settings", (req, res) => {
     const body = req.body || {};
     const nextPasswordHash = body.password ? hashPassword(String(body.password)) : "";
-    const hasPassword = Boolean(nextPasswordHash || setting(db, "gateway_password_hash", ""));
+    const hasPassword = Boolean(nextPasswordHash || setting(db, "workspace_password_hash", ""));
     if (body.lanEnabled && !hasPassword) throw new Error("configure a password before enabling LAN mode");
     const bindHost = body.bindHost === undefined ? null : String(body.bindHost).trim();
     if (bindHost !== null && !bindHost) throw new Error("bind host is required");
@@ -93,11 +93,11 @@ export function createSecurity(deps: SecurityDependencies) {
     }
     db.exec("BEGIN IMMEDIATE");
     try {
-      if (nextPasswordHash) setSetting(db, "gateway_password_hash", nextPasswordHash);
-      if (body.lanEnabled !== undefined) setSetting(db, "gateway_lan_enabled", body.lanEnabled ? "true" : "false");
-      if (bindHost !== null) setSetting(db, "gateway_bind_host", bindHost);
-      if (ttl !== null) setSetting(db, "gateway_session_ttl_hours", String(ttl));
-      if (origins !== null) setSetting(db, "gateway_allowed_origins", origins.join(","));
+      if (nextPasswordHash) setSetting(db, "workspace_password_hash", nextPasswordHash);
+      if (body.lanEnabled !== undefined) setSetting(db, "workspace_lan_enabled", body.lanEnabled ? "true" : "false");
+      if (bindHost !== null) setSetting(db, "workspace_bind_host", bindHost);
+      if (ttl !== null) setSetting(db, "workspace_session_ttl_hours", String(ttl));
+      if (origins !== null) setSetting(db, "workspace_allowed_origins", origins.join(","));
       if (nextPasswordHash) auth.revokeAll();
       db.exec("COMMIT");
     } catch (error) {
@@ -111,14 +111,14 @@ export function createSecurity(deps: SecurityDependencies) {
     recordAudit(db, {
       action: "security.settings",
       status: "updated",
-      actor: res.locals.gatewaySession?.id,
+      actor: res.locals.workspaceSession?.id,
       remoteAddress: remote(req),
       detail: { fields: Object.keys(body).filter((key) => key !== "password") },
     });
     res.json({ saved: true, restartRequired: true });
   });
   protectedRouter.post("/security/logout", (req, res) => {
-    const id = res.locals.gatewaySession?.id;
+    const id = res.locals.workspaceSession?.id;
     if (id && id !== "local") auth.revoke(id);
     res.setHeader("Set-Cookie", clearSessionCookie());
     res.json({ authenticated: false });
@@ -130,7 +130,7 @@ export function createSecurity(deps: SecurityDependencies) {
     recordAudit(db, {
       action: "credential.upsert",
       status: "succeeded",
-      actor: res.locals.gatewaySession?.id,
+      actor: res.locals.workspaceSession?.id,
       remoteAddress: remote(req),
       detail: { credentialId: credential.id, label: credential.label },
     });
@@ -141,7 +141,7 @@ export function createSecurity(deps: SecurityDependencies) {
     recordAudit(db, {
       action: "credential.test",
       status: result.ok ? "succeeded" : "failed",
-      actor: res.locals.gatewaySession?.id,
+      actor: res.locals.workspaceSession?.id,
       remoteAddress: remote(req),
       detail: { credentialId: req.params.id },
     });
@@ -152,7 +152,7 @@ export function createSecurity(deps: SecurityDependencies) {
     recordAudit(db, {
       action: "credential.delete",
       status: "succeeded",
-      actor: res.locals.gatewaySession?.id,
+      actor: res.locals.workspaceSession?.id,
       remoteAddress: remote(req),
       detail: { credentialId: req.params.id },
     });
@@ -163,7 +163,7 @@ export function createSecurity(deps: SecurityDependencies) {
     recordAudit(db, {
       action: "credential.rotate",
       status: "succeeded",
-      actor: res.locals.gatewaySession?.id,
+      actor: res.locals.workspaceSession?.id,
       remoteAddress: remote(req),
       detail: { credentialCount: result.credentialCount },
     });
@@ -176,9 +176,7 @@ export function createSecurity(deps: SecurityDependencies) {
   return {
     config,
     auth,
-    vault,
     publicRouter,
     protectedRouter,
-    protect: (req: Request, res: Response, next: NextFunction) => auth.middleware(req, res, next),
   };
 }

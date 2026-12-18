@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, wri
 import { dirname } from "node:path";
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
 import { masterKeyPath } from "./config.ts";
-import { registerSensitiveValue } from "../gateway/security.ts";
+import { registerSensitiveValue } from "./redaction.ts";
 
 const ALGORITHM = "aes-256-gcm";
 const KEY_VERSION = 1;
@@ -85,14 +85,14 @@ function publicCredential(row: any) {
 
 export function createCredentialVault(db: any, options: { keyPath?: string } = {}) {
   const keyOptions = { path: options.keyPath };
-  const rows = () => db.prepare("SELECT * FROM gateway_credentials ORDER BY label COLLATE NOCASE").all();
+  const rows = () => db.prepare("SELECT * FROM workspace_credentials ORDER BY label COLLATE NOCASE").all();
   const requireKey = (create = false) => {
     const loaded = loadMasterKey({ ...keyOptions, create });
     if (!loaded) throw new Error("credential master key is unavailable");
     return loaded;
   };
   const getRow = (id: string) => {
-    const row = db.prepare("SELECT * FROM gateway_credentials WHERE id = ?").get(id);
+    const row = db.prepare("SELECT * FROM workspace_credentials WHERE id = ?").get(id);
     if (!row) throw new Error("credential not found");
     return row;
   };
@@ -131,11 +131,11 @@ export function createCredentialVault(db: any, options: { keyPath?: string } = {
       if (!label) throw new Error("credential label is required");
       if (!secret) throw new Error("credential secret is required");
       const id = String(input.id || randomUUID());
-      const current = db.prepare("SELECT created_at FROM gateway_credentials WHERE id = ?").get(id) as any;
+      const current = db.prepare("SELECT created_at FROM workspace_credentials WHERE id = ?").get(id) as any;
       const at = new Date().toISOString();
       const sealed = encrypt(secret, requireKey(true).key);
       db.prepare(
-        `INSERT INTO gateway_credentials(id, label, ciphertext, nonce, auth_tag, algorithm, key_version, secret_hint, created_at, updated_at)
+        `INSERT INTO workspace_credentials(id, label, ciphertext, nonce, auth_tag, algorithm, key_version, secret_hint, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET label=excluded.label, ciphertext=excluded.ciphertext, nonce=excluded.nonce, auth_tag=excluded.auth_tag,
           algorithm=excluded.algorithm, key_version=excluded.key_version, secret_hint=excluded.secret_hint, updated_at=excluded.updated_at`,
@@ -155,7 +155,7 @@ export function createCredentialVault(db: any, options: { keyPath?: string } = {
       return publicCredential(getRow(id));
     },
     remove(id: string) {
-      const result = db.prepare("DELETE FROM gateway_credentials WHERE id = ?").run(id);
+      const result = db.prepare("DELETE FROM workspace_credentials WHERE id = ?").run(id);
       if (!result.changes) throw new Error("credential not found");
       return { deleted: true, id };
     },
@@ -195,7 +195,7 @@ export function createCredentialVault(db: any, options: { keyPath?: string } = {
         for (const { row, secret } of plaintext) {
           const sealed = encrypt(secret, nextKey);
           db.prepare(
-            "UPDATE gateway_credentials SET ciphertext=?, nonce=?, auth_tag=?, key_version=key_version+1, updated_at=? WHERE id=?",
+            "UPDATE workspace_credentials SET ciphertext=?, nonce=?, auth_tag=?, key_version=key_version+1, updated_at=? WHERE id=?",
           ).run(sealed.ciphertext, sealed.nonce, sealed.authTag, new Date().toISOString(), row.id);
         }
         rmSync(previous, { force: true });

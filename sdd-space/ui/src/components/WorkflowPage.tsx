@@ -16,7 +16,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { WorkflowTelemetryPanel } from "./WorkflowTelemetryPanel";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -402,7 +401,6 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
         </TabsContent>
 
         <TabsContent value="stages" className="grid gap-4">
-          <WorkflowTelemetryPanel name={draft?.name || ""} onError={onError} />
           <Card className="gap-3 py-4">
             <CardHeader className="px-4">
               <CardTitle className="text-sm font-semibold">Settings</CardTitle>

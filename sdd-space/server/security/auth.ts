@@ -62,15 +62,15 @@ function originAllowed(req: Request, config: NetworkSecurityConfig) {
 export function createAuthService(db: any, config: NetworkSecurityConfig, passwordHash: () => string) {
   const cleanup = () =>
     db
-      .prepare("DELETE FROM gateway_auth_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL")
+      .prepare("DELETE FROM workspace_auth_sessions WHERE expires_at <= ? OR revoked_at IS NOT NULL")
       .run(new Date().toISOString());
   const authenticateToken = (token: string) => {
     cleanup();
     const row = db
-      .prepare("SELECT * FROM gateway_auth_sessions WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?")
+      .prepare("SELECT * FROM workspace_auth_sessions WHERE token_hash = ? AND revoked_at IS NULL AND expires_at > ?")
       .get(hashToken(token), new Date().toISOString()) as any;
     if (row)
-      db.prepare("UPDATE gateway_auth_sessions SET last_seen_at = ? WHERE id = ?").run(
+      db.prepare("UPDATE workspace_auth_sessions SET last_seen_at = ? WHERE id = ?").run(
         new Date().toISOString(),
         row.id,
       );
@@ -93,7 +93,7 @@ export function createAuthService(db: any, config: NetworkSecurityConfig, passwo
       const createdAt = new Date();
       const expiresAt = new Date(createdAt.getTime() + config.sessionTtlHours * 60 * 60 * 1000);
       db.prepare(
-        "INSERT INTO gateway_auth_sessions(id, token_hash, created_at, expires_at, last_seen_at, remote_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO workspace_auth_sessions(id, token_hash, created_at, expires_at, last_seen_at, remote_address, user_agent) VALUES (?, ?, ?, ?, ?, ?, ?)",
       ).run(
         id,
         hashToken(token),
@@ -147,18 +147,18 @@ export function createAuthService(db: any, config: NetworkSecurityConfig, passwo
         });
         return res.status(403).json({ error: "request origin is not allowed" });
       }
-      res.locals.gatewaySession = session;
+      res.locals.workspaceSession = session;
       next();
     },
     revoke(id: string) {
       const result = db
-        .prepare("UPDATE gateway_auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
+        .prepare("UPDATE workspace_auth_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL")
         .run(new Date().toISOString(), id);
       return { revoked: Boolean(result.changes), id };
     },
     revokeAll() {
       const result = db
-        .prepare("UPDATE gateway_auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL")
+        .prepare("UPDATE workspace_auth_sessions SET revoked_at = ? WHERE revoked_at IS NULL")
         .run(new Date().toISOString());
       return { revoked: Number(result.changes) };
     },
@@ -166,7 +166,7 @@ export function createAuthService(db: any, config: NetworkSecurityConfig, passwo
       cleanup();
       return db
         .prepare(
-          "SELECT id, created_at AS createdAt, expires_at AS expiresAt, last_seen_at AS lastSeenAt, remote_address AS remoteAddress, user_agent AS userAgent FROM gateway_auth_sessions WHERE revoked_at IS NULL ORDER BY last_seen_at DESC",
+          "SELECT id, created_at AS createdAt, expires_at AS expiresAt, last_seen_at AS lastSeenAt, remote_address AS remoteAddress, user_agent AS userAgent FROM workspace_auth_sessions WHERE revoked_at IS NULL ORDER BY last_seen_at DESC",
         )
         .all();
     },

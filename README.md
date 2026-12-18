@@ -15,7 +15,6 @@ Repository này là mã nguồn của nền tảng. Có thể dùng chính works
 - [Quy trình SDD](#quy-trình-sdd)
 - [Knowledge Core và Context](#knowledge-core-và-context)
 - [Skills, workflows và coding agents](#skills-workflows-và-coding-agents)
-- [Agent Gateway](#agent-gateway)
 - [An toàn và lưu trữ](#an-toàn-và-lưu-trữ)
 - [Phát triển và kiểm thử](#phát-triển-và-kiểm-thử)
 - [Cập nhật và phân phối](#cập-nhật-và-phân-phối)
@@ -29,14 +28,13 @@ Repository này là mã nguồn của nền tảng. Có thể dùng chính works
 | Biến ý tưởng thành công việc có thể thực hiện | Ticket theo loại group, feature, task. Đặc tả, kế hoạch, câu hỏi, phê duyệt và checklist.                  |
 | Cung cấp đúng ngữ cảnh cho agent              | Skills, hướng dẫn dự án, CodeGraph, AgentMemory, Knowledge Core và Context Bundle có tham chiếu phiên bản. |
 | Kiểm soát việc thực thi                       | Workflow có checkpoint, policy theo project, quyền actor, worktree và phê duyệt theo revision.             |
-| Phối hợp người và agent                       | Kanban, Agent Console, phiên trò chuyện, câu hỏi có phân loại và giao diện SDD Review.                     |
+| Phối hợp người và agent                       | Kanban, câu hỏi có phân loại và giao diện SDD Review.                                                      |
 | Truy vết kết quả                              | Activity, artifact, evidence, trạng thái run, Git commit, kiểm thử, PR và pipeline metadata.               |
-| Theo dõi tài nguyên AI                        | Gateway quản lý provider, model, routing, chi phí, token, giới hạn và phiên đang chạy.                     |
 | Khôi phục sau gián đoạn                       | SQLite, lịch sử revision, lease, retry có giới hạn và backup/restore.                                      |
 
 ## Kiến trúc
 
-SDD Space sử dụng Node.js, TypeScript, Express, SQLite và React/Vite. Máy phát triển chạy local server, lưu giữ dữ liệu nghiệp vụ và gọi các runtime hoặc model provider đã cấu hình.
+SDD Space sử dụng Node.js, TypeScript, Express, SQLite và React/Vite. Máy phát triển chạy local server và lưu giữ dữ liệu nghiệp vụ. Coding agent bên ngoài sử dụng MCP và tự quản lý model.
 
 ```mermaid
 flowchart TB
@@ -50,9 +48,6 @@ flowchart TB
     Workspace["Workspace skills / workflows / settings"]
     Engine["SDD Engine"]
     Knowledge["Knowledge Core & Context Compiler"]
-    Gateway["Agent Gateway"]
-    Runtime["Codex App Server / Claude Agent SDK"]
-    Provider["Model providers"]
     DB[("SQLite")]
     Artifacts[("SDD artifact blobs")]
     Git["Project files / Git worktree"]
@@ -69,7 +64,6 @@ flowchart TB
     API --> Tickets
     API --> Workspace
     API --> Engine
-    API --> Gateway
     Engine --> Knowledge
     Sources --> Knowledge
     Tickets --> DB
@@ -78,11 +72,7 @@ flowchart TB
     Knowledge --> DB
     Engine --> Artifacts
     Engine --> Git
-    Gateway --> DB
-    Gateway --> Runtime
-    Gateway --> Provider
-    Runtime --> Provider
-    Runtime --> Git
+    IDE --> Git
 ```
 
 ### Các thành phần và trách nhiệm
@@ -91,8 +81,7 @@ flowchart TB
 - **Workspace services** quản lý cách tìm project root, skill, marketplace, workflow Markdown, settings và revision của hướng dẫn.
 - **SDD Engine** quản lý project configuration, Work Item, Agent Ticket, Executable Ticket, context, policy, workflow run và evidence.
 - **Knowledge Core** lưu tri thức theo project và revision, kiểm tra provenance và truy xuất các quan hệ liên quan.
-- **Gateway** quản lý provider và model, điều phối runtime, kiểm soát giới hạn và ghi nhận hoạt động.
-- **Local API và UI** cung cấp các điểm tương tác cho người dùng và agent. Socket.IO thông báo thay đổi của board và hoạt động runtime.
+- **Local API và UI** cung cấp các điểm tương tác cho người dùng và agent. Socket.IO thông báo thay đổi của ticket và workspace.
 - **SQLite và artifact store** lưu trạng thái bền vững. Git lưu mã dự án, commit và các khai báo cấu hình cần review.
 
 CLI thống nhất `sdd` cung cấp `sdd ticket` để quản lý ticket, các lệnh workspace để quản lý skill và workflow, cùng các lệnh SDD để quản lý project, tri thức, revision và workflow thực thi có bằng chứng. Các thao tác khác tên có thể gọi trực tiếp như `sdd list`. Với `approve`, `review` và `cancel`, dùng namespace `ticket` hoặc ID ticket dạng số để phân biệt với thao tác project/run. Các khái niệm Kanban ticket và SDD Work Item có hợp đồng dữ liệu riêng. Khi sử dụng cả hai, cần liên kết nguồn yêu cầu và ghi lại revision tương ứng trong quá trình làm việc.
@@ -126,8 +115,8 @@ agent-workspace/
     │   ├── evaluation/              # Dataset và benchmark
     │   ├── cli.mjs                  # SDD CLI
     │   └── mcp.mjs                  # Workflow MCP server
-    ├── server/                      # Express, Gateway, security, watchers
-    ├── ui/                          # React, Vite, Kanban, Agent Console
+    ├── server/                      # Express, security, watchers
+    ├── ui/                          # React, Vite, Kanban, SDD Review
     ├── scripts/                     # Phát hành và integration probes
     └── docs/                        # Tài liệu chi tiết và tracker
 ```
@@ -211,7 +200,6 @@ flowchart LR
     Browser["Browser :5173"] --> Vite["Vite dev server"]
     Vite -->|"/api + /socket.io"| Express["Express :8765"]
     Express --> DB[("SQLite")]
-    Express --> Gateway["Gateway"]
     Browser2["Browser :8765"] --> Express
 ```
 
@@ -483,7 +471,7 @@ sequenceDiagram
 
 SDD hỗ trợ các thao tác `git-observe`, `git-prepare`, `git-commit-prepare`, `git-commit`, `verify`, `git-deliver`, invariant waiver và audit. Dùng schema và hướng dẫn [Trusted local verification](sdd-space/docs/sdd-baseline.md#trusted-local-verification) để xây dựng request đúng revision, hash và repository. Việc push hoặc tạo PR phụ thuộc executor và phê duyệt tương ứng.
 
-Giao diện và API hiện hỗ trợ kiểm thử hành trình bằng fixture và executor cục bộ. Tích hợp live Gateway executor cho toàn bộ workflow SDD và mức cưỡng chế của harness/OS vẫn thuộc điều kiện triển khai đang được đánh giá.
+Giao diện và API hiện hỗ trợ kiểm thử hành trình bằng fixture và executor cục bộ. Việc kết nối runner bên ngoài với toàn bộ workflow SDD và mức cưỡng chế của harness/OS vẫn thuộc điều kiện triển khai đang được đánh giá.
 
 ## Knowledge Core và Context
 
@@ -631,36 +619,6 @@ Trên web, sử dụng Skills và Workflows để xem, thêm hoặc sửa skill,
 
 CodeGraph hỗ trợ người hoặc agent khám phá cấu trúc mã. AgentMemory hỗ trợ lưu và truy xuất bối cảnh giữa các phiên. Knowledge Core của SDD lưu các revision và bằng chứng dùng cho quyết định nghiệp vụ theo project.
 
-## Agent Gateway
-
-Gateway giúp local application kết nối với model providers và coding runtimes.
-
-```mermaid
-flowchart LR
-    UI["Agent Console / Ticket"] --> Dispatch["Dispatch & routing"]
-    Client["OpenAI-compatible client"] --> Proxy["Proxy API"]
-    Dispatch --> Limits{"Policy / budget / concurrency"}
-    Proxy --> Limits
-    Limits -->|Allowed| Runtime["Codex / Claude runtime"]
-    Limits -->|Allowed| Provider["Configured model provider"]
-    Runtime --> Events["Events, usage, status"]
-    Provider --> Events
-    Limits -->|Denied| Events
-    Events --> Ops["Operations UI"]
-    Vault["Encrypted credential vault"] --> Runtime
-    Vault --> Provider
-```
-
-### Cấu hình
-
-1. Mở Settings và thêm provider, thiết lập credential hoặc dùng đăng nhập runtime phù hợp.
-2. Khai báo model và routing policy.
-3. Thiết lập giới hạn token, chi phí, concurrency và retention nếu cần.
-4. Mở ticket hoặc Agent Console, chọn runtime/model và gửi yêu cầu.
-5. Theo dõi Operations để xem health, usage, chi phí, lỗi và session.
-
-Gateway cung cấp endpoint tương thích OpenAI như `/v1/models` và `/v1/chat/completions`. Có thể dùng coding agent đã đăng nhập thông qua runtime adapters. Các bước cấu hình provider và OpenAI client chi tiết có tại [Public provider guide](PUBLIC_README.md#connect-a-model-provider) và [Gateway operations](sdd-space/docs/gateway-operations.md).
-
 ## An toàn và lưu trữ
 
 ### Các lớp kiểm soát
@@ -706,8 +664,6 @@ Cài đặt mới sử dụng `.sdd-space/workspace.sqlite` và `~/.config/sdd-s
 | SDD_MASTER_KEY_FILE | Đường dẫn file khóa private               |
 | SDD_MCP_TOKEN       | Bearer credential dành cho SDD MCP server |
 
-Xem [Gateway operations](sdd-space/docs/gateway-operations.md) để biết thêm cấu hình security, logging và retention.
-
 ### Backup và restore
 
 Đối với workspace mặc định, sử dụng một thư mục backup private đã tồn tại và chọn tên đích chưa được dùng:
@@ -725,25 +681,25 @@ Bundle ghi snapshot SQLite và các blob SDD được tham chiếu. Giữ riêng
 
 Các lệnh chính từ root mã nguồn:
 
-| Lệnh                                      | Mục đích                                        |
-| ----------------------------------------- | ----------------------------------------------- |
-| pnpm sdd:check                            | TypeScript check                                |
-| pnpm --filter sdd-space test:gateway      | Gateway, CLI, security, assist và UI unit tests |
-| pnpm sdd:test:contracts                   | Contract, persistence và filesystem tests       |
-| pnpm sdd:test:evaluation                  | Retrieval và conflict evaluation tests          |
-| pnpm sdd:build                            | Production UI build                             |
-| pnpm sdd:test:local                       | Local CLI/API/Kanban smoke test                 |
-| pnpm --filter sdd-space run build:release | Biên dịch bản phân phối                         |
-| pnpm sdd:benchmark-retrieval              | Benchmark retrieval trên corpus                 |
-| pnpm sdd:benchmark-conflicts              | Benchmark deterministic conflict                |
-| pnpm sdd:benchmark-advisory-conflicts     | Benchmark advisory candidate                    |
+| Lệnh                                      | Mục đích                                  |
+| ----------------------------------------- | ----------------------------------------- |
+| pnpm sdd:check                            | TypeScript check                          |
+| pnpm --filter sdd-space test:workspace    | CLI, security và UI unit tests            |
+| pnpm sdd:test:contracts                   | Contract, persistence và filesystem tests |
+| pnpm sdd:test:evaluation                  | Retrieval và conflict evaluation tests    |
+| pnpm sdd:build                            | Production UI build                       |
+| pnpm sdd:test:local                       | Local CLI/API/Kanban smoke test           |
+| pnpm --filter sdd-space run build:release | Biên dịch bản phân phối                   |
+| pnpm sdd:benchmark-retrieval              | Benchmark retrieval trên corpus           |
+| pnpm sdd:benchmark-conflicts              | Benchmark deterministic conflict          |
+| pnpm sdd:benchmark-advisory-conflicts     | Benchmark advisory candidate              |
 
 Thứ tự kiểm tra trước khi bàn giao:
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm sdd:check
-pnpm --filter sdd-space test:gateway
+pnpm --filter sdd-space test:workspace
 pnpm sdd:test:contracts
 pnpm sdd:test:evaluation
 pnpm sdd:build
@@ -787,13 +743,12 @@ Cấu hình GitHub Actions ở source repository với `PUBLIC_REPO` (owner/repo
 | SDD login lỗi                          | Kiểm tra project, thời hạn credential, server loopback và cùng DB                      |
 | Cấu hình SDD lỗi                       | Chạy validate-config --json, kiểm tra schema, workflow references và revision          |
 | Run chờ lâu                            | Dùng diagnostics, status và context để xác định lease, review hoặc executor đang thiếu |
-| Gateway runtime lỗi                    | Kiểm tra provider health, model route, runtime đã cài, login và giới hạn               |
 | Backup không khôi phục được credential | Kiểm tra master key gốc và cấu hình vault                                              |
 | Agent không đọc skill vừa thay đổi     | Reload task hoặc restart agent theo thông báo workspace                                |
 
 ## Tình trạng triển khai
 
-SDD Space đang phát triển theo hướng local-first và triển khai tăng dần. Repository có Kanban, Gateway, project configuration, revision, workflow runtime, local review, knowledge, source import, policy và verification. Các phép đo synthetic và fixture giúp kiểm chứng contract và luồng kỹ thuật.
+SDD Space đang phát triển theo hướng local-first và triển khai tăng dần. Repository có Kanban, project configuration, revision, workflow runtime, local review, knowledge, source import, policy và verification. Các phép đo synthetic và fixture giúp kiểm chứng contract và luồng kỹ thuật.
 
 Một số hạng mục vẫn cần bằng chứng ngoài fixture, gồm live runtime enforcement, phục hồi từ database thực tế trước SDD, hosted CI, đánh giá retrieval bằng dữ liệu đã phê duyệt và dogfood pilot. Đọc [SDD baseline](sdd-space/docs/sdd-baseline.md) để xem bằng chứng triển khai và [SDD Space plan](https://app.notion.com/p/42b5abba56b380da9f42c638d6d941c5) để xem phạm vi roadmap.
 
@@ -803,7 +758,6 @@ Một số hạng mục vẫn cần bằng chứng ngoài fixture, gồm live ru
 - [SDD Engine baseline](sdd-space/docs/sdd-baseline.md)
 - [SDD delivery rebaseline](sdd-space/docs/sdd-rebaseline.md)
 - [Workspace restructure](sdd-space/docs/workspace-restructure.md)
-- [Gateway operations](sdd-space/docs/gateway-operations.md)
 - [Local execution boundary](sdd-space/docs/sdd-local-boundary.md)
 - [Security verification](sdd-space/docs/sdd-security-verification.md)
 - [Public distribution guide](PUBLIC_README.md)

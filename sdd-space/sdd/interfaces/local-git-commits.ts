@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { gitCommitApprovalInput, gitCommitPreparationInput } from "../contracts/git-commit.ts";
 import { createArtifactBlobs } from "../filesystem/artifact-blobs.ts";
 import { finalizeCommitCandidate, inspectCommitCandidate, prepareCommitCandidate } from "../filesystem/git-delivery.ts";

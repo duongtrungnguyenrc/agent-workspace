@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeftIcon,
-  BotIcon,
   CheckIcon,
   ChevronRightIcon,
   ClipboardCheckIcon,
@@ -11,7 +10,6 @@ import {
   PencilIcon,
   Trash2Icon,
 } from "lucide-react";
-import { agentDrawerHref, openAgentDrawer, sendToAgentConsole } from "../lib/agent-drawer";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
 import {
   formatDate,
@@ -49,10 +47,7 @@ import { ExternalLink } from "./ExternalLink";
 import { LinkText } from "./LinkText";
 import { PlanStepper } from "./PlanStepper";
 import { ProgressBar } from "./ProgressBar";
-import { TicketAgentControls } from "./TicketAgentControls";
 import { TicketQuestions } from "./TicketQuestions";
-import { AssistCard } from "./AssistCard";
-import { TicketDuplicates } from "./TicketDuplicates";
 import { Field, eligibleParents } from "./TicketComposer";
 
 interface TicketDetailPageProps {
@@ -133,7 +128,7 @@ export function TicketDetailPage({
   const [editParent, setEditParent] = useState<string>(ticket.parent_id ? String(ticket.parent_id) : NONE);
   const [comment, setComment] = useState("");
   const [reviewNote, setReviewNote] = useState("");
-  const [dispatchError, setDispatchError] = useState("");
+  const [questionError, setQuestionError] = useState("");
   const [tab, setTab] = useState("overview");
   const parents = eligibleParents(editType, tickets, ticket.id);
   const progress = progressFor(ticket);
@@ -160,11 +155,6 @@ export function TicketDetailPage({
         : localReview === "changes_requested"
           ? "amber"
           : "neutral";
-  const linkedRuns = ticket.events
-    .filter((event) => event.type === "gateway.run_linked")
-    .slice(-5)
-    .reverse();
-
   useEffect(() => {
     setEditOpen(false);
     setDeleteOpen(false);
@@ -255,17 +245,6 @@ export function TicketDetailPage({
               }
             >
               <ClipboardCheckIcon /> Confirm local review
-            </Button>
-          ) : null}
-          {isTask ? (
-            <Button variant="outline" asChild>
-              <a
-                href={agentDrawerHref(ticket.id)}
-                onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticket.id))}
-              >
-                <BotIcon />
-                Open agent
-              </a>
             </Button>
           ) : null}
           <Button variant="outline" onClick={() => setEditOpen(true)}>
@@ -465,7 +444,6 @@ export function TicketDetailPage({
             </TabsList>
 
             <TabsContent value="overview" className="grid gap-4">
-              <TicketDuplicates ticketId={ticket.id} onOpen={onOpen} />
               {isTask && localReview !== "pending" ? (
                 <SectionCard
                   title={
@@ -480,17 +458,6 @@ export function TicketDetailPage({
                   ) : (
                     <p className={mutedTextClass}>No review notes recorded.</p>
                   )}
-                  {reviewRequested ? (
-                    <AssistCard
-                      className="mt-3"
-                      subjectType="ticket"
-                      subjectId={ticket.id}
-                      kind="diff-review"
-                      label="Review the change first"
-                      requestBody={{ ticketId: ticket.id }}
-                      onError={setDispatchError}
-                    />
-                  ) : null}
                   {reviewRequested ? (
                     <form
                       className="mt-4 grid gap-2"
@@ -515,20 +482,6 @@ export function TicketDetailPage({
                         onChange={(event) => setReviewNote(event.target.value)}
                       />
                       <div className="flex flex-wrap justify-end gap-2">
-                        {/* Review notes are the thing an agent most often needs read out to it while it is still running. */}
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={!reviewNote.trim()}
-                          onClick={() =>
-                            sendToAgentConsole({
-                              text: `Local review on ${ticketCode(ticket)} — ${ticket.title}:\n\n${reviewNote.trim()}`,
-                              ticketId: ticket.id,
-                            })
-                          }
-                        >
-                          <BotIcon /> Send to the agent
-                        </Button>
                         <Button type="submit" variant="outline">
                           Request changes
                         </Button>
@@ -554,9 +507,8 @@ export function TicketDetailPage({
                   className="border-amber-500/30 bg-amber-500/5"
                 >
                   <TicketQuestions
-                    ticketId={ticket.id}
                     markdown={openQuestions}
-                    onError={setDispatchError}
+                    onError={setQuestionError}
                     onAnswer={(category, position, answer) =>
                       onAction(ticket.id, "questions", {
                         category,
@@ -568,41 +520,10 @@ export function TicketDetailPage({
                   />
                 </SectionCard>
               ) : null}
-              {isTask ? (
-                <>
-                  <TicketAgentControls ticketId={ticket.id} onError={setDispatchError} />
-                  {dispatchError ? <p className="text-sm text-destructive">{dispatchError}</p> : null}
-                </>
-              ) : null}
-              {linkedRuns.length ? (
-                <SectionCard
-                  title="Agent runs"
-                  action={
-                    <Button variant="outline" size="sm" asChild>
-                      <a
-                        href={agentDrawerHref(ticket.id)}
-                        onClick={(event) => openAgentDrawer(event, agentDrawerHref(ticket.id))}
-                      >
-                        <BotIcon />
-                        Open console
-                      </a>
-                    </Button>
-                  }
-                >
-                  <div className="grid gap-2">
-                    {linkedRuns.map((event) => (
-                      <div
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-sm"
-                        key={event.id}
-                      >
-                        <span className="font-mono text-xs">{String(event.payload.run_id || "run")}</span>
-                        <span className="text-xs text-muted-foreground">
-                          {String(event.payload.kind || "agent")} · {formatDate(event.created_at)}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </SectionCard>
+              {questionError ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {questionError}
+                </p>
               ) : null}
               <SectionCard title="Specification">
                 <Markdown value={specification} />
@@ -629,20 +550,6 @@ export function TicketDetailPage({
                       onChange={(event) => setComment(event.target.value)}
                     />
                     <div className="flex flex-wrap justify-end gap-2">
-                      {/* The agent reading this ticket is usually the audience, and it is reading in the console. */}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={!comment.trim()}
-                        onClick={() =>
-                          sendToAgentConsole({
-                            text: `On ${ticketCode(ticket)} — ${ticket.title}:\n\n${comment.trim()}`,
-                            ticketId: ticket.id,
-                          })
-                        }
-                      >
-                        <BotIcon /> Send to the agent
-                      </Button>
                       <Button type="submit" variant="secondary" disabled={!comment.trim()}>
                         <MessageSquareTextIcon /> Add comment
                       </Button>
@@ -663,17 +570,6 @@ export function TicketDetailPage({
                   <PlanStepper steps={planSteps} />
                 </SectionCard>
                 <SectionCard title="Execution plan">
-                  {hasExecutionPlan ? (
-                    <AssistCard
-                      className="mb-3"
-                      subjectType="ticket"
-                      subjectId={ticket.id}
-                      kind="plan-review"
-                      label="Review this plan before approving"
-                      requestBody={{ ticketId: ticket.id }}
-                      onError={setDispatchError}
-                    />
-                  ) : null}
                   <Markdown value={executionPlan} />
                 </SectionCard>
               </TabsContent>

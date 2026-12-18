@@ -55,7 +55,7 @@ import { createGitWorktreeStore } from "./git-worktrees.ts";
 import { createGitCommitStore } from "./git-commits.ts";
 import { gitCommitCandidate, gitCommitApproval, type GitCommitCandidate } from "../contracts/git-commit.ts";
 import type { LocalDeliveryRecord } from "../contracts/artifacts.ts";
-import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { redactSensitiveValue } from "../../server/security/redaction.ts";
 
 type State = z.infer<typeof workflowRunView>["state"];
 type Machine = z.infer<typeof machinePrincipal>;
@@ -479,7 +479,8 @@ export function createWorkflowRuns(
         const gate = workflowStep(definition(run), run.step);
         if (gate.control?.kind !== "human_review") continue;
         const assignment = reviewAssignment(gate, String(row.available_at));
-        const canReview = canApprove &&
+        const canReview =
+          canApprove &&
           (!assignment?.assignee || assignment.assignee === actorId) &&
           (!reviewPermissions(run, gate).delivery || !!authority.authorize(actorId, projectId, "delivery.approve"));
         deadline = assignment?.deadline;

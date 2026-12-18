@@ -39,7 +39,13 @@ test("SDD contract modules depend only on Zod or other contract modules", () => 
 });
 
 test("workspace ticket rules run without the CLI, transport, or SQLite", () => {
-  const modules = ["ticket-approval.ts", "ticket-plan.ts", "ticket-search.mjs"];
+  const modules = [
+    "ticket-approval.ts",
+    "ticket-kind.mjs",
+    "ticket-plan.ts",
+    "ticket-questions.mjs",
+    "ticket-search.mjs",
+  ];
   for (const name of modules) {
     const source = readFileSync(new URL(`../../tickets/application/${name}`, import.meta.url), "utf8");
     const { importedFiles, referencedFiles } = ts.preProcessFile(source, true, true);

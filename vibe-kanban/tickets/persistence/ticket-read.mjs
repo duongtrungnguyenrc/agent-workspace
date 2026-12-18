@@ -61,7 +61,7 @@ export function listTickets(db) {
   return db.prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC").all().map(normalizeTicketRow);
 }
 
-function summarizeTicket(row) {
+export function summarizeTicket(row) {
   if (!row) return null;
   return normalizeTicketRow({
     id: row.id,

@@ -18,7 +18,7 @@ import {
   listWorkflows,
   loadWorkflow,
   localReview,
-  migrateLegacyWorkflow,
+  migrateJsonWorkflow,
   moveTicket,
   progressLog,
   readSkill,
@@ -148,7 +148,7 @@ function marketplaceCommand(db, action, args) {
 }
 
 function workflowCommand(id, args) {
-  migrateLegacyWorkflow();
+  migrateJsonWorkflow();
   const wanted = args.skill ? readSkill(args.skill).workflow || undefined : id;
   if (args.set === undefined) return loadWorkflow(wanted);
   let input;

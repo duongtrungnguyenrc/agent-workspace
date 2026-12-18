@@ -52,7 +52,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   const initialNetworkConfig = readNetworkConfig(db, deps.setting);
   const host = resolveServerHost(args.host, initialNetworkConfig);
   const port = Number(args.port || 8765);
-  deps.migrateLegacyWorkflow();
+  deps.migrateJsonWorkflow();
   const databasePath = deps.dbPath();
   const dist = join(resolve(deps.skillRoot, "assets"), "dist");
   let lastEventId = Number(db.prepare("SELECT COALESCE(MAX(id), 0) AS id FROM ticket_events").get().id);

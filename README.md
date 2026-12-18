@@ -540,13 +540,47 @@ Jira MCP pilot cho phép đồng bộ dữ liệu read-only qua connection confi
 
 ### MCP cho agent
 
-SDD MCP server expose các thao tác theo project, run và quyền credential. Server chạy stdio theo mặc định, hỗ trợ Streamable HTTP trên loopback khi đặt `--http-port`.
+SDD MCP có hai chế độ. Project MCP hỗ trợ agent ngay từ lúc tìm hiểu yêu cầu và Knowledge Graph, nhập nguồn, tạo Work Item, staging proposal, bắt đầu run và xem trạng thái. Run MCP giới hạn công cụ trong checkpoint được cấp quyền và lease hiện hành.
 
-```bash
-node sdd-space/sdd/mcp.mjs --db /absolute/path/to/workspace.sqlite --project my-project --run RUN_ID
+```mermaid
+flowchart LR
+    Agent["Coding agent"] --> Project["Project MCP"]
+    Agent --> Run["Run MCP"]
+    Project --> API["Authenticated local API"]
+    API --> Engine["SDD Engine"]
+    Run --> Engine
+    Reviewer["Human reviewer"] --> UI["SDD Review / CLI"]
+    UI --> API
 ```
 
-Trước khi chạy lệnh trên, host phải cung cấp `SDD_MCP_TOKEN` qua môi trường riêng. Registered runner có thể truyền lease để giới hạn thao tác submit checkpoint. Xem [Local workflow MCP](sdd-space/docs/sdd-baseline.md#local-workflow-mcp) để cấu hình quyền và transport.
+Để kết nối project MCP, project administrator cấp một developer session riêng cho coding agent:
+
+```bash
+pnpm sdd member-session --root "$PROJECT_ROOT" --member coding-agent --role developer --output /private/path/agent.json
+```
+
+Cấu hình MCP stdio cho coding agent bằng đường dẫn tuyệt đối:
+
+```json
+{
+  "mcpServers": {
+    "sdd-project": {
+      "command": "node",
+      "args": [
+        "/path/to/agent-workspace/sdd-space/sdd/mcp.mjs",
+        "--credential-file",
+        "/private/path/agent.json",
+        "--server",
+        "http://127.0.0.1:8765"
+      ]
+    }
+  }
+}
+```
+
+Agent có thể dùng `space_search`, `space_neighbors`, `work_item_create`, `proposal_stage`, `workflow_start`, `workflow_status` và các tool nhập nguồn, context, notification, evidence. Các tool gọi API project đã xác thực, áp dụng quyền của session mỗi lần gọi. Human reviewer thực hiện approval qua UI hoặc CLI.
+
+Run MCP sử dụng `--db FILE --project ID --run ID`, secret `SDD_MCP_TOKEN` và `--lease` khi runner có quyền submit checkpoint. Chế độ này hỗ trợ stdio hoặc Streamable HTTP loopback. Xem [Knowledge and workflow tools](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md) và [Local workflow MCP](sdd-space/docs/sdd-baseline.md#local-workflow-mcp).
 
 ## Skills, workflows và coding agents
 

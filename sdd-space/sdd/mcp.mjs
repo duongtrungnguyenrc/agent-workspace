@@ -14,6 +14,8 @@ import { createKnowledgeGraph } from "./persistence/knowledge-graph.ts";
 import { createKnowledgeRetrieval } from "./persistence/knowledge-retrieval.ts";
 import { createMachineCredentials } from "./persistence/machine-credentials.ts";
 import { createWorkflowRuns } from "./persistence/workflow-runs.ts";
+import { readLocalSession } from "./filesystem/local-session.ts";
+import { createProjectMcp } from "./interfaces/mcp-project.ts";
 
 async function main() {
   const { values } = parseArgs({
@@ -23,8 +25,26 @@ async function main() {
       run: { type: "string" },
       lease: { type: "string" },
       "http-port": { type: "string" },
+      "credential-file": { type: "string" },
+      server: { type: "string" },
+      help: { type: "boolean" },
     },
   });
+  if (values.help) {
+    console.log(
+      "SDD MCP\n  --credential-file FILE [--server URL]     Project tools (stdio)\n  --db FILE --project ID --run ID [--lease ID] [--http-port PORT]     Run tools",
+    );
+    return;
+  }
+  if (values["credential-file"]) {
+    if (values.db || values.project || values.run || values.lease || values["http-port"])
+      throw new Error("Project and run MCP options are mutually exclusive");
+    const session = readLocalSession(values["credential-file"]);
+    const server = createProjectMcp(values.server ?? "http://127.0.0.1:8765", session);
+    await server.connect(new StdioServerTransport());
+    return;
+  }
+  if (values.server) throw new Error("The server option requires a project credential file");
   const projectId = id.parse(values.project);
   const runId = id.parse(values.run);
   const leaseId = id.optional().parse(values.lease);
@@ -85,6 +105,6 @@ async function main() {
 try {
   await main();
 } catch {
-  console.error("Unable to start the SDD workflow MCP server for this credential and run.");
+  console.error("Unable to start SDD MCP for the selected project or run.");
   process.exitCode = 2;
 }

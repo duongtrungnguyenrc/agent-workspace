@@ -17,7 +17,20 @@ Use the project's specifications, decisions, rules, invariants and evidence to g
 
 ## Retrieve specification and context
 
-Use SDD MCP tools when the current run exposes them:
+For project intake and planning, connect to the **project MCP** server. For an assigned run, use the **run MCP** tools exposed for the registered checkpoint. Both modes use the same `sdd-mcp` executable.
+
+| Project tool                                                               | Use                                                                        |
+| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `project_status`, `project_diagnostics`                                    | Check project, active configuration, and blocked work.                     |
+| `source_import`, `source_inspect`, `source_changes`                        | Import supplied source text, inspect exact snapshots and review freshness. |
+| `space_entities`, `space_search`, `space_neighbors`                        | Find entities, retrieve knowledge and follow typed relationships.          |
+| `work_item_create`, `proposal_stage`                                       | Create a Work Item or stage a proposal for review.                         |
+| `workflow_start`, `workflow_status`, `workflow_reviews`, `workflow_review` | Start and inspect project runs and review queues.                          |
+| `space_brief`, `context_replay`, `artifact_get`, `evidence_get`            | Read exact context and evidence for review.                                |
+
+Use these tools directly when the current MCP connection exposes them. Project tools use the configured project and developer session. Approval and trusted verification remain under the responsible reviewer and registered executor.
+
+For run-scoped execution, discover the available tools:
 
 | Tool                                  | Use                                                                                          |
 | ------------------------------------- | -------------------------------------------------------------------------------------------- |
@@ -45,9 +58,9 @@ Use `workflow_submit` only with the current checkpoint's expected output schema 
 
 ## CLI and other tools
 
-When MCP is unavailable, use the SDD CLI and authenticated local API for equivalent operations that are supported in the current project. Inspect the actual command help and request schemas before submitting structured data. The local server defaults to loopback port 8765.
+Use the MCP tool schemas for agent input. If the project server is unavailable, report the missing connection and use the existing CLI only when the task authorizes a fallback. CLI setup, administration and diagnostics remain available to the developer. The local server defaults to loopback port 8765.
 
-- [Knowledge and workflow CLI](references/knowledge-and-workflow.md) — locate the calling surface, import sources, read knowledge, start and review a run, and inspect verified delivery.
+- [Knowledge and workflow tools](references/knowledge-and-workflow.md) — configure project MCP, find the corresponding tool schemas and operate the run.
 - [Ticket and workspace workflow operations](references/tickets.md) — group/feature/task hierarchy, source ticket evidence, planning, approval, questions, progress and local review. Read this for workspace ticket work.
 
 Use CodeGraph for source-code structure and AgentMemory for prior agent context when available. Check those findings against the SDD project knowledge and current repository revision before making specification decisions.

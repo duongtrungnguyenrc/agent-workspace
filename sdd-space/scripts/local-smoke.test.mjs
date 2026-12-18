@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -10,6 +12,7 @@ import { fileURLToPath } from "node:url";
 
 const cli = fileURLToPath(new URL("../cli/sdd.mjs", import.meta.url));
 const sdd = fileURLToPath(new URL("../cli/sdd.mjs", import.meta.url));
+const mcp = fileURLToPath(new URL("../sdd/mcp.mjs", import.meta.url));
 
 async function assertPrivatePosixMode(path) {
   // Windows stat modes do not represent the file's ACL.
@@ -213,6 +216,76 @@ steps:
     assert.equal(online("status").active, null);
     assert.deepEqual(online("activate"), staged);
 
+    const developerMcpFile = join(workspace, "mcp-developer.json");
+    const viewerMcpFile = join(workspace, "mcp-viewer.json");
+    for (const [role, file] of [
+      ["developer", developerMcpFile],
+      ["viewer", viewerMcpFile],
+    ]) {
+      offline(
+        "member-session",
+        "--credential-file",
+        credentialFile,
+        "--member",
+        `mcp-${role}`,
+        "--role",
+        role,
+        "--output",
+        file,
+      );
+    }
+    async function connectProjectMcp(file) {
+      const client = new Client({ name: "sdd-smoke", version: "1" });
+      t.after(() => client.close());
+      await client.connect(
+        new StdioClientTransport({
+          command: process.execPath,
+          args: ["--no-warnings=ExperimentalWarning", mcp, "--credential-file", file, "--server", url],
+          stderr: "pipe",
+        }),
+      );
+      return client;
+    }
+    const agent = await connectProjectMcp(developerMcpFile);
+    const viewer = await connectProjectMcp(viewerMcpFile);
+    const tools = new Set((await agent.listTools()).tools.map(({ name }) => name));
+    for (const tool of [
+      "space_search",
+      "space_neighbors",
+      "source_import",
+      "work_item_create",
+      "proposal_stage",
+      "workflow_start",
+      "workflow_status",
+    ])
+      assert.ok(tools.has(tool), tool);
+    for (const tool of ["workflow_submit", "proposal_approve", "workflow_answer"]) assert.ok(!tools.has(tool), tool);
+    function decodeTool(result) {
+      return JSON.parse(result.content[0].text);
+    }
+    async function agentCall(name, args = {}) {
+      const result = await agent.callTool({ name, arguments: args });
+      assert.ok(!result.isError, result.content[0]?.text);
+      return decodeTool(result);
+    }
+    assert.equal((await agentCall("project_status")).actorId, "smoke-project:member:mcp-developer");
+    const mcpSource = await agentCall("source_import", {
+      key: "mcp-source",
+      title: "MCP source",
+      text: "An agent can gather project requirements.",
+    });
+    assert.equal(
+      (await agentCall("source_inspect", mcpSource.snapshot.ref)).snapshot.ref.id,
+      mcpSource.snapshot.ref.id,
+    );
+    const forbidden = await viewer.callTool({
+      name: "work_item_create",
+      arguments: { id: "viewer-write", title: "Forbidden", description: "No write permission" },
+    });
+    assert.equal(forbidden.isError, true);
+    assert.equal(decodeTool(forbidden).error.code, "forbidden");
+    const wrongProjectMcp = await agent.callTool({ name: "project_status", arguments: { projectId: "other" } });
+    assert.equal(wrongProjectMcp.isError, true);
     const input = join(workspace, "sdd-input.json");
     const writeInput = async (body) => writeFile(input, JSON.stringify(body));
     await writeInput({ key: "pilot-source", title: "Pilot source" });
@@ -256,7 +329,7 @@ steps:
       description: "Test an authenticated workflow",
       sources: [revisedSource.snapshot.ref],
     });
-    const work = online("work-item", "--input", input);
+    const work = await agentCall("work_item_create", JSON.parse(await readFile(input, "utf8")));
     assert.equal(work.description, "Test an authenticated workflow");
     assert.deepEqual(online("work-item", "--input", input), work);
     const matches = online("search", "--query", "Local Work");
@@ -266,7 +339,7 @@ steps:
     );
     assert.equal(matches[0].description, undefined);
     await writeInput({ query: "authenticated", kind: "work_item" });
-    const retrieved = online("retrieve", "--input", input);
+    const retrieved = await agentCall("space_search", JSON.parse(await readFile(input, "utf8")));
     assert.equal(retrieved.nextOffset, null);
     assert.equal(retrieved.matches.length, 1);
     assert.deepEqual(retrieved.matches[0].record, {
@@ -309,7 +382,7 @@ steps:
         executionPlan: ["Start the workflow"],
       },
     });
-    const draft = online("draft", "--input", input);
+    const draft = await agentCall("proposal_stage", JSON.parse(await readFile(input, "utf8")));
     const waitingBoard = await request(`${route.href}/reviews`, {
       headers,
       signal: t.signal,
@@ -325,9 +398,23 @@ steps:
       workItem: work.ref,
       requestId: "first-run",
     });
-    const started = online("run", "--input", input);
+    const runInput = JSON.parse(await readFile(input, "utf8"));
+    const started = await agentCall("workflow_start", runInput);
+    assert.equal((await agentCall("workflow_start", runInput)).id, started.id);
+    assert.equal((await agentCall("workflow_status", { runId: started.id })).run.id, started.id);
+    assert.equal(
+      (await agentCall("workflow_review", { runId: started.id })).assignment.assignee,
+      "smoke-project:member:reviewer",
+    );
+    assert.equal(
+      offline("member-revoke", "--credential-file", credentialFile, "--member", "mcp-developer").revokedSessions,
+      1,
+    );
+    const revokedMcp = await agent.callTool({ name: "project_status", arguments: {} });
+    assert.equal(revokedMcp.isError, true);
+    assert.equal(decodeTool(revokedMcp).error.code, "unauthenticated");
     assert.equal(started.state, "waiting_human");
-    assert.equal(online("run", "--input", input).id, started.id);
+
     const missingContext = await request(`${route.href}/runs/${started.id}/context/replay`, {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
@@ -508,15 +595,17 @@ steps:
         )
         .all();
       assert.deepEqual(
-        entries.map(({ action }) => action),
+        entries
+          .filter(({ detail }) => !JSON.parse(detail).memberActorId?.includes(":mcp-"))
+          .map(({ action }) => action),
         [
           "sdd.identity.member_session_issued",
           "sdd.identity.member_session_issued",
           "sdd.identity.member_sessions_revoked",
         ],
       );
-      assert.equal(entries[0].actor, owner.actorId);
-      assert.equal(JSON.parse(entries[0].detail).memberActorId, reviewerMember.actorId);
+      const reviewerAudit = entries.find(({ detail }) => JSON.parse(detail).memberActorId === reviewerMember.actorId);
+      assert.equal(reviewerAudit.actor, owner.actorId);
       assert.ok(!entries.some(({ detail }) => detail.includes(reviewerToken) || detail.includes(developerToken)));
     } finally {
       auditDb.close();

@@ -1,4 +1,50 @@
-# Knowledge and workflow CLI
+# Knowledge and workflow tools
+
+## Connect the project MCP
+
+A project MCP session can operate before any run exists. Start the local SDD Space server for the chosen workspace, and have a project administrator issue a dedicated developer session file:
+
+```sh
+pnpm sdd member-session --root /path/to/project --member coding-agent --role developer --output /private/path/agent.json
+```
+
+The administrator uses their existing credential for provisioning. The agent host launches the server using the private developer credential file. For example, configure this stdio MCP server in the coding agent's MCP configuration (use absolute paths):
+
+```json
+{
+  "mcpServers": {
+    "sdd-project": {
+      "command": "node",
+      "args": [
+        "/path/to/agent-workspace/sdd-space/sdd/mcp.mjs",
+        "--credential-file",
+        "/private/path/agent.json",
+        "--server",
+        "http://127.0.0.1:8765"
+      ]
+    }
+  }
+}
+```
+
+The packaged executable is `sdd-mcp --credential-file /private/path/agent.json`. The bound credential is read by the host process and every tool request uses the authenticated project API. Keep the credential file private. A viewer session can only read. Human approval tools and policy/identity administration are excluded from this MCP catalog.
+
+The run-scoped MCP remains a separate mode with `--db`, `--project`, `--run`, and optional `--lease`, using the existing machine token in `SDD_MCP_TOKEN`. A runner host supplies these values for a specific checkpoint. This mode exposes the permitted knowledge tools and `workflow_submit` when the current lease permits it.
+
+### Agent command equivalents
+
+| CLI operation                          | Project MCP tool                                 |
+| -------------------------------------- | ------------------------------------------------ |
+| status, diagnostics                    | project_status, project_diagnostics              |
+| source-import, source-inspect, changes | source_import, source_inspect, source_changes    |
+| search, retrieve, traverse             | space_entities, space_search, space_neighbors    |
+| work-item, draft, run                  | work_item_create, proposal_stage, workflow_start |
+| status --run, context, review          | workflow_status, space_brief, workflow_review    |
+| replay-context                         | context_replay                                   |
+| notifications, ack-notification        | workflow_notifications, notification_acknowledge |
+| cancel                                 | workflow_cancel                                  |
+
+Use MCP list-tools and the actual tool input schemas. Source text is passed directly to source_import; the tool does not read arbitrary paths. Pass run IDs and exact revision references where requested. If a result exceeds the MCP response limit, narrow or paginate reads. For mutations, inspect the current state before retrying.
 
 ## Access the correct project
 

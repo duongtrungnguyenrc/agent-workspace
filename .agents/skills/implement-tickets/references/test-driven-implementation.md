@@ -2,6 +2,8 @@
 
 Each changed behavior needs an observable acceptance criterion and one or more small Red–Green–Refactor cycles. Use the native framework and the actual project runner.
 
+Keep native tests in the target project, alongside the code they verify or in the affected module's native test source set. Extend existing colocated suites rather than creating a central test tree. The tests ship with the implementation in Git; they are not production code and must not be bundled into production artifacts.
+
 Record the criterion, stable case ID, command, test and fixture fingerprint, source snapshot, expected failure and actual result in the ticket progress log. Run the same test after the minimal production change and during refactoring. If the test changes, establish Red again against the preceding production behavior. For behavior-preserving changes, run characterization tests before and after refactoring.
 
 ## Design tests around observable failures
@@ -42,7 +44,7 @@ Translate native JSON or JUnit XML through a project-owned adapter. The verifica
 
 ## Execute and verify a cycle
 
-Write test code and run the native test before changing production behavior. Preserve a clean Git checkpoint containing only test inputs relative to the cycle base. Preserve a second checkpoint after the minimal implementation. Keep these snapshots in disposable local verification worktrees. The delivery branch follows its normal local review and commit workflow.
+Write test code and run the native test before changing production behavior. Preserve a clean Git checkpoint containing only test inputs relative to the cycle base. Preserve a second checkpoint after the minimal implementation. Use disposable verification worktrees to replay those Git snapshots, not as a separate home for test files. The delivery branch follows its normal local review and commit workflow.
 
 Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>`:
 
@@ -54,7 +56,7 @@ Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>`:
   "baseCommit": "<exact commit before writing the test>",
   "red": "/absolute/path/to/test-only-worktree",
   "green": "/absolute/path/to/minimal-implementation-worktree",
-  "testFiles": ["test/registration.test.ts"],
+  "testFiles": ["src/registration/registration.test.ts"],
   "executable": "/absolute/path/to/registered-test-adapter",
   "args": ["registration.rejects-empty-email"]
 }

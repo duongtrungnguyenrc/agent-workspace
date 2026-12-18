@@ -551,7 +551,7 @@ Reloading a _task_ is not the same as reloading an _agent session_. A session li
 
 Independent deployed-host containment testing and release sign-off require separate evidence. Earlier baseline estimates and security verification results are available in Git at `d5317e3`, under `sdd-space/docs/`.
 
-Define native tests during planning. For refactoring, establish a passing characterization baseline and verify the same behavior at the public entry point after the change. For changed behavior, observe the expected assertion failure at Red, make the smallest Green change, then run the focused test after refactoring.
+Define native tests during planning. Keep them in the target project's affected source module, next to the code under test or in the module's native test source set. Git snapshots and verification reports provide evidence; they do not replace tests checked in with the source. For refactoring, establish a passing characterization baseline and verify the same behavior at the public entry point after the change. For changed behavior, observe the expected assertion failure at Red, make the smallest Green change, then run the focused test after refactoring.
 
 For managed behavioral verification, the project-owned adapter must execute the selected native tests on the Red, Green, and final Git snapshots. The recorded execution input identifies the adapter, selected cases, test inputs, and expected Red assertion. The verifier rejects missing or skipped cases, a mismatched assertion, a runner failure, and inconsistent exit status.
 

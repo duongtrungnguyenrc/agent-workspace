@@ -31,7 +31,7 @@ Use these conventions throughout the repository.
 Apply Red–Green–Refactor to every feature, bug fix, behavior change, and refactor.
 
 1. Define one observable behavior and the production break the test should catch.
-2. Write the smallest real test using the native framework. Use hand-derived expected values and real components at their public boundary. Mock only a slow or external dependency whose side effects are understood.
+2. Write the smallest real test using the native framework. Keep it in the target project's source module, next to the code it verifies or in that module's native test source set. Extend an existing colocated suite when possible. Do not create a centralized test tree or keep the test only in workspace tooling or verification artifacts. Use hand-derived expected values and real components at their public boundary. Mock only a slow or external dependency whose side effects are understood.
 3. Run the test before production code changes. Confirm it fails because the intended behavior is missing or wrong. Fix setup or assertion errors until the failure is meaningful.
 4. Implement the smallest production change that makes the test pass. Run the same test and relevant regression tests.
 5. Refactor only while tests are green. Run the focused test after each refactoring change.
@@ -46,7 +46,7 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 ### Planning
 
 - Read source requirements, parent context, project knowledge, decisions, constraints, current implementation, and existing tests.
-- Assign stable IDs to acceptance criteria. Identify native test code, fixtures, expected Red assertion, regression command, and final evidence.
+- Assign stable IDs to acceptance criteria. Identify the colocated native test path, fixtures, expected Red assertion, regression command, and final evidence.
 - Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
 - Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
 

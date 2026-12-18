@@ -1,4 +1,0 @@
-interface:
-  display_name: "SDD Space"
-  short_description: "Plan and track agent implementation tickets"
-  default_prompt: "Use $sdd-space as the ticket, approval, progress, branch, commit, PR, user-comment, and open-question control plane. What the agent does in each flow comes from the workflows in .agents/workflows; read one with `pnpm sdd workflow <name>`."

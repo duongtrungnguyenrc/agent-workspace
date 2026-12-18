@@ -1,0 +1,4 @@
+interface:
+  display_name: "Use SDD Space"
+  short_description: "Develop from specifications and project knowledge"
+  default_prompt: "Use $use-sdd-space to retrieve the relevant project knowledge, follow the specification workflow, and trace implementation and verification to evidence."

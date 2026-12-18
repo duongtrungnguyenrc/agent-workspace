@@ -1,25 +1,6 @@
----
-name: sdd-space
-description: Operate the local SDD Space tool for agent work tickets, approvals, checklist progress, evidence, and Git/PR trace.
-metadata:
-  short-description: Manage agent implementation tickets
----
+# Ticket and workspace workflow operations
 
-# SDD Space
-
-Use this for direct ticket work: reading, creating, updating, approving, recording progress, questions, commits, PRs, and activity. It is the control plane every workflow writes to, which is why it has no workflow of its own: what to do in a given flow comes from `.agents/workflows/`, and this file says what the tool guarantees.
-
-The workspace ticket tool: CLI in `sdd-space/cli/`, a local server and React UI, data in `.sdd-space/workspace.sqlite`. It is the source of truth for product documentation, implementation plans, approval, progress, questions, Git/PR/pipeline trace, and activity history.
-
-Run it from anywhere in the repository:
-
-```bash
-pnpm sdd ticket <command>
-```
-
-Related scripts: `pnpm sdd:serve` (local server), `pnpm sdd:dev`, `pnpm sdd:build`, `pnpm sdd:check`. Run `pnpm sdd ticket --help` for ticket and workspace commands.
-
-Pass no flags to pnpm itself: `--json` and `--quiet` belong to this CLI and pnpm writes its own output to stderr, so stdout stays parseable. Any directory inside the repository works, because the CLI finds the workspace by walking up. Where pnpm is unavailable or refuses a flag, `node sdd-space/cli/sdd.mjs ticket <command>` is the same program.
+Use `pnpm sdd ticket <command>` for ticket commands and `pnpm sdd workflow <name>` for agent workflow documents.
 
 ## Ticket Model
 
@@ -106,13 +87,4 @@ pnpm sdd ticket questions <id> --category requirement --question 1 --answer "Use
 pnpm sdd ticket local-review <id> --status requested --description @review.md --quiet
 pnpm sdd ticket add-commit <id> --commit-hash <hash> --url <commit-url> --branch <branch> --message <message> --quiet
 pnpm sdd ticket pr <id> --pr-url <url> --pr-status open --description "PR created" --quiet
-```
-
-## Extending The Tool
-
-Read [sdd-space/docs/implementation-guide.md](../../../sdd-space/docs/implementation-guide.md) before changing schema, lifecycle, CLI/API behavior, workflow documents, realtime events, or UI. Keep it local-first: SQLite, Node.js, React, Vite, Tailwind v4 with shadcn/ui and theme tokens, Socket.IO. Do not add external databases, authentication, queues, or source-system fetching. The UI lives in `sdd-space/ui/` and builds to `sdd-space/assets/dist/`; use the existing `components/ui/*` primitives and `tone()` helpers before adding styling.
-
-```bash
-pnpm sdd:check
-pnpm sdd:build
 ```

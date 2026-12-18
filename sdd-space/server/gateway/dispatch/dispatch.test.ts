@@ -60,6 +60,7 @@ function setup(
       instructions: [{ name: "agents", path: "AGENTS.md", content: "Follow workflow gates" }],
     }),
     loadWorkflow,
+    listSkills: () => ({ skills: [{ name: "task-implementer" }, { name: "use-sdd-space" }] }),
     getSkill: (name: string) => ({
       name,
       description: name,
@@ -104,10 +105,10 @@ test("dispatch rejects unapproved tickets and builds bounded approved context", 
     db.prepare("UPDATE tickets SET user_reviewed=0,approved_revision_id=NULL WHERE id=?").run(taskId);
     assert.throws(() => service.contextBuilder.build(taskId), /not approved/);
     approve(db, taskId, "user");
-    const context = service.contextBuilder.build(taskId, ["sdd-space"]);
+    const context = service.contextBuilder.build(taskId, ["use-sdd-space"]);
     assert.equal(context.ticket.id, taskId);
     assert.match(context.instructions[0].content, /workflow gates/);
-    assert.equal(context.skills[0].name, "sdd-space");
+    assert.equal(context.skills[0].name, "use-sdd-space");
   } finally {
     close();
   }
@@ -133,6 +134,10 @@ test("dispatch is idempotent, bounded, attributable, and preserves ticket gates"
     const second = await service.dispatch(taskId, request);
     assert.equal(second.idempotent, true);
     assert.equal(first.executions.length, 3);
+    assert.deepEqual(
+      persistence.run(first.primary!.runId).contextSnapshot.skills.map((skill: { name: string }) => skill.name),
+      ["task-implementer", "use-sdd-space"],
+    );
     assert.equal(launches.length, 2);
     assert.deepEqual(
       first.executions.map((item: any) => item.role),

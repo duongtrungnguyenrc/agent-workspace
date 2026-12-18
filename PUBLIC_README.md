@@ -345,7 +345,7 @@ workflow: task-implementation
 Run `pnpm sdd workflow task-implementation` and follow it stage by stage.
 ```
 
-The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. Seven ship with this release: `task-implementer`, `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, and `sdd-space`.
+The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. The bundled skills include `task-implementer`, `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, and `use-sdd-space`.
 
 The same shape covers connectors to systems this workspace does not talk to itself — Jira, Teams, Slack, Linear. `github-source` is the worked example, and `.agents/templates/plugin-skill/` is the starting point for your own.
 

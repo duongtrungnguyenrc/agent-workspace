@@ -582,7 +582,9 @@ flowchart TD
     Impl --> Review["Verification + review + delivery"]
 ```
 
-Một số skills chính gồm `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, `task-implementer`, `using-git-worktrees` và `sdd-space`. Dùng các lệnh khám phá trực tiếp:
+Dùng `$use-sdd-space` khi cần phát triển theo đặc tả và Knowledge Graph của dự án. Skill hướng dẫn truy xuất requirement, decision, invariant và evidence qua MCP hoặc CLI, theo dõi checkpoint và xác minh triển khai theo revision đã được duyệt.
+
+Một số skills chính gồm `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, `task-implementer`, `using-git-worktrees` và `use-sdd-space`. Dùng các lệnh khám phá trực tiếp:
 
 ```bash
 pnpm sdd skills --json

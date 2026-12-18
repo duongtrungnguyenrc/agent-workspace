@@ -2,16 +2,17 @@
 
 Use this tracker for the root workspace restructure. Preserve current CLI, HTTP, and SQLite behavior while organizing implementation by responsibility.
 
-| Item | Scope                                     | Status | Acceptance                                                                                                       |
-| ---- | ----------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------- |
-| WS-1 | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership.                                                             |
-| WS-2 | Shared ticket modules                     | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers.                         |
-| WS-3 | Split CLI coordination                    | Closed | Extract cohesive implementation from the CLI facade and verify the supported entry points.                       |
-| WS-4 | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                            |
-| WS-5 | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.               |
-| WS-6 | Source README                             | Closed | Document architecture, setup, workflows, security, operations and verification of the restructured workspace.    |
-| WS-7 | Unified SDD command naming                | Closed | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.    |
-| WS-8 | SDD Space product rename                  | Closed | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data. |
+| Item | Scope                                     | Status | Acceptance                                                                                                            |
+| ---- | ----------------------------------------- | ------ | --------------------------------------------------------------------------------------------------------------------- |
+| WS-1 | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership.                                                                  |
+| WS-2 | Shared ticket modules                     | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers.                              |
+| WS-3 | Split CLI coordination                    | Closed | Extract cohesive implementation from the CLI facade and verify the supported entry points.                            |
+| WS-4 | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                                 |
+| WS-5 | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.                    |
+| WS-6 | Source README                             | Closed | Document architecture, setup, workflows, security, operations and verification of the restructured workspace.         |
+| WS-7 | Unified SDD command naming                | Closed | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.         |
+| WS-8 | SDD Space product rename                  | Closed | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data.      |
+| WS-9 | Knowledge-driven SDD skill                | Closed | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references. |
 
 ## CLI inventory
 
@@ -59,3 +60,7 @@ Verification passed: TypeScript, 82 SDD contracts, 265 Gateway tests (one option
 The source package, ticket-control skill, build scripts, package metadata, configuration names, local storage defaults, visible product strings, and agent/runtime identifiers now use SDD Space. Upgrade readers still recognize existing data and private credentials. The local workspace database was backed up, the idle server stopped, the database and sidecars moved to the SDD storage directory, and the server successfully restarted. SQLite integrity and the health endpoint passed. The private master key was copied to the SDD configuration directory.
 
 Verification passed: frozen installation, TypeScript, 82 SDD contracts, 266 Gateway tests (one optional runtime skip), eight evaluations, production build, source and clean-snapshot smoke tests, and the storage transition test covering previous database and bundle formats. The existing Claude SDK lockfile repair is committed separately to make frozen clean installation reproducible.
+
+## WS-9 evidence
+
+The `use-sdd-space` skill prioritizes revisioned knowledge, context retrieval, specification and approval, execution checkpoints, evidence and verification. Its supporting references document the available MCP/CLI workflow and preserve the ticket-service contract. Workflow links, dispatch defaults, tests, README and release packaging use the new skill name. Skill Creator validation, CLI discovery, 13 dispatch tests, TypeScript and packaged-skill checks passed.

@@ -698,7 +698,7 @@ The split to keep when editing any of it:
 - **Reference** (`.agents/skills/<skill>/references/`): lookup material too long for a stage, kept next to the skill that owns it so the UI can edit it like any other skill file. A workflow links to it, including across skills when two flows share one, as `codebase-bootstrap` does with the documenter's templates.
 - **AGENTS.md**: routing and workspace-wide invariants.
 
-A skill counts as part of the flow, and is protected from deletion, when it runs a workflow that exists, a stage names it in `skills`, or a workflow document links into it. That last rule is what makes `sdd-space` part of the flow: it has no workflow because it is a contract rather than a procedure, and the stages link to it for the ticket model.
+A skill counts as part of the flow, and is protected from deletion, when it runs a workflow that exists, a stage names it in `skills`, or a workflow document links into it. That last rule is what makes `use-sdd-space` part of the flow: it guides the agent through the Knowledge Graph and supported tools while letting the active workflow govern checkpoints. Its ticket reference documents the ticket-service contract.
 
 ### Reload
 

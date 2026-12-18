@@ -23,7 +23,7 @@ Run this workflow when the user asks to implement a SDD Space `group`, `feature`
 Holds for every stage:
 
 - Read `PROJECTS.md` in the repository and any applicable project directory, and follow it as mandatory project-specific instruction.
-- Every stage runs against SDD Space: read with `get <id> --json` and record what happened with `progress-log`, so the ticket stays the trace of the work. See [the sdd-space skill](../skills/sdd-space/SKILL.md) for the ticket model and CLI contract.
+- Every stage runs against SDD Space: read with `get <id> --json` and record what happened with `progress-log`, so the ticket stays the trace of the work. See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and CLI contract.
 - Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files. The ticket is the record.
 - Do not change implementation code here, not even a small fix found while exploring.
 
@@ -38,7 +38,7 @@ Stop and ask the user when:
 
 > key: `intake` · gate: `none` · next: `explore`
 
-If the request names external source tickets instead of SDD Space ids, read them through the fitting plugin (for example `github-source` for GitHub issues) or the tool the user supplies; otherwise ask the user for the content. Follow [the Source Tickets section of the sdd-space skill](../skills/sdd-space/SKILL.md) for what to store and how.
+If the request names external source tickets instead of SDD Space ids, read them through the fitting plugin (for example `github-source` for GitHub issues) or the tool the user supplies; otherwise ask the user for the content. Follow [the Source Tickets section of the use-sdd-space skill](../skills/use-sdd-space/references/tickets.md#source-tickets) for what to store and how.
 
 Read the requested ticket with `get <ticket-id> --json`. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
 

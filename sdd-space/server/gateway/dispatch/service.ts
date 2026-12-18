@@ -452,7 +452,7 @@ export function createDispatchService(options: {
         typeof deps.listSkills === "function"
           ? new Set(deps.listSkills().skills.map((skill: any) => skill.name))
           : new Set<string>();
-      const defaultSkills = ["task-implementer", "sdd-space"].filter((name) => installed.has(name));
+      const defaultSkills = ["task-implementer", "use-sdd-space"].filter((name) => installed.has(name));
       const context = contextBuilder.build(ticketId, input.skills || defaultSkills);
       const workspace = input.workspaceId
         ? persistence.workspace(input.workspaceId)

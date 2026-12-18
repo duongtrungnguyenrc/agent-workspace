@@ -13,6 +13,7 @@ export const repositoryPath = z
 
 const enforcement = z.enum(["block", "warn", "off"]);
 export const testCaseId = z.string().trim().min(1).max(500);
+export const testAssertionId = id.max(200);
 
 export const verificationCheck = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -46,6 +47,7 @@ export const verificationCheck = z.discriminatedUnion("kind", [
         .strictObject({
           criterionId: id,
           testId: testCaseId,
+          expectedRedAssertion: testAssertionId.optional(),
           testFiles: z
             .array(repositoryPath.refine((path) => path !== "."))
             .min(1)
@@ -85,6 +87,7 @@ const testCaseResults = z
         id: testCaseId,
         outcome: z.literal("failed"),
         failure: z.enum(["assertion", "runner"]),
+        assertionId: testAssertionId.optional(),
       }),
     ]),
   )

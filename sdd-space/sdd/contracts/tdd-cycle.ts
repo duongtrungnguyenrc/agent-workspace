@@ -47,3 +47,16 @@ export const tddCycle = z
       });
     }
   });
+
+export const executedTddCycle = tddCycle.superRefine(({ runs }, ctx) => {
+  const redCases = new Set(runs[0].report.cases.map(({ id }) => id));
+  for (const [index, { report }] of runs.entries()) {
+    if (report.cases.length !== redCases.size || report.cases.some(({ id }) => !redCases.has(id))) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["runs", index, "report", "cases"],
+        message: "Selected test cases changed since Red",
+      });
+    }
+  }
+});

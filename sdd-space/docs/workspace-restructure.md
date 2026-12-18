@@ -229,3 +229,9 @@ Verification: TypeScript passed; 85 contract and persistence tests passed; 58 wo
 The CLI executes the native adapter on actual Red, Green and final Git snapshots. It hashes test inputs from disk, checks that the Red diff changes only declared test inputs, and enforces the expected test outcomes. The checked-in integration test runs a real Node test across all snapshots and checks rejection of caller-supplied outcomes, an empty or missing case, an always-passing report, and changed assertions. The managed verifier integration confirms a configured TDD check holds on missing snapshots and publishes the actual cycle report only after successful execution.
 
 Verification for the execution gate: TypeScript passed, 88 contract tests and 58 workspace tests passed, and the focused native execution test passed again with the always-passing report rejection.
+
+### WS-21 — Expected Red assertion and test quality
+
+Status: Verified and awaiting local review. The executor matches the configured Red assertion before running Green and rejects a change in selected cases across the cycle. The CLI integration uses a native assertion and rejects a mismatched ID. Managed verification retains the observed ID in trusted evidence. Existing configurations may omit the ID and existing artifacts remain readable.
+
+TypeScript, 90 contract tests, 58 workspace tests, eight evaluation tests, the production build and the local smoke test passed. Vite reported a chunk-size warning.

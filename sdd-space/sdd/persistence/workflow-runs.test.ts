@@ -1277,7 +1277,12 @@ test("the local verify CLI records command and path findings and only a passing 
             timeoutMs: 3_000,
             ...(cases && { report: "test-cases", expectedTestIds: cases.map(({ id }) => id) }),
             ...((missingTdd || executeTdd) && {
-              tdd: { criterionId: "AC-1", testId: "accounting.rounds-totals", testFiles: ["test.mjs"] },
+              tdd: {
+                criterionId: "AC-1",
+                testId: "accounting.rounds-totals",
+                expectedRedAssertion: "expected-regular-content",
+                testFiles: ["test.mjs", "reporter.mjs"],
+              },
             }),
             args: executeTdd
               ? ["--test", "--test-reporter=./reporter.mjs", "test.mjs"]
@@ -1328,10 +1333,14 @@ export default async function* (events) {
   for await (const { type, data } of events) {
     if (data.name !== "accounting.rounds-totals") continue;
     if (type === "test:pass") cases.push({ id: data.name, outcome: "passed" });
-    if (type === "test:fail") cases.push({
-      id: data.name, outcome: "failed",
-      failure: data.details.error.cause?.code === "ERR_ASSERTION" ? "assertion" : "runner"
-    });
+    if (type === "test:fail") {
+      const cause = data.details.error.cause;
+      const assertionFailed = cause?.code === "ERR_ASSERTION";
+      cases.push({
+        id: data.name, outcome: "failed", failure: assertionFailed ? "assertion" : "runner",
+        ...(assertionFailed && { assertionId: cause.message.split("\\n")[0] })
+      });
+    }
   }
   yield JSON.stringify({ cases });
 }`,
@@ -1348,7 +1357,7 @@ export default async function* (events) {
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-test("accounting.rounds-totals", () => assert.equal(readFileSync("regular.txt", "utf8").trim(), "changed"));
+test("accounting.rounds-totals", () => assert.equal(readFileSync("regular.txt", "utf8").trim(), "changed", "expected-regular-content"));
 `,
         );
         git("add", "test.mjs");
@@ -1461,6 +1470,7 @@ test("accounting.rounds-totals", () => assert.equal(readFileSync("regular.txt", 
         ),
         executeTdd ? ["failed", "passed", "passed"] : undefined,
       );
+      if (executeTdd) assert.equal(report.tddCycles[0].runs[0].report.cases[0].assertionId, "expected-regular-content");
       assert.equal(report.checks[1].findings[0]?.path, protectedChange ? file : undefined);
       if (waived) {
         assert.equal(receipt.compliance?.[0].state, "waived");

@@ -59,7 +59,7 @@ Move the ticket and implement only the approved plan:
 pnpm sdd ticket start <task-ticket-id> --workflow task-implementation --description "Approved task implementation started" --quiet
 ```
 
-For each small behavior change, repeat Red–Green–Refactor:
+Before writing or changing tests, read [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md). For each small behavior change, repeat Red–Green–Refactor:
 
 1. Red: select an acceptance criterion or invariant, write a native test for one observable behavior, then run it before changing the corresponding production behavior. Preserve a clean test-only Git checkpoint and record its stable test identity, test inputs, exact command and expected assertion failure. An empty selection, skip, timeout or setup error is inconclusive.
 2. Green: make the smallest production change that satisfies the test. Run the same test and relevant regression tests. Preserve a clean Green checkpoint and record the runner output. When the test inputs change, establish a fresh Red on the pre-implementation behavior.
@@ -94,7 +94,7 @@ Hand over this ticket id and the situation, and stop coding until it is answered
 
 > key: `verify` · gate: `none` · next: `local_review`
 
-Run the project's checks for the changed scope: type check, lint, focused tests, and a build when the change can break one. Re-run the acceptance tests on the final candidate and check that each approved behavior has corresponding Red and Green evidence, or a passing characterization baseline for refactoring. Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` for every behavioral TDD cycle, or use the equivalent configured blocking managed verification check. Test code, executed results and a zero exit status are required before local review. A missing or failed check holds the ticket in verification. Record the exact commands, results and candidate snapshot on the verification step.
+Run the project's documented regression suites on the final candidate and record failing tests by name, including known failures. Run applicable type checks, lint and build. Re-run the acceptance tests and check that each approved behavior has corresponding Red and Green evidence, or a passing characterization baseline for refactoring. Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` with the planned Red assertion ID for every behavioral TDD cycle, or use the equivalent configured blocking managed verification check. Test code, executed results and a zero exit status are required before local review. A missing or failed check holds the ticket in verification. Record the exact commands, results and candidate snapshot on the verification step.
 
 ## Local user review
 

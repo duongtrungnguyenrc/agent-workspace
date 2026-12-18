@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-test("tdd-check executes real native tests on the test-only, implementation and final Git snapshots", (t) => {
+test("tdd-check executes real native tests on the test-only, implementation and final Git snapshots", async (t) => {
   const directory = mkdtempSync(join(realpathSync(tmpdir()), "sdd-tdd-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const git = (...args: string[]) =>
@@ -25,10 +25,14 @@ export default async function* (events) {
   for await (const { type, data } of events) {
     if (data.nesting !== 0 || data.name !== "returns zero") continue;
     if (type === "test:pass") cases.push({ id: data.name, outcome: data.skip ? "skipped" : "passed" });
-    if (type === "test:fail") cases.push({
-      id: data.name, outcome: "failed",
-      failure: data.details.error.cause?.code === "ERR_ASSERTION" ? "assertion" : "runner"
-    });
+    if (type === "test:fail") {
+      const cause = data.details.error.cause;
+      const assertionFailed = cause?.code === "ERR_ASSERTION";
+      cases.push({
+        id: data.name, outcome: "failed", failure: assertionFailed ? "assertion" : "runner",
+        ...(assertionFailed && { assertionId: cause.message.split("\\n")[0] })
+      });
+    }
   }
   yield JSON.stringify({ cases });
 }`,
@@ -43,7 +47,7 @@ export default async function* (events) {
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { value } from "./value.mjs";
-test("returns zero", () => assert.equal(value, 0));
+test("returns zero", () => assert.equal(value, 0, "expected-zero"));
 `,
   );
   const parent = mkdtempSync(join(realpathSync(tmpdir()), "sdd-tdd-checkouts-"));
@@ -79,6 +83,7 @@ test("returns zero", () => assert.equal(value, 0));
   const config = {
     criterionId: "AC-1",
     testId: "returns zero",
+    expectedRedAssertion: "expected-zero",
     baseCommit,
     red,
     green,
@@ -93,6 +98,11 @@ test("returns zero", () => assert.equal(value, 0));
     output.runs.map(({ report }: { report: { cases: { outcome: string }[] } }) => report.cases[0].outcome),
     ["failed", "passed", "passed"],
   );
+  await t.test("rejects Red when the named test failed at a different assertion", () => {
+    const wrongAssertion = run({ ...config, expectedRedAssertion: "wrong-assertion" });
+    assert.equal(wrongAssertion.status, 2);
+    assert.match(wrongAssertion.stdout, /Expected Red assertion was not observed/);
+  });
   assert.equal(run({ ...config, runs: output.runs }).status, 2);
   const fabricated = run({
     ...config,

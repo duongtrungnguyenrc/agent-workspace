@@ -4,14 +4,15 @@ import { isAbsolute, resolve } from "node:path";
 import { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
 import { id } from "../contracts/v0.ts";
-import { repositoryPath, testCaseId, verificationCheck } from "../contracts/verification.ts";
-import { tddCycle } from "../contracts/tdd-cycle.ts";
+import { repositoryPath, testAssertionId, testCaseId, verificationCheck } from "../contracts/verification.ts";
+import { executedTddCycle } from "../contracts/tdd-cycle.ts";
 import { readGitDeliveryState } from "./git-delivery.ts";
 import { executeVerificationChecks } from "./verification-executor.ts";
 
 const executionInput = z.strictObject({
   criterionId: id,
   testId: testCaseId,
+  expectedRedAssertion: testAssertionId.optional(),
   baseCommit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
   red: z.string().max(4096).refine(isAbsolute),
   green: z.string().max(4096).refine(isAbsolute),
@@ -88,6 +89,16 @@ export async function executeTddCycle(root: string, input: unknown, signal: Abor
     if (result.outcome !== (phase === "red" ? "failed" : "passed") || !result.cases) {
       throw new Error(`Unexpected ${phase} test outcome: ${result.diagnostic ?? result.outcome}`);
     }
+    if (phase === "red" && plan.expectedRedAssertion) {
+      const target = result.cases.find(({ id }) => id === plan.testId);
+      if (
+        target?.outcome !== "failed" ||
+        target.failure !== "assertion" ||
+        target.assertionId !== plan.expectedRedAssertion
+      ) {
+        throw new Error("Expected Red assertion was not observed");
+      }
+    }
     runs.push({
       phase,
       sourceSnapshot: expectedSnapshot,
@@ -95,6 +106,6 @@ export async function executeTddCycle(root: string, input: unknown, signal: Abor
       report: { cases: result.cases },
     });
   }
-  const cycle = tddCycle.parse({ criterionId: plan.criterionId, testId: plan.testId, runs });
+  const cycle = executedTddCycle.parse({ criterionId: plan.criterionId, testId: plan.testId, runs });
   return { valid: true, ...cycle, snapshots };
 }

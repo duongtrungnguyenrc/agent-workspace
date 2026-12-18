@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { tddCycle } from "./tdd-cycle.ts";
+import { executedTddCycle, tddCycle } from "./tdd-cycle.ts";
 
 const fingerprint = "a".repeat(64);
 const snapshot = (digit: string) => digit.repeat(64);
@@ -31,4 +31,12 @@ test("a behavioral TDD cycle establishes Red before Green and stays green after 
     [red, green, { ...refactor, report: { cases: [{ id: "empty", outcome: "skipped" }] } }],
   ])
     assert.equal(tddCycle.safeParse({ ...cycle, runs }).success, false);
+});
+
+test("a cycle cannot drop a passing regression case between Red and Green", () => {
+  const baseline = {
+    ...red,
+    report: { cases: [...red.report.cases, { id: "existing-behavior", outcome: "passed" }] },
+  };
+  assert.equal(executedTddCycle.safeParse({ ...cycle, runs: [baseline, green, refactor] }).success, false);
 });

@@ -19,3 +19,5 @@ PROJECTS.md
 
 # Existing workspace storage during upgrades
 .vibe-kanban/
+
+graphify-out/

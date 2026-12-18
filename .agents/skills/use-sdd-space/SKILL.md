@@ -65,7 +65,7 @@ If the run indicates missing or conflicting mandatory context, use its clarifica
 
 ### CLI and other tools
 
-Use the MCP tool schemas for agent input. If the project server is unavailable, report the missing connection and use the existing CLI only when the task authorizes a fallback. CLI setup, administration and diagnostics remain available to the developer. The local server defaults to loopback port 8765.
+Use the MCP tool schemas for agent input. Workspace tickets use a separate local stdio connection (`sdd-mcp --workspace`); project and run MCP tools work with the Engine's project IDs and revisions, not numeric workspace ticket IDs. If the required MCP connection is unavailable, report it and use the CLI only when the user authorizes a fallback. CLI setup, administration and diagnostics remain available to the developer. The local HTTP server defaults to loopback port 8765.
 
 - [Knowledge and workflow tools](references/knowledge-and-workflow.md) — configure project MCP, find the corresponding tool schemas and operate the run.
 - [Ticket and workspace workflow operations](references/tickets.md) — group/feature/task hierarchy, source ticket evidence, planning, approval, questions, progress and local review. Read this for workspace ticket work.

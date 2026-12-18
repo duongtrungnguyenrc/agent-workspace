@@ -30,12 +30,7 @@ Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md)
 
 Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 
-Record the trace:
-
-```bash
-pnpm sdd ticket update <task-ticket-id> --branch "<branch>" --base-commit <base-head> --quiet
-pnpm sdd ticket progress-log <task-ticket-id> --step "Checkout branch" --description "Created implementation branch" --percent 5 --quiet
-```
+Record the trace with `ticket_update` (`id`, `branch`, `base_commit`) and `ticket_progress_log` (`id`, `step: "Checkout branch"`, `description`, `percent: 5`).
 
 ## Establish the test baseline
 
@@ -53,11 +48,7 @@ When the approved plan and current code appear inconsistent, use [Analyze Eviden
 
 For UI work, read the nearest `DESIGN.md` first; if the project has none and the change needs one, the `design-extraction` workflow produces it. Then read [react-ui-implementation.md](../skills/implement-tickets/references/react-ui-implementation.md), and [react-reusable-components.md](../skills/implement-tickets/references/react-reusable-components.md) when the task creates, extracts, or materially refactors reusable components.
 
-Move the ticket and implement only the approved plan:
-
-```bash
-pnpm sdd ticket start <task-ticket-id> --workflow task-implementation --description "Approved task implementation started" --quiet
-```
+Call `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"`, and `description`. Implement only the approved plan.
 
 Before writing or changing tests, read [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md). For each small behavior change, repeat Red–Green–Refactor:
 
@@ -67,14 +58,7 @@ Before writing or changing tests, read [test-driven implementation](../skills/im
 
 Repeat until the approved acceptance criteria are covered. Use the project's native test framework and runner; for outcomes that require manual or specialized verification, document the applicable observable check and evidence in the approved plan. Use the existing verification executor's per-test command report when configured. See [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md) for the adapter contract.
 
-Treat every top-level checklist item as a monitorable step. Set it `in_progress` before executing it and `completed` after verifying it:
-
-```bash
-pnpm sdd ticket progress-log <task-ticket-id> --step <number> --step-status in_progress --description "<what is starting>" --quiet
-pnpm sdd ticket progress-log <task-ticket-id> --step <number> --step-status completed --description "<what was completed and verified>" --quiet
-```
-
-Omit `--percent` on step updates; the tool derives progress from completed steps. If blocked on something the code cannot answer, `hold` the ticket with the reason.
+Treat every top-level checklist item as a monitorable step. Call `ticket_progress_log` with `id`, `step`, `description`, and `step_status: "in_progress"` before executing it and `step_status: "completed"` after verifying it. Omit `percent` on step updates; the tool derives it. If blocked on something the code cannot answer, use `ticket_move` with `status: "hold"` and the reason.
 
 ## Blocked on a decision only a human can make?
 
@@ -86,7 +70,7 @@ Omit `--percent` on step updates; the tool derives progress from completed steps
 ## Blocking questions
 
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `implement`
-> Run the `clarification` workflow (`pnpm sdd workflow clarification`) with this ticket, then come back and continue at `implement`.
+> Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `implement`.
 
 Hand over this ticket id and the situation, and stop coding until it is answered. If the answer changes the execution plan, update it: that invalidates approval, and the task belongs back in `task-planning` before coding continues.
 
@@ -99,13 +83,9 @@ Run the project's documented regression suites on the final candidate and record
 ## Local user review
 
 > key: `local_review` · gate: `local_review` · next: `reviewed`
-> Gate: request the local review and stop until the user confirms; `add-commit` and `pr` refuse the task otherwise.
+> Gate: request the local review and stop until the user confirms; `ticket_add_commit` and `ticket_pr` refuse the task otherwise.
 
-Review the diff yourself first, or with a review plugin the project prefers; [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) holds the review stance and what this gate means. Then request the review and stop:
-
-```bash
-pnpm sdd ticket local-review <task-ticket-id> --status requested --description @review.md --quiet
-```
+Review the diff yourself first, or with a review plugin the project prefers; [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) holds the review stance and what this gate means. Then call `ticket_request_review` with `id` and `description` and stop.
 
 The description lists the changed files, the verification commands and results, and the local URL or command the user can use to try the change. Wait for `local_review` to be `confirmed` before committing, pushing, or creating the PR.
 
@@ -120,11 +100,7 @@ The description lists the changed files, the verification commands and results, 
 
 > key: `commit` · gate: `none` · next: `pr`
 
-Stage only the files that belong to this task. Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for the message and commit contents, then record every commit:
-
-```bash
-pnpm sdd ticket add-commit <task-ticket-id> --commit-hash <hash> --url <commit-url> --branch <branch> --message "<message>" --quiet
-```
+Stage only the files that belong to this task. Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for the message and commit contents, then record every commit with `ticket_add_commit` (`id`, `commit_hash`, `url`, `branch`, `message`).
 
 ## Pull request
 
@@ -132,20 +108,14 @@ pnpm sdd ticket add-commit <task-ticket-id> --commit-hash <hash> --url <commit-u
 
 Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
 
-```bash
-pnpm sdd ticket pr <task-ticket-id> --pr-url <url> --pr-status open --description "PR created" --quiet
-pnpm sdd ticket pipeline <task-ticket-id> --pipeline-status pending --pipeline-url <url> --description "Pipeline started" --quiet
-pnpm sdd ticket review <task-ticket-id> --description "Implementation complete and PR is ready for review" --quiet
-```
+- `ticket_pr` with `id`, `pr_url`, `pr_status: "open"`, and `description`.
+- `ticket_pipeline` with `id`, `pipeline_status: "pending"`, `pipeline_url`, and `description`.
+- `ticket_move` with `id`, `status: "in_review"`, and `description`.
 
-Offer to announce the PR through a notification plugin when the project has one, and record what ran with `action-log --action-type plugin:<name>`.
+Offer to announce the PR through a notification plugin when the project has one, and record what ran with `ticket_action_log` and `action_type: "plugin:<name>"`.
 
 ## Close
 
 > key: `close` · gate: `none` · next: `end`
 
-Close the task only when the PR is merged or the user explicitly accepts the implementation:
-
-```bash
-pnpm sdd ticket close <task-ticket-id> --description "Merged or accepted by user" --quiet
-```
+Call `ticket_move` with `status: "closed"` and a description only when the PR is merged or the user explicitly accepts the implementation.

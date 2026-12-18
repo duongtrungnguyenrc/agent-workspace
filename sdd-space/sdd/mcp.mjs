@@ -16,6 +16,7 @@ import { createMachineCredentials } from "./persistence/machine-credentials.ts";
 import { createWorkflowRuns } from "./persistence/workflow-runs.ts";
 import { readLocalSession } from "./filesystem/local-session.ts";
 import { createProjectMcp } from "./interfaces/mcp-project.ts";
+import { createWorkspaceMcp } from "./interfaces/mcp-workspace.mjs";
 
 async function main() {
   const { values } = parseArgs({
@@ -26,14 +27,30 @@ async function main() {
       lease: { type: "string" },
       "http-port": { type: "string" },
       "credential-file": { type: "string" },
+      workspace: { type: "boolean" },
       server: { type: "string" },
       help: { type: "boolean" },
     },
   });
   if (values.help) {
     console.log(
-      "SDD MCP\n  --credential-file FILE [--server URL]     Project tools (stdio)\n  --db FILE --project ID --run ID [--lease ID] [--http-port PORT]     Run tools",
+      "SDD MCP\n  --workspace     Local workspace ticket tools (stdio; uses SDD_WORKSPACE/SDD_DB)\n  --credential-file FILE [--server URL]     Project tools (stdio)\n  --db FILE --project ID --run ID [--lease ID] [--http-port PORT]     Run tools",
     );
+    return;
+  }
+  if (values.workspace) {
+    const otherOptions = ["credential-file", "db", "project", "run", "lease", "http-port", "server"];
+    if (otherOptions.some((option) => values[option] !== undefined))
+      throw new Error("Workspace MCP cannot be combined with project or run options");
+    const db = openDb();
+    try {
+      const server = createWorkspaceMcp(db);
+      server.server.onclose = () => db.close();
+      await server.connect(new StdioServerTransport());
+    } catch (error) {
+      db.close();
+      throw error;
+    }
     return;
   }
   if (values["credential-file"]) {
@@ -105,6 +122,6 @@ async function main() {
 try {
   await main();
 } catch {
-  console.error("Unable to start SDD MCP for the selected project or run.");
+  console.error("Unable to start SDD MCP for the selected workspace, project or run.");
   process.exitCode = 2;
 }

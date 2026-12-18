@@ -26,7 +26,7 @@ Read `PROJECTS.md` when it exists and follow it.
 
 If the user references an external ticket, resolve the `requirement-source` provider for the project's source type using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Use supplied source material if the provider is unavailable, or ask the user for the content. Follow [Source Tickets](../skills/use-sdd-space/references/tickets.md#source-tickets) for what to store.
 
-Use `smart-search` to find groups, features, and source ids that already cover this material before creating anything new.
+Use `ticket_search` to find groups, features, and source IDs that already cover this material before creating anything new.
 
 ## Shape the story
 
@@ -36,7 +36,7 @@ Normalize the raw notes into a concise product story, then identify the distinct
 
 Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
 
-Not every request is a user story. For UAT feedback, QC feedback, maintenance, or standalone source-ticket work, ask before forcing a `group -> feature` hierarchy; a feedback-themed `group` or top-level `task` tickets may represent the material better. Before recording a task-shaped item as top-level, run `smart-search "<title>" --parent-for task --json` and confirm the suggested parent and detected kind with the user.
+Not every request is a user story. For UAT feedback, QC feedback, maintenance, or standalone source-ticket work, ask before forcing a `group -> feature` hierarchy; a feedback-themed `group` or top-level `task` tickets may represent the material better. Before recording a task-shaped item as top-level, call `ticket_search` with the title as `query` and `parent_for: "task"`; confirm the suggested parent and detected kind with the user.
 
 ## Does the material leave product meaning open?
 
@@ -50,7 +50,7 @@ A minor uncertainty that does not change product meaning is not a blocker: recor
 ## Ask the product owner
 
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `shape`
-> Run the `clarification` workflow (`pnpm sdd workflow clarification`) with this ticket, then come back and continue at `shape`.
+> Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `shape`.
 
 Story work mostly produces `requirement` questions for the BA or Product Owner and `design` questions for the Designer, written in product language with no code evidence. The ticket stays on `hold` until they are answered, then shaping resumes with the answers.
 
@@ -60,14 +60,11 @@ Story work mostly produces `requirement` questions for the BA or Product Owner a
 
 Create the `group` ticket first, then every `feature` under it:
 
-```bash
-pnpm sdd ticket create --type group --title "<story title>" --specification "<story markdown>"
-pnpm sdd ticket create --type feature --parent-id <group-ticket-id> --title "<Verb Noun>" --specification "<feature markdown>"
-```
+Call `ticket_create` with `type: "group"`, `title`, and `specification`. For each use case, call it with `type: "feature"` and add `parent_id` from the group result.
 
 Follow the use case writing standard and the specification shapes in [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md).
 
-When updating existing documentation, read the ticket tree with `get <id> --json` and update through SDD Space, preserving parent-child links unless the user asks to reorganize.
+When updating existing documentation, read the ticket tree with `ticket_get` and use `ticket_update`, preserving parent-child links unless the user asks to reorganize.
 
 ## Hand back for review
 

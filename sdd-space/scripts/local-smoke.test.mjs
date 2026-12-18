@@ -1,10 +1,11 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { io } from "socket.io-client";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -27,6 +28,106 @@ function request(url, options = {}) {
   headers.set("Connection", "close");
   return fetch(url, { ...options, headers });
 }
+
+test("workspace MCP shares tickets with the CLI and keeps human review gates", { timeout: 60_000 }, async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "sdd-ticket-mcp-"));
+  const env = { ...process.env, SDD_WORKSPACE: workspace, SDD_DB: join(workspace, "workspace.sqlite") };
+  const client = new Client({ name: "workspace-smoke", version: "1.0.0" });
+  t.after(async () => {
+    try {
+      await client.close();
+    } finally {
+      await rm(workspace, { recursive: true, force: true });
+    }
+  });
+  const run = (...args) =>
+    JSON.parse(execFileSync(process.execPath, [cli, "ticket", ...args, "--json"], { cwd: workspace, env }));
+  const workflowDir = join(workspace, ".agents", "workflows");
+  await mkdir(workflowDir, { recursive: true });
+  await Promise.all(
+    ["task-planning", "task-implementation", "clarification"].map((name) =>
+      copyFile(new URL(`../../.agents/workflows/${name}.md`, import.meta.url), join(workflowDir, `${name}.md`)),
+    ),
+  );
+  const parent = run("create", "--type", "group", "--title", "Shared MCP parent");
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: ["--no-warnings=ExperimentalWarning", mcp, "--workspace"],
+    cwd: workspace,
+    env,
+  });
+  await assert.doesNotReject(client.connect(transport), "workspace MCP mode must accept stdio clients");
+  const { tools } = await client.listTools();
+  assert.ok(tools.some(({ name, annotations }) => name === "ticket_create" && !annotations.readOnlyHint));
+  assert.ok(!tools.some(({ name }) => /approve|confirm|delete/.test(name)));
+  const call = (name, args) => client.callTool({ name, arguments: args });
+  const get = async (name, args) => {
+    const result = await call(name, args);
+    assert.notEqual(result.isError, true, JSON.stringify(result.content));
+    return JSON.parse(result.content[0].text);
+  };
+
+  const title = "Keep workspace events visible";
+  const task = await get("ticket_create", { title, type: "task", parent_id: parent.id });
+  const specification = "@not-a-file.md\n\nUse workspace events.";
+  await get("ticket_update", { id: task.id, specification, execution_plan: "- [ ] Check the event stream" });
+  assert.equal(run("get", task.id).specification, specification);
+  assert.equal((await get("ticket_search", { query: `SDD-${task.id}` })).results[0].ticket.title, title);
+  const ticket = await get("ticket_get", { id: task.id });
+  assert.equal(ticket.parent.id, parent.id);
+  assert.equal((await get("workspace_workflow_get", { name: ticket.workflow.name })).name, ticket.workflow.name);
+
+  const move = (status, extra) => ({ id: task.id, status, description: `Move to ${status}`, ...extra });
+  assert.equal((await call("ticket_move", move("in_progress"))).isError, true);
+  assert.equal((await call("ticket_move", move("in_progress", { workflow: "clarification" }))).isError, true);
+  assert.equal((await call("ticket_move", move("closed"))).isError, true);
+  assert.equal((await call("ticket_update", { id: task.id, type: "group", user_reviewed: true })).isError, true);
+  assert.equal(run("get", task.id).status, "open");
+  run("approve", task.id);
+  assert.equal((await call("ticket_move", move("closed"))).isError, true, "planning cannot skip local review");
+  const pr = { id: task.id, pr_status: "open", description: "Record delivery" };
+  assert.equal((await call("ticket_pr", pr)).isError, true, "planning cannot record delivery before local review");
+  assert.equal((await call("ticket_move", move("in_progress", { workflow: "clarification" }))).isError, true);
+  assert.equal(
+    (await get("ticket_move", move("in_progress", { workflow: "task-implementation" }))).status,
+    "in_progress",
+  );
+  assert.equal((await call("ticket_move", move("in_review"))).isError, true);
+  assert.match((await call("ticket_pr", pr)).content[0].text, /local review/i);
+  assert.equal(
+    (await get("ticket_progress_log", { id: task.id, step: 1, step_status: "completed", description: "Checked" }))
+      .progress_percent,
+    100,
+  );
+  const question = { id: task.id, category: "requirement", questions: "- Which result should be displayed?" };
+  assert.equal((await get("ticket_questions", { ...question, dry_run: true })).ok, true);
+  assert.equal(run("get", task.id).status, "in_progress");
+  assert.equal((await get("ticket_questions", question)).status, "hold");
+  await get("ticket_answer_question", {
+    id: task.id,
+    category: question.category,
+    question: 1,
+    answer: "Show the current result.",
+    respondent: "Product Owner",
+  });
+  const answered = run("get", task.id);
+  assert.match(answered.open_questions, /Answer \(Product Owner\):\*\* Show the current result\./);
+  assert.equal(answered.events.at(-1).type, "ticket.question_answered");
+  assert.equal(answered.events.at(-1).actor, "agent");
+  assert.equal(
+    (await call("ticket_request_review", { id: task.id, status: "confirmed", description: "Checked" })).isError,
+    true,
+  );
+  assert.equal(
+    (await get("ticket_request_review", { id: task.id, description: "Smoke test passed" })).local_review,
+    "requested",
+  );
+  run("local-review", task.id, "--status", "confirmed");
+  assert.equal((await get("ticket_move", move("in_review"))).status, "in_review");
+  const persisted = run("get", task.id);
+  assert.equal(persisted.status, "in_review");
+  assert.equal(persisted.events.at(-1).payload.description, "Move to in_review");
+});
 
 test(
   "the installed CLI, local API and built Kanban share a SQLite workspace",
@@ -106,6 +207,44 @@ test(
     });
     assert.equal(tickets.status, 200);
     assert.match(await tickets.text(), new RegExp(title));
+
+    const socket = io(url, { autoConnect: false, reconnection: false });
+    t.after(() => {
+      socket.disconnect();
+    });
+    const ready = once(socket, "connect", { signal: AbortSignal.timeout(5_000) });
+    socket.once("connect_error", (error) => socket.emitReserved("error", error));
+    socket.connect();
+    await ready;
+    const changed = new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("No SQLite ticket update reached the board socket")), 5_000);
+      socket.on("tickets:changed", (event) => {
+        if (event.ticket_id !== ticket.id || event.type !== "ticket.closed") return;
+        clearTimeout(timeout);
+        resolve(event);
+      });
+      t.after(() => clearTimeout(timeout));
+    });
+    const boardMcp = new Client({ name: "board-smoke", version: "1.0.0" });
+    try {
+      await boardMcp.connect(
+        new StdioClientTransport({ command: process.execPath, args: [mcp, "--workspace"], cwd: workspace, env }),
+      );
+      const result = await boardMcp.callTool({
+        name: "ticket_move",
+        arguments: { id: ticket.id, status: "closed", description: "Verify the live board update" },
+      });
+      assert.notEqual(result.isError, true, JSON.stringify(result.content));
+      const event = await changed;
+      assert.equal(event.source, "sqlite");
+      assert.equal(event.ticket_status, "closed");
+      const response = await request(new URL(`/api/tickets/${ticket.id}`, url), { signal: t.signal });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).status, "closed");
+    } finally {
+      await boardMcp.close();
+      socket.disconnect();
+    }
 
     const kanban = await request(url, { signal: t.signal });
     assert.equal(kanban.status, 200);

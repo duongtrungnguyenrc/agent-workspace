@@ -15,14 +15,9 @@ capability-bindings:
   code-exploration: <exploration-provider-skill>
 ```
 
-Run selection before reading the provider skill, from the workspace or with `--project` set to the applicable project directory inside it:
+Call `workspace_skill_list` before reading the provider skill, with `capability: "requirement-source"`, `source_type` and `project`, or with `capability: "project-knowledge"` and `project`. Set `project` to the applicable project directory within the workspace.
 
-```bash
-pnpm sdd skills --capability requirement-source --source-type <source-class> --project <project-path> --json
-pnpm sdd skills --capability project-knowledge --project <project-path> --json
-```
-
-Replace the placeholders with installed skill names and the source classes those skills declare. The matching API accepts `capability`, `source_type`, `project`, and `provider` query parameters. Pass `--provider <skill>` when the user specifies that provider. Resolve the source type from a recognizable reference or its project context; a short ID shared by several systems needs clarification. The resolver uses the explicit provider, then the project binding, then a sole compatible installed candidate. `ambiguous` and `unavailable` include the candidates for diagnosis. A selected skill reports `readiness: unchecked`. Read it and verify access using the actual connected tools. When the selected provider is unavailable, follow the stage's fallback rules and record the reason. An explicit but incompatible or missing provider is a selection error to resolve with the caller.
+Replace the placeholders with installed skill names and the source classes those skills declare. Set `provider` when the user specifies that provider. Resolve the source type from a recognizable reference or its project context; a short ID shared by several systems needs clarification. The resolver uses the explicit provider, then the project binding, then a sole compatible installed candidate. `ambiguous` and `unavailable` include the candidates for diagnosis. A selected skill reports `readiness: unchecked`. Read it and verify access using the actual connected tools. When the selected provider is unavailable, follow the stage's fallback rules and record the reason. An explicit but incompatible or missing provider is a selection error to resolve with the caller.
 
 ## Workflow authority and applicability
 
@@ -40,7 +35,7 @@ A source provider returns the external system, stable item ID, canonical URL, ti
 
 The workspace task workflow uses the existing [source fields](tickets.md#source-tickets). Keep the source system and ID stable across refreshes. Attach the captured revision and source limitations to the snapshot or planning evidence. An Engine workflow uses the existing `source_import` and revisioned Context Bundle when authorized. Never replace recorded scope silently after approval. If the source refresh changes scope or acceptance, revise the specification and plan through the existing review flow.
 
-For workspace tickets, record the selected skill and fetch outcome using `pnpm sdd ticket action-log <id> --action-type plugin:<provider> --status <triggered|failed|skipped> --description <outcome> --quiet` once the work ticket exists. Record the other context providers and their evidence or limitations in the specification. Project instructions and connector credentials control which data may be accessed.
+For workspace tickets, record the selected skill and fetch outcome using `ticket_action_log` with `id`, `action_type: "plugin:<provider>"`, `status` (`triggered`, `failed`, or `skipped`) and `description` once the work ticket exists. Record the other context providers and their evidence or limitations in the specification. Project instructions and connector credentials control which data may be accessed.
 
 ## Combine context
 

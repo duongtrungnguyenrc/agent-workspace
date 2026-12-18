@@ -155,6 +155,23 @@ pnpm sdd ticket close 1
 
 Dùng `pnpm sdd ticket --help` để xem toàn bộ lệnh.
 
+### Agent tương tác qua workspace MCP
+
+Cấu hình MCP client cục bộ với server stdio:
+
+```json
+{
+  "command": "node",
+  "args": ["/absolute/path/to/sdd-space/sdd/mcp.mjs", "--workspace"],
+  "env": {
+    "SDD_WORKSPACE": "/absolute/path/to/project",
+    "SDD_DB": "/absolute/path/to/project/.sdd-space/workspace.sqlite"
+  }
+}
+```
+
+Với bản phân phối, dùng file `cli/sdd-mcp.mjs` đã cài đặt thay thế. Agent sử dụng `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move` và các tool ticket, workflow, skill khác. CLI và bảng ticket vẫn dùng chung cơ sở dữ liệu. Phê duyệt, xác nhận local review và xóa ticket thuộc về người dùng. Workspace MCP chạy qua stdio cục bộ, khác với project MCP và run MCP có xác thực. Xem [hướng dẫn ticket cho agent](.agents/skills/use-sdd-space/references/tickets.md).
+
 ## Workspace theo project
 
 Để dùng SDD Space với một project có sẵn:

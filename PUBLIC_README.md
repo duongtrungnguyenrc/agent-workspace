@@ -2,7 +2,7 @@
 
 A local control plane for building software with coding agents.
 
-SDD Space gives an AI coding agent the one thing it normally lacks: a durable record of what it was asked to do, what it decided, what you approved, and what it changed. Tickets, plans, approvals, questions, progress, commits, and pull requests live in a single SQLite file next to your code. The agent reads and writes project data through MCP and workspace tickets through the CLI; you read and steer it through a local web UI.
+SDD Space gives an AI coding agent a durable record of what it was asked to do, what it decided, what you approved, and what it changed. Tickets, plans, approvals, questions, progress, commits, and pull requests live in a single SQLite file next to your code. The agent uses MCP for project data and workspace tickets; you can still use the web UI or the existing CLI.
 
 It runs entirely on your machine. The local Engine and MCP operate on project data. External connectors use their configured source services.
 
@@ -190,7 +190,7 @@ SDD_DB=/path/to/your-project/.sdd-space/workspace.sqlite \
 
 ## Connect a coding agent
 
-Connect an external coding agent to the local project MCP server.
+Connect a coding agent to workspace MCP for local tickets and, if needed, to authenticated project MCP for Engine data.
 
 1. **Install one.** `claude` or `codex` must be on your `PATH`. Check with `which claude` or `which codex`.
 2. **Create the folder it reads.** A skill becomes visible to an agent through a symlink from that agent's own skills directory. Create the folder once in your workspace root and the link toggles turn on:
@@ -202,7 +202,9 @@ Connect an external coding agent to the local project MCP server.
 
 3. **Link the skills.** Open the **Skills** page and switch on _Claude Code_ or _Codex_ for each skill you want that agent to see. The symlink points into `.agents/skills/`, so editing a skill changes it everywhere at once.
 
-4. **Connect MCP.** Start the SDD server and provision a dedicated developer session for the configured project using an administrator credential:
+4. **Connect workspace MCP.** Configure a trusted local stdio server in the agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --workspace`. Set `SDD_WORKSPACE` to your absolute workspace path and use the same `SDD_DB` override as the CLI and board, if any. The agent uses tools such as `ticket_create` and `ticket_move`; approval, local review confirmation, and deletion remain human operations.
+
+5. **Connect project MCP (optional).** Start the SDD server and provision a dedicated developer session for the configured project using an administrator credential:
 
    ```bash
    pnpm sdd member-session --member coding-agent --role developer --output /private/path/agent.json
@@ -214,7 +216,7 @@ Connect an external coding agent to the local project MCP server.
 
 ## The working loop
 
-This is the shape of a day's work. Every step is visible in the UI, and every step has a CLI equivalent the agent uses.
+Ticket activity is visible in the UI. The agent uses workspace MCP to manage tickets, and existing CLI commands remain available to users.
 
 **1. Ask for something.** In an agent session: _"read this issue and plan it"_, _"implement PSS-1421"_, _"write the product docs from these notes"_, _"tell me what this codebase already does"_. The request routes to the workflow that matches.
 
@@ -270,7 +272,7 @@ pnpm sdd workflows              # every workflow
 pnpm sdd workflow task-planning # the document an agent follows
 ```
 
-A task that is already running keeps following the version it started with. When you change a workflow **in the UI**, the agent is told on its next command for that task to run `pnpm sdd ticket reload <task-id>`, which prints what changed. Editing the same file in your editor deliberately does not interrupt running work.
+A task that is already running keeps following the version it started with. When you change a workflow **in the UI**, the agent checks `workspace_drift` in `ticket_get` and calls `ticket_reload` to reload the changes. Editing the same file in your editor deliberately does not interrupt running work.
 
 ---
 

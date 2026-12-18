@@ -18,9 +18,7 @@ Use this only when the user explicitly asks to auto-generate, infer, scan, or bo
 
 ## How to Use
 
-```bash
-pnpm sdd workflow codebase-bootstrap
-```
+Call `workspace_workflow_get` with `name: "codebase-bootstrap"`.
 
 Read that document and follow it stage by stage. Use the workflow maintained by the team on the SDD Space Workflows page as the source for execution steps.
 

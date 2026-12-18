@@ -18,9 +18,7 @@ Use this when the user asks to implement a SDD Space `group`, `feature`, `task`,
 
 ## How to Use
 
-```bash
-pnpm sdd workflow task-planning
-```
+Call `workspace_workflow_get` with `name: "task-planning"`.
 
 The work is two documents. `task-planning` reads the request, explores the code, and produces the specification and execution plan the user approves. It hands the approved task to `task-implementation`, which prepares the workspace, implements, verifies, passes local review, and delivers. For a request that needs planning, start at planning. For an assigned approved task, inspect its current workflow stage and resume there, preserving its approved revision.
 

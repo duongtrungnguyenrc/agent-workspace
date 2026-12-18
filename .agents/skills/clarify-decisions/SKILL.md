@@ -20,9 +20,7 @@ Before a work ticket exists, use the same question-writing method in the current
 
 ## How to Use
 
-```bash
-pnpm sdd workflow clarification
-```
+Call `workspace_workflow_get` with `name: "clarification"`.
 
 Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Analyze Evidence](../analyze-evidence/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue.
 

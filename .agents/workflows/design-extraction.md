@@ -40,7 +40,7 @@ Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the exist
 ## Ask before choosing a direction
 
 > key: `ask` · type: `workflow` · workflow: `clarification` · next: `inspect`
-> Run the `clarification` workflow (`pnpm sdd workflow clarification`) with this ticket, then come back and continue at `inspect`.
+> Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `inspect`.
 
 Name the directions the evidence supports and what each would mean for future UI work. Documenting existing design is in scope; choosing new product behavior is not.
 

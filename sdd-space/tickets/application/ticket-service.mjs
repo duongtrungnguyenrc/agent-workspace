@@ -526,7 +526,7 @@ function commentTicket(db, id, args) {
   return requireTicket(db, id);
 }
 
-function answerQuestion(db, ticket, parsed, category, args) {
+function answerQuestion(db, ticket, parsed, category, args, respondent) {
   if (!QUESTION_CATEGORIES[category])
     fail(`unknown question category: ${category}. Expected one of: ${Object.keys(QUESTION_CATEGORIES).join(", ")}`);
   const section = parsed.sections[category];
@@ -562,7 +562,7 @@ function answerQuestion(db, ticket, parsed, category, args) {
   if (item.answered) fail(`question ${items.indexOf(item) + 1} in ${category} already has an inline answer`);
 
   const actor =
-    String(args.actor || "user")
+    String(respondent || args.actor || "user")
       .replace(/[\r\n]+/g, " ")
       .replace(/[()[\]*_`<>]/g, "")
       .trim() || "user";
@@ -594,16 +594,16 @@ function answerQuestion(db, ticket, parsed, category, args) {
       all_answered: remaining === 0,
       description: eventDescription(args),
     },
-    actor,
+    respondent ? args.actor : actor,
   );
   return requireTicket(db, ticket.id);
 }
 
-function setOpenQuestions(db, id, args) {
+function setOpenQuestions(db, id, args, respondent) {
   const ticket = requireTicket(db, id);
   const parsed = parseQuestionSections(ticket.open_questions);
   const category = args.category ? String(args.category).toLowerCase() : "";
-  if (args.answer !== undefined) return answerQuestion(db, ticket, parsed, category, args);
+  if (args.answer !== undefined) return answerQuestion(db, ticket, parsed, category, args, respondent);
   if (args.clear) {
     if (category && !QUESTION_CATEGORIES[category]) fail(`unknown question category: ${category}`);
     if (category) delete parsed.sections[category];
@@ -693,6 +693,34 @@ function transitionRecord(db, id, to, eventType, args, extra) {
 
 function moveTicket(db, id, to, args = {}) {
   return transition(db, id, to, "ticket.status_changed", args);
+}
+
+function moveAgentTicket(db, id, to, args) {
+  return writeTransaction(db, () => {
+    const ticket = requireTicket(db, id);
+    if (ticket.type === "task" && ["in_progress", "in_review", "closed"].includes(to)) {
+      const workflow = workflowForTicket(ticket);
+      const gates = workflow.effective_gates || workflow.gates;
+      if ((gates.approval || gates.local_review) && !ticket.user_reviewed)
+        fail("current execution plan is not approved; ask the user to approve it before moving this task");
+      if (to === "in_progress") {
+        if (args.workflow) {
+          const next = loadWorkflow(args.workflow);
+          const nextGates = next.effective_gates || next.gates;
+          if (
+            (gates.local_review && !nextGates.local_review) ||
+            (gates.approval && !nextGates.approval && !nextGates.local_review)
+          )
+            fail("the requested workflow would remove a required review gate");
+        }
+        return startTicketRecord(db, id, args);
+      }
+      requireLocalReview(db, id, {}, `move to ${to}`);
+    }
+    if (args.workflow) fail("a workflow can only be selected when starting a task");
+    const event = to === "in_review" ? "ticket.review_requested" : to === "closed" ? "ticket.closed" : undefined;
+    return transitionRecord(db, id, to, event || "ticket.status_changed", args, {});
+  });
 }
 
 function approve(db, id, actor = "user", args = {}) {
@@ -1273,6 +1301,7 @@ export {
   listActivity,
   activityAfter,
   localReview,
+  moveAgentTicket,
   moveTicket,
   progressLog,
   reloadWorkspace,
@@ -1281,6 +1310,7 @@ export {
   smartSearch,
   start,
   ticketEvents,
+  ticketDrift,
   ticketWithGuidance,
   transition,
   updatePipeline,

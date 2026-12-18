@@ -67,12 +67,7 @@ Write each question as one top-level list item on one line ending with `?`. Keep
 
 > key: `record` · gate: `none` · next: `channel`
 
-One file per category, validated before writing:
-
-```bash
-pnpm sdd ticket questions <ticket-id> --category requirement --questions @requirement.md --dry-run --json
-pnpm sdd ticket questions <ticket-id> --category requirement --questions @requirement.md --description "Blocked pending BA decision on <topic>" --quiet
-```
+Call `ticket_questions` for each category with `id`, `category`, and the literal Markdown in `questions`. Validate first with `dry_run: true`, then write without it and include a `description`.
 
 The command rejects code evidence in `requirement` and `design`, rejects secrets anywhere, and warns when a `technical` question cites nothing. Fix the wording and review warnings before recording. The command replaces the category text, so preserve existing questions and attributed answers when updating it. Read the ticket back to verify the questions are present in the correct category. The ticket moves to `hold`.
 
@@ -92,11 +87,7 @@ Ask the developer in the current chat, one question per category, before sending
 > - **Sent through a channel skill** → `await`
 > - **Answered in chat, or no channel fits** → `store`
 
-Record the outcome either way so the ticket shows where the question went:
-
-```bash
-pnpm sdd ticket action-log <ticket-id> --action-type plugin:<skill-name> --status <triggered|skipped|failed> --url <message-or-thread-url> --description "<what happened>" --quiet
-```
+Record the outcome with `ticket_action_log`: provide `id`, `action_type: "plugin:<skill-name>"`, `status` (`triggered`, `skipped`, or `failed`), `url` when available, and `description`.
 
 ## Wait for the answer
 
@@ -109,12 +100,6 @@ Keep the ticket on `hold`. Read replies back through the channel skill when it s
 
 > key: `store` · gate: `none` · next: `end`
 
-Store each answer directly below the matching question. Select it by its 1-based position within the category or by its exact text:
-
-```bash
-pnpm sdd ticket questions <ticket-id> --category <category> --question <number> --answer "<answer>" --actor "<who>" --description "Answered by <who>" --quiet
-```
-
-The command keeps the question and inserts the attributed answer inline so the decision remains readable in context. Use `--clear --category <category>` only when the whole question-and-answer section should be removed from the ticket.
+Call `ticket_answer_question` with `id`, `category`, `question` (1-based position or exact text), `answer`, `respondent`, and `description`. It keeps the question and inserts the attributed answer inline so the decision remains readable in context.
 
 Hand control back to the caller with the decisions summarized. The caller moves the ticket out of `hold` and updates the specification or plan; a changed plan invalidates approval and must be reviewed again.

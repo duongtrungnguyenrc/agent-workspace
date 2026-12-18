@@ -2,7 +2,7 @@
 
 Git and delivery mechanics for implementation work: how branches are named, what a commit and a PR must contain, and what the local review gate means.
 
-This file does not define the order of the work. The stages, the gates, and where the work stops for review come from the workflow the task runs (`pnpm sdd workflow`). When a stage's instructions and this file disagree about sequence, the workflow wins; this file still governs naming, contents, and Git safety.
+This file does not define the order of the work. The stages, the gates, and where the work stops for review come from the workflow the task runs (`workspace_workflow_get`). When a stage's instructions and this file disagree about sequence, the workflow wins; this file still governs naming, contents, and Git safety.
 
 ## Core Rules
 
@@ -27,7 +27,7 @@ Husky/conventional-compatible prefixes, taken from the SDD Space task `kind`:
 | `docs`     | `docs/`     |
 | `test`     | `test/`     |
 
-Set the kind on the ticket first when it is missing (`update <id> --kind <kind>`).
+Set the kind on the ticket first when it is missing (`ticket_update` with `id` and `kind`).
 
 - Without a source ticket: `<prefix>/sdd-<task-ticket-id>-<short-title>`
 - With a source ticket: `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`, for example `fix/REQ-123-sdd-42-login-timeout`. With several source tickets, use the primary id in the branch and keep the full set in the PR body and the SDD Space source snapshot.
@@ -36,14 +36,14 @@ If the branch already exists, inspect it rather than recreating it. Confirm it i
 
 ## Local Review Gate
 
-The local review happens before the first commit, and SDD Space enforces it: `add-commit` and `pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
+The local review happens before the first commit, and SDD Space enforces it: `ticket_add_commit` and `ticket_pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
 
 - The review request description must list the changed files, the verification commands and their results, and the local URL or command the user can use to try the change.
 - `requested` means the agent has stopped. Do not run `git commit`, `git push`, or the delivery provider while a task sits there.
 - The user answers in the UI or with `local-review <id> --status confirmed --actor user`. On `changes_requested`, address the notes, verify again, and request the review again.
 - A specification or execution-plan change re-arms the gate: `local_review` returns to `pending` so the work that follows gets its own review, even when the task already has commits. Only a `closed` or `cancelled` ticket is left alone.
-- Skipping is not a workflow option. `--skip-local-review "<reason>"` exists only for the case where the user explicitly said in the current conversation that this task may be committed without a local pass; the reason is recorded on the ticket.
-- A rejected `add-commit` means the gate was bypassed: stop and request the review instead of pushing.
+- Skipping is not an agent workflow option. Only the human can authorize and record a skip through the existing CLI or UI, with a reason on the ticket.
+- A rejected `ticket_add_commit` means the gate was bypassed: stop and request the review instead of pushing.
 
 ## Commit Contents
 
@@ -56,7 +56,7 @@ git rev-parse HEAD
 ```
 
 - One concise conventional message that references the ticket when there is one.
-- Record every commit on the task ticket with `add-commit --commit-hash <hash> --url <commit-url> --branch <branch> --message "<message>"`. Pass the canonical web URL when a remote exists so ticket detail links straight to it; the UI may derive commit links from a supported PR URL.
+- Record every commit with `ticket_add_commit` using `id`, `commit_hash`, `url`, `branch`, and `message`. Pass the canonical web URL when a remote exists so ticket detail links straight to it; the UI may derive commit links from a supported PR URL.
 - Never create an empty commit after verification finds nothing to change, unless the user asked for one.
 
 ## Pull Request Contents

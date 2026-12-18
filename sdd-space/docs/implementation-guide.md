@@ -374,7 +374,7 @@ pnpm sdd init --root /path/to/workspace --project my-project
 pnpm sdd validate-config --root /path/to/workspace --json
 ```
 
-The project and run MCP modes serve external agents through different authority scopes. Use the skill reference for setup, online commands, and tool selection. [Knowledge and workflow tools](../../.agents/skills/use-sdd-space/references/knowledge-and-workflow.md)
+The local workspace MCP mode (`sdd-mcp --workspace`) exposes typed ticket, workflow and skill tools over stdio using the same ticket service and database as the CLI and UI. It is intended for trusted local clients, and does not expose approval, review confirmation or deletion. Agents use the [workspace ticket tools](../../.agents/skills/use-sdd-space/references/tickets.md); CLI commands remain available to developers. The project and run MCP modes serve external agents through different authenticated authority scopes. See [Knowledge and workflow tools](../../.agents/skills/use-sdd-space/references/knowledge-and-workflow.md).
 
 ## Local UI
 

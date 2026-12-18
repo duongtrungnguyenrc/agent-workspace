@@ -85,6 +85,28 @@ export function resolveSkillCapability(skills, workspace, options) {
   const candidates = skills.filter(
     (skill) => skill.capabilities.includes(capability) && (!sourceType || skill.source_types.includes(sourceType)),
   );
+  // A source-specific project map needs the caller's source class when it has multiple bindings.
+  // Installed adapters alone do not establish which external source the user intended.
+  if (!explicit && !sourceType && binding instanceof Map && binding.size > 1) {
+    return {
+      capability,
+      source_type: null,
+      project: policy.project,
+      binding_sources: policy.sources,
+      status: "ambiguous",
+      reason: "source-type-required",
+      requested_provider: null,
+      selected: null,
+      candidates: candidates.map(({ name, path, description, capabilities, source_types }) => ({
+        name,
+        path,
+        description,
+        capabilities,
+        source_types,
+      })),
+      readiness: "unchecked",
+    };
+  }
   const requested = explicit || configured;
   let selected = null;
   let status = "unavailable";

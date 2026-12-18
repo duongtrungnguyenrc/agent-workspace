@@ -11,6 +11,8 @@ start: reason
 
 Run this workflow whenever another workflow hits a decision it cannot make alone: competing intents, unclear scope or acceptance, a UX or data-contract choice, an integration or permission unknown, or an operational blocker. The caller hands over the ticket id and the situation, and does not code, create tickets, or change plans while the question is open.
 
+The ticket-writing stages apply once the caller has an SDD work ticket. For intake that has no work ticket yet, use Brainstorm and the question-writing reference to ask in the current conversation, then return the answer to the caller for its later specification.
+
 Holds for every stage:
 
 - Ask only what you cannot find out yourself. One decision per question, each ending with `?`, with concise answer choices when they are known.

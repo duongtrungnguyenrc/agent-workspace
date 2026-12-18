@@ -60,6 +60,13 @@ capability-bindings:
   assert.equal(resolve({ provider: "github-source" }).status, "unavailable");
   assert.equal(resolve({ source_type: "jira" }).reason, "no-compatible-provider");
   assert.equal(resolve({ source_type: "" }).status, "ambiguous");
+  assert.equal(resolve({ source_type: "" }).reason, "source-type-required");
+  const oneInstalled = resolveSkillCapability([providers[0]], workspace, {
+    capability: "requirement-source",
+    project: "source/billing",
+  });
+  assert.equal(oneInstalled.status, "ambiguous");
+  assert.equal(oneInstalled.reason, "source-type-required");
   writeFileSync(
     join(workspace, "source", "storefront", "PROJECTS.md"),
     "```yaml\ncapability-bindings:\n  requirement-source: github-source\n```\n",

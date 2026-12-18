@@ -9,21 +9,28 @@ Put at most one fenced YAML block with `capability-bindings` in the workspace `P
 ```yaml
 capability-bindings:
   requirement-source:
-    notion: notion-source
-    github: github-source
-  project-knowledge: sdd-space-knowledge
-  project-memory: agentmemory-provider
-  code-exploration: repository-exploration
+    <source-class>: <source-provider-skill>
+  project-knowledge: <knowledge-provider-skill>
+  project-memory: <memory-provider-skill>
+  code-exploration: <exploration-provider-skill>
 ```
 
 Run selection before reading the provider skill, from the workspace or with `--project` set to the applicable project directory inside it:
 
 ```bash
-pnpm sdd skills --capability requirement-source --source-type notion --project source/my-project --json
-pnpm sdd skills --capability project-knowledge --project source/my-project --json
+pnpm sdd skills --capability requirement-source --source-type <source-class> --project <project-path> --json
+pnpm sdd skills --capability project-knowledge --project <project-path> --json
 ```
 
-The matching API is `GET /api/skills?capability=requirement-source&source_type=notion&project=source/my-project`. Pass `--provider <skill>` only when the user specifies that provider. Resolve the source type from a recognizable reference or its project context; a short ID shared by several systems needs clarification. The resolver uses the explicit provider, then the project binding, then a sole compatible installed candidate. `ambiguous` and `unavailable` include the candidates for diagnosis. A selected skill reports `readiness: unchecked`. Read it and verify access using the actual connected tools. When the selected provider is unavailable, follow the stage's fallback rules and record the reason. An explicit but incompatible or missing provider is a selection error to resolve with the caller.
+Replace the placeholders with installed skill names and the source classes those skills declare. The matching API accepts `capability`, `source_type`, `project`, and `provider` query parameters. Pass `--provider <skill>` when the user specifies that provider. Resolve the source type from a recognizable reference or its project context; a short ID shared by several systems needs clarification. The resolver uses the explicit provider, then the project binding, then a sole compatible installed candidate. `ambiguous` and `unavailable` include the candidates for diagnosis. A selected skill reports `readiness: unchecked`. Read it and verify access using the actual connected tools. When the selected provider is unavailable, follow the stage's fallback rules and record the reason. An explicit but incompatible or missing provider is a selection error to resolve with the caller.
+
+## Workflow authority and applicability
+
+Capabilities describe the services a stage may need. The stage's instructions determine when they apply. A request supplied directly in the conversation or an existing SDD ticket can proceed using that material without an external fetch. Read all relevant external sources when several are supplied and retain their separate identities and citations. Preserve multiple references in the snapshot and specification when the workspace ticket has one primary source slot.
+
+Providers return evidence and outcomes to the calling stage. They follow its scope, approval state, and persistence contract. A provider-specific workflow handles connector details only after that provider is selected. Core planning controls task creation and approval. Core clarification controls question categories and delivery confirmation. Core implementation controls execution and local review. Direct user approval and the current assigned workflow remain authoritative.
+
+Use the active execution surface's records. A workspace ticket uses `source_*` and ticket approval, while an Engine run uses its source revisions, Context Bundle, and checkpoint policy. In a ticket-only project, read available ticket specifications and project rules and record an unavailable knowledge connector as a limitation. Required Engine context or required project inputs still block the affected work when missing.
 
 ## Requirement source
 

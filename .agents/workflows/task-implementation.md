@@ -26,16 +26,7 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 > key: `checkout` · gate: `none` · next: `implement`
 
-Follow [git-workflow.md](../skills/task-implementer/references/git-workflow.md) for naming and Git safety. Inspect the worktree, then branch from the base branch:
-
-```bash
-git status --short --branch
-git fetch
-git checkout <base-branch>
-git pull --ff-only
-git rev-parse HEAD
-git checkout -b <prefix>/sdd-<task-ticket-id>-<short-title>
-```
+Follow [git-workflow.md](../skills/task-implementer/references/git-workflow.md) for naming and Git safety. Use [using-git-worktrees](../skills/using-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
 
 Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 

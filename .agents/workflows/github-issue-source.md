@@ -20,11 +20,13 @@ gh auth status
 git remote -v
 ```
 
+A complete issue URL or `<owner>/<repo>#<n>` supplies repository scope. A local GitHub remote is needed only to resolve `#<n>` without an explicit repository.
+
 ## Is GitHub reachable?
 
 > key: `ready` · type: `branch`
 >
-> - **Yes: authenticated with a GitHub remote** → `request`
+> - **Yes: authenticated and the issue repository is known** → `request`
 > - **No** → `report_failed`
 
 ## What is being asked?
@@ -40,6 +42,8 @@ git remote -v
 > key: `report_failed` · gate: `none` · next: `end`
 
 Tell the caller that GitHub CLI is unavailable or unauthenticated so it can fall back to asking the user for the content. Record it:
+
+If intake has no SDD work ticket yet, return the failure and evidence to the caller for recording when that ticket exists.
 
 ```bash
 pnpm sdd ticket action-log <id> --action-type plugin:github-source --status failed --description "<which check failed>" --quiet
@@ -81,6 +85,8 @@ pnpm sdd ticket questions <id> --category <category> --question <number> --answe
 > key: `store_source` · gate: `none` · next: `end`
 
 Write the result onto the SDD Space work ticket, never into a mirrored ticket:
+
+When invoked before the work ticket exists, return the captured source contract to the calling intake stage and let it attach and log the result once it has created or matched the work ticket.
 
 - `--source-type github --source-id <owner>/<repo>#<n> --source-url <url>`
 - `--source-snapshot @file`: title, state, labels, body, and the comment thread condensed to what changes requirements or acceptance.

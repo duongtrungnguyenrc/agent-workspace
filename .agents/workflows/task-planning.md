@@ -54,6 +54,8 @@ Understand architecture, execution flow, dependencies, affected code, existing a
 
 Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the request, ticket context, project rules, and explored behavior through 5W1H. If a material decision remains unresolved, run `clarification` with the ticket and the conflicting or missing inputs before drafting or requesting approval for the plan. Continue with supported conclusions and recorded local assumptions.
 
+When intake has no SDD work ticket yet, ask the scoped question in the current conversation and retain the answer for the later specification. Resolve the decision before entering the plan approval gate. The post-plan `blocked` branch checks for any remaining or newly surfaced decision.
+
 ## Specification and execution plan
 
 > key: `plan` · gate: `approval` · next: `blocked`
@@ -83,7 +85,7 @@ Decide with the stop list at the top of this workflow.
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
 > Run the `clarification` workflow (`pnpm sdd workflow clarification`) with this ticket, then come back and continue at `plan`.
 
-Hand over this ticket id and the situation. Do not plan around an open question. When the answers arrive, update the specification or plan; a changed plan invalidates approval, which is why control returns to `plan`.
+Hand over the work ticket and the situation. Do not plan around an open question. When answers arrive, refresh the relevant evidence before updating the specification and plan. Changed plans return for approval.
 
 ## Pending user review and approval
 

@@ -7,7 +7,7 @@ description: Describe the skill's capability and the situation in which an agent
 
 ## Overview
 
-Describe the skill's purpose, inputs, and expected outcome. For an integration skill, identify the connected system (such as Teams, Slack, Jira, Linear, or an internal API) and what the skill can reach.
+Describe the skill's purpose, inputs, and expected outcome. For an integration skill, identify the source or channel class it can reach and the scope it supports. Keep the specific provider in the skill metadata and project binding, not in a shared workflow's instructions.
 
 At workflow decision points, agents use the installed skills' descriptions to select the ones that fit. Keep the description precise enough for that judgment.
 
@@ -19,12 +19,12 @@ Describe the concrete situations that call for this skill and any boundaries tha
 
 Describe the steps, inputs, outputs, and relevant tools. Link supporting references where they are needed.
 
-Declare the capability names the skill supplies in the frontmatter `metadata.capabilities` as a comma-separated scalar. Requirement-source providers declare supported systems in `metadata.source-types`, for example `notion`. The capability contract and project selection rules are in `.agents/skills/use-sdd-space/references/context-capabilities.md`.
+Declare the capability names the skill supplies in the frontmatter `metadata.capabilities` as a comma-separated scalar. Providers that vary by source or channel declare their supported classes in `metadata.source-types`. The capability contract and project selection rules are in `.agents/skills/use-sdd-space/references/context-capabilities.md`.
 
 ```yaml
 metadata:
-  capabilities: requirement-source
-  source-types: notion
+  capabilities: <capability-name>
+  source-types: <source-or-channel-class>
 ```
 
 ### Integration contract (when applicable)
@@ -42,7 +42,7 @@ When the skill is governed by a workspace workflow, create or select it on the W
 workflow: my-plugin-flow
 ```
 
-`github-source` is the reference: its readiness checks, its three request paths, and the confirmation gate before posting all live in the `github-issue-source` workflow.
+The provider workflow handles connector-specific readiness and operations. Return evidence and outcomes to the calling stage. Follow the core workflow's approval, task creation, and delivery rules.
 
 ## How to Verify
 

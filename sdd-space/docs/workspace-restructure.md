@@ -21,6 +21,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-15 | 5W1H clarification                        | Closed | Add a reusable brainstorm skill and integrate source comparison into clarification before questions are recorded or routed. |
 | WS-16 | Clarification question writing | Closed | Give Clarifier audience-specific guidance on context, evidence, mentions, and answerable questions. Verify examples against the ticket format. |
 | WS-17 | Skill capability categories | Closed | Swap requirement providers without changing planning, preserve evidence and review gates, and keep existing skill references. The live Notion pilot requires a project task link. |
+| WS-18 | Provider and workflow consistency | Closed | Keep shared guidance provider-neutral, align planning and checkout with core gates, and verify existing adapters and project bindings. |
 
 ## CLI inventory
 
@@ -192,3 +193,7 @@ The names above are registered skills. Their tool readiness depends on the conne
 ### Implementation evidence
 
 57 workspace tests, TypeScript, and the frontend build passed. All 82 SDD contract and persistence tests passed across the sandboxed suite and the focused rerun of its loopback MCP test with binding allowed. CLI fixtures exercised both requirement providers through one planning workflow, preserved source identity and plan evidence, and re-armed approval after a material specification change. API tests exercised provider selection and workflow duplication, save, and reload. Skill validation and static relative-link and workflow-gate checks passed. The Notion test uses fixture contents. Live capture and completeness can be verified once a specific accessible project task is supplied.
+
+## WS-18 evidence
+
+Shared workflows and capability references no longer name a particular requirement provider or code-navigation product. Provider-specific details remain inside adapter skills and source workflows. Planning retains the approval gate, clarification returns to planning, and implementation explicitly uses the ticket worktree procedure. Existing literal `skills:` stage dependencies remain intact while `capabilities:` are additive. Resolver tests cover project bindings, source ambiguity, incompatible providers, and unavailable providers. The integration and workspace test suites pass. A separate `graphify-out/` working artifact remains untracked and was not included in the implementation commits.

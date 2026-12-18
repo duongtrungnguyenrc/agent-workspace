@@ -10,11 +10,11 @@ metadata:
 
 ## Overview
 
-Read the task page and return the requirements with their Notion identity and evidence. The calling SDD workflow handles recording and approval.
+Read a task from the configured page system and return its requirements with stable identity and evidence. This installed adapter currently targets Notion. The calling SDD workflow handles recording and approval.
 
 ## When to Use
 
-Use when the workflow selects this provider for a Notion task URL, page ID, or task number in the project's configured Notion task database.
+Use when the workflow selects this adapter for a task reference in the project's configured Notion task database.
 
 ## How to Use
 

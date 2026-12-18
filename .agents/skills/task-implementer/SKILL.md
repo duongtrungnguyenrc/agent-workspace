@@ -22,7 +22,7 @@ Use this when the user asks to implement a SDD Space `group`, `feature`, `task`,
 pnpm sdd workflow task-planning
 ```
 
-The work is two documents. `task-planning` reads the request, explores the code, and produces the specification and execution plan the user approves; it ends by handing the approved task to `task-implementation`, which branches, writes the code, verifies, passes the local review, commits, and opens the PR. Start at planning even when the user says "implement": the plan comes first, and the handoff stage carries the ticket across.
+The work is two documents. `task-planning` reads the request, explores the code, and produces the specification and execution plan the user approves. It hands the approved task to `task-implementation`, which prepares the workspace, implements, verifies, passes local review, and delivers. For a request that needs planning, start at planning. For an assigned approved task, inspect its current workflow stage and resume there, preserving its approved revision.
 
 Read the document before writing a specification or an execution plan, and follow it stage by stage: start at its `start` stage, follow each stage's `next`, and at a branch pick the condition that matches. Gates decide where you stop, and they apply across the pair, so a task on `task-planning` still cannot be committed before the local review that lives in `task-implementation`. `base_branch` and `implementation_scope` decide where you work, and stages link to the references they need. Use the workflows maintained by the team on the SDD Space Workflows page as the source for execution steps.
 

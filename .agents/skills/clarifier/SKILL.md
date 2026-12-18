@@ -16,6 +16,8 @@ Compare conflicting or incomplete inputs with 5W1H, then record and route questi
 
 Use this whenever another flow hits a decision it cannot make alone: competing intents, unclear scope or acceptance, a UX or data-contract choice, an integration or permission unknown, or an operational blocker. The caller hands over the ticket id and the situation, and does not code or change plans while the question is open.
 
+Before a work ticket exists, use the same question-writing method in the current conversation and return the decision to intake. Record it on the work ticket when the calling workflow creates that ticket.
+
 ## How to Use
 
 ```bash

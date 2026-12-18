@@ -31,7 +31,7 @@ From the workspace root, use the workspace command to create or resume ticket wo
 
 ```bash
 pnpm sdd:worktree --ticket SDD-42 --branch feat/sdd-42-login \
-  --source-branch main source/backend source/apps/web
+  --source-branch <workflow-base-branch> source/backend source/apps/web
 ```
 
 Specify `--source-commit <commit>` to pin a revision. If both source ref options are supplied, the commit must be reachable from the source branch. Run separate commands when projects need different branches or revisions. Use `pnpm sdd:worktree --help` for the available parameters.

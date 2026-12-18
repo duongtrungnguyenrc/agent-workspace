@@ -1,19 +1,36 @@
 ---
 name: using-git-worktrees
-description: Use when starting feature work that needs isolation from current workspace or before executing implementation plans - ensures an isolated workspace exists via native tools or git worktree fallback
+description: Set up isolated Git worktrees for implementation plans, including ticket-specific worktrees for SDD Space subprojects under source/.
 ---
 
 # Using Git Worktrees
 
 ## Overview
 
-Ensure work happens in an isolated workspace. Prefer your platform's native worktree tools. Fall back to manual git worktrees only when no native tool is available.
+Ensure work happens in an isolated workspace. For SDD Space source subprojects, follow the ticket worktree procedure below before applying the general workflow.
 
 **Core principle:** Detect existing isolation first. Then use native tools. Then fall back to git. Never fight the harness.
 
 **Announce at start:** "I'm using the using-git-worktrees skill to set up an isolated workspace."
 
-## Step 0: Detect Existing Isolation
+## SDD Space source subprojects
+
+Before editing a subproject under the SDD Space workspace's `source/`, resolve the actual SDD implementation ticket (`SDD-<id>`) and the Git root of each affected subproject. Use `git -C "$project_path" rev-parse --show-toplevel` and confirm the root is an independent Git checkout under `source/`. If Git resolves to the workspace root, use the general workflow for the workspace repository. If the task lacks a ticket, resolve it through the SDD ticket workflow before creating a source worktree.
+
+Use one worktree per affected repository at `source/.worktrees/<ticket-id>/<repo-relative-path>`, where `<repo-relative-path>` is the original project checkout's path relative to `source/`. When resuming from a checkout beneath `source/.worktrees/`, resolve the original project from the ticket plan. For example, ticket `SDD-42` touching `source/backend` and `source/apps/web` uses `source/.worktrees/SDD-42/backend` and `source/.worktrees/SDD-42/apps/web`. Follow the implementation workflow for the branch name and base ref.
+
+1. Run `git -C "$repo_root" worktree list --porcelain`. Reuse the expected path after confirming its repository, ticket branch, and base. This also applies when the session is already in that worktree. If the path is occupied by another checkout or the ticket branch is checked out elsewhere, resolve the conflict before editing. Preserve existing files and refs.
+2. For a missing worktree, run `git -C "$workspace_root" check-ignore -q -- "source/.worktrees/$ticket_id/$repo_relative_path"` before creation. This workspace convention authorizes isolation for the ticket. Prefer a native worktree tool that can target the repository, path, branch, and base. Otherwise, use Git from the subproject repository:
+
+   ```bash
+   worktree_path="$workspace_root/source/.worktrees/$ticket_id/$repo_relative_path"
+   git -C "$repo_root" worktree add -b "$ticket_branch" "$worktree_path" "$base_ref"
+   ```
+
+   For an existing ticket branch, verify its base and use `git -C "$repo_root" worktree add "$worktree_path" "$ticket_branch"`. If creation is blocked, report the blocker and keep edits out of the source checkout.
+3. Verify the resulting path, branch, and base in each repository. Run project setup and baseline checks (Steps 2 and 3) from each ticket worktree, then implement there.
+
+## Step 0: Detect Existing Isolation for Other Repositories
 
 **Before creating anything, check if you are already in an isolated workspace.**
 

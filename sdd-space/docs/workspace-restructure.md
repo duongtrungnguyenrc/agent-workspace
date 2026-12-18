@@ -13,6 +13,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-7 | Unified SDD command naming                | Closed | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release.         |
 | WS-8 | SDD Space product rename                  | Closed | Rename package, source, skills, CLI metadata and storage defaults. Verify upgrades can still open existing data.      |
 | WS-9 | Knowledge-driven SDD skill                | Closed | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references. |
+| WS-11 | Ticket worktrees for source projects | Closed | Require one ticket-named worktree per affected source repository, with reuse and repository checks. |
 
 ## CLI inventory
 
@@ -64,3 +65,7 @@ Verification passed: frozen installation, TypeScript, 82 SDD contracts, 266 Gate
 ## WS-9 evidence
 
 The `use-sdd-space` skill prioritizes revisioned knowledge, context retrieval, specification and approval, execution checkpoints, evidence and verification. Its supporting references document the available MCP/CLI workflow and preserve the ticket-service contract. Workflow links, dispatch defaults, tests, README and release packaging use the new skill name. Skill Creator validation, CLI discovery, 13 dispatch tests, TypeScript and packaged-skill checks passed.
+
+## WS-11 evidence
+
+Skill Creator validation passed. Two temporary repositories at different depths under `source/` verified that ticket worktree paths are ignored by the workspace, registered under the corresponding repository, and checked out on the expected branch and base commit.

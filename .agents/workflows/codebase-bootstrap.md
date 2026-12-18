@@ -15,7 +15,7 @@ Holds for every stage:
 
 - The output is a product map inferred from code: `group -> feature[]` and never `task` tickets. This is documentation discovery, not implementation planning.
 - Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields such as `source_type=codegraph`.
-- See [the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
+- See [the sdd-space skill](../skills/sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
 
 ## Confirm the index
 

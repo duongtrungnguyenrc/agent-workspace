@@ -13,7 +13,7 @@ It runs entirely on your machine. Nothing is sent anywhere except to the model p
                       └──────────────┬───────────────┘
                                      │
                       ┌──────────────▼───────────────┐
-  Claude Code ───────▶│  SDD Space                 │──▶ .vibe-kanban/vibe-kanban.sqlite
+  Claude Code ───────▶│  SDD Space                 │──▶ .sdd-space/workspace.sqlite
   Codex       ───────▶│  CLI · server · gateway      │──▶ .agents/ (skills, workflows)
                       └──────────────┬───────────────┘
                                      │
@@ -84,8 +84,8 @@ SDD Space runs on macOS, Linux, and Windows (WSL recommended on Windows).
 ### 1. Get the repository
 
 ```bash
-git clone <this-repository-url> vibe-kanban
-cd vibe-kanban
+git clone <this-repository-url> sdd-space
+cd sdd-space
 ```
 
 Keep the `.git` directory. It is how updates are delivered — there is no separate updater channel or version file.
@@ -114,7 +114,7 @@ You should see:
 
 ```
 SDD Space running at http://127.0.0.1:8765
-SQLite database: /path/to/vibe-kanban/.vibe-kanban/vibe-kanban.sqlite
+SQLite database: /path/to/sdd-space/.sdd-space/workspace.sqlite
 ```
 
 Open <http://127.0.0.1:8765>. The database file is created on first run.
@@ -139,13 +139,13 @@ Refresh the browser. Delete them whenever you like with `pnpm sdd ticket delete 
 
 ### 5. Stop it
 
-`Ctrl+C`. Everything is in `.vibe-kanban/`; nothing else on your machine was touched except the encryption key described under [Security and your data](#security-and-your-data).
+`Ctrl+C`. Everything is in `.sdd-space/`; nothing else on your machine was touched except the encryption key described under [Security and your data](#security-and-your-data).
 
 ---
 
 ## Where your work lives
 
-SDD Space needs to know which directory is "the workspace" — where `.agents/` is read from and where `.vibe-kanban/` is written. It works this out by walking up from the current directory, looking for `.vibe-kanban/vibe-kanban.sqlite`, then `.vibe-kanban`, then `.git`. So commands work from any subdirectory of your project, not just its root.
+SDD Space needs to know which directory is "the workspace" — where `.agents/` is read from and where `.sdd-space/` is written. It works this out by walking up from the current directory, looking for `.sdd-space/workspace.sqlite`, then `.sdd-space`, then `.git`. So commands work from any subdirectory of your project, not just its root.
 
 There are two sensible layouts.
 
@@ -154,9 +154,9 @@ There are two sensible layouts.
 Good for a new project, or for trying it out. Put your code under `source/`, or anywhere inside the clone.
 
 ```
-vibe-kanban/            ← you started the server here
+sdd-space/            ← you started the server here
 ├── .agents/            ← workflows and skills
-├── .vibe-kanban/       ← the database
+├── .sdd-space/       ← the database
 ├── source/             ← your project
 └── cli/ assets/ ...
 ```
@@ -169,25 +169,25 @@ Better when you already have a project with its own git history. Copy the agent 
 
 ```bash
 cd /path/to/your-project
-cp -R /path/to/vibe-kanban/.agents .
-cp /path/to/vibe-kanban/AGENTS.md .
+cp -R /path/to/sdd-space/.agents .
+cp /path/to/sdd-space/AGENTS.md .
 
-node /path/to/vibe-kanban/cli/sdd.mjs serve
+node /path/to/sdd-space/cli/sdd.mjs serve
 ```
 
-The database lands at `/path/to/your-project/.vibe-kanban/`, the workflows are the copies you now own, and the agent sees your code. Add `.vibe-kanban/` to your project's `.gitignore` unless you want the ticket history committed — it is a legitimate choice either way, and a team that wants shared history commits it.
+The database lands at `/path/to/your-project/.sdd-space/`, the workflows are the copies you now own, and the agent sees your code. Add `.sdd-space/` to your project's `.gitignore` unless you want the ticket history committed — it is a legitimate choice either way, and a team that wants shared history commits it.
 
 A shell alias makes this comfortable:
 
 ```bash
-alias sdd='node /path/to/vibe-kanban/cli/sdd.mjs'
+alias sdd='node /path/to/sdd-space/cli/sdd.mjs'
 ```
 
 If you would rather not copy anything, point at the workspace and the database explicitly instead — they are separate settings, and both are needed:
 
 ```bash
-VIBE_KANBAN_WORKSPACE=/path/to/your-project \
-VIBE_KANBAN_DB=/path/to/your-project/.vibe-kanban/vibe-kanban.sqlite \
+SDD_WORKSPACE=/path/to/your-project \
+SDD_DB=/path/to/your-project/.sdd-space/workspace.sqlite \
   pnpm start
 ```
 
@@ -345,7 +345,7 @@ workflow: task-implementation
 Run `pnpm sdd workflow task-implementation` and follow it stage by stage.
 ```
 
-The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. Seven ship with this release: `task-implementer`, `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, and `vibe-kanban`.
+The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. Seven ship with this release: `task-implementer`, `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, and `sdd-space`.
 
 The same shape covers connectors to systems this workspace does not talk to itself — Jira, Teams, Slack, Linear. `github-source` is the worked example, and `.agents/templates/plugin-skill/` is the starting point for your own.
 
@@ -396,13 +396,13 @@ Dispatch runs hold a lease that heartbeats while the child process is alive, so 
 
 **Credentials are encrypted.** API keys are sealed with AES-GCM under a 32-byte master key before they reach the database, and no read API returns a secret.
 
-**The master key is stored outside the workspace**, at `~/.config/vibe-kanban/master.key` in a directory created with `0700`. It is generated on first use.
+**The master key is stored outside the workspace**, at `~/.config/sdd-space/master.key` in a directory created with `0700`. It is generated on first use.
 
-- To manage it yourself, set `VIBE_KANBAN_MASTER_KEY` (32 bytes, base64 or 64 hex characters) or point `VIBE_KANBAN_MASTER_KEY_FILE` at a file.
+- To manage it yourself, set `SDD_MASTER_KEY` (32 bytes, base64 or 64 hex characters) or point `SDD_MASTER_KEY_FILE` at a file.
 - **Back it up separately from the database.** The database alone cannot decrypt anything.
 - Losing it means re-entering your API keys; nothing else is lost.
 
-**Everything else is one file.** `.vibe-kanban/vibe-kanban.sqlite` holds tickets, history, settings, and the encrypted credentials. To back up, stop the server and copy that file and the master key. To move machines, copy both.
+**Everything else is one file.** `.sdd-space/workspace.sqlite` holds tickets, history, settings, and the encrypted credentials. To back up, stop the server and copy that file and the master key. To move machines, copy both.
 
 ---
 
@@ -490,14 +490,14 @@ Any option taking text also takes `@file` to read it from a file, and `--json` i
 
 ## Environment variables
 
-| Variable                      | Effect                                                                                                  |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `VIBE_KANBAN_DB`              | Path to the SQLite file. Default: `<workspace>/.vibe-kanban/vibe-kanban.sqlite`                         |
-| `VIBE_KANBAN_WORKSPACE`       | Which directory `.agents/` is read from. Default: the nearest ancestor holding `.vibe-kanban` or `.git` |
-| `VIBE_KANBAN_MASTER_KEY`      | Supply the credential encryption key yourself. 32 bytes, base64 or 64 hex characters                    |
-| `VIBE_KANBAN_MASTER_KEY_FILE` | Read the key from this file instead of `~/.config/vibe-kanban/master.key`                               |
+| Variable              | Effect                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------- |
+| `SDD_DB`              | Path to the SQLite file. Default: `<workspace>/.sdd-space/workspace.sqlite`                           |
+| `SDD_WORKSPACE`       | Which directory `.agents/` is read from. Default: the nearest ancestor holding `.sdd-space` or `.git` |
+| `SDD_MASTER_KEY`      | Supply the credential encryption key yourself. 32 bytes, base64 or 64 hex characters                  |
+| `SDD_MASTER_KEY_FILE` | Read the key from this file instead of `~/.config/sdd-space/master.key`                               |
 
-Note that `VIBE_KANBAN_DB` and `VIBE_KANBAN_WORKSPACE` are independent: setting the workspace does not move the database. Set both, or simply run the CLI from inside the project.
+`SDD_WORKSPACE` selects the workspace and its default database. Set `SDD_DB` to override the database path. On upgrade, the CLI can still open existing data and credentials from their previous locations. New workspaces store local data in `.sdd-space/`.
 
 ---
 
@@ -513,7 +513,7 @@ Drop the `--`. pnpm passes arguments through on its own. Use `pnpm sdd ticket li
 Something else has the port. `pnpm sdd serve --port 9000`, or stop the other process.
 
 **The board is empty but I know I have tickets**
-You are in a different workspace than you think. The CLI prints the database path on `serve`; for other commands, check that `.vibe-kanban/` or `.git` sits where you expect. `VIBE_KANBAN_DB` overrides it outright.
+You are in a different workspace than you think. The CLI prints the database path on `serve`; for other commands, check that `.sdd-space/` or `.git` sits where you expect. `SDD_DB` overrides it outright.
 
 **"non-loopback binding requires LAN mode and a configured password"**
 You asked it to bind to a public interface. Enable LAN mode and set a password under **Settings → Network & access** first, or bind to `127.0.0.1`.

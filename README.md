@@ -111,7 +111,7 @@ agent-workspace/
 │   └── templates/                  # Mẫu plugin skill
 ├── scripts/                        # Setup, update, backup, restore
 ├── source/                         # Vị trí tùy chọn cho mã dự án
-└── vibe-kanban/
+└── sdd-space/
     ├── cli/                        # Dispatcher và composition root
     ├── tickets/
     │   ├── application/             # Ticket service và business rules
@@ -132,7 +132,7 @@ agent-workspace/
     └── docs/                        # Tài liệu chi tiết và tracker
 ```
 
-Các module nghiệp vụ được tổ chức theo trách nhiệm trong cùng pnpm package. `cli/domain.mjs` lắp ghép các module với server. Các quy tắc thuần của ticket có thể chạy độc lập với SQLite và HTTP. Xem [Workspace restructure](vibe-kanban/docs/workspace-restructure.md) và [SDD baseline](vibe-kanban/docs/sdd-baseline.md).
+Các module nghiệp vụ được tổ chức theo trách nhiệm trong cùng pnpm package. `cli/domain.mjs` lắp ghép các module với server. Các quy tắc thuần của ticket có thể chạy độc lập với SQLite và HTTP. Xem [Workspace restructure](sdd-space/docs/workspace-restructure.md) và [SDD baseline](sdd-space/docs/sdd-baseline.md).
 
 ## Cài đặt và khởi động
 
@@ -236,25 +236,25 @@ my-project/
 │   ├── project.yaml
 │   └── workflows/
 │       └── ticket-to-delivery.yaml
-├── .vibe-kanban/
-│   ├── vibe-kanban.sqlite
+├── .sdd-space/
+│   ├── workspace.sqlite
 │   └── sdd-artifacts/
 └── ...                            # Mã nguồn dự án
 ```
 
-Thư mục `.agents/` chứa hướng dẫn và workflow agent. Thư mục `.sdd/` chứa cấu hình và workflow thực thi SDD. Thư mục `.vibe-kanban/` chứa dữ liệu vận hành.
+Thư mục `.agents/` chứa hướng dẫn và workflow agent. Thư mục `.sdd/` chứa cấu hình và workflow thực thi SDD. Thư mục `.sdd-space/` chứa dữ liệu vận hành.
 
 Với project riêng, có thể chạy các lệnh từ root mã nguồn SDD Space và chọn đích rõ ràng:
 
 ```bash
 PROJECT_ROOT="/absolute/path/to/my-project"
-export VIBE_KANBAN_WORKSPACE="$PROJECT_ROOT"
-export VIBE_KANBAN_DB="$PROJECT_ROOT/.vibe-kanban/vibe-kanban.sqlite"
+export SDD_WORKSPACE="$PROJECT_ROOT"
+export SDD_DB="$PROJECT_ROOT/.sdd-space/workspace.sqlite"
 
 pnpm sdd:serve --port 8765
 ```
 
-Dùng cùng hai biến trong mọi terminal gọi `sdd` cho project đó. Với SDD CLI, truyền thêm `--root "$PROJECT_ROOT"` để chọn đúng cấu hình. Các biến môi trường này độc lập, nên việc đổi workspace không tự đổi database. Xem [Public workspace layouts](PUBLIC_README.md#where-your-work-lives) để sử dụng bản phân phối.
+Dùng cùng hai biến trong mọi terminal gọi `sdd` cho project đó. Với SDD CLI, truyền thêm `--root "$PROJECT_ROOT"` để chọn đúng cấu hình. `SDD_WORKSPACE` chọn workspace và database mặc định của workspace đó. `SDD_DB` ghi đè đường dẫn database khi cần. Xem [Public workspace layouts](PUBLIC_README.md#where-your-work-lives) để sử dụng bản phân phối.
 
 ## Quy trình quản lý công việc
 
@@ -400,8 +400,8 @@ Ví dụ dùng root của một repository dự án đã tồn tại. Các lện
 
 ```bash
 PROJECT_ROOT="/absolute/path/to/my-project"
-export VIBE_KANBAN_WORKSPACE="$PROJECT_ROOT"
-export VIBE_KANBAN_DB="$PROJECT_ROOT/.vibe-kanban/vibe-kanban.sqlite"
+export SDD_WORKSPACE="$PROJECT_ROOT"
+export SDD_DB="$PROJECT_ROOT/.sdd-space/workspace.sqlite"
 
 pnpm sdd init --root "$PROJECT_ROOT" --project my-project --name "My Project"
 pnpm sdd validate-config --root "$PROJECT_ROOT" --json
@@ -423,7 +423,7 @@ pnpm sdd diagnostics --root "$PROJECT_ROOT"
 - `activate` kích hoạt revision cấu hình qua quyền project administrator.
 - `diagnostics` hiển thị runnable work, lease, checkpoint cần review và context blocker.
 
-Khi thay đổi nội dung cấu hình, tăng revision của manifest và của workflow bị thay đổi trước khi sync. Credential mặc định lưu bên ngoài checkout tại `~/.config/vibe-kanban/sdd-sessions/`. Có thể truyền đường dẫn credential riêng qua `--credential-file`.
+Khi thay đổi nội dung cấu hình, tăng revision của manifest và của workflow bị thay đổi trước khi sync. Credential mặc định lưu bên ngoài checkout tại `~/.config/sdd-space/sdd-sessions/`. Có thể truyền đường dẫn credential riêng qua `--credential-file`.
 
 ### Tạo Work Item và bắt đầu run
 
@@ -440,7 +440,7 @@ Tạo file `work-item.json`:
 Lệnh `work-item` trả về đối tượng `ref` chứa danh tính và revision. Truyền nguyên đối tượng đó vào trường `workItem` khi tạo run. Ví dụ sau tạo file request từ kết quả thực tế:
 
 ```bash
-node --no-warnings=ExperimentalWarning vibe-kanban/cli/sdd.mjs work-item \
+node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs work-item \
   --root "$PROJECT_ROOT" --input work-item.json --json > work-result.json
 
 node -e 'const fs = require("node:fs"); const work = JSON.parse(fs.readFileSync("work-result.json", "utf8")); fs.writeFileSync("run.json", JSON.stringify({workflowId:"ticket-to-delivery", workItem:work.ref, requestId:"filter-status-run-1"}, null, 2))'
@@ -481,7 +481,7 @@ sequenceDiagram
     S->>S: Record delivery outcome
 ```
 
-SDD hỗ trợ các thao tác `git-observe`, `git-prepare`, `git-commit-prepare`, `git-commit`, `verify`, `git-deliver`, invariant waiver và audit. Dùng schema và hướng dẫn [Trusted local verification](vibe-kanban/docs/sdd-baseline.md#trusted-local-verification) để xây dựng request đúng revision, hash và repository. Việc push hoặc tạo PR phụ thuộc executor và phê duyệt tương ứng.
+SDD hỗ trợ các thao tác `git-observe`, `git-prepare`, `git-commit-prepare`, `git-commit`, `verify`, `git-deliver`, invariant waiver và audit. Dùng schema và hướng dẫn [Trusted local verification](sdd-space/docs/sdd-baseline.md#trusted-local-verification) để xây dựng request đúng revision, hash và repository. Việc push hoặc tạo PR phụ thuộc executor và phê duyệt tương ứng.
 
 Giao diện và API hiện hỗ trợ kiểm thử hành trình bằng fixture và executor cục bộ. Tích hợp live Gateway executor cho toàn bộ workflow SDD và mức cưỡng chế của harness/OS vẫn thuộc điều kiện triển khai đang được đánh giá.
 
@@ -536,17 +536,17 @@ pnpm sdd notifications --root "$PROJECT_ROOT"
 
 Dùng lại key khi refresh nguồn. Có thể truyền nội dung file UTF-8 tối đa 128 KiB qua `--source-file`. `source-inspect`, `retrieve` và `traverse` sử dụng cấu trúc request từ API schema.
 
-Jira MCP pilot cho phép đồng bộ dữ liệu read-only qua connection configuration và credential trong vault. Xem [Local source imports and Jira pilot](vibe-kanban/docs/sdd-baseline.md#local-source-imports-and-jira-pilot).
+Jira MCP pilot cho phép đồng bộ dữ liệu read-only qua connection configuration và credential trong vault. Xem [Local source imports and Jira pilot](sdd-space/docs/sdd-baseline.md#local-source-imports-and-jira-pilot).
 
 ### MCP cho agent
 
 SDD MCP server expose các thao tác theo project, run và quyền credential. Server chạy stdio theo mặc định, hỗ trợ Streamable HTTP trên loopback khi đặt `--http-port`.
 
 ```bash
-node vibe-kanban/sdd/mcp.mjs --db /absolute/path/to/workspace.sqlite --project my-project --run RUN_ID
+node sdd-space/sdd/mcp.mjs --db /absolute/path/to/workspace.sqlite --project my-project --run RUN_ID
 ```
 
-Trước khi chạy lệnh trên, host phải cung cấp `SDD_MCP_TOKEN` qua môi trường riêng. Registered runner có thể truyền lease để giới hạn thao tác submit checkpoint. Xem [Local workflow MCP](vibe-kanban/docs/sdd-baseline.md#local-workflow-mcp) để cấu hình quyền và transport.
+Trước khi chạy lệnh trên, host phải cung cấp `SDD_MCP_TOKEN` qua môi trường riêng. Registered runner có thể truyền lease để giới hạn thao tác submit checkpoint. Xem [Local workflow MCP](sdd-space/docs/sdd-baseline.md#local-workflow-mcp) để cấu hình quyền và transport.
 
 ## Skills, workflows và coding agents
 
@@ -582,7 +582,7 @@ flowchart TD
     Impl --> Review["Verification + review + delivery"]
 ```
 
-Một số skills chính gồm `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, `task-implementer`, `using-git-worktrees` và `vibe-kanban`. Dùng các lệnh khám phá trực tiếp:
+Một số skills chính gồm `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, `task-implementer`, `using-git-worktrees` và `sdd-space`. Dùng các lệnh khám phá trực tiếp:
 
 ```bash
 pnpm sdd skills --json
@@ -623,7 +623,7 @@ flowchart LR
 4. Mở ticket hoặc Agent Console, chọn runtime/model và gửi yêu cầu.
 5. Theo dõi Operations để xem health, usage, chi phí, lỗi và session.
 
-Gateway cung cấp endpoint tương thích OpenAI như `/v1/models` và `/v1/chat/completions`. Có thể dùng coding agent đã đăng nhập thông qua runtime adapters. Các bước cấu hình provider và OpenAI client chi tiết có tại [Public provider guide](PUBLIC_README.md#connect-a-model-provider) và [Gateway operations](vibe-kanban/docs/gateway-operations.md).
+Gateway cung cấp endpoint tương thích OpenAI như `/v1/models` và `/v1/chat/completions`. Có thể dùng coding agent đã đăng nhập thông qua runtime adapters. Các bước cấu hình provider và OpenAI client chi tiết có tại [Public provider guide](PUBLIC_README.md#connect-a-model-provider) và [Gateway operations](sdd-space/docs/gateway-operations.md).
 
 ## An toàn và lưu trữ
 
@@ -638,33 +638,39 @@ Gateway cung cấp endpoint tương thích OpenAI như `/v1/models` và `/v1/cha
 | Git và verification | Kiểm tra worktree, commit, diff hash, context pin và receipt khi phù hợp  |
 | Audit               | Lịch sử sự kiện, quyết định policy, nguồn, revision và bằng chứng         |
 
-SDD kiểm tra quyền và điều kiện của các thao tác managed. Khả năng giới hạn truy cập filesystem, shell và network của coding agent còn phụ thuộc runtime và OS. Pilot hiện ưu tiên advisory mode trong khi execution boundary được đánh giá. Xem [Local execution boundary](vibe-kanban/docs/sdd-local-boundary.md) và [Security verification](vibe-kanban/docs/sdd-security-verification.md).
+SDD kiểm tra quyền và điều kiện của các thao tác managed. Khả năng giới hạn truy cập filesystem, shell và network của coding agent còn phụ thuộc runtime và OS. Pilot hiện ưu tiên advisory mode trong khi execution boundary được đánh giá. Xem [Local execution boundary](sdd-space/docs/sdd-local-boundary.md) và [Security verification](sdd-space/docs/sdd-security-verification.md).
 
 ### Dữ liệu nằm ở đâu?
 
-| Đường dẫn                             | Nội dung                                                          |
-| ------------------------------------- | ----------------------------------------------------------------- |
-| `.sdd/`                               | Project configuration, policy, workflow definitions               |
-| `.agents/`                            | Skills, workflows và templates                                    |
-| `.vibe-kanban/vibe-kanban.sqlite`     | Tickets, knowledge, workflow runs, credentials đã mã hóa, sự kiện |
-| `.vibe-kanban/sdd-artifacts/`         | Artifact blobs theo hash, thay đổi theo vị trí DB                 |
-| `.vibe-kanban/marketplace/`           | Cache nguồn skills                                                |
-| `~/.config/vibe-kanban/master.key`    | Khóa vault mặc định khi dùng file-backed key                      |
-| `~/.config/vibe-kanban/sdd-sessions/` | Credential local cho SDD session                                  |
+| Đường dẫn                           | Nội dung                                                          |
+| ----------------------------------- | ----------------------------------------------------------------- |
+| `.sdd/`                             | Project configuration, policy, workflow definitions               |
+| `.agents/`                          | Skills, workflows và templates                                    |
+| `.sdd-space/workspace.sqlite`       | Tickets, knowledge, workflow runs, credentials đã mã hóa, sự kiện |
+| `.sdd-space/sdd-artifacts/`         | Artifact blobs theo hash, thay đổi theo vị trí DB                 |
+| `.sdd-space/marketplace/`           | Cache nguồn skills                                                |
+| `~/.config/sdd-space/master.key`    | Khóa vault mặc định khi dùng file-backed key                      |
+| `~/.config/sdd-space/sdd-sessions/` | Credential local cho SDD session                                  |
 
 Các file cấu hình dự án có thể được quản lý bằng Git. Database, artifact, session và master key cần được giữ trong storage riêng phù hợp.
 
+### Nâng cấp workspace hiện có
+
+Cài đặt mới sử dụng `.sdd-space/workspace.sqlite` và `~/.config/sdd-space/`. Nếu các đường dẫn mới chưa tồn tại, ứng dụng vẫn có thể mở database, khóa vault và phiên SDD từ vị trí trước đây. Các biến cấu hình `SDD_*` được ưu tiên khi có cả tên cũ và tên mới.
+
+Để chuyển sang đường dẫn mới, dừng mọi server hoặc tiến trình đang mở SQLite. Tạo bundle bằng `pnpm sdd:backup --bundle /path/to/private/backup`, rồi dùng `pnpm sdd:restore /path/to/private/backup .sdd-space` từ root project khi thư mục đích chưa tồn tại. Giữ khóa vault gốc, tệp đính kèm và thư mục cũ cho đến khi xác minh dữ liệu trên bản khôi phục. Chỉ cập nhật `SDD_DB` sang đường dẫn mới sau bước đó.
+
 ### Biến môi trường
 
-| Biến                        | Mục đích                                  |
-| --------------------------- | ----------------------------------------- |
-| VIBE_KANBAN_WORKSPACE       | Chọn workspace root                       |
-| VIBE_KANBAN_DB              | Chọn database SQLite                      |
-| VIBE_KANBAN_MASTER_KEY      | Cung cấp khóa mã hóa từ secret manager    |
-| VIBE_KANBAN_MASTER_KEY_FILE | Đường dẫn file khóa private               |
-| SDD_MCP_TOKEN               | Bearer credential dành cho SDD MCP server |
+| Biến                | Mục đích                                  |
+| ------------------- | ----------------------------------------- |
+| SDD_WORKSPACE       | Chọn workspace root                       |
+| SDD_DB              | Chọn database SQLite                      |
+| SDD_MASTER_KEY      | Cung cấp khóa mã hóa từ secret manager    |
+| SDD_MASTER_KEY_FILE | Đường dẫn file khóa private               |
+| SDD_MCP_TOKEN       | Bearer credential dành cho SDD MCP server |
 
-Xem [Gateway operations](vibe-kanban/docs/gateway-operations.md) để biết thêm cấu hình security, logging và retention.
+Xem [Gateway operations](sdd-space/docs/gateway-operations.md) để biết thêm cấu hình security, logging và retention.
 
 ### Backup và restore
 
@@ -674,7 +680,7 @@ Xem [Gateway operations](vibe-kanban/docs/gateway-operations.md) để biết th
 mkdir -p "$HOME/sdd-backups"
 pnpm sdd:backup --bundle "$HOME/sdd-backups/workspace-before-upgrade"
 pnpm sdd:restore "$HOME/sdd-backups/workspace-before-upgrade" "$HOME/sdd-backups/rehearsal"
-VIBE_KANBAN_DB="$HOME/sdd-backups/rehearsal/vibe-kanban.sqlite" pnpm sdd ticket list --json
+SDD_DB="$HOME/sdd-backups/rehearsal/workspace.sqlite" pnpm sdd ticket list --json
 ```
 
 Bundle ghi snapshot SQLite và các blob SDD được tham chiếu. Giữ riêng khóa vault gốc, checkout, cấu hình, attachment và storage khác. Khi khôi phục thực tế, dừng server và mọi tiến trình dùng DB trước khi chuyển sang bản đã khôi phục.
@@ -683,25 +689,25 @@ Bundle ghi snapshot SQLite và các blob SDD được tham chiếu. Giữ riêng
 
 Các lệnh chính từ root mã nguồn:
 
-| Lệnh                                        | Mục đích                                        |
-| ------------------------------------------- | ----------------------------------------------- |
-| pnpm sdd:check                              | TypeScript check                                |
-| pnpm --filter vibe-kanban test:gateway      | Gateway, CLI, security, assist và UI unit tests |
-| pnpm sdd:test:contracts                     | Contract, persistence và filesystem tests       |
-| pnpm sdd:test:evaluation                    | Retrieval và conflict evaluation tests          |
-| pnpm sdd:build                              | Production UI build                             |
-| pnpm sdd:test:local                         | Local CLI/API/Kanban smoke test                 |
-| pnpm --filter vibe-kanban run build:release | Biên dịch bản phân phối                         |
-| pnpm sdd:benchmark-retrieval                | Benchmark retrieval trên corpus                 |
-| pnpm sdd:benchmark-conflicts                | Benchmark deterministic conflict                |
-| pnpm sdd:benchmark-advisory-conflicts       | Benchmark advisory candidate                    |
+| Lệnh                                      | Mục đích                                        |
+| ----------------------------------------- | ----------------------------------------------- |
+| pnpm sdd:check                            | TypeScript check                                |
+| pnpm --filter sdd-space test:gateway      | Gateway, CLI, security, assist và UI unit tests |
+| pnpm sdd:test:contracts                   | Contract, persistence và filesystem tests       |
+| pnpm sdd:test:evaluation                  | Retrieval và conflict evaluation tests          |
+| pnpm sdd:build                            | Production UI build                             |
+| pnpm sdd:test:local                       | Local CLI/API/Kanban smoke test                 |
+| pnpm --filter sdd-space run build:release | Biên dịch bản phân phối                         |
+| pnpm sdd:benchmark-retrieval              | Benchmark retrieval trên corpus                 |
+| pnpm sdd:benchmark-conflicts              | Benchmark deterministic conflict                |
+| pnpm sdd:benchmark-advisory-conflicts     | Benchmark advisory candidate                    |
 
 Thứ tự kiểm tra trước khi bàn giao:
 
 ```bash
 pnpm install --frozen-lockfile
 pnpm sdd:check
-pnpm --filter vibe-kanban test:gateway
+pnpm --filter sdd-space test:gateway
 pnpm sdd:test:contracts
 pnpm sdd:test:evaluation
 pnpm sdd:build
@@ -728,10 +734,10 @@ Mặc định updater lấy `origin/main`, kiểm tra merge và giữ customizat
 ### Build bản phân phối từ source
 
 ```bash
-pnpm --filter vibe-kanban run build:release
+pnpm --filter sdd-space run build:release
 ```
 
-Kết quả tại `vibe-kanban/release/`, gồm CLI/server bundle, SDD CLI, SDD MCP, UI assets, skills, workflows, updater và README phân phối. Workflow [Publish compiled public release](.github/workflows/publish-public-release.yml) chạy khi push vào main hoặc được kích hoạt thủ công.
+Kết quả tại `sdd-space/release/`, gồm CLI/server bundle, SDD CLI, SDD MCP, UI assets, skills, workflows, updater và README phân phối. Workflow [Publish compiled public release](.github/workflows/publish-public-release.yml) chạy khi push vào main hoặc được kích hoạt thủ công.
 
 Cấu hình GitHub Actions ở source repository với `PUBLIC_REPO` (owner/repository) và secret `PUBLIC_REPO_DEPLOY_KEY` (SSH private deploy key có quyền ghi vào repository đích). Hướng dẫn sử dụng artifact phân phối tại [PUBLIC_README.md](PUBLIC_README.md).
 
@@ -753,15 +759,15 @@ Cấu hình GitHub Actions ở source repository với `PUBLIC_REPO` (owner/repo
 
 SDD Space đang phát triển theo hướng local-first và triển khai tăng dần. Repository có Kanban, Gateway, project configuration, revision, workflow runtime, local review, knowledge, source import, policy và verification. Các phép đo synthetic và fixture giúp kiểm chứng contract và luồng kỹ thuật.
 
-Một số hạng mục vẫn cần bằng chứng ngoài fixture, gồm live runtime enforcement, phục hồi từ database thực tế trước SDD, hosted CI, đánh giá retrieval bằng dữ liệu đã phê duyệt và dogfood pilot. Đọc [SDD baseline](vibe-kanban/docs/sdd-baseline.md) để xem bằng chứng triển khai và [SDD Space plan](https://app.notion.com/p/42b5abba56b380da9f42c638d6d941c5) để xem phạm vi roadmap.
+Một số hạng mục vẫn cần bằng chứng ngoài fixture, gồm live runtime enforcement, phục hồi từ database thực tế trước SDD, hosted CI, đánh giá retrieval bằng dữ liệu đã phê duyệt và dogfood pilot. Đọc [SDD baseline](sdd-space/docs/sdd-baseline.md) để xem bằng chứng triển khai và [SDD Space plan](https://app.notion.com/p/42b5abba56b380da9f42c638d6d941c5) để xem phạm vi roadmap.
 
 ### Tài liệu kỹ thuật
 
-- [Implementation guide](vibe-kanban/docs/implementation-guide.md)
-- [SDD Engine baseline](vibe-kanban/docs/sdd-baseline.md)
-- [SDD delivery rebaseline](vibe-kanban/docs/sdd-rebaseline.md)
-- [Workspace restructure](vibe-kanban/docs/workspace-restructure.md)
-- [Gateway operations](vibe-kanban/docs/gateway-operations.md)
-- [Local execution boundary](vibe-kanban/docs/sdd-local-boundary.md)
-- [Security verification](vibe-kanban/docs/sdd-security-verification.md)
+- [Implementation guide](sdd-space/docs/implementation-guide.md)
+- [SDD Engine baseline](sdd-space/docs/sdd-baseline.md)
+- [SDD delivery rebaseline](sdd-space/docs/sdd-rebaseline.md)
+- [Workspace restructure](sdd-space/docs/workspace-restructure.md)
+- [Gateway operations](sdd-space/docs/gateway-operations.md)
+- [Local execution boundary](sdd-space/docs/sdd-local-boundary.md)
+- [Security verification](sdd-space/docs/sdd-security-verification.md)
 - [Public distribution guide](PUBLIC_README.md)

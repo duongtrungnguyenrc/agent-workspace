@@ -1,22 +1,22 @@
 {
-  "name": "ai-pack",
+  "name": "sdd-space-workspace",
   "private": true,
   "packageManager": "pnpm@11.0.9",
   "scripts": {
-    "sdd:serve": "node --no-warnings=ExperimentalWarning vibe-kanban/cli/sdd.mjs serve",
-    "sdd:dev": "pnpm --filter vibe-kanban run dev",
-    "sdd:build": "pnpm --filter vibe-kanban run build",
-    "sdd:check": "pnpm --filter vibe-kanban run check",
+    "sdd:serve": "node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs serve",
+    "sdd:dev": "pnpm --filter sdd-space run dev",
+    "sdd:build": "pnpm --filter sdd-space run build",
+    "sdd:check": "pnpm --filter sdd-space run check",
     "workspace:update": "node scripts/update-workspace.mjs",
     "format": "prettier --write .",
-    "sdd:backup": "node scripts/backup-vibe-kanban.mjs",
-    "sdd:restore": "node scripts/restore-vibe-kanban.mjs",
-    "sdd:test:contracts": "node --experimental-strip-types --test vibe-kanban/sdd/contracts/*.test.ts vibe-kanban/sdd/persistence/*.test.ts vibe-kanban/sdd/filesystem/*.test.ts",
-    "sdd:test:local": "node --test vibe-kanban/scripts/local-smoke.test.mjs",
-    "sdd:test:evaluation": "node --experimental-strip-types --test vibe-kanban/sdd/evaluation/*.test.ts",
-    "sdd:benchmark-retrieval": "node vibe-kanban/sdd/evaluation/run-retrieval.mjs",
-    "sdd:evaluate": "node vibe-kanban/sdd/evaluation/report.mjs",
-    "sdd": "node --no-warnings=ExperimentalWarning vibe-kanban/cli/sdd.mjs"
+    "sdd:backup": "node scripts/backup-workspace.mjs",
+    "sdd:restore": "node scripts/restore-workspace.mjs",
+    "sdd:test:contracts": "node --experimental-strip-types --test sdd-space/sdd/contracts/*.test.ts sdd-space/sdd/persistence/*.test.ts sdd-space/sdd/filesystem/*.test.ts",
+    "sdd:test:local": "node --test sdd-space/scripts/local-smoke.test.mjs",
+    "sdd:test:evaluation": "node --experimental-strip-types --test sdd-space/sdd/evaluation/*.test.ts",
+    "sdd:benchmark-retrieval": "node sdd-space/sdd/evaluation/run-retrieval.mjs",
+    "sdd:evaluate": "node sdd-space/sdd/evaluation/report.mjs",
+    "sdd": "node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs"
   },
   "devDependencies": {
     "prettier": "3.9.8"

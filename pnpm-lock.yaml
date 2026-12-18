@@ -11,7 +11,7 @@ importers:
         specifier: 3.9.8
         version: 3.9.8
 
-  vibe-kanban:
+  sdd-space:
     dependencies:
       "@marcbachmann/cel-js":
         specifier: 8.0.0

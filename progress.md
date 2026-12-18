@@ -2,7 +2,7 @@
 
 Snapshot from 2026-12-17. The implementation goal is **paused**. It covers all 49 Notion records, including 44 tasks and 5 epics. Notion reports **39 In progress** and **10 Not started**. [SDD Space plan](https://app.notion.com/p/42b5abba56b380da9f42c638d6d941c5)
 
-The checkout was on `feat/new` at `3e5e1fb` with local changes when this handoff was prepared. The repository baseline guide, rebaseline and local boundary guide provide the implementation inventory and existing evidence. [Baseline](vibe-kanban/docs/sdd-baseline.md) · [Rebaseline](vibe-kanban/docs/sdd-rebaseline.md) · [Local boundary](vibe-kanban/docs/sdd-local-boundary.md)
+The checkout was on `feat/new` at `3e5e1fb` with local changes when this handoff was prepared. The repository baseline guide, rebaseline and local boundary guide provide the implementation inventory and existing evidence. [Baseline](sdd-space/docs/sdd-baseline.md) · [Rebaseline](sdd-space/docs/sdd-rebaseline.md) · [Local boundary](sdd-space/docs/sdd-local-boundary.md)
 
 ## What has been verified
 

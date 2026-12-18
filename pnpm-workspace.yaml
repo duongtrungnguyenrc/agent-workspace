@@ -1,5 +1,5 @@
 packages:
-  - vibe-kanban
+  - sdd-space
 
 allowBuilds:
   esbuild: true

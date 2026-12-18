@@ -16,7 +16,7 @@ Holds for every stage:
 - All product documentation lives in SDD Space ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
 - This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, that is the `implementation` workflow, which rescans the code first.
 - Source fields carry external references or imported raw input, never local document paths.
-- See [the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
+- See [the sdd-space skill](../skills/sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
 
 ## Read the product source
 
@@ -24,7 +24,7 @@ Holds for every stage:
 
 Read `PROJECTS.md` when it exists and follow it.
 
-If the user references external source tickets, read them through the fitting plugin (for example `github-source`) or the tool the user supplies; if none fits, ask for the content. Follow [the Source Tickets section of the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for what to store and how.
+If the user references external source tickets, read them through the fitting plugin (for example `github-source`) or the tool the user supplies; if none fits, ask for the content. Follow [the Source Tickets section of the sdd-space skill](../skills/sdd-space/SKILL.md) for what to store and how.
 
 Use `smart-search` to find groups, features, and source ids that already cover this material before creating anything new.
 

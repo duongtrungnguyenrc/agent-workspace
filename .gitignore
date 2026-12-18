@@ -5,18 +5,17 @@ node_modules/
 .codegraph/
 .claude/
 .codex/
-.vibe-kanban/*.sqlite
-.vibe-kanban/*.sqlite-*
-.vibe-kanban/attachments/
-.vibe-kanban/sdd-artifacts/
-.vibe-kanban/marketplace/
+.sdd-space/
 
 source/*
 
-vibe-kanban/assets/dist/
-vibe-kanban/release/
+sdd-space/assets/dist/
+sdd-space/release/
 
 # AgentMemory local state
 data/
 
 PROJECTS.md
+
+# Existing workspace storage during upgrades
+.vibe-kanban/

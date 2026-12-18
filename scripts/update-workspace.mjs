@@ -282,7 +282,7 @@ function verifyWorkspace() {
     return;
   }
 
-  if (existsSync(join(workspaceRoot, "vibe-kanban", "package.json"))) {
+  if (existsSync(join(workspaceRoot, "sdd-space", "package.json"))) {
     command("pnpm", ["install", "--frozen-lockfile"]);
     command("pnpm", ["sdd:check"]);
     command("pnpm", ["sdd:build"]);

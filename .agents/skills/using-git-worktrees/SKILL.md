@@ -19,16 +19,18 @@ Before editing a subproject under the SDD Space workspace's `source/`, resolve t
 
 Use one worktree per affected repository at `source/.worktrees/<ticket-id>/<repo-relative-path>`, where `<repo-relative-path>` is the original project checkout's path relative to `source/`. When resuming from a checkout beneath `source/.worktrees/`, resolve the original project from the ticket plan. For example, ticket `SDD-42` touching `source/backend` and `source/apps/web` uses `source/.worktrees/SDD-42/backend` and `source/.worktrees/SDD-42/apps/web`. Follow the implementation workflow for the branch name and base ref.
 
-1. Run `git -C "$repo_root" worktree list --porcelain`. Reuse the expected path after confirming its repository, ticket branch, and base. This also applies when the session is already in that worktree. If the path is occupied by another checkout or the ticket branch is checked out elsewhere, resolve the conflict before editing. Preserve existing files and refs.
-2. For a missing worktree, run `git -C "$workspace_root" check-ignore -q -- "source/.worktrees/$ticket_id/$repo_relative_path"` before creation. This workspace convention authorizes isolation for the ticket. Prefer a native worktree tool that can target the repository, path, branch, and base. Otherwise, use Git from the subproject repository:
+From the workspace root, use the workspace command to create or resume ticket worktrees in one operation:
 
-   ```bash
-   worktree_path="$workspace_root/source/.worktrees/$ticket_id/$repo_relative_path"
-   git -C "$repo_root" worktree add -b "$ticket_branch" "$worktree_path" "$base_ref"
-   ```
+```bash
+pnpm sdd:worktree --ticket SDD-42 --branch feat/sdd-42-login \
+  --source-branch main source/backend source/apps/web
+```
 
-   For an existing ticket branch, verify its base and use `git -C "$repo_root" worktree add "$worktree_path" "$ticket_branch"`. If creation is blocked, report the blocker and keep edits out of the source checkout.
-3. Verify the resulting path, branch, and base in each repository. Run project setup and baseline checks (Steps 2 and 3) from each ticket worktree, then implement there.
+Specify `--source-commit <commit>` to pin a revision. If both source ref options are supplied, the commit must be reachable from the source branch. Run separate commands when projects need different branches or revisions. Use `pnpm sdd:worktree --help` for the available parameters.
+
+The command validates all projects before creating worktrees, checks repository identity, verifies ignored destinations, and reuses compatible worktrees and ticket branches. It uses local refs. If creation fails partway, rerun the same command after resolving the error to resume completed worktrees. If creation is blocked, keep edits out of the source checkout. Use a native worktree tool instead when it supports the required repository, ticket path, branch, and base.
+
+Run project setup and baseline checks (Steps 2 and 3) from each ticket worktree, then implement there.
 
 ## Step 0: Detect Existing Isolation for Other Repositories
 

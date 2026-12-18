@@ -15,6 +15,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-9  | Knowledge-driven SDD skill                | Closed | Rename the skill, guide graph and tool usage, preserve ticket contracts, and update workflow and dispatch references.   |
 | WS-10 | Agent project MCP tools                   | Closed | Provide project intake, graph retrieval, proposal and workflow tools over MCP. Keep review and runner authority scoped. |
 | WS-11 | Ticket worktrees for source projects      | Closed | Require one ticket-named worktree per affected source repository, with reuse and repository checks.                     |
+| WS-12 | Ticket worktree command | Closed | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
 
 ## CLI inventory
 
@@ -70,6 +71,10 @@ The `use-sdd-space` skill prioritizes revisioned knowledge, context retrieval, s
 ## WS-11 evidence
 
 Skill Creator validation passed. Two temporary repositories at different depths under `source/` verified that ticket worktree paths are ignored by the workspace, registered under the corresponding repository, and checked out on the expected branch and base commit.
+
+## WS-12 evidence
+
+`pnpm sdd:worktree --help`, Skill Creator validation, and `node --test scripts/create-ticket-worktrees.test.mjs` passed. Temporary repositories verified batch creation and input validation, commit pinning, reuse with local edits, branch conflict detection, and preservation of source checkouts. The command also passed an end-to-end run through pnpm in a temporary workspace.
 
 ## WS-10 evidence
 

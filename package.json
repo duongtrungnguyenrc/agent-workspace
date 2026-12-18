@@ -11,6 +11,7 @@
     "format": "prettier --write .",
     "sdd:backup": "node scripts/backup-workspace.mjs",
     "sdd:restore": "node scripts/restore-workspace.mjs",
+    "sdd:worktree": "node scripts/create-ticket-worktrees.mjs",
     "sdd:test:contracts": "node --experimental-strip-types --test sdd-space/sdd/contracts/*.test.ts sdd-space/sdd/persistence/*.test.ts sdd-space/sdd/filesystem/*.test.ts",
     "sdd:test:local": "node --test sdd-space/scripts/local-smoke.test.mjs",
     "sdd:test:evaluation": "node --experimental-strip-types --test sdd-space/sdd/evaluation/*.test.ts",

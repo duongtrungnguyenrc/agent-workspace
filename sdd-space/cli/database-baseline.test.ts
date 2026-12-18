@@ -74,6 +74,9 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
     live.exec(`
       PRAGMA wal_autocheckpoint = 0;
       DROP TABLE sdd_context_replay_graphs;
+      DROP TABLE sdd_workflow_notification_receipts;
+      DROP TABLE sdd_git_commit_approvals;
+      DROP TABLE sdd_git_commit_candidates;
       DROP TABLE sdd_execution_worktrees;
       DROP TABLE sdd_source_change_reviews;
       DROP TABLE sdd_decision_link_change_reviews;
@@ -191,6 +194,8 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
         "decision_link_change_reviews",
         "context_replay_graphs",
         "execution_worktrees",
+        "git_commit_approvals",
+        "workflow_notification_receipts",
       ],
     );
     assert.deepEqual(after.prepare("PRAGMA foreign_key_check").all(), []);

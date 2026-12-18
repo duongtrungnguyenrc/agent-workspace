@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { workflowNotificationPage, WorkflowNotificationKey, WorkflowNotification } from "../../../sdd/contracts/workflow-notifications.ts";
 import type {
   runReview,
   runEvidence,
@@ -21,8 +22,15 @@ import type {
   localGraphInput,
 } from "../../../sdd/contracts/knowledge.ts";
 import type { revisionRef } from "../../../sdd/contracts/v0.ts";
-import type { workflowAnswer, workflowTimeline, workflowRunView } from "../../../sdd/contracts/workflow-runtime.ts";
+import type {
+  workflowAnswer,
+  workflowConflictFeedback,
+  workflowTimeline,
+  workflowRunView,
+} from "../../../sdd/contracts/workflow-runtime.ts";
 
+export type SddNotificationPage = z.output<typeof workflowNotificationPage>;
+export type SddNotification = WorkflowNotification;
 export type SddReview = z.output<typeof runReview>;
 export type SddInbox = z.output<typeof reviewInbox>;
 export type SddTimeline = z.output<typeof workflowTimeline>;
@@ -31,6 +39,7 @@ export type EvidenceView = z.output<typeof runEvidence>;
 export type SourceView = z.output<typeof inspectedSource>;
 export type SddRef = z.output<typeof revisionRef>;
 export type ReviewAnswer = z.input<typeof workflowAnswer>;
+export type ConflictFeedback = z.input<typeof workflowConflictFeedback>;
 export type KnowledgeQuery = z.input<typeof knowledgeRetrievalInput>;
 export type KnowledgeResults = z.output<typeof knowledgeRetrievalResult>;
 export type KnowledgeRelationships = z.output<typeof knowledgeGraphResult>;
@@ -62,6 +71,8 @@ export function reviewClient(project: string, bearer: string) {
   }
 
   return {
+    notifications: (signal: AbortSignal, offset = 0) => request<SddNotificationPage>(`/notifications?offset=${offset}`, signal),
+    acknowledgeNotification: (key: WorkflowNotificationKey) => request<WorkflowNotification>("/notifications/acknowledge", undefined, key),
     inbox: (signal: AbortSignal, offset = 0) => request<SddInbox>(`/reviews?offset=${offset}`, signal),
     changes: (signal: AbortSignal, offset: number, filter: ChangeFilter) =>
       request<SourceChangePage>(`/changes?offset=${offset}&filter=${filter}`, signal),
@@ -85,6 +96,8 @@ export function reviewClient(project: string, bearer: string) {
     source: (ref: SddRef) => request<SourceView>("/sources/inspect", undefined, ref),
     answer: (id: string, body: ReviewAnswer) =>
       request<z.output<typeof workflowRunView>>(`/runs/${encodeURIComponent(id)}/answer`, undefined, body),
+    conflictFeedback: (id: string, body: ConflictFeedback) =>
+      request<z.output<typeof workflowRunView>>(`/runs/${encodeURIComponent(id)}/conflict-feedback`, undefined, body),
   };
 }
 

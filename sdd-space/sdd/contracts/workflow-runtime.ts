@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { comparisonValue, contextBundle, id, revisionRef } from "./v0.ts";
+import { conflictSensitivity } from "./conflict-candidates.ts";
 
 export const runtimeOutputs = z.record(id, z.json());
 
@@ -23,6 +24,40 @@ export const workflowConflictResolution = z.strictObject({
   statement: z.string().trim().min(1).max(20_000),
   rationale: z.string().trim().min(1).max(4_000),
 });
+
+export const workflowConflictFeedback = z.strictObject({
+  checkpoint: workflowCheckpoint,
+  requestId: id,
+  reviewedContext: revisionRef,
+  conflict: revisionRef,
+  disposition: z.enum(["confirm", "dismiss"]),
+  rationale: z.string().trim().min(1).max(4_000),
+});
+
+export const conflictFeedbackRecord = z.strictObject({
+  context: revisionRef,
+  conflict: revisionRef,
+  configuration: revisionRef,
+  ruleVersion: id,
+  classification: z.enum(["intent_intent", "intent_implementation", "implementation_implementation", "claim_evidence"]),
+  severity: z.enum(["blocking", "advisory"]),
+  claim: revisionRef,
+  conflictingClaim: revisionRef.optional(),
+  evidence: revisionRef.optional(),
+  sources: z.array(revisionRef),
+  ranking: z
+    .strictObject({
+      sensitivity: conflictSensitivity,
+      rankScore: z.int().min(0).max(100),
+      scope: z.array(id),
+      subject: revisionRef,
+      relationshipPath: z.array(revisionRef),
+    })
+    .optional(),
+  disposition: z.enum(["confirm", "dismiss", "resolve"]),
+  rationale: z.string(),
+});
+export type ConflictFeedbackRecord = z.output<typeof conflictFeedbackRecord>;
 
 export const workflowAnswer = z.strictObject({
   checkpoint: workflowCheckpoint,

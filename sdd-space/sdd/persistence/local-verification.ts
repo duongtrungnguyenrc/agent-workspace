@@ -3,8 +3,9 @@ import type { ProjectConfigBundle } from "../contracts/project-config.ts";
 import { localVerificationReport } from "../contracts/artifacts.ts";
 import type { WorkflowExecutor } from "../application/workflow-worker.ts";
 import { hashJson } from "../application/content-hash.ts";
-import { inspectGitWorktree, readGitDeliveryState } from "../filesystem/git-delivery.ts";
+import { inspectCommitCandidate, inspectGitWorktree, readGitDeliveryState } from "../filesystem/git-delivery.ts";
 import type { GitWorktree } from "../contracts/git-worktree.ts";
+import type { GitCommitCandidate } from "../contracts/git-commit.ts";
 import { executeVerificationChecks } from "../filesystem/verification-executor.ts";
 import type { createArtifacts } from "./artifacts.ts";
 import type { createWorkflowRuns } from "./workflow-runs.ts";
@@ -27,6 +28,7 @@ export function localVerificationExecutor(
   getConfig: (ref: ProjectConfigBundle["ref"]) => ProjectConfigBundle | undefined,
   options: LocalVerification,
   worktree: (runId: string, repository: string) => GitWorktree | undefined,
+  candidateFor: (runId: string, repository: string) => GitCommitCandidate | undefined,
 ): WorkflowExecutor {
   return {
     mode: "automatic",
@@ -51,7 +53,16 @@ export function localVerificationExecutor(
           hashJson(executable) !== hashJson(prepared.executable))
       )
         throw new Error("Verification inputs do not match the approved Git worktree");
-      const checkout = prepared && inspectGitWorktree(workspace, repo.path, prepared);
+      const candidate = candidateFor(work.run.id, repo.id);
+      if (candidate && (!prepared || hashJson(candidate.worktree) !== hashJson(prepared)))
+        throw new Error("The candidate does not match the approved Git worktree");
+      const repositoryPath = repo.path;
+      function checkoutForVerification() {
+        return candidate
+          ? inspectCommitCandidate(workspace, repositoryPath, candidate)
+          : prepared && inspectGitWorktree(workspace, repositoryPath, prepared);
+      }
+      const checkout = checkoutForVerification();
       const root = checkout ? checkout.path : workspace;
       const path = checkout ? "." : repo.path;
       let changedPaths: readonly string[] = [];
@@ -60,7 +71,7 @@ export function localVerificationExecutor(
       });
       const results = await executeVerificationChecks(root, path, checks, changedPaths, options.programs, signal);
       signal.throwIfAborted();
-      if (prepared) inspectGitWorktree(workspace, repo.path, prepared);
+      checkoutForVerification();
       const observed = readGitDeliveryState(root, path, options.baseCommit);
       const current = workflow.verificationContext(principal, work.run.id, work.leaseId);
       if (

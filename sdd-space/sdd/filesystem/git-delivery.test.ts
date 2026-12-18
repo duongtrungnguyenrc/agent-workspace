@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname, relative } from "node:path";
 import { test } from "node:test";
 import { runNextWorkflowStep, type WorkflowExecutor } from "../application/workflow-worker.ts";
-import { readGitDeliveryState, verifyGitDelivery } from "./git-delivery.ts";
+import {
+  gitWorkspaceIdentity,
+  inspectGitWorktree,
+  prepareGitWorktree,
+  readGitDeliveryState,
+  verifyGitDelivery,
+} from "./git-delivery.ts";
 
 test("delivery verification fails on changed commit, diff, and dirty repository", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "sdd-delivery-"));
@@ -116,4 +122,39 @@ test("delivery verification fails on changed commit, diff, and dirty repository"
   rmSync(join(worktree, "untracked.txt"));
   git("commit", "--allow-empty", "-qm", "new head");
   assert.throws(() => verifyGitDelivery(root, "project", binding), /does not match/);
+});
+
+test("approved worktree identity handles spaces and rejects a changed branch", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "sdd git "));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const workspace = join(root, "workspace");
+  mkdirSync(workspace);
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", ...args],
+      { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    ).trim();
+  git(workspace, "init", "-q");
+  writeFileSync(join(workspace, "code.txt"), "base");
+  git(workspace, "add", ".");
+  git(workspace, "commit", "-qm", "base");
+  const pin = { id: "revision", revision: 1, contentHash: "a".repeat(64) };
+  const plan = {
+    repository: "main",
+    projectId: "project",
+    runId: "run",
+    configuration: pin,
+    context: pin,
+    executable: pin,
+    workspaceHash: gitWorkspaceIdentity(workspace),
+    baseCommit: git(workspace, "rev-parse", "HEAD"),
+    branch: "sdd/" + "b".repeat(64),
+  };
+  const checkout = prepareGitWorktree(workspace, ".", plan);
+  assert.deepEqual(inspectGitWorktree(workspace, ".", plan), checkout);
+  assert.equal(relative(realpathSync(root), dirname(dirname(checkout.path))), "");
+  assert.equal(git(checkout.path, "branch", "--show-current"), plan.branch);
+  git(checkout.path, "switch", "--detach");
+  assert.throws(() => inspectGitWorktree(workspace, ".", plan), /unavailable or its branch changed/);
 });

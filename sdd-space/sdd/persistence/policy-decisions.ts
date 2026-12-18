@@ -39,6 +39,7 @@ export function createPolicyDecisions(db: DatabaseSync) {
     decision: Decision,
     recordedAt: string,
     pins?: { bundle: Ref; executable: Ref },
+    changedPathsHash?: string,
   ) {
     insert.run(
       run.projectId,
@@ -56,6 +57,7 @@ export function createPolicyDecisions(db: DatabaseSync) {
         configuration: run.configuration,
         policy: run.policy,
         ...(pins && { context: pins.bundle, approval: pins.executable }),
+        ...(changedPathsHash && { changedPathsHash }),
       }),
     );
   }

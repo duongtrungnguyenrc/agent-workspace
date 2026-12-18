@@ -77,6 +77,7 @@ const conflicts = new Set([
   "Policy or configuration changed since review began",
   "The draft is not awaiting review",
   "Delivery approval requires the ExecutableTicket used for this run",
+  "The verified Git commit must be approved before delivery review",
   "Workflow conflict has changed",
   "Conflict resolution requires a revised claim",
   "The claim subject or source is unavailable for confirmation",
@@ -156,6 +157,9 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
   register("importSource", (actor, project, req) => service.importSource(actor, project, req.body));
   register("inspectSource", (actor, project, req) => service.inspectSource(actor, project, req.body));
   register("listSourceChanges", (actor, project, req) => service.listSourceChanges(actor, project, req.query));
+  register("workflowNotifications", (actor, project, req) => service.workflowNotifications(actor, project, req.query));
+  register("acknowledgeWorkflowNotification", (actor, project, req) => service.acknowledgeWorkflowNotification(actor, project, req.body));
+  register("conflictFeedbackReport", (actor, project, req) => service.conflictFeedbackReport(actor, project, req.body));
   register("sourceChangeAttention", (actor, project) => service.sourceChangeAttention(actor, project));
   register("resolveSourceChange", (actor, project, req) =>
     service.resolveSourceChange(actor, project, id.parse(req.params.changeId), req.body),
@@ -204,6 +208,14 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
   register("answerRun", (actor, project, req) =>
     service.answerRun(actor, project, id.parse(req.params.runId), req.body),
   );
+  register("feedbackRunConflict", (actor, project, req) =>
+    service.feedbackRunConflict(
+      actor,
+      project,
+      id.parse(req.params.runId),
+      req.body,
+    ),
+  );
   register("cancelRun", (actor, project, req) =>
     service.cancelRun(actor, project, id.parse(req.params.runId), req.body),
   );
@@ -231,6 +243,7 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
     } else if (
       error instanceof Error &&
       [
+        "Workflow notification is unavailable",
         "Artifact revision is unavailable in this project",
         "Evidence is unavailable in this project",
         "The decision link is unavailable for review",

@@ -398,6 +398,8 @@ export function createArtifacts(db: DatabaseSync, blobs: ArtifactBlobs, clock = 
         configuration: Ref;
         workItem: Ref;
         executable: Ref;
+        changedPathsHash: string;
+        preparedBranch?: string;
       },
     ) {
       const artifact = get(project, ref);
@@ -415,7 +417,9 @@ export function createArtifacts(db: DatabaseSync, blobs: ArtifactBlobs, clock = 
         report.verificationEvidence !== expected.verificationEvidence ||
         hashJson(report.binding) !== hashJson(expected.binding) ||
         hashJson(report.configuration) !== hashJson(expected.configuration) ||
-        hashJson(report.workItem) !== hashJson(expected.workItem)
+        hashJson(report.workItem) !== hashJson(expected.workItem) ||
+        hashJson([...report.paths].sort()) !== expected.changedPathsHash ||
+        (expected.preparedBranch !== undefined && expected.preparedBranch !== report.branch)
       )
         throw new Error("Git delivery artifact does not match the approved checkpoint");
       return { artifact: artifact.ref, delivery: report };

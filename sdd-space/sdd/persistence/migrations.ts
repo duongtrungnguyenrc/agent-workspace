@@ -9,6 +9,8 @@ import { decisionChangeSchema, decisionLinkChangeSchema } from "./decision-chang
 import { invariantWaiverSchema } from "./invariant-waivers.ts";
 import { sourceChangeSchema } from "./source-changes.ts";
 import { gitWorktreeSchema } from "./git-worktrees.ts";
+import { gitCommitSchema } from "./git-commits.ts";
+import { workflowNotificationSchema } from "./workflow-notifications.ts";
 
 const migrations = [
   {
@@ -161,6 +163,8 @@ const migrations = [
   { name: "decision_link_change_reviews", sql: decisionLinkChangeSchema },
   { name: "context_replay_graphs", sql: contextReplaySchema },
   { name: "execution_worktrees", sql: gitWorktreeSchema },
+  { name: "git_commit_approvals", sql: gitCommitSchema },
+  { name: "workflow_notification_receipts", sql: workflowNotificationSchema },
 ];
 
 // Call while holding the workspace's SQLite write transaction so schema

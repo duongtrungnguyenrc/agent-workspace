@@ -29,27 +29,34 @@ const help = `Usage: sdd <command> [--root DIR] [--json]
   confirm-decision-link --input FILE
   search --query TEXT
   diagnostics
-  context | policy --run ID
+  context | policy | review --run ID
   replay-context --run ID --input FILE
   policy-audit --run ID [--after SEQUENCE]
   source-import --input FILE [--source-file TEXT_FILE]
   source-inspect --input FILE
   changes [--filter all|reviewable|open|resolved] [--offset COUNT]
   change-attention
+  notifications [--offset COUNT]
+  ack-notification --input FILE
+  conflict-feedback-report --input FILE
   review-change --change ID --input FILE
   jira-sync | jira-restrict --input CONNECTION.json --issue KEY
   verify --run ID --input FILE
   git-observe --input FILE
   git-prepare --run ID --input FILE
+  git-commit-prepare --run ID --input FILE
+  git-commit --run ID --input FILE
   git-deliver --run ID --input FILE
   waive-invariant --run ID --input FILE
   waiver-history --run ID [--offset COUNT]
-  answer | cancel --run ID --input FILE
+  answer | conflict-feedback | cancel --run ID --input FILE
 
 Online commands accept --server URL and --credential-file FILE.
 The default server is http://127.0.0.1:8765.`;
 
 const inputResources = {
+  "conflict-feedback-report": "/conflict-feedback/report",
+  "ack-notification": "/notifications/acknowledge",
   "confirm-claim": "/knowledge/claims/confirm",
   "confirm-decision-link": "/knowledge/decision-links/confirm",
   "work-item": "/work-items",
@@ -71,6 +78,7 @@ const commands = new Set([
   "status",
   "diagnostics",
   "context",
+  "review",
   "replay-context",
   "policy",
   "policy-audit",
@@ -81,9 +89,12 @@ const commands = new Set([
   "verify",
   "git-observe",
   "git-prepare",
+  "git-commit-prepare",
+  "git-commit",
   "git-deliver",
   "changes",
   "change-attention",
+  "notifications",
   "review-change",
   "waive-invariant",
   "waiver-history",
@@ -91,6 +102,7 @@ const commands = new Set([
   "activate",
   ...Object.keys(inputResources),
   "answer",
+  "conflict-feedback",
   "cancel",
 ]);
 
@@ -333,6 +345,22 @@ async function main(argv) {
     }
     return;
   }
+  if (command === "git-commit-prepare" || command === "git-commit") {
+    const { localGitCommits } = await import("./interfaces/local-git-commits.ts");
+    const db = openWorkspace(root);
+    try {
+      const operations = localGitCommits(db, root, session);
+      const runId = id.parse(values.run);
+      const input = readInput(values.input);
+      show(
+        command === "git-commit-prepare" ? operations.prepare(runId, input) : operations.approve(runId, input),
+        values.json,
+      );
+    } finally {
+      db.close();
+    }
+    return;
+  }
   if (command === "git-prepare") {
     const { prepareLocalWorktree } = await import("./interfaces/prepare-local-worktree.ts");
     const db = openWorkspace(root);
@@ -392,6 +420,8 @@ async function main(argv) {
       filter: sourceChangeFilter.parse(values.filter ?? "all"),
     });
     result = await call("GET", `/changes?${query}`);
+  } else if (command === "notifications") {
+    result = await call("GET", `/notifications?offset=${encodeURIComponent(values.offset ?? "0")}`);
   } else if (command === "change-attention") {
     result = await call("GET", "/changes/attention");
   } else if (command === "review-change") {
@@ -406,7 +436,7 @@ async function main(argv) {
     const runId = encodeURIComponent(id.parse(values.run));
     const query = values.after === undefined ? "" : `?after=${encodeURIComponent(values.after)}`;
     result = await call("GET", `/runs/${runId}/policy/decisions${query}`);
-  } else if (command === "context" || command === "policy") {
+  } else if (command === "context" || command === "policy" || command === "review") {
     result = await call("GET", `/runs/${encodeURIComponent(id.parse(values.run))}/${command}`);
   } else if (command === "source-import") {
     const input = readInput(values.input);
@@ -426,7 +456,7 @@ async function main(argv) {
     result = await call("POST", "/config/activate", readInput(values.input));
   } else if (Object.hasOwn(inputResources, command)) {
     result = await call("POST", inputResources[command], readInput(values.input));
-  } else if (command === "answer" || command === "cancel") {
+  } else if (command === "answer" || command === "conflict-feedback" || command === "cancel") {
     const runId = encodeURIComponent(id.parse(values.run));
     result = await call("POST", `/runs/${runId}/${command}`, readInput(values.input));
   } else {

@@ -1,5 +1,5 @@
 import { invariantMatrix } from "../application/invariants.ts";
-import { createKnowledgeConflictDetector } from "./knowledge-conflicts.ts";
+import { createAdvisoryConflictRanker, createKnowledgeConflictDetector } from "./knowledge-conflicts.ts";
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
 import type { DatabaseSync } from "node:sqlite";
 import type { z } from "zod";
@@ -15,6 +15,15 @@ import { redactSensitiveValue } from "../../server/gateway/security.ts";
 type Ref = z.infer<typeof revisionRef>;
 type Discovery = Omit<z.infer<typeof contextBundle>, "ref" | "reanalysisInputs">;
 const budget = 64 * 1024;
+const contextPredicates = [
+  "constrained_by",
+  "depends_on",
+  "touches",
+  "implements",
+  "derived_from",
+  "relates_to",
+  "child_of",
+] as const;
 
 function same(first: Ref, second: Ref) {
   return first.id === second.id && first.revision === second.revision && first.contentHash === second.contentHash;
@@ -25,6 +34,7 @@ export function createContextDiscovery(db: DatabaseSync) {
   const entities = createKnowledgeEntityStore(db);
   const graph = createKnowledgeGraph(db);
   const detectConflicts = createKnowledgeConflictDetector(db);
+  const rankCandidates = createAdvisoryConflictRanker(db);
   const provenance = createKnowledgeProvenanceStore(db);
   const decisions = db.prepare(`
     SELECT a.document, (${visibleClaim}) AS visible
@@ -76,7 +86,7 @@ export function createContextDiscovery(db: DatabaseSync) {
       depth: maxDepth,
       limit: maxResults,
       includeInferred,
-      predicates: ["constrained_by", "depends_on", "touches", "implements", "derived_from", "relates_to", "child_of"],
+      predicates: [...contextPredicates],
     });
     const bundle: Discovery = {
       schemaVersion: 0,
@@ -238,6 +248,40 @@ export function createContextDiscovery(db: DatabaseSync) {
   }
   return {
     inSnapshot,
+    advisoryCandidates(projectId: string, workItem: Ref, configuration: Ref, asOf = new Date().toISOString()) {
+      const config = configurations.get(configuration);
+      const item = entities.get(projectId, workItem.id);
+      if (
+        !config?.manifest.conflictSensitivity ||
+        config.ref.id !== projectId ||
+        item?.kind !== "work_item" ||
+        !same(item.ref, workItem) ||
+        item.sources?.some((ref) => !provenance.isCurrentVisible(projectId, ref))
+      )
+        return [];
+      const { maxDepth, maxResults } = config.manifest.retrieval;
+      const { matches } = graph.traverseSnapshot(projectId, {
+        start: workItem.id,
+        asOf,
+        depth: maxDepth,
+        limit: maxResults,
+        includeInferred: false,
+        predicates: [...contextPredicates],
+      });
+      const paths = new Map<string, Ref[]>([[workItem.id, []]]);
+      for (const { relationship, path } of matches) {
+        if (!paths.has(relationship.object.id)) paths.set(relationship.object.id, path);
+      }
+      const candidates = rankCandidates(projectId, paths, asOf, config.manifest.conflictSensitivity);
+      let remaining = budget;
+      return candidates.filter((candidate) => {
+        const serialized = JSON.stringify(candidate);
+        const bytes = Buffer.byteLength(serialized) + 1;
+        if (bytes > remaining || redactSensitiveValue(serialized) !== serialized) return false;
+        remaining -= bytes;
+        return true;
+      });
+    },
     compile(projectId: string, workItem: Ref, configuration: Ref) {
       return readTransaction(db, () => inSnapshot(projectId, workItem, configuration));
     },

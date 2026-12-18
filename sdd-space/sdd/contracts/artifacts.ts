@@ -78,10 +78,28 @@ export const localVerificationReport = z.strictObject({
   invariantChecks: evidenceInput.shape.invariantChecks,
 });
 
+export const implementationLink = z.strictObject({
+  implementation: id,
+  intent: revisionRef,
+});
+export const implementationLinks = z
+  .array(implementationLink)
+  .max(100)
+  .refine(
+    (items) =>
+      new Set(
+        items.map(({ implementation, intent }) =>
+          JSON.stringify([implementation, intent.id, intent.revision, intent.contentHash]),
+        ),
+      ).size === items.length,
+    "Implementation associations must be unique",
+  );
+
 export const localDeliveryInput = z.strictObject({
   repository: id,
   commit: gitCommit,
   verificationEvidence: id,
+  implementations: implementationLinks.default([]),
 });
 
 export const localGitDelivery = z.strictObject({
@@ -96,11 +114,19 @@ export const localGitDelivery = z.strictObject({
   }),
   branch: z.string().min(1).max(1024).nullable(),
   paths: z.array(z.string().min(1)).max(500),
+  implementations: implementationLinks.optional(),
 });
 
 export const localDeliveryRecord = z.strictObject({
   artifact: revisionRef,
   delivery: localGitDelivery,
+  graph: z
+    .strictObject({
+      source: revisionRef,
+      touches: z.array(revisionRef).max(101),
+      implements: z.array(revisionRef).max(100).optional(),
+    })
+    .optional(),
 });
 export type LocalDeliveryRecord = z.output<typeof localDeliveryRecord>;
 export const inspectEvidenceInput = z.strictObject({

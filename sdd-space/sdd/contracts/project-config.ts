@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { conflictSensitivity } from "./conflict-candidates.ts";
 import { id, revision, revisionRef, workflow } from "./v0.ts";
 import { repositoryPath as relativePath, verificationCheck } from "./verification.ts";
 
@@ -113,6 +114,7 @@ export const projectManifest = z.strictObject({
   invariants: z.array(invariant).max(100).default([]),
   connectors: z.array(connector).max(32).default([]),
   sourceChangeReviewer: id.optional(),
+  conflictSensitivity: conflictSensitivity.optional(),
   policy: z.strictObject({ id, capabilities: z.array(capability).max(100) }),
   retrieval: z.strictObject({
     maxDepth: z.int().min(1).max(10),

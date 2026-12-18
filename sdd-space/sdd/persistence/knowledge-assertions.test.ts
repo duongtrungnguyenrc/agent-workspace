@@ -3,7 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { createKnowledgeAssertionStore } from "./knowledge-assertions.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
-import { createKnowledgeConflictDetector } from "./knowledge-conflicts.ts";
+import { createAdvisoryConflictRanker, createKnowledgeConflictDetector } from "./knowledge-conflicts.ts";
 import { createKnowledgeGraph } from "./knowledge-graph.ts";
 import { createKnowledgeRetrieval } from "./knowledge-retrieval.ts";
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
@@ -418,6 +418,9 @@ test("full text migration backfills current records and reapplying migrations pr
     DROP TABLE sdd_source_refreshes;
     DROP TABLE sdd_invariant_waivers;
     DROP TABLE sdd_context_replay_graphs;
+    DROP TABLE sdd_workflow_notification_receipts;
+    DROP TABLE sdd_git_commit_approvals;
+    DROP TABLE sdd_git_commit_candidates;
     DROP TABLE sdd_execution_worktrees;
     DROP TABLE sdd_decision_link_change_reviews;
     DROP TABLE sdd_decision_link_changes;
@@ -430,7 +433,7 @@ test("full text migration backfills current records and reapplying migrations pr
       'knowledge_full_text_index', 'source_import_history',
       'managed_policy_decisions', 'source_refresh_availability', 'invariant_waiver_history',
       'source_change_reviews', 'decision_change_reviews', 'decision_link_change_reviews',
-      'context_replay_graphs', 'execution_worktrees'
+      'context_replay_graphs', 'execution_worktrees', 'git_commit_approvals', 'workflow_notification_receipts'
     );
   `);
   const original = module("runtime");
@@ -641,6 +644,89 @@ test("typed comparisons keep different applicability scopes and inferred observa
     ),
     ["implementation_implementation", "intent_intent"],
   );
+});
+
+test("advisory conflict ranking respects sensitivity, availability and exact comparable claim pins", (t) => {
+  const { db, source, snapshots, assertions, module, assertion } = fixture();
+  t.after(() => db.close());
+  const publicSource = snapshots.addSnapshot(project, {
+    ...source,
+    ref: { ...source.ref, id: "public-claim" },
+    permissionScope: [],
+  });
+  const subject = module("candidate-subject").ref;
+  const make = (
+    name: string,
+    status: "confirmed" | "derived" | "inferred" | "unverified",
+    value: boolean,
+    key: string,
+    scope: string[] = [],
+    citation = publicSource,
+  ) =>
+    assertions.saveClaim(project, human, name, {
+      ...assertion,
+      subject,
+      statement: name,
+      truthDomain: "implementation",
+      epistemicStatus: status,
+      comparison: { key, basis: "current-release", value },
+      scope,
+      provenance: [{ snapshot: citation.ref, locator: citation.locator }],
+    });
+  const confirmed = make("confirmed", "confirmed", true, "rotation");
+  const derived = make("derived", "derived", false, "rotation");
+  const inferred = make("inferred", "inferred", false, "rotation");
+  make("unverified", "unverified", false, "rotation");
+  make("other-scope", "inferred", false, "rotation", ["west"]);
+  make("restricted", "inferred", false, "rotation", [], source);
+  const refuted = make("refuted", "inferred", true, "separate");
+  const proof = snapshots.linkEvidence(project, {
+    schemaVersion: 0,
+    ref: { id: "refutation", revision: 1, contentHash: "a".repeat(64) },
+    claim: refuted.ref,
+    relation: "refutes",
+    provenance: { snapshot: publicSource.ref, locator: "test#failure" },
+    observedAt: fetchedAt,
+    freshness: "current",
+  });
+  const detect = createKnowledgeConflictDetector(db);
+  const rank = createAdvisoryConflictRanker(db);
+  const relationshipPath = [{ ...subject, id: "reachable-path" }];
+  const paths = new Map([[subject.id, relationshipPath]]);
+  assert.deepEqual(detect(project, paths, fetchedAt, 10), []);
+  assert.deepEqual(rank("project-2", paths, fetchedAt, { minimumScore: 0, maxCandidates: 20 }), []);
+  assert.deepEqual(rank(project, new Map(), fetchedAt, { minimumScore: 0, maxCandidates: 20 }), []);
+  const all = rank(project, paths, fetchedAt, {
+    minimumScore: 0,
+    maxCandidates: 20,
+  });
+  assert.deepEqual(
+    all.map(({ rankScore }) => rankScore),
+    [90, 75, 75, 60],
+  );
+  const [strongest] = all;
+  assert.equal(strongest.kind, "incompatible_claim_values");
+  assert.deepEqual(strongest.claim, confirmed.ref);
+  assert.deepEqual(strongest.conflictingClaim, derived.ref);
+  assert.deepEqual(strongest.relationshipPath, relationshipPath);
+  assert.deepEqual(strongest.citations, [...confirmed.provenance, ...derived.provenance]);
+  assert.ok(
+    all.some((entry) => entry.kind === "incompatible_claim_values" && entry.conflictingClaim.id === inferred.ref.id),
+  );
+  assert.ok(
+    all.some(
+      (entry) => entry.kind === "claim_refuted_by_evidence" && entry.evidence.contentHash === proof.ref.contentHash,
+    ),
+  );
+  assert.deepEqual(rank(project, paths, fetchedAt, { minimumScore: 0, maxCandidates: 20 }), all);
+  assert.deepEqual(rank(project, paths, fetchedAt, { minimumScore: 91, maxCandidates: 20 }), []);
+  assert.equal(rank(project, paths, fetchedAt, { minimumScore: 75, maxCandidates: 20 }).length, 3);
+  assert.equal(rank(project, paths, fetchedAt, { minimumScore: 75, maxCandidates: 1 })[0].rankScore, 90);
+  snapshots.addSnapshot(project, {
+    ...publicSource,
+    ref: { ...publicSource.ref, revision: 2, contentHash: "b".repeat(64) },
+  });
+  assert.deepEqual(rank(project, paths, fetchedAt, { minimumScore: 0, maxCandidates: 20 }), []);
 });
 
 test("confirmation can refresh stale public provenance but cannot republish restricted history", (t) => {

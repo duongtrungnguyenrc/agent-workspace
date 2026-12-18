@@ -10,6 +10,9 @@ import { z } from "zod";
 import { approveAgentTicket, agentTicketHash, approveAgentTicketInput } from "./approve-agent-ticket.ts";
 import { hashJson } from "./content-hash.ts";
 import { id, agentTicket, revisionRef } from "../contracts/v0.ts";
+import { workflowConflictFeedback } from "../contracts/workflow-runtime.ts";
+import { workflowNotificationKey, workflowNotificationQuery } from "../contracts/workflow-notifications.ts";
+import { conflictFeedbackReportInput } from "../contracts/conflict-feedback-report.ts";
 import {
   localActivateInput,
   localConfigInput,
@@ -152,6 +155,19 @@ export function createLocalApi(deps: Dependencies) {
       access(actor, project, "project.read");
       const { offset, filter } = localChangeQuery.parse(query);
       return deps.changes.list(project, actor.id, offset ?? 0, filter);
+    },
+    workflowNotifications(actor: Principal, project: string, query: unknown) {
+      access(actor, project, "project.read");
+      const { offset } = workflowNotificationQuery.parse(query);
+      return deps.workflow.workflowNotificationPage(actor.id, project, offset);
+    },
+    acknowledgeWorkflowNotification(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "project.read");
+      return deps.workflow.acknowledgeWorkflowNotification(actor.id, project, workflowNotificationKey.parse(input));
+    },
+    conflictFeedbackReport(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "policy.configure");
+      return deps.workflow.conflictFeedbackReport(actor.id, project, conflictFeedbackReportInput.parse(input));
     },
     sourceChangeAttention(actor: Principal, project: string) {
       access(actor, project, "project.read");
@@ -379,6 +395,14 @@ export function createLocalApi(deps: Dependencies) {
         throw new LocalApiError("invalid_input", "Review checkpoint does not match the route");
       inspect(actor, project, runId);
       return deps.workflow.answer(actor.id, command);
+    },
+    feedbackRunConflict(actor: Principal, project: string, runId: string, input: unknown) {
+      access(actor, project, "ticket.approve");
+      const command = workflowConflictFeedback.parse(input);
+      if (command.checkpoint.runId !== runId)
+        throw new LocalApiError("invalid_input", "Review checkpoint does not match the route");
+      inspect(actor, project, runId);
+      return deps.workflow.feedback(actor.id, command);
     },
     cancelRun(actor: Principal, project: string, runId: string, input: unknown) {
       access(actor, project, "workflow.start");

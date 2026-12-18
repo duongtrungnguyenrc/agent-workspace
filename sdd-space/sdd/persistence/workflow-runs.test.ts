@@ -18,6 +18,7 @@ import { initProject } from "../filesystem/init-project.ts";
 import { provisionLocalSession, readLocalSession } from "../filesystem/local-session.ts";
 import { readCleanGitHead } from "../filesystem/git-delivery.ts";
 import { observeLocalGit } from "../interfaces/observe-local-git.ts";
+import { gitDeliveryObservation } from "../contracts/git-observation.ts";
 import { createAgentTicketReviewStore } from "./agent-ticket-reviews.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createKnowledgeAssertionStore } from "./knowledge-assertions.ts";
@@ -758,7 +759,7 @@ function fixture(
       executableTicket,
     };
   }
-  function ticket() {
+  function ticket(graphReferences: (typeof work.ref)[] = []) {
     const policy = createLocalProjectAuthority(db).authorize(review, projectId, "ticket.approve");
     assert.ok(policy);
     const draft = agentTicket.parse({
@@ -769,7 +770,7 @@ function fixture(
       solution: "Run the approved steps once",
       citations: [],
       repositoryObservations: [],
-      graphReferences: [],
+      graphReferences,
       assumptions: [],
       conflicts: [],
       risks: [],
@@ -971,6 +972,8 @@ test("an approved Git worktree isolates execution and supplies verification evid
     ).trim();
   }
   git(repository, "init", "-q");
+  git(repository, "config", "user.name", "Fixture");
+  git(repository, "config", "user.email", "fixture@example.invalid");
   const ledger = join(repository, "ledger.txt");
   writeFileSync(ledger, "initial");
   git(repository, "add", ".");
@@ -1018,7 +1021,13 @@ test("an approved Git worktree isolates execution and supplies verification evid
   assert.notEqual(prepare().status, 0);
   assert.equal(git(repository, "worktree", "list", "--porcelain").split("worktree ").length, 2);
   const waiting = f.proposal();
-  const executable = f.ticket();
+  const requirement = createKnowledgeEntityStore(f.db).create(projectId, {
+    id: "ledger-requirement",
+    schemaVersion: 0,
+    kind: "requirement",
+    name: "Approved ledger requirement",
+  });
+  const executable = f.ticket([requirement.ref]);
   f.runtime.answer(review, f.gate(waiting, "approve", executable));
   writeFileSync(ledger, "local edits before preparation");
   assert.notEqual(prepare().status, 0);
@@ -1057,7 +1066,7 @@ test("an approved Git worktree isolates execution and supplies verification evid
               },
             ]);
             writeFileSync(join(plan.path, "ledger.txt"), "isolated implementation");
-            git(plan.path, "commit", "-qam", "isolated implementation");
+            git(plan.path, "add", "ledger.txt");
             return { kind: "success" };
           },
         },
@@ -1065,7 +1074,29 @@ test("an approved Git worktree isolates execution and supplies verification evid
     ]),
   );
   assert.equal((await worker())?.step, "verify");
-  const commit = git(plan.path, "rev-parse", "HEAD");
+  const commitPreparation = {
+    repository: "main",
+    message: "Isolated implementation",
+  };
+  writeFileSync(join(plan.path, "ledger.txt"), "unstaged work");
+  assert.notEqual(invoke("git-commit-prepare", commitPreparation).status, 0);
+  writeFileSync(join(plan.path, "ledger.txt"), "isolated implementation");
+  const preview = invoke("git-commit-prepare", commitPreparation);
+  assert.equal(preview.status, 0, [preview.stdout, preview.stderr].join("\n"));
+  const candidate = JSON.parse(preview.stdout);
+  const commit = candidate.commit;
+  assert.equal(git(plan.path, "rev-parse", "HEAD"), plan.baseCommit);
+  assert.equal(git(plan.path, "diff", "--cached", "--name-only"), "ledger.txt");
+  assert.match(git(plan.path, "show", "-s", "--format=%B", commit), new RegExp(executable.id));
+  assert.deepEqual(JSON.parse(invoke("git-commit-prepare", commitPreparation).stdout), candidate);
+  assert.notEqual(
+    invoke("git-commit", {
+      repository: "main",
+      commit,
+      verificationEvidence: "unverified",
+    }).status,
+    0,
+  );
   const matrix = f.runtime.inspectContext(review, projectId, run.id)?.invariantMatrix;
   assert.ok(matrix?.length);
   const waiver = invoke("waive-invariant", {
@@ -1091,7 +1122,9 @@ test("an approved Git worktree isolates execution and supplies verification evid
     .artifacts()
     .inspectRunEvidence(projectId, run.id, timeline.run.ordinal, String(record.payload.verificationEvidence));
   assert.equal(proof.binding.commit, commit);
+  assert.equal(proof.binding.diffHash, candidate.diffHash);
   assert.equal(proof.binding.baseCommit, plan.baseCommit);
+  assert.equal(git(plan.path, "rev-parse", "HEAD"), plan.baseCommit);
   assert.equal(git(repository, "rev-parse", "HEAD"), plan.baseCommit);
   assert.equal(git(repository, "status", "--porcelain"), "M ledger.txt");
   assert.equal(readFileSync(ledger, "utf8"), "local edits while executing");
@@ -1101,16 +1134,91 @@ test("an approved Git worktree isolates execution and supplies verification evid
     repository: "main",
     verificationEvidence: String(record.payload.verificationEvidence),
     commit,
+    implementations: [{ implementation: "main", intent: requirement.ref }],
   };
   assert.notEqual(invoke("git-deliver", deliveryInput).status, 0);
-  f.runtime.answer(review, f.gate(timeline.run, "approve", executable));
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).commitApprovalPending, true);
+  assert.throws(
+    () => f.runtime.answer(review, f.gate(timeline.run, "approve", executable)),
+    /verified Git commit must be approved/,
+  );
+  assert.notEqual(invoke("git-deliver", deliveryInput).status, 0);
+  const commitInput = {
+    repository: "main",
+    commit,
+    verificationEvidence: deliveryInput.verificationEvidence,
+  };
+  assert.notEqual(
+    invoke("git-commit", {
+      ...commitInput,
+      verificationEvidence: "different-receipt",
+    }).status,
+    0,
+  );
+  writeFileSync(join(plan.path, "ledger.txt"), "changed after verification");
+  git(plan.path, "add", "ledger.txt");
+  assert.notEqual(invoke("git-commit", commitInput).status, 0);
+  assert.equal(git(plan.path, "rev-parse", "HEAD"), plan.baseCommit);
+  writeFileSync(join(plan.path, "ledger.txt"), "isolated implementation");
+  git(plan.path, "add", "ledger.txt");
+  const committed = invoke("git-commit", commitInput);
+  assert.equal(committed.status, 0, [committed.stdout, committed.stderr].join("\n"));
+  assert.equal(git(plan.path, "rev-parse", "HEAD"), commit);
+  assert.equal(git(plan.path, "status", "--porcelain"), "");
+  assert.deepEqual(JSON.parse(invoke("git-commit", commitInput).stdout), JSON.parse(committed.stdout));
+  const commitReview = f.runtime.inspect(review, run.id).run;
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).commitApprovalPending, undefined);
+  f.runtime.answer(review, f.gate(commitReview, "approve", executable));
   assert.notEqual(invoke("git-deliver", { ...deliveryInput, commit: initial }).status, 0);
+  assert.notEqual(
+    invoke("git-deliver", {
+      ...deliveryInput,
+      implementations: [{ implementation: "main", intent: f.begin.workItem }],
+    }).status,
+    0,
+  );
   const delivered = invoke("git-deliver", deliveryInput);
   assert.equal(delivered.status, 0, [delivered.stdout, delivered.stderr].join("\n"));
   const result = JSON.parse(delivered.stdout);
   assert.deepEqual(result.delivery.binding, proof.binding);
   assert.equal(result.delivery.branch, plan.branch);
   assert.deepEqual(result.delivery.paths, ["ledger.txt"]);
+  const deliveredSource = createSourceImports(f.db).inspect(projectId, result.graph.source);
+  assert.ok(deliveredSource);
+  assert.equal(deliveredSource.snapshot.provider, "git-local-delivery");
+  const observedDelivery = gitDeliveryObservation.parse(JSON.parse(deliveredSource.text));
+  assert.equal(observedDelivery.commit, commit);
+  assert.equal(observedDelivery.diffHash, proof.binding.diffHash);
+  assert.deepEqual(observedDelivery.delivery, {
+    runId: run.id,
+    artifact: result.artifact,
+    executable,
+    branch: plan.branch,
+    verificationEvidence: deliveryInput.verificationEvidence,
+    implementations: deliveryInput.implementations,
+  });
+  const originalSource = createSourceImports(f.db).inspect(projectId, observation.source.snapshot.ref);
+  assert.equal(originalSource?.freshness, "current");
+  assert.equal(result.graph.touches.length, 1);
+  const touch = createKnowledgeAssertionStore(f.db).getRevision(projectId, result.graph.touches[0]);
+  assert.ok(touch && "predicate" in touch);
+  assert.equal(touch.predicate, "touches");
+  assert.equal(touch.truthDomain, "implementation");
+  assert.deepEqual(touch.subject, f.begin.workItem);
+  assert.equal(touch.object.id, "main");
+  assert.deepEqual(touch.provenance[0].snapshot, result.graph.source);
+  assert.equal(result.graph.implements.length, 1);
+  const implementation = createKnowledgeAssertionStore(f.db).getRevision(projectId, result.graph.implements[0]);
+  assert.ok(implementation && "predicate" in implementation);
+  assert.equal(implementation.predicate, "implements");
+  assert.equal(implementation.truthDomain, "implementation");
+  assert.equal(implementation.epistemicStatus, "confirmed");
+  assert.deepEqual(implementation.object, requirement.ref);
+  assert.deepEqual(implementation.provenance[0].snapshot, result.graph.source);
+  const pathDecision = f.runtime
+    .policyAudit(admin, projectId, run.id)
+    .decisions.find((entry) => entry.phase === "delivery" && entry.outcome === "allow");
+  assert.equal(pathDecision?.changedPathsHash, hashJson(result.delivery.paths));
   assert.deepEqual(
     JSON.parse(Buffer.from(f.artifacts().read(review, projectId, result.artifact).bytes).toString()),
     result.delivery,
@@ -1118,6 +1226,14 @@ test("an approved Git worktree isolates execution and supplies verification evid
   const completed = f.runtime.inspect(review, run.id);
   assert.equal(completed.run.state, "succeeded");
   assert.deepEqual(completed.events.at(-1)?.payload.localDelivery, result);
+  const replay = f.runtime.replayContext(review, projectId, run.id, plan.context);
+  assert.equal(replay?.reanalysis.status, "matched");
+  const currentDiscovery = createContextDiscovery(f.db).compile(projectId, f.begin.workItem, f.bundle.ref);
+  assert.ok(
+    currentDiscovery.relevant.some((entry) =>
+      entry.citations.some(({ snapshot }) => hashJson(snapshot) === hashJson(result.graph.source)),
+    ),
+  );
   assert.deepEqual(JSON.parse(invoke("git-deliver", deliveryInput).stdout), result);
   assert.equal(git(repository, "rev-parse", "HEAD"), plan.baseCommit);
   assert.equal(readFileSync(ledger, "utf8"), "local edits while executing");
@@ -1565,6 +1681,30 @@ test("an expired effect is held and a changed Work Item invalidates dispatch", (
   const held = f.runtime.inspect(dev, initial.id).run;
   assert.equal(held.state, "held");
   assert.equal(held.attempt, 1);
+  const ownerNotifications = f.runtime.workflowNotificationPage(dev, projectId);
+  assert.equal(ownerNotifications.unread, 1);
+  assert.equal(ownerNotifications.notifications[0].kind, "held");
+  assert.equal(ownerNotifications.notifications[0].runId, initial.id);
+  assert.equal(f.runtime.workflowNotificationPage(admin, projectId).unread, 1);
+  assert.equal(f.runtime.workflowNotificationPage(review, projectId).unread, 0);
+});
+
+test("failed workflow notifications are durable and independent of delivery acknowledgement", (t) => {
+  const f = fixture(t);
+  const initial = f.runtime.start(dev, f.begin);
+  const failed = f.complete(f.lease("parse-intent"), { kind: "failure", code: "executor_failed" });
+  assert.equal(failed.state, "failed");
+  const { notifications } = f.runtime.workflowNotificationPage(admin, projectId);
+  assert.equal(notifications[0].kind, "failed");
+  assert.equal(notifications[0].eventSequence, f.runtime.inspect(dev, initial.id).events.at(-1)?.sequence);
+  const key = { runId: initial.id, eventSequence: notifications[0].eventSequence, kind: notifications[0].kind };
+  const receipt = f.runtime.acknowledgeWorkflowNotification(admin, projectId, key);
+  f.restart();
+  assert.deepEqual(f.runtime.acknowledgeWorkflowNotification(admin, projectId, key), receipt);
+  assert.equal(f.runtime.workflowNotificationPage(admin, projectId).unread, 0);
+  assert.equal(f.runtime.workflowNotificationPage(dev, projectId).unread, 1);
+  assert.deepEqual(f.runtime.inspect(dev, initial.id).run, failed);
+  assert.throws(() => f.runtime.acknowledgeWorkflowNotification(review, projectId, key), /unavailable/);
 });
 
 test("the worker executes registered actions outside its transaction and persists the result", async (t) => {
@@ -2063,17 +2203,72 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
     evidence: evidence.ref,
   });
   assert.equal(f.runtime.claim(f.runner, projectId), undefined);
+  const feedback = {
+    checkpoint: {
+      runId: run.id,
+      step: clarification.ordinal,
+      version: clarification.version,
+    },
+    requestId: "dismiss-refutation",
+    reviewedContext: bundle.ref,
+    conflict: bundle.potentialConflicts[0].ref,
+    disposition: "dismiss" as const,
+    rationale: "Review the test's applicability before accepting the candidate",
+  };
+  assert.throws(() => f.runtime.feedback(dev, feedback), /authorized/);
+  assert.throws(
+    () =>
+      f.runtime.feedback(review, {
+        ...feedback,
+        reviewedContext: { ...bundle.ref, contentHash: "0".repeat(64) },
+      }),
+    /conflict has changed/,
+  );
+  const dismissed = f.runtime.feedback(review, feedback);
+  assert.equal(dismissed.state, "waiting_human");
+  assert.equal(dismissed.step, clarification.step);
+  assert.equal(dismissed.ordinal, clarification.ordinal);
+  assert.equal(dismissed.version, clarification.version + 1);
+  assert.deepEqual(f.runtime.feedback(review, feedback), dismissed);
+  assert.throws(() => f.runtime.feedback(review, { ...feedback, disposition: "confirm" }), /request key was reused/);
+  const confirmed = f.runtime.feedback(review, {
+    ...feedback,
+    checkpoint: { ...feedback.checkpoint, version: dismissed.version },
+    requestId: "confirm-refutation",
+    disposition: "confirm",
+    rationale: "The test is applicable to the reviewed claim",
+  });
+  assert.deepEqual(assertions.getRevision(projectId, claim.ref), claim);
+  assert.deepEqual(f.runtime.inspectContext(review, projectId, run.id), bundle);
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).contextReady, false);
+  assert.equal(f.runtime.claim(f.runner, projectId), undefined);
+  const feedbackEvents = f.runtime.inspect(review, run.id).events.filter((event) => event.type === "conflict.feedback");
+  assert.equal(feedbackEvents.length, 2);
+  assert.equal(feedbackEvents[0].actorId, review);
+  assert.deepEqual(feedbackEvents[0].payload.conflictFeedback, {
+    context: bundle.ref,
+    conflict: feedback.conflict,
+    configuration: run.configuration,
+    ruleVersion: "deterministic-claims-v1",
+    classification: "claim_evidence",
+    severity: "blocking",
+    claim: claim.ref,
+    evidence: evidence.ref,
+    sources: [source.ref, source.ref],
+    disposition: "dismiss",
+    rationale: feedback.rationale,
+  });
   const resolution = {
     conflict: bundle.potentialConflicts[0].ref,
     statement: "One account still requires reconciliation",
     rationale: "Revised to reflect the failed reconciliation check",
   };
   const firstAnswer = {
-    ...f.gate(clarification, "approve"),
+    ...f.gate(confirmed, "approve"),
     conflictResolution: resolution,
   };
   assert.throws(() => f.runtime.answer(dev, firstAnswer), /permission|authorized/);
-  const rechecked = f.runtime.answer(review, f.gate(clarification, "changes_requested"));
+  const rechecked = f.runtime.answer(review, f.gate(confirmed, "changes_requested"));
   assert.equal(rechecked.step, "discover");
   const stillConflicted = await worker();
   assert.equal(stillConflicted?.step, "clarify");
@@ -2086,6 +2281,21 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
     /checkpoint has changed/,
   );
 
+  const resolvedContext = contextBundle.parse(f.runtime.inspectContext(review, projectId, run.id));
+  assert.notDeepEqual(resolvedContext.ref, bundle.ref);
+  assert.throws(
+    () =>
+      f.runtime.feedback(review, {
+        ...feedback,
+        checkpoint: {
+          runId: run.id,
+          step: stillConflicted!.ordinal,
+          version: stillConflicted!.version,
+        },
+        requestId: "stale-context-feedback",
+      }),
+    /conflict has changed/,
+  );
   const approved = {
     ...f.gate(stillConflicted, "approve"),
     conflictResolution: resolution,
@@ -2099,12 +2309,38 @@ test("the discovery worker pins refuting evidence and rechecks it after authoriz
   assert.equal(replay?.reanalysis.status, "matched");
   const audit = f.runtime.inspect(review, run.id).events.find((event) => event.type === "conflict.resolved");
   assert.ok(audit);
+  assert.deepEqual(audit.payload.conflictFeedback, {
+    ...(feedbackEvents[0].payload.conflictFeedback as object),
+    context: resolvedContext.ref,
+    disposition: "resolve",
+    rationale: resolution.rationale,
+  });
   const superseding = assertions.getRevision(projectId, revisionRef.parse(audit.payload.revisedClaim));
   assert.deepEqual(superseding?.supersedes, claim.ref);
   assert.ok(superseding && "statement" in superseding);
   assert.equal(superseding.statement, resolution.statement);
   assert.equal(superseding.resolutionRationale, resolution.rationale);
   assert.deepEqual(assertions.getRevision(projectId, claim.ref), claim);
+  const day = f.clock().toISOString().slice(0, 10);
+  const from = `${day}T00:00:00Z`;
+  const period = {
+    from,
+    to: new Date(Date.parse(from) + 86_400_000).toISOString(),
+  };
+  assert.deepEqual(f.runtime.conflictFeedbackReport(admin, projectId, period).groups, [
+    {
+      day,
+      configuration: run.configuration,
+      ruleVersion: "deterministic-claims-v1",
+      classification: "claim_evidence",
+      severity: "blocking",
+      actions: 3,
+      confirmed: 1,
+      dismissed: 0,
+      resolved: 1,
+      dismissalRate: 0,
+    },
+  ]);
 });
 
 test("MCP knowledge queries require the pinned step's tool allow-list and live lease", async (t) => {
@@ -2419,18 +2655,55 @@ test("a pinned review assignment requires its assignee and expires at its deadli
   assert.equal(f.runtime.inspectReview(dev, projectId, run.id).canAnswer, false);
   assert.throws(() => f.runtime.answer(dev, f.gate(run, "approve")), /assigned to another actor/);
   assert.equal(f.runtime.inspectReview(review, projectId, run.id).canAnswer, true);
+  const firstNotice = f.runtime.workflowNotificationPage(review, projectId);
+  assert.equal(firstNotice.unread, 1);
+  const [notification] = firstNotice.notifications;
+  assert.equal(notification.kind, "approval");
+  assert.equal(notification.runId, run.id);
+  assert.equal(f.runtime.workflowNotificationPage(dev, projectId).unread, 0);
+  const notificationKey = {
+    runId: run.id,
+    kind: notification.kind,
+    eventSequence: notification.eventSequence,
+  };
+  assert.throws(() => f.runtime.acknowledgeWorkflowNotification(dev, projectId, notificationKey), /unavailable/);
+  assert.throws(() => f.runtime.workflowNotificationPage(review, "other-project"), /authorized/);
+  f.db.exec(`
+    CREATE TRIGGER interrupt_notification BEFORE INSERT ON sdd_workflow_notification_receipts
+    BEGIN SELECT RAISE(FAIL, 'notification interrupted'); END;
+  `);
+  assert.throws(
+    () => f.runtime.acknowledgeWorkflowNotification(review, projectId, notificationKey),
+    /notification interrupted/,
+  );
+  assert.deepEqual(f.runtime.inspect(review, run.id).run, run);
+  assert.equal(f.runtime.workflowNotificationPage(review, projectId).unread, 1);
+  f.db.exec("DROP TRIGGER interrupt_notification");
+  const receipt = f.runtime.acknowledgeWorkflowNotification(review, projectId, notificationKey);
+  f.restart();
+  assert.deepEqual(f.runtime.acknowledgeWorkflowNotification(review, projectId, notificationKey), receipt);
+  assert.equal(f.runtime.workflowNotificationPage(review, projectId).unread, 0);
+  assert.equal(f.runtime.workflowNotificationPage(review, projectId, 100).notifications.length, 0);
 
   const other = f.runtime.start(dev, {
     ...f.begin,
     requestId: "review-before-deadline",
   });
   assert.equal(f.runtime.answer(review, f.gate(other, "approve")).state, "succeeded");
+  assert.equal(f.runtime.workflowNotificationPage(review, projectId).notifications.length, 1);
   f.tick(60_000);
   const expired = f.runtime.inspectReview(review, projectId, run.id);
   assert.equal(expired.assignment?.expired, true);
   assert.equal(expired.canAnswer, false);
   assert.throws(() => f.runtime.answer(review, f.gate(run, "approve")), /deadline has expired/);
   assert.equal(f.runtime.inspect(review, run.id).run.state, "waiting_human");
+  const deadlineNotice = f.runtime.workflowNotificationPage(review, projectId);
+  assert.equal(deadlineNotice.unread, 1);
+  assert.equal(deadlineNotice.notifications[0].kind, "approval_expired");
+  assert.equal(deadlineNotice.notifications[0].eventSequence, notification.eventSequence);
+  assert.equal(f.runtime.workflowNotificationPage(dev, projectId).unread, 1);
+  assert.equal(f.runtime.workflowNotificationPage(admin, projectId).unread, 1);
+  assert.throws(() => f.runtime.acknowledgeWorkflowNotification(review, projectId, notificationKey), /unavailable/);
 });
 
 test("discovery completion rejects an omitted invariant or unpinned Context Bundle without advancing", (t) => {
@@ -2578,4 +2851,216 @@ test("confirmed typed claims with different values require a resolved comparison
   assert.equal(revised.comparison?.value, true);
   assert.deepEqual(revised.supersedes, implementation.ref);
   assert.deepEqual(claims.getRevision(projectId, implementation.ref), implementation);
+});
+
+test("project-opted advisory candidates have current evidence and feedback without changing execution readiness", (t) => {
+  const f = fixture(t);
+  const configs = createProjectConfigStore(f.db);
+  const sources = createSourceImports(f.db);
+  const snapshot = sources.manual(projectId, {
+    key: "advisory-fixture",
+    title: "Current contract",
+    text: "The implementation should use the approved limit",
+  }).snapshot;
+  const assertions = createKnowledgeAssertionStore(f.db);
+  const common = {
+    schemaVersion: 0 as const,
+    subject: f.begin.workItem,
+    lifecycle: "active" as const,
+    freshness: "current" as const,
+    scope: [],
+    provenance: [{ snapshot: snapshot.ref, locator: snapshot.locator }],
+  };
+  const actor = { id: review, kind: "human" } as const;
+  const approved = assertions.saveClaim(projectId, actor, "approved-limit", {
+    ...common,
+    epistemicStatus: "confirmed",
+    truthDomain: "intent",
+    statement: "Limit is 20",
+    comparison: { key: "limit", basis: "current-release", value: 20 },
+  });
+  const guess = assertions.saveClaim(projectId, actor, "observed-limit", {
+    ...common,
+    epistemicStatus: "inferred",
+    truthDomain: "implementation",
+    statement: "Possible implementation limit is 40",
+    comparison: { key: "limit", basis: "current-release", value: 40 },
+  });
+  const defaultCandidates = createContextDiscovery(f.db).advisoryCandidates(projectId, f.begin.workItem, f.bundle.ref);
+  assert.deepEqual(defaultCandidates, []);
+  const manifest = {
+    ...f.bundle.manifest,
+    revision: 2,
+    conflictSensitivity: { minimumScore: 75, maxCandidates: 3 },
+  };
+  const files = new Map([[manifest.workflows[0].file, f.bundle.workflows[0].definition]]);
+  assert.equal(
+    compileProjectConfig(
+      {
+        ...manifest,
+        conflictSensitivity: { minimumScore: 101, maxCandidates: 3 },
+      },
+      files,
+    ).bundle,
+    undefined,
+  );
+  assert.equal(
+    compileProjectConfig(
+      {
+        ...manifest,
+        conflictSensitivity: { minimumScore: 75, maxCandidates: 0 },
+      },
+      files,
+    ).bundle,
+    undefined,
+  );
+  const configured = compileProjectConfig(manifest, files).bundle;
+  assert.ok(configured);
+  assert.throws(() => configs.stage(dev, configured), /authorized human administrator/);
+  configs.stage(admin, configured);
+  configs.activate(admin, configured.ref, f.bundle.ref);
+  const run = f.runtime.start(dev, f.begin);
+  f.complete(f.lease("parse-intent"));
+  f.complete(f.lease("discover-context"), {
+    kind: "success",
+    discovery: createContextDiscovery(f.db).compile(projectId, run.workItem, run.configuration),
+  });
+  const waiting = f.complete(f.lease("write-proposal"));
+  assert.equal(waiting.state, "waiting_human");
+  const detail = f.runtime.inspectReview(review, projectId, run.id);
+  assert.equal(detail.contextReady, true);
+  assert.ok(detail.context);
+  assert.deepEqual(detail.context.potentialConflicts, []);
+  assert.deepEqual(detail.conflictCandidates?.sensitivity, manifest.conflictSensitivity);
+  const [candidate] = detail.conflictCandidates?.candidates ?? [];
+  assert.ok(candidate);
+  assert.equal(candidate.rankScore, 75);
+  assert.equal(candidate.kind, "incompatible_claim_values");
+  assert.deepEqual(candidate.claim, guess.ref);
+  assert.deepEqual(candidate.conflictingClaim, approved.ref);
+  const feedback = {
+    checkpoint: {
+      runId: run.id,
+      step: waiting.ordinal,
+      version: waiting.version,
+    },
+    reviewedContext: detail.context.ref,
+    requestId: "candidate-review",
+    conflict: candidate.ref,
+    disposition: "confirm" as const,
+    rationale: "Investigate the provisional observation",
+  };
+  assert.throws(() => f.runtime.feedback(dev, feedback), /authorized/);
+  const approvalNotice = f.runtime.workflowNotificationPage(review, projectId).notifications[0];
+  const acknowledgedNotice = f.runtime.acknowledgeWorkflowNotification(review, projectId, {
+    runId: run.id,
+    eventSequence: approvalNotice.eventSequence,
+    kind: approvalNotice.kind,
+  });
+  const next = f.runtime.feedback(review, feedback);
+  assert.deepEqual(f.runtime.feedback(review, feedback), next);
+  assert.equal(next.state, "waiting_human");
+  assert.deepEqual(f.runtime.workflowNotificationPage(review, projectId).notifications, [acknowledgedNotice]);
+  const audit = f.runtime.inspect(review, run.id).events.find(({ type }) => type === "conflict.feedback");
+  assert.ok(audit);
+  assert.deepEqual(audit.payload.conflictFeedback, {
+    context: detail.context.ref,
+    conflict: candidate.ref,
+    configuration: configured.ref,
+    ruleVersion: "advisory-claims-v1",
+    classification: "intent_implementation",
+    severity: "advisory",
+    claim: guess.ref,
+    conflictingClaim: approved.ref,
+    sources: [snapshot.ref, snapshot.ref],
+    ranking: {
+      sensitivity: manifest.conflictSensitivity,
+      rankScore: 75,
+      scope: [],
+      subject: run.workItem,
+      relationshipPath: [],
+    },
+    disposition: "confirm",
+    rationale: feedback.rationale,
+  });
+  assert.deepEqual(assertions.getRevision(projectId, guess.ref), guess);
+  assert.deepEqual(assertions.getRevision(projectId, approved.ref), approved);
+  const afterFeedback = f.runtime.inspectReview(review, projectId, run.id);
+  assert.equal(afterFeedback.contextReady, true);
+  assert.deepEqual(afterFeedback.context, detail.context);
+  const reconsidered = f.runtime.feedback(review, {
+    ...feedback,
+    requestId: "reconsider-candidate",
+    checkpoint: { ...feedback.checkpoint, version: next.version },
+    disposition: "dismiss",
+    rationale: "The provisional observation needs a more precise comparison basis",
+  });
+  const period = {
+    from: "2026-12-14T00:00:00Z",
+    to: "2026-12-15T00:00:00Z",
+  };
+  assert.throws(() => f.runtime.conflictFeedbackReport(review, projectId, period), /authorized/);
+  assert.throws(() => f.runtime.conflictFeedbackReport(admin, "other-project", period), /authorized/);
+  createLocalProjectAuthority(f.db).grantRole(admin, "other-project", "project_admin");
+  assert.deepEqual(f.runtime.conflictFeedbackReport(admin, "other-project", period).groups, []);
+  assert.deepEqual(f.runtime.conflictFeedbackReport(admin, projectId, period), {
+    projectId,
+    ...period,
+    offset: 0,
+    hasMore: false,
+    legacyUnversionedResolutions: 0,
+    groups: [
+      {
+        day: "2026-12-14",
+        configuration: configured.ref,
+        ruleVersion: "advisory-claims-v1",
+        classification: "intent_implementation",
+        severity: "advisory",
+        rankScore: 75,
+        sensitivity: manifest.conflictSensitivity,
+        actions: 2,
+        confirmed: 0,
+        dismissed: 1,
+        resolved: 0,
+        dismissalRate: 1,
+      },
+    ],
+  });
+  assert.deepEqual(f.runtime.conflictFeedbackReport(admin, projectId, { ...period, offset: 1 }).groups, []);
+  assert.deepEqual(
+    f.runtime.conflictFeedbackReport(admin, projectId, {
+      from: period.to,
+      to: "2026-12-16T00:00:00Z",
+    }).groups,
+    [],
+  );
+  assertions.saveClaim(
+    projectId,
+    actor,
+    guess.ref.id,
+    {
+      ...common,
+      epistemicStatus: "inferred",
+      truthDomain: "implementation",
+      statement: "Inspection indicates limit is 20",
+      comparison: { key: "limit", basis: "current-release", value: 20 },
+    },
+    guess.ref,
+  );
+  assert.throws(
+    () =>
+      f.runtime.feedback(review, {
+        ...feedback,
+        checkpoint: { ...feedback.checkpoint, version: reconsidered.version },
+        requestId: "stale-candidate",
+      }),
+    /conflict has changed/,
+  );
+  const afterRevision = f.runtime.inspectReview(review, projectId, run.id);
+  assert.equal(afterRevision.contextReady, true);
+  assert.deepEqual(afterRevision.conflictCandidates?.candidates, []);
+  const executable = f.ticket();
+  assert.equal(f.runtime.answer(review, f.gate(reconsidered, "approve", executable)).step, "execute");
+  configs.activate(admin, f.bundle.ref, configured.ref);
+  assert.equal(f.runtime.inspectReview(review, projectId, run.id).conflictCandidates, undefined);
 });

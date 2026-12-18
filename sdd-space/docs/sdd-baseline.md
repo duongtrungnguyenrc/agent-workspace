@@ -388,6 +388,132 @@ synthetic observations. It does not establish live Jira retrieval quality,
 real repository coverage, or pilot thresholds. The held-out split showed
 equal lexical and hybrid recall in this run.
 
+### Conflict quality baseline
+
+Run the production deterministic conflict detector against separately authored
+synthetic Claim and Evidence fixtures:
+
+```sh
+pnpm sdd:benchmark-conflicts development
+pnpm sdd:benchmark-conflicts evaluation
+```
+
+The frozen version-one labels cover all four reconciliation categories and
+negative cases involving scope, inference, stale or restricted sources,
+unreachable subjects, different comparison bases, and supporting evidence.
+Each case runs in an isolated SQLite project. A positive prediction must match
+the labeled category, blocking severity, and both exact revision references.
+
+| Split       | True positives | False positives | False negatives | True negatives | Precision | Recall |
+| ----------- | -------------: | --------------: | --------------: | -------------: | --------: | -----: |
+| Development |              4 |               0 |               0 |              2 |      100% |   100% |
+| Evaluation  |              4 |               0 |               0 |              8 |      100% |   100% |
+
+The report includes dataset, corpus and detector rule hashes, input records,
+predicted conflict references and their citations, error counts, detection
+latency, and slices by reconciliation category, severity, scope, epistemic
+status, freshness, source type and negative-case reason. Slices may overlap.
+Regression tests also alter the labels to confirm that incorrect matches
+produce false-positive and false-negative counts.
+
+At a human review checkpoint, an authorized reviewer can submit a conflict
+assessment using `sdd conflict-feedback --run ID --input FILE`. The request
+includes the current checkpoint, request ID, exact reviewed Context Bundle
+and conflict references, disposition (`confirm` or `dismiss`), and rationale.
+SDD Review offers the same actions during clarification. The runtime
+revalidates the conflict against current knowledge and records the actor,
+exact claim/evidence and source references, project configuration, rule
+version, and assessment in the run timeline. A repeated request ID with
+identical input returns its original result. Feedback preserves the review
+checkpoint and the existing blocking determination. A reviewed claim
+revision through the existing resolution action records the same audit
+references in addition to the superseded and replacement claims.
+
+Projects can opt in to advisory claim review with a new approved manifest
+revision containing:
+
+```yaml
+conflictSensitivity:
+  minimumScore: 75
+  maxCandidates: 10
+```
+
+The ranker considers comparable typed claim pairs with at least one
+provisional claim, and current evidence that refutes inferred or unverified
+claims. Both claims must have the same subject, comparison key, basis and
+scope. Candidate source revisions and trusted relationship paths must be
+visible. The rule assigns ordinal trust scores of 100, 90, 75 and 60 to
+confirmed, derived, inferred and unverified claims. A pair receives the
+lower score, with ten points deducted if both claims are provisional.
+Refuting evidence against a provisional claim receives that claim's score.
+The scores describe review priority. The sensitivity accepts a score from
+0 through 100 and a candidate limit from 1 through 20.
+
+The current candidate list is available in `sdd review --run ID --json` and
+in the SDD Review context panel. Advisory feedback records the rank,
+sensitivity, exact candidate and provenance references. It preserves the
+Context Bundle and approval readiness. An administrator can disable
+advisory review by activating a manifest without `conflictSensitivity`,
+including an authorized rollback to an earlier configuration. The
+deterministic blocking detector operates independently of this setting.
+
+### Advisory shadow evaluation
+
+```sh
+pnpm sdd:benchmark-advisory-conflicts
+```
+
+The frozen advisory dataset contains 10 development and 14 evaluation
+scenarios with separately authored claim-pair and evidence labels. The
+command loads the development fixtures first, sweeps eight sensitivity
+thresholds, and selects the highest development F1 (ties favor precision
+and then the higher threshold). It then loads the evaluation fixtures
+and applies the selected threshold of 75 with a maximum of 20 candidates.
+The report includes exact input and source revision pins, dataset and rule
+hashes, score-band relevance with Wilson 95% intervals, error reasons,
+and the effect of adding ranked candidates to the deterministic baseline.
+
+| Split       | Baseline precision | Baseline recall | Combined precision | Combined recall | Advisory precision | Advisory recall |
+| ----------- | -----------------: | --------------: | -----------------: | --------------: | -----------------: | --------------: |
+| Development |               100% |           14.3% |              85.7% |           85.7% |              83.3% |           83.3% |
+| Evaluation  |               100% |           12.5% |              71.4% |           62.5% |              66.7% |           57.1% |
+
+The baseline and combined columns measure review-worthy findings, including
+confirmed blocking conflicts. The advisory columns measure provisional
+candidates only. Both splits preserved every deterministic blocking
+finding with no false blocking decisions. Each added six items for reviewer
+assessment. The holdout produced two false positives (equivalent values
+expressed in different units and observations from a different endpoint)
+and missed three review-worthy candidates below the selected threshold.
+
+On the local holdout, ten warm queries per scenario yielded a p95 of about
+1.27 ms for deterministic detection and 2.82 ms for detection plus ranking.
+There were zero external model requests. Score bands are ordinal review
+priorities, and their observed relevance estimates are based on very small
+synthetic samples. Independent pilot labels and owner review are required
+to establish a production threshold. The example manifest is an illustrative
+configuration; the benchmark makes no changes to active project settings.
+
+Project administrators can inspect feedback trends for a UTC date range
+using `sdd conflict-feedback-report --input FILE --json`. Provide an
+inclusive `from` timestamp, exclusive `to` timestamp, and optional
+zero-based `offset`. The response returns up to 100 daily cohorts grouped
+by exact configuration, detector rule, classification, severity and
+advisory sensitivity/rank, plus a pagination indicator. It counts all
+recorded feedback actions, the latest confirm/dismiss assessment per
+reviewer, run, candidate and UTC day, and authorized resolutions. The
+dismissal rate divides dismissed assessments by confirmed and dismissed
+assessments. It remains null for cohorts containing resolutions alone.
+Unversioned legacy resolutions are counted separately.
+
+Owners can compare the same cohorts across successive windows during a
+pilot and inspect the underlying run audits when dismissal rates change.
+Feedback is a selective reviewer sample. Its dismissal rate measures
+observed feedback, while labeled benchmark reports measure precision
+and recall. To disable a sensitivity configuration, activate a validated
+manifest revision without the optional setting or use the existing
+authorized configuration rollback.
+
 ## Runtime adapter evidence
 
 For [E0.1](https://app.notion.com/p/9d65abba56b383f1970981087e8dc8c0), run the Codex App Server and Claude Agent SDK suites from the same pinned checkout:
@@ -613,6 +739,46 @@ verification and delivery check the implementation in that checkout.
 Use the preparation's `baseCommit` as the base for `sdd verify`.
 Invariant waiver requests for the run also use this checkout and base.
 The workflow timeline records the branch and base commit.
+
+After verification passes and a delivery approver approves the run's delivery
+checkpoint, `sdd git-deliver --run ID --input FILE` records the local Git
+delivery. The JSON file contains the repository ID, exact verified `commit`,
+and `verificationEvidence` ID. The command checks the approved receipt,
+checkout, diff, and managed path policy. It writes a content-addressed delivery
+artifact containing the branch, commit, base commit, diff hash, changed paths,
+and exact workflow input revisions. A repeated command with the same inputs
+returns the existing receipt. Kanban shows it on the run timeline.
+The delivery artifact's changed paths must match the hash recorded during the
+managed path authorization.
+Successful local delivery also records a branch-specific source observation
+and the repository and module `touches` edges from the verified diff. This
+commits with the delivery event. The source observation used as the checkout
+baseline stays current until that checkout is observed again.
+
+The delivery approver can include explicit implementation associations in
+the input using `"implementations": [{"implementation":"main","intent": {...}}]`.
+The implementation ID must identify the repository or a configured module
+touched by the verified diff. The intent is an exact, visible revision
+reference included in the approved AgentTicket's graph references. Each
+association records the approver's confirmed implementation relationship
+with delivery provenance. Kanban exposes the source and relationship pins.
+
+Managed local commit creation uses the isolated worktree. After execution,
+stage the intended changes and run `sdd git-commit-prepare --run ID --input FILE`
+with the repository ID and a single-line commit `message`. The command pins
+the staged tree, exact diff hash, and a candidate commit containing the Work
+Item, ExecutableTicket, and Context Bundle references. It leaves the prepared
+branch at its original commit.
+
+`sdd verify` runs checks in a separate detached checkout of that candidate.
+After verification passes, an authorized delivery approver can run
+`sdd git-commit --run ID --input FILE` with the repository ID, candidate
+`commit`, and exact `verificationEvidence` ID. The branch advances only if
+its staged tree still matches the verified candidate. The approval records
+the verification receipt without changing the verified commit SHA.
+Delivery review follows this commit approval. Kanban shows the prepared
+and approved commit references. The normal delivery flow also accepts
+already-committed worktrees verified through the existing path.
 
 Use **Changes** in SDD Review or `sdd changes` to compare snapshots and
 inspect affected references. Set `sourceChangeReviewer` in the project

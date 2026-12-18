@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "contradictory-retention",
+      "split": "development",
+      "class": "intent_intent",
+      "conflict": ["jira", "policy"]
+    },
+    {
+      "id": "cache-mismatch",
+      "split": "development",
+      "class": "intent_implementation",
+      "conflict": ["handler", "requirement"]
+    },
+    {
+      "id": "regional-bounds",
+      "split": "development",
+      "class": "intent_intent",
+      "conflict": null,
+      "reason": "different applicability scopes"
+    },
+    {
+      "id": "rejected-transfer",
+      "split": "development",
+      "class": "claim_evidence",
+      "conflict": ["rule", "test"]
+    },
+    {
+      "id": "guess-about-encryption",
+      "split": "development",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "inferred claim"
+    },
+    {
+      "id": "adapter-disagreement",
+      "split": "development",
+      "class": "implementation_implementation",
+      "conflict": ["adapter", "parser"]
+    },
+    {
+      "id": "approved-delivery-limit",
+      "split": "evaluation",
+      "class": "intent_intent",
+      "conflict": ["decision", "jira"]
+    },
+    {
+      "id": "consistent-implementation",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "equal values"
+    },
+    {
+      "id": "incompatible-retry-key",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": ["contract", "worker"]
+    },
+    {
+      "id": "different-measurements",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "incompatible comparison basis"
+    },
+    {
+      "id": "serializer-disagreement",
+      "split": "evaluation",
+      "class": "implementation_implementation",
+      "conflict": ["contract-test", "serializer"]
+    },
+    {
+      "id": "withdrawn-observation",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "superseded source"
+    },
+    {
+      "id": "failed-access-test",
+      "split": "evaluation",
+      "class": "claim_evidence",
+      "conflict": ["rule", "test"]
+    },
+    {
+      "id": "obsolete-refutation",
+      "split": "evaluation",
+      "class": "claim_evidence",
+      "conflict": null,
+      "reason": "superseded evidence source"
+    },
+    {
+      "id": "passing-test",
+      "split": "evaluation",
+      "class": "claim_evidence",
+      "conflict": null,
+      "reason": "supporting evidence"
+    },
+    {
+      "id": "unreachable-comparison",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "unrelated subject"
+    },
+    {
+      "id": "restricted-comparison",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "restricted source"
+    },
+    {
+      "id": "stale-claim",
+      "split": "evaluation",
+      "class": "intent_implementation",
+      "conflict": null,
+      "reason": "stale claim"
+    }
+  ]
+}

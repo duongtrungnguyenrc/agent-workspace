@@ -26,10 +26,12 @@ import {
 import { agentTicket, id, revisionRef, workflowKnowledgeTool } from "../contracts/v0.ts";
 import {
   runtimeOutputs,
+  conflictFeedbackRecord,
   startWorkflowInput,
   workflowAnswer,
   workflowCheckpoint,
   workflowCompletion,
+  workflowConflictFeedback,
   workflowRunView,
 } from "../contracts/workflow-runtime.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
@@ -38,11 +40,22 @@ import { createMachineCredentials, machinePrincipal } from "./machine-credential
 import { createProjectConfigStore } from "./project-config.ts";
 import { readTransaction, writeTransaction } from "./transaction.ts";
 import { createWorkflowReadiness } from "./workflow-readiness.ts";
+import { createConflictFeedbackReports } from "./conflict-feedback-report.ts";
+import { createWorkflowNotificationStore } from "./workflow-notifications.ts";
+import {
+  workflowNotificationKey,
+  type WorkflowNotification,
+  type WorkflowNotificationKey,
+} from "../contracts/workflow-notifications.ts";
 import { entitySourcesAreVisible } from "./knowledge-visibility.ts";
 import type { boardStage } from "../contracts/local-api.ts";
 import { knowledgeEntity } from "../contracts/knowledge.ts";
 import { type GitWorktree, gitWorktree } from "../contracts/git-worktree.ts";
 import { createGitWorktreeStore } from "./git-worktrees.ts";
+import { createGitCommitStore } from "./git-commits.ts";
+import { gitCommitCandidate, gitCommitApproval, type GitCommitCandidate } from "../contracts/git-commit.ts";
+import type { LocalDeliveryRecord } from "../contracts/artifacts.ts";
+import { redactSensitiveValue } from "../../server/gateway/security.ts";
 
 type State = z.infer<typeof workflowRunView>["state"];
 type Machine = z.infer<typeof machinePrincipal>;
@@ -58,24 +71,28 @@ export function createWorkflowRuns(
   time = () => new Date(),
   receipts?: Pick<ReturnType<typeof createArtifacts>, "verificationResult" | "deliveryProof" | "deliveryResult">,
   repositoryHead?: (path: string, prepared?: GitWorktree) => string,
+  recordLocalDelivery?: (record: LocalDeliveryRecord) => NonNullable<LocalDeliveryRecord["graph"]>,
 ) {
   const authority = createLocalProjectAuthority(db);
   const credentials = createMachineCredentials(db);
   const configurations = createProjectConfigStore(db);
   const entities = createKnowledgeEntityStore(db);
   const readiness = createWorkflowReadiness(db);
+  const notifications = createWorkflowNotificationStore(db);
   const policyDecisions = createPolicyDecisions(db);
   const recordPolicy = policyDecisions.record;
   const reviews = createAgentTicketReviewStore(db);
   const provenance = createKnowledgeProvenanceStore(db);
   const gitWorktrees = createGitWorktreeStore(db);
+  const gitCommits = createGitCommitStore(db);
   const priorApproval = db.prepare(`
     SELECT executable_ref, session_id FROM sdd_workflow_effect_approvals
     WHERE run_id = ? AND ordinal < ? ORDER BY ordinal DESC LIMIT 1
   `);
   const lastEffectDecision = db.prepare(`
     SELECT json_extract(document, '$.outcome') AS outcome,
-           json_extract(document, '$.reason') AS reason
+           json_extract(document, '$.reason') AS reason,
+           json_extract(document, '$.changedPathsHash') AS paths_hash
     FROM sdd_policy_decisions
     WHERE project_id = ? AND run_id = ? AND ordinal = ? AND actor_id = ?
       AND json_extract(document, '$.phase') = ?
@@ -287,6 +304,16 @@ export function createWorkflowRuns(
       ready: !!approval,
       verifiedRepository: binding?.repository,
     });
+    if (decision.outcome === "allow" && capability?.kind === "deliver" && binding) {
+      const candidate = gitCommits.get(run.projectId, run.id, binding.repository);
+      if (
+        candidate &&
+        (candidate.commit !== binding.commit ||
+          candidate.diffHash !== binding.diffHash ||
+          !matchesCommitApproval(candidate, evidenceId))
+      )
+        decision = policyDecision("deny", "commit_approval_required");
+    }
     const gitBaselines = capability?.kind === "execute" ? approval?.gitBaselines : new Map<string, string>();
     const prepared = capability?.kind === "execute" ? gitWorktrees.list(run.projectId, run.id) : [];
     if (decision.outcome === "allow" && checkLiveHead) {
@@ -438,6 +465,53 @@ export function createWorkflowRuns(
     };
   }
 
+  function workflowNotifications(actorId: string, projectId: string, runId?: string) {
+    controller(actorId, projectId, "project.read");
+    const canApprove = !!authority.authorize(actorId, projectId, "ticket.approve");
+    const canManage = !!authority.authorize(actorId, projectId, "policy.configure");
+    const entries: WorkflowNotification[] = [];
+    for (const event of notifications.eligible(projectId, actorId, canApprove, canManage, runId)) {
+      const { snapshot: run, row } = decode(event.runId);
+      let kind: WorkflowNotification["kind"];
+      let deadline: string | undefined;
+      let occurredAt = event.occurredAt;
+      if (run.state === "waiting_human") {
+        const gate = workflowStep(definition(run), run.step);
+        if (gate.control?.kind !== "human_review") continue;
+        const assignment = reviewAssignment(gate, String(row.available_at));
+        const canReview = canApprove &&
+          (!assignment?.assignee || assignment.assignee === actorId) &&
+          (!reviewPermissions(run, gate).delivery || !!authority.authorize(actorId, projectId, "delivery.approve"));
+        deadline = assignment?.deadline;
+        if (assignment?.expired && deadline) {
+          if (!canReview && !canManage && run.actorId !== actorId) continue;
+          kind = "approval_expired";
+          occurredAt = deadline;
+        } else {
+          if (!canReview) continue;
+          kind = "approval";
+        }
+      } else if (run.state === "held" || run.state === "failed") {
+        kind = run.state;
+      } else continue;
+      const key = { runId: run.id, eventSequence: event.eventSequence, kind };
+      const acknowledgedAt = notifications.acknowledgedAt(actorId, key);
+      const item = entities.getRevision(projectId, run.workItem);
+      entries.push({
+        ...key,
+        workItem: run.workItem,
+        title: item && itemSourcesArePublic(projectId, item) ? item.name : run.workItem.id,
+        step: run.step,
+        ordinal: run.ordinal,
+        occurredAt,
+        deadline,
+        delivery: acknowledgedAt ? "acknowledged" : "unread",
+        acknowledgedAt,
+      });
+    }
+    return entries.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.eventSequence - a.eventSequence);
+  }
+
   function workflowStage(run: Run, step: WorkflowStep): z.output<typeof boardStage> {
     switch (run.state) {
       case "succeeded":
@@ -483,6 +557,22 @@ export function createWorkflowRuns(
   function previousExecutable(run: Run) {
     const row = priorApproval.get(run.id, run.ordinal);
     return row && revisionRef.parse(JSON.parse(String(row.executable_ref)));
+  }
+
+  function commitApprovalPending(run: Run) {
+    const evidenceId = lastVerification.get(run.id)?.evidence_id;
+    return gitWorktrees.list(run.projectId, run.id).some(({ repository }) => {
+      const candidate = gitCommits.get(run.projectId, run.id, repository);
+      return !!candidate && !matchesCommitApproval(candidate, evidenceId);
+    });
+  }
+
+  function matchesCommitApproval(candidate: GitCommitCandidate, evidenceId: unknown) {
+    const { projectId, runId, repository } = candidate.worktree;
+    const approval = gitCommits.approval(projectId, runId, repository);
+    return (
+      !!approval && approval.verificationEvidence === evidenceId && hashJson(approval.candidate) === hashJson(candidate)
+    );
   }
 
   function verificationApproval(run: Run) {
@@ -670,6 +760,8 @@ export function createWorkflowRuns(
           executable: delivery ? previousExecutable(snapshot) : undefined,
           context: context ?? null,
           contextReady: !!context && readiness.isReady(snapshot),
+          conflictCandidates: itemVisible && context ? readiness.advisoryReview(snapshot) : undefined,
+          ...(delivery && commitApprovalPending(snapshot) && { commitApprovalPending: true }),
           drafts: reviews
             .forItem(projectId, snapshot.workItem)
             .map((row) => row.artifact)
@@ -895,6 +987,29 @@ export function createWorkflowRuns(
         throw new Error("The run must be at its verification checkpoint");
       return { run: snapshot, ...verificationApproval(snapshot) };
     },
+    conflictFeedbackReport: createConflictFeedbackReports(db),
+    workflowNotificationPage(actorId: string, projectId: string, offset = 0) {
+      return readTransaction(db, () => {
+        const start = z.int().nonnegative().parse(offset);
+        const entries = workflowNotifications(actorId, projectId);
+        return {
+          unread: entries.filter(({ delivery }) => delivery === "unread").length,
+          hasMore: entries.length > start + 100,
+          notifications: entries.slice(start, start + 100),
+        };
+      });
+    },
+    acknowledgeWorkflowNotification(actorId: string, projectId: string, input: WorkflowNotificationKey) {
+      const key = workflowNotificationKey.parse(input);
+      return writeTransaction(db, () => {
+        const notification = workflowNotifications(actorId, projectId, key.runId).find(
+          (item) => item.eventSequence === key.eventSequence && item.kind === key.kind,
+        );
+        if (!notification) throw new Error("Workflow notification is unavailable");
+        const acknowledgedAt = notifications.acknowledge(actorId, key, time().toISOString());
+        return { ...notification, delivery: "acknowledged" as const, acknowledgedAt };
+      });
+    },
     policyAudit(actorId: string, projectId: string, runId: string, after = 0) {
       return readTransaction(db, () => {
         const { snapshot } = decode(id.parse(runId));
@@ -971,6 +1086,155 @@ export function createWorkflowRuns(
         return { ...plan, path: location.path };
       });
     },
+    prepareCommit(
+      actorId: string,
+      project: string,
+      runId: string,
+      repository: string,
+      message: string,
+      prepare: (
+        repositoryPath: string,
+        plan: GitWorktree,
+        workItem: Run["workItem"],
+        at: string,
+        prior?: GitCommitCandidate,
+      ) => GitCommitCandidate,
+    ) {
+      return writeTransaction(db, () => {
+        const { snapshot, row, flags } = decode(id.parse(runId));
+        if (snapshot.projectId !== project) throw new Error("Workflow run is unavailable");
+        if (!authority.authorize(actorId, project, "proposal.prepare"))
+          throw new Error("Commit preparation requires a current project developer");
+        const plan = gitWorktrees.get(project, runId, repository);
+        const config = configurations.get(snapshot.configuration);
+        const repo = config?.manifest.repositories.find(({ id }) => id === repository);
+        if (!repo || !plan) throw new Error("Commit preparation requires an approved Git worktree");
+        const prior = gitCommits.get(project, runId, repository);
+        if (prior) {
+          if (prior.message !== message) throw new Error("The run already has a different commit candidate");
+          return prepare(repo.path, plan, snapshot.workItem, String(row.available_at), prior);
+        }
+        if (
+          snapshot.state !== "queued" ||
+          workflowStep(definition(snapshot), snapshot.step).action !== "verify-workspace"
+        )
+          throw new Error("Commit preparation requires the queued verification checkpoint");
+        const { context, executable } = verificationApproval(snapshot);
+        if (hashJson(context.ref) !== hashJson(plan.context) || hashJson(executable) !== hashJson(plan.executable))
+          throw new Error("The prepared worktree does not match current execution approval");
+        const candidate = gitCommitCandidate.parse(
+          prepare(repo.path, plan, snapshot.workItem, String(row.available_at)),
+        );
+        if (hashJson(candidate.worktree) !== hashJson(plan) || candidate.message !== message)
+          throw new Error("The prepared commit does not match its approved worktree");
+        gitCommits.record(candidate);
+        transition(
+          snapshot,
+          snapshot.state,
+          snapshot.ordinal,
+          flags,
+          "git.commit.prepared",
+          actorId,
+          {
+            repository,
+            branch: plan.branch,
+            commit: candidate.commit,
+            diffHash: candidate.diffHash,
+          },
+          time().toISOString(),
+        );
+        return candidate;
+      });
+    },
+    approveCommit(
+      actorId: string,
+      project: string,
+      runId: string,
+      input: {
+        repository: string;
+        commit: string;
+        verificationEvidence: string;
+      },
+      finalize: (repositoryPath: string, candidate: GitCommitCandidate) => void,
+    ) {
+      return writeTransaction(db, () => {
+        const { snapshot, row, flags } = decode(id.parse(runId));
+        if (snapshot.projectId !== project) throw new Error("Workflow run is unavailable");
+        controller(actorId, project, "delivery.approve");
+        const candidate = gitCommits.get(project, runId, input.repository);
+        const config = configurations.get(snapshot.configuration);
+        const repo = config?.manifest.repositories.find(({ id }) => id === input.repository);
+        if (!candidate || !repo || candidate.commit !== input.commit)
+          throw new Error("The exact prepared commit candidate is required");
+        const prior = gitCommits.approval(project, runId, input.repository);
+        if (prior) {
+          if (!matchesCommitApproval(candidate, input.verificationEvidence))
+            throw new Error("The commit was approved against a different verification receipt");
+          return prior;
+        }
+        const step = workflowStep(definition(snapshot), snapshot.step);
+        if (snapshot.state === "waiting_human" && step.action === "review-delivery") {
+          const assignment = reviewAssignment(step, String(row.available_at));
+          if (assignment?.expired || (assignment?.assignee && assignment.assignee !== actorId))
+            throw new Error("The delivery review is no longer available to this approver");
+        } else if (snapshot.state !== "queued" || step.action !== "deliver-approved-work") {
+          throw new Error("Commit approval requires the verified delivery checkpoint");
+        }
+        const { context, executable } = verificationApproval(snapshot);
+        const evidenceId = lastVerification.get(runId)?.evidence_id;
+        const binding =
+          typeof evidenceId === "string" && receipts?.deliveryProof(project, runId, evidenceId, context.ref);
+        if (
+          !binding ||
+          evidenceId !== input.verificationEvidence ||
+          binding.repository !== input.repository ||
+          binding.commit !== candidate.commit ||
+          binding.baseCommit !== candidate.worktree.baseCommit ||
+          binding.diffHash !== candidate.diffHash ||
+          hashJson(binding.executable ?? null) !== hashJson(executable) ||
+          hashJson(candidate.worktree.executable) !== hashJson(executable) ||
+          hashJson(candidate.worktree.context) !== hashJson(context.ref)
+        )
+          throw new Error("Commit approval requires a passing verification receipt for the exact candidate");
+        const deliveryStep = definition(snapshot).steps.find(({ action }) => action === "deliver-approved-work");
+        const deliveryControl = deliveryStep?.control;
+        const rule =
+          deliveryControl?.kind === "effect" &&
+          config?.manifest.policy.capabilities.find(({ id }) => id === deliveryControl.capability);
+        if (
+          !rule ||
+          rule.kind !== "deliver" ||
+          (rule.repositories && !rule.repositories.includes(input.repository)) ||
+          evaluateDeliveryPaths(candidate.paths, rule.deliveryPaths).outcome !== "allow"
+        )
+          throw new Error("The candidate paths are not authorized by delivery policy");
+        finalize(repo.path, candidate);
+        const approval = gitCommitApproval.parse({
+          candidate,
+          verificationEvidence: evidenceId,
+          approver: actorId,
+          approvedAt: time().toISOString(),
+        });
+        gitCommits.approve(approval);
+        transition(
+          snapshot,
+          snapshot.state,
+          snapshot.ordinal,
+          flags,
+          "git.commit.approved",
+          actorId,
+          {
+            repository: input.repository,
+            branch: candidate.worktree.branch,
+            commit: candidate.commit,
+            diffHash: candidate.diffHash,
+            verificationEvidence: evidenceId,
+          },
+          approval.approvedAt,
+        );
+        return approval;
+      });
+    },
     // Used by the local delivery adapter while holding its credential-issuance transaction.
     deliveryTarget(actorId: string, projectId: string, runId: string) {
       const { snapshot, flags } = decode(id.parse(runId));
@@ -1042,7 +1306,15 @@ export function createWorkflowRuns(
             ? evaluateDeliveryPaths(delivery.changedPaths, deliveryPaths)
             : policyDecision("deny", "delivery_evidence_unavailable");
         }
-        recordPolicy(snapshot, actor.id, operation, observed, now, authorization);
+        recordPolicy(
+          snapshot,
+          actor.id,
+          operation,
+          observed,
+          now,
+          authorization,
+          delivery && hashJson([...delivery.changedPaths].sort()),
+        );
         if (observed.outcome !== "allow" || !authorization || step.control?.kind !== "effect") {
           const error =
             observed.reason === "step_capability_mismatch"
@@ -1125,7 +1397,7 @@ export function createWorkflowRuns(
                 now,
               );
             }
-            let localDelivery;
+            let localDelivery: LocalDeliveryRecord | undefined;
             if (request.result.deliveryArtifact && step.action !== "deliver-approved-work")
               throw new Error("Only Git delivery can record a delivery artifact");
             if (step.control?.kind === "effect") {
@@ -1147,7 +1419,7 @@ export function createWorkflowRuns(
               ) {
                 decision = policyDecision("deny", "repository_head_check_missing");
               }
-              if (
+              const pathApproval =
                 evaluation.authorization?.verificationBinding &&
                 lastEffectDecision.get(
                   snapshot.projectId,
@@ -1157,7 +1429,10 @@ export function createWorkflowRuns(
                   "delivery",
                   capability,
                   snapshot.version,
-                )?.outcome !== "allow"
+                );
+              if (
+                evaluation.authorization?.verificationBinding &&
+                (!pathApproval || pathApproval.outcome !== "allow")
               ) {
                 decision = policyDecision("deny", "delivery_path_check_missing");
               }
@@ -1197,6 +1472,8 @@ export function createWorkflowRuns(
                     configuration: snapshot.configuration,
                     workItem: snapshot.workItem,
                     executable: evaluation.authorization.executable,
+                    changedPathsHash: pathApproval ? String(pathApproval.paths_hash) : "",
+                    preparedBranch: gitWorktrees.get(snapshot.projectId, snapshot.id, binding.repository)?.branch,
                   },
                 );
               }
@@ -1257,6 +1534,11 @@ export function createWorkflowRuns(
                 );
               }
             }
+            if (localDelivery && recordLocalDelivery)
+              localDelivery = {
+                ...localDelivery,
+                graph: recordLocalDelivery(localDelivery),
+              };
             return finish(
               snapshot,
               step,
@@ -1272,6 +1554,48 @@ export function createWorkflowRuns(
             );
           },
         );
+      });
+    },
+    feedback(actorId: string, command: z.input<typeof workflowConflictFeedback>) {
+      const request = workflowConflictFeedback.parse(command);
+      return writeTransaction(db, () => {
+        const { snapshot, flags, row } = decode(request.checkpoint.runId);
+        controller(actorId, snapshot.projectId, "ticket.approve");
+        return once(snapshot, actorId, request.requestId, hashJson({ command: "conflict-feedback", request }), () => {
+          const gate = workflowStep(definition(snapshot), snapshot.step);
+          if (
+            snapshot.state !== "waiting_human" ||
+            snapshot.ordinal !== request.checkpoint.step ||
+            snapshot.version !== request.checkpoint.version ||
+            gate.control?.kind !== "human_review"
+          )
+            throw new Error("Workflow approval checkpoint has changed");
+          const assignment = reviewAssignment(gate, String(row.available_at));
+          if (assignment?.assignee && assignment.assignee !== actorId)
+            throw new Error("Review is assigned to another actor");
+          if (assignment?.expired) throw new Error("The review deadline has expired");
+          if (reviewPermissions(snapshot, gate).delivery) controller(actorId, snapshot.projectId, "delivery.approve");
+          if (redactSensitiveValue(request.rationale) !== request.rationale)
+            throw new Error("Conflict feedback contains a restricted value");
+          const audit = readiness.reviewFeedback(snapshot, request.conflict, request.reviewedContext);
+          return transition(
+            snapshot,
+            snapshot.state,
+            snapshot.ordinal,
+            flags,
+            "conflict.feedback",
+            actorId,
+            {
+              rationale: request.rationale,
+              conflictFeedback: conflictFeedbackRecord.parse({
+                ...audit,
+                disposition: request.disposition,
+                rationale: request.rationale,
+              }),
+            },
+            time().toISOString(),
+          );
+        });
       });
     },
     answer(actorId: string, command: z.input<typeof workflowAnswer>) {
@@ -1346,6 +1670,8 @@ export function createWorkflowRuns(
             executable = result.ticket.ref;
           }
           if (request.decision === "approve" && gatesEffect) {
+            if (delivery && commitApprovalPending(snapshot))
+              throw new Error("The verified Git commit must be approved before delivery review");
             const earlier = delivery ? previousExecutable(snapshot) : undefined;
             if (earlier && (!executable || hashJson(earlier) !== hashJson(executable)))
               throw new Error("Delivery approval requires the ExecutableTicket used for this run");

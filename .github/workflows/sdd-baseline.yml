@@ -23,19 +23,26 @@ jobs:
 
   test:
     name: ${{ matrix.suite }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
           - suite: gateway
+            os: ubuntu-latest
             command: pnpm --filter sdd-space test:gateway
           - suite: contracts
+            os: ubuntu-latest
+            command: pnpm sdd:test:contracts
+          - suite: contracts-windows
+            os: windows-latest
             command: pnpm sdd:test:contracts
           - suite: evaluation
+            os: ubuntu-latest
             command: pnpm sdd:test:evaluation
           - suite: local
+            os: ubuntu-latest
             command: pnpm sdd:test:local
     steps:
       - uses: actions/checkout@v5

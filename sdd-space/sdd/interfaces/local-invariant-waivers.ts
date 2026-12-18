@@ -4,8 +4,9 @@ import { redactSensitiveValue } from "../../server/gateway/security.ts";
 import { hashJson } from "../application/content-hash.ts";
 import { invariantWaiverInput } from "../contracts/invariant-waivers.ts";
 import { id } from "../contracts/v0.ts";
-import { inspectGitWorktree, readGitDeliveryState } from "../filesystem/git-delivery.ts";
+import { inspectCommitCandidate, inspectGitWorktree, readGitDeliveryState } from "../filesystem/git-delivery.ts";
 import { createGitWorktreeStore } from "../persistence/git-worktrees.ts";
+import { createGitCommitStore } from "../persistence/git-commits.ts";
 import { createInvariantWaivers } from "../persistence/invariant-waivers.ts";
 import { createLocalHumanCredentials } from "../persistence/local-human-credentials.ts";
 import { createLocalProjectAuthority } from "../persistence/local-project-authority.ts";
@@ -20,6 +21,7 @@ export function localInvariantWaivers(db: DatabaseSync, session: { projectId: st
   const configurations = createProjectConfigStore(db);
   const waivers = createInvariantWaivers(db);
   const worktrees = createGitWorktreeStore(db);
+  const commits = createGitCommitStore(db);
   const project = id.parse(session.projectId);
 
   function authenticate() {
@@ -79,7 +81,12 @@ export function localInvariantWaivers(db: DatabaseSync, session: { projectId: st
             hashJson(prepared.executable) !== hashJson(target.executable))
         )
           throw new Error("The waiver inputs do not match the approved Git worktree");
-        const checkout = prepared && inspectGitWorktree(workspace, repo.path, prepared);
+        const candidate = commits.get(project, runId, repo.id);
+        if (candidate && (!prepared || hashJson(prepared) !== hashJson(candidate.worktree)))
+          throw new Error("The commit candidate does not match the approved Git worktree");
+        const checkout = candidate
+          ? inspectCommitCandidate(workspace, repo.path, candidate)
+          : prepared && inspectGitWorktree(workspace, repo.path, prepared);
         return { actor: actor.id, repo, target, now, checkout };
       }
       const reviewed = readTransaction(db, prepare);

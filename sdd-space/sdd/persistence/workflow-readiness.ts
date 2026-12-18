@@ -1,5 +1,5 @@
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
-import type { workflowConflictResolution } from "../contracts/workflow-runtime.ts";
+import { conflictFeedbackRecord, type workflowConflictResolution } from "../contracts/workflow-runtime.ts";
 import { createKnowledgeAssertionStore } from "./knowledge-assertions.ts";
 import { createContextDiscovery } from "./context-discovery.ts";
 import { randomUUID } from "node:crypto";
@@ -11,6 +11,7 @@ import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createProjectConfigStore } from "./project-config.ts";
 import { createContextReplay } from "./context-replay.ts";
 import { redactSensitiveValue } from "../../server/gateway/security.ts";
+import { conflictRuleVersion } from "./knowledge-conflicts.ts";
 
 type Ref = z.infer<typeof revisionRef>;
 type Bundle = z.infer<typeof contextBundle>;
@@ -272,22 +273,83 @@ export function createWorkflowReadiness(db: DatabaseSync) {
     };
   }
 
+  function reviewedConflict(run: RunPins, ref: Ref, reviewedContext?: Ref) {
+    const stored = contextBefore(run)?.bundle;
+    const original = stored?.potentialConflicts.find((item) => same(item.ref, ref));
+    if (
+      !stored ||
+      (reviewedContext && !same(stored.ref, reviewedContext)) ||
+      !same(configurations.getActive(run.projectId)?.ref, run.configuration) ||
+      !same(entities.get(run.projectId, run.workItem.id)?.ref, run.workItem)
+    )
+      throw new Error("Workflow conflict has changed");
+    const latest = discovery.inSnapshot(run.projectId, run.workItem, run.configuration);
+    const conflict = latest.potentialConflicts.find((item) => same(item.ref, ref));
+    if (!original?.conflict || !conflict?.conflict || hashJson(original) !== hashJson(conflict))
+      throw new Error("Workflow conflict has changed");
+    const dispute = conflict.conflict;
+    const audit = {
+      context: stored.ref,
+      conflict: conflict.ref,
+      configuration: run.configuration,
+      ruleVersion: conflictRuleVersion,
+      classification: dispute.kind === "incompatible_claim_values" ? dispute.classification : "claim_evidence",
+      severity: dispute.severity,
+      claim: dispute.claim,
+      ...(dispute.kind === "incompatible_claim_values"
+        ? { conflictingClaim: dispute.conflictingClaim }
+        : { evidence: dispute.evidence }),
+      sources: conflict.citations.map(({ snapshot }) => snapshot),
+    };
+    return { conflict, dispute, audit };
+  }
+
+  function advisoryReview(run: RunPins) {
+    const config = configurations.getActive(run.projectId);
+    if (!config?.manifest.conflictSensitivity || !same(config.ref, run.configuration) || !inspectContext(run))
+      return undefined;
+    return {
+      sensitivity: config.manifest.conflictSensitivity,
+      candidates: discovery.advisoryCandidates(run.projectId, run.workItem, run.configuration),
+    };
+  }
+
+  function reviewFeedback(run: RunPins, ref: Ref, reviewedContext: Ref) {
+    const stored = contextBefore(run)?.bundle;
+    if (!stored || !same(stored.ref, reviewedContext)) throw new Error("Workflow conflict has changed");
+    if (stored.potentialConflicts.some((entry) => same(entry.ref, ref)))
+      return reviewedConflict(run, ref, reviewedContext).audit;
+    const candidate = advisoryReview(run)?.candidates.find((entry) => same(entry.ref, ref));
+    if (!candidate) throw new Error("Workflow conflict has changed");
+    return {
+      context: stored.ref,
+      conflict: candidate.ref,
+      configuration: run.configuration,
+      ruleVersion: candidate.ruleVersion,
+      classification: candidate.classification,
+      severity: "advisory" as const,
+      claim: candidate.claim,
+      ...(candidate.kind === "incompatible_claim_values"
+        ? { conflictingClaim: candidate.conflictingClaim }
+        : { evidence: candidate.evidence }),
+      sources: candidate.citations.map(({ snapshot }) => snapshot),
+      ranking: {
+        sensitivity: candidate.sensitivity,
+        rankScore: candidate.rankScore,
+        scope: candidate.scope,
+        subject: candidate.subject,
+        relationshipPath: candidate.relationshipPath,
+      },
+    };
+  }
+
   return {
     inspectContext,
     historicalContext,
+    advisoryReview,
+    reviewFeedback,
     resolveConflict(run: RunPins, actorId: string, resolution: z.output<typeof workflowConflictResolution>) {
-      const stored = contextBefore(run)?.bundle;
-      const original = stored?.potentialConflicts.find((item) => same(item.ref, resolution.conflict));
-      if (
-        !same(configurations.getActive(run.projectId)?.ref, run.configuration) ||
-        !same(entities.get(run.projectId, run.workItem.id)?.ref, run.workItem)
-      )
-        throw new Error("Workflow conflict has changed");
-      const latest = discovery.inSnapshot(run.projectId, run.workItem, run.configuration);
-      const conflict = latest.potentialConflicts.find((item) => same(item.ref, resolution.conflict));
-      if (!original?.conflict || !conflict?.conflict || hashJson(original) !== hashJson(conflict))
-        throw new Error("Workflow conflict has changed");
-      const dispute = conflict.conflict;
+      const { conflict, dispute, audit } = reviewedConflict(run, resolution.conflict);
       const target = resolution.reviewedClaim ?? dispute.claim;
       const targetIsFirst = same(target, dispute.claim);
       const targetIsAlternative =
@@ -325,6 +387,11 @@ export function createWorkflowReadiness(db: DatabaseSync) {
         conflict: conflict.ref,
         priorClaim: ref,
         revisedClaim: revised.ref,
+        conflictFeedback: conflictFeedbackRecord.parse({
+          ...audit,
+          disposition: "resolve",
+          rationale: resolution.rationale,
+        }),
       };
     },
     open(run: RunPins, input: Omit<Bundle, "ref">, now: string) {

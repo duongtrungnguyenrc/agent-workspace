@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { id, revisionRef } from "./v0.ts";
+import { contentHash, id, revisionRef } from "./v0.ts";
 
 export const policyReason = z.enum([
   "capability_granted",
@@ -12,6 +12,7 @@ export const policyReason = z.enum([
   "repository_head_unavailable",
   "repository_head_check_missing",
   "delivery_evidence_unavailable",
+  "commit_approval_required",
   "repository_not_allowed",
   "tool_not_enabled",
   "checkpoint_changed",
@@ -39,6 +40,7 @@ export const workflowPolicyPreview = z.strictObject({
 });
 
 export const policyAuditEntry = managedPolicyDecision.extend({
+  changedPathsHash: contentHash.optional(),
   sequence: z.int().positive(),
   actorId: id,
   occurredAt: z.iso.datetime(),

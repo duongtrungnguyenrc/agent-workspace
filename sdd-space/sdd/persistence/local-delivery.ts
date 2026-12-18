@@ -58,6 +58,9 @@ export function localDeliveryExecutor(
         binding,
         branch,
         paths: [...paths].sort(),
+        ...(input.implementations.length && {
+          implementations: input.implementations,
+        }),
       });
       const artifact = artifacts.publish(
         principal,

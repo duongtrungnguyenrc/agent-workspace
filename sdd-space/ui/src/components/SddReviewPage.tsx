@@ -8,6 +8,7 @@ import { SddRunReview } from "./SddRunReview";
 import { SddWorkflowBoard } from "./SddWorkflowBoard";
 import { SddKnowledgeExplorer } from "./SddKnowledgeExplorer";
 import { SddSourceChanges } from "./SddSourceChanges";
+import { SddNotifications } from "./SddNotifications";
 
 type Selection = { kind: "item" | "run"; id: string };
 
@@ -183,6 +184,10 @@ export function SddReviewPage() {
             ) : null}
           </Button>
         </nav>
+      ) : null}
+
+      {client ? (
+        <SddNotifications client={client} refresh={refresh} onRun={(id) => { choose("run", id); setView("board"); }} />
       ) : null}
 
       {!client ? (

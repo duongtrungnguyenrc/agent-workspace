@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import type { LocalDeliveryRecord } from "../../../sdd/contracts/artifacts";
+import type { ConflictFeedbackRecord } from "../../../sdd/contracts/workflow-runtime";
 import {
   runState,
   type EvidenceView,
   type DraftComparison,
   type ReviewAnswer,
+  type ConflictFeedback,
   type ReviewClient,
   type SddRef,
   type SddReview,
@@ -26,11 +28,13 @@ function revision(ref: SddRef) {
 function LocalDeliveryDetails({
   record,
   readEvidence,
+  readSource,
 }: {
   record: LocalDeliveryRecord;
   readEvidence: (id: string) => void;
+  readSource: (ref: SddRef) => void;
 }) {
-  const { delivery, artifact } = record;
+  const { delivery, artifact, graph } = record;
   const { binding } = delivery;
   return (
     <section className="grid min-w-0 gap-2 rounded-md border p-3" aria-label="Local Git delivery">
@@ -61,6 +65,32 @@ function LocalDeliveryDetails({
       >
         Inspect verification evidence
       </Button>
+      {graph ? (
+        <details className="min-w-0 rounded-md border p-2">
+          <summary className="cursor-pointer font-medium">Delivery knowledge references</summary>
+          <div className="mt-2 grid gap-2">
+            <Pin value={graph.source} />
+            <Button variant="outline" size="sm" className="justify-self-start" onClick={() => readSource(graph.source)}>
+              Inspect delivery observation
+            </Button>
+            {(
+              [
+                ["Touches", graph.touches],
+                ["Confirmed implementation links", graph.implements ?? []],
+              ] as const
+            ).map(([label, refs]) => (
+              <div key={label} className="grid gap-1">
+                <p className="font-medium">
+                  {label} ({refs.length})
+                </p>
+                {refs.map((ref) => (
+                  <Pin key={ref.id} value={ref} />
+                ))}
+              </div>
+            ))}
+          </div>
+        </details>
+      ) : null}
     </section>
   );
 }
@@ -71,6 +101,55 @@ export function Pin({ value }: { value: SddRef }) {
       <span className="break-all">{revision(value)}</span>
       <code className="break-all text-[11px] text-muted-foreground">{value.contentHash}</code>
     </span>
+  );
+}
+
+function ConflictFeedbackDetails({ audit }: { audit: ConflictFeedbackRecord }) {
+  const refs = [
+    { label: "Conflict", ref: audit.conflict },
+    { label: "Reviewed context", ref: audit.context },
+    { label: "Project configuration", ref: audit.configuration },
+    { label: "Claim", ref: audit.claim },
+    ...(audit.conflictingClaim ? [{ label: "Conflicting claim", ref: audit.conflictingClaim }] : []),
+    ...(audit.evidence ? [{ label: "Evidence", ref: audit.evidence }] : []),
+    ...(audit.ranking
+      ? [
+          { label: "Subject", ref: audit.ranking.subject },
+          ...audit.ranking.relationshipPath.map((ref) => ({
+            label: "Relationship",
+            ref,
+          })),
+        ]
+      : []),
+    ...audit.sources.map((ref) => ({ label: "Source", ref })),
+  ];
+  return (
+    <div className="grid gap-1">
+      <p className="capitalize">
+        {audit.disposition} · {audit.severity} · {audit.classification.replaceAll("_", " / ")}
+      </p>
+      <p className="whitespace-pre-wrap break-words">{audit.rationale}</p>
+      <details className="grid min-w-0 rounded-md border p-2">
+        <summary className="cursor-pointer font-medium">Conflict feedback references</summary>
+        <p className="text-xs text-muted-foreground">Rule {audit.ruleVersion}</p>
+        {audit.ranking ? (
+          <p className="text-xs text-muted-foreground">
+            Rank {audit.ranking.rankScore} · Minimum {audit.ranking.sensitivity.minimumScore} · Scope{" "}
+            {audit.ranking.scope.join(", ") || "All"}
+          </p>
+        ) : null}
+        <dl className="grid gap-2">
+          {refs.map(({ label, ref }, index) => (
+            <div key={index}>
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd>
+                <Pin value={ref} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </details>
+    </div>
   );
 }
 
@@ -222,6 +301,8 @@ export function SddRunReview({
   const [comparing, setComparing] = useState(false);
   const [reason, setReason] = useState("");
   const [conflictId, setConflictId] = useState("");
+  const [candidateId, setCandidateId] = useState("");
+  const [candidateReason, setCandidateReason] = useState("");
   const [claimToRevise, setClaimToRevise] = useState("primary");
   const [statement, setStatement] = useState("");
   const [source, setSource] = useState<SourceView | null>(null);
@@ -240,6 +321,7 @@ export function SddRunReview({
         setDraftId("");
         setComparison(null);
         setConflictId("");
+        setCandidateId("");
         setClaimToRevise("primary");
         setSource(null);
         setEvidence(null);
@@ -312,6 +394,51 @@ export function SddRunReview({
   const conflict = detail?.context?.potentialConflicts.find(({ ref }) => ref.id === conflictId);
   const mismatch = conflict?.conflict?.kind === "incompatible_claim_values" ? conflict.conflict : undefined;
   const clarification = detail?.action === "clarify-context";
+
+  const advisory = detail?.conflictCandidates;
+  const selectedCandidate = advisory?.candidates.find(({ ref }) => ref.id === candidateId);
+
+  async function recordFeedback(disposition: ConflictFeedback["disposition"], candidate?: SddRef) {
+    const ref = candidate ?? conflict?.ref;
+    const rationale = (candidate ? candidateReason : reason).trim();
+    if (!detail?.canAnswer || !detail.context || !ref || busy || loading || !rationale) return;
+    const payload = {
+      checkpoint: {
+        runId,
+        step: detail.run.ordinal,
+        version: detail.run.version,
+      },
+      reviewedContext: detail.context.ref,
+      conflict: ref,
+      disposition,
+      rationale,
+    };
+    const fingerprint = JSON.stringify(payload);
+    if (pending.current?.fingerprint !== fingerprint) pending.current = { fingerprint, requestId: crypto.randomUUID() };
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      await client.conflictFeedback(runId, {
+        ...payload,
+        requestId: pending.current.requestId,
+      });
+      setNotice(
+        candidate
+          ? "Advisory conflict feedback recorded."
+          : "Conflict feedback recorded. Reconciliation remains required.",
+      );
+      if (candidate) setCandidateReason("");
+      else setReason("");
+      pending.current = null;
+      onChange();
+    } catch (error) {
+      setError((error as Error).message);
+      onChange();
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function answer(decision: ReviewAnswer["decision"]) {
     if (!detail?.canAnswer || busy || loading) return;
@@ -461,6 +588,104 @@ export function SddRunReview({
                   onSource={readSource}
                 />
                 <KnowledgeGroup label="Conflicts" entries={detail.context.potentialConflicts} onSource={readSource} />
+                {advisory ? (
+                  <section className="grid min-w-0 gap-2">
+                    <h4 className="font-medium">Advisory conflict candidates</h4>
+                    <p className="text-xs text-muted-foreground">
+                      Minimum rank {advisory.sensitivity.minimumScore} · Up to {advisory.sensitivity.maxCandidates}{" "}
+                      candidates
+                    </p>
+                    {advisory.candidates.length ? (
+                      <ul className="grid gap-2">
+                        {advisory.candidates.map((candidate) => (
+                          <li key={candidate.ref.id} className="grid gap-2 rounded-md border p-2">
+                            <label className="flex min-w-0 items-start gap-2">
+                              {detail.canAnswer ? (
+                                <input
+                                  type="radio"
+                                  name="sdd-advisory-candidate"
+                                  value={candidate.ref.id}
+                                  checked={candidateId === candidate.ref.id}
+                                  onChange={() => setCandidateId(candidate.ref.id)}
+                                  disabled={busy || loading}
+                                  className="mt-1"
+                                />
+                              ) : null}
+                              <span className="min-w-0 break-words font-medium">
+                                Rank {candidate.rankScore} · {candidate.classification.replaceAll("_", " / ")}
+                                <span className="block text-xs font-normal text-muted-foreground">
+                                  {candidate.claim.id} ({candidate.claimStatus}){" · "}
+                                  {candidate.kind === "incompatible_claim_values"
+                                    ? `${candidate.conflictingClaim.id} (${candidate.conflictingStatus})`
+                                    : candidate.evidence.id}
+                                </span>
+                              </span>
+                            </label>
+                            {candidate.kind === "incompatible_claim_values" ? (
+                              <p className="break-words text-xs">
+                                {candidate.key} · {candidate.basis} · {JSON.stringify(candidate.value)} /{" "}
+                                {JSON.stringify(candidate.conflictingValue)}
+                              </p>
+                            ) : (
+                              <p className="text-xs">Current evidence refutes this provisional claim.</p>
+                            )}
+                            <details>
+                              <summary className="cursor-pointer text-xs font-medium">
+                                Inspect candidate evidence
+                              </summary>
+                              <div className="grid gap-2 pt-2">
+                                <Pin value={candidate.ref} />
+                                <Pin value={candidate.claim} />
+                                <Pin
+                                  value={
+                                    candidate.kind === "incompatible_claim_values"
+                                      ? candidate.conflictingClaim
+                                      : candidate.evidence
+                                  }
+                                />
+                                <p className="text-xs text-muted-foreground">Rule {candidate.ruleVersion}</p>
+                                {candidate.relationshipPath.map((ref) => (
+                                  <Pin key={ref.contentHash} value={ref} />
+                                ))}
+                                <CitationList citations={candidate.citations} onSource={readSource} />
+                              </div>
+                            </details>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No candidates meet the configured sensitivity.</p>
+                    )}
+                    {detail.canAnswer && advisory.candidates.length > 0 ? (
+                      <>
+                        <Label htmlFor="sdd-advisory-rationale">Candidate feedback rationale</Label>
+                        <Textarea
+                          id="sdd-advisory-rationale"
+                          value={candidateReason}
+                          maxLength={4000}
+                          disabled={busy || loading}
+                          onChange={(event) => setCandidateReason(event.target.value)}
+                        />
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            disabled={busy || loading || !selectedCandidate || !candidateReason.trim()}
+                            onClick={() => selectedCandidate && recordFeedback("confirm", selectedCandidate.ref)}
+                          >
+                            Confirm advisory candidate
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={busy || loading || !selectedCandidate || !candidateReason.trim()}
+                            onClick={() => selectedCandidate && recordFeedback("dismiss", selectedCandidate.ref)}
+                          >
+                            Dismiss advisory candidate
+                          </Button>
+                        </div>
+                      </>
+                    ) : null}
+                  </section>
+                ) : null}
                 {detail.context.invariantMatrix?.length ? (
                   <ul className="grid gap-2">
                     {detail.context.invariantMatrix.map((entry) => (
@@ -614,10 +839,37 @@ export function SddRunReview({
                     onChange={(event) => setReason(event.target.value)}
                   />
                   <div className="flex flex-wrap gap-2">
+                    {clarification && conflict ? (
+                      <div className="flex basis-full flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          disabled={busy || loading || !reason.trim()}
+                          onClick={() => recordFeedback("confirm")}
+                        >
+                          Confirm conflict
+                        </Button>
+                        <Button
+                          variant="outline"
+                          disabled={busy || loading || !reason.trim()}
+                          onClick={() => recordFeedback("dismiss")}
+                        >
+                          Dismiss candidate
+                        </Button>
+                        <p className="basis-full text-xs text-muted-foreground">
+                          Feedback records the reviewer assessment. Reconcile the claim to clear a blocking conflict.
+                        </p>
+                      </div>
+                    ) : null}
+                    {detail.commitApprovalPending ? (
+                      <p className="basis-full text-sm text-muted-foreground">
+                        Approve the verified commit through the local Git commit command before approving delivery.
+                      </p>
+                    ) : null}
                     <Button
                       disabled={
                         busy ||
                         loading ||
+                        detail.commitApprovalPending ||
                         (detail.requiresTicket && ((!draft && !detail.executable) || !detail.contextReady)) ||
                         (clarification && (!conflict || !statement.trim() || !reason.trim()))
                       }
@@ -728,7 +980,13 @@ export function SddRunReview({
                     Step {event.ordinal}
                     {event.actorId ? ` · ${event.actorId}` : ""}
                   </p>
-                  {typeof event.payload.rationale === "string" ? (
+                  {event.payload.conflictFeedback &&
+                  typeof event.payload.conflictFeedback === "object" &&
+                  (event.type === "conflict.feedback" || event.type === "conflict.resolved") ? (
+                    <ConflictFeedbackDetails
+                      audit={event.payload.conflictFeedback as unknown as ConflictFeedbackRecord}
+                    />
+                  ) : typeof event.payload.rationale === "string" ? (
                     <p className="whitespace-pre-wrap break-words">{event.payload.rationale}</p>
                   ) : null}
                   {event.type === "git.worktree.prepared" &&
@@ -742,6 +1000,20 @@ export function SddRunReview({
                       <div className="grid gap-0.5">
                         <dt className="text-muted-foreground">Base commit</dt>
                         <dd className="break-all font-mono">{event.payload.baseCommit}</dd>
+                      </div>
+                    </dl>
+                  ) : null}
+                  {(event.type === "git.commit.prepared" || event.type === "git.commit.approved") &&
+                  typeof event.payload.commit === "string" &&
+                  typeof event.payload.diffHash === "string" ? (
+                    <dl className="grid gap-1 text-xs">
+                      <div>
+                        <dt className="text-muted-foreground">Commit</dt>
+                        <dd className="break-all font-mono">{event.payload.commit}</dd>
+                      </div>
+                      <div>
+                        <dt className="text-muted-foreground">Diff hash</dt>
+                        <dd className="break-all font-mono">{event.payload.diffHash}</dd>
                       </div>
                     </dl>
                   ) : null}
@@ -769,6 +1041,7 @@ export function SddRunReview({
                     <LocalDeliveryDetails
                       record={event.payload.localDelivery as unknown as LocalDeliveryRecord}
                       readEvidence={readEvidence}
+                      readSource={readSource}
                     />
                   ) : null}
                 </li>

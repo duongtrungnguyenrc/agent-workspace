@@ -1,4 +1,6 @@
 import { policyAudit, workflowPolicyPreview } from "./policy.ts";
+import { workflowNotification, workflowNotificationKey, workflowNotificationPage } from "./workflow-notifications.ts";
+import { conflictFeedbackReport, conflictFeedbackReportInput } from "./conflict-feedback-report.ts";
 import { inspectedSource, manualSourceInput, sourceImportResult } from "./sources.ts";
 import { artifactRecord, evidenceRecord, inspectEvidenceInput } from "./artifacts.ts";
 import { z } from "zod";
@@ -25,6 +27,7 @@ import {
   localGraphInput,
 } from "./knowledge.ts";
 import { projectConfigBundle } from "./project-config.ts";
+import { conflictCandidateReview } from "./conflict-candidates.ts";
 import { verificationCheckResult } from "./verification.ts";
 import { waiverSummary } from "./invariant-waivers.ts";
 import {
@@ -38,6 +41,7 @@ import {
   startWorkflowInput,
   workflowAnswer,
   workflowCheckpoint,
+  workflowConflictFeedback,
   workflowRunView,
   workflowTimeline,
 } from "./workflow-runtime.ts";
@@ -159,6 +163,8 @@ export const runReview = z.object({
   executable: revisionRef.optional(),
   context: contextBundle.nullable(),
   contextReady: z.boolean(),
+  conflictCandidates: conflictCandidateReview.optional(),
+  commitApprovalPending: z.boolean().optional(),
   drafts: z.array(agentTicket).max(20),
 });
 
@@ -225,6 +231,23 @@ export const localRoutes = {
     method: "get",
     path: "/:projectId/changes",
     output: sourceChangePage,
+  },
+  workflowNotifications: {
+    method: "get",
+    path: "/:projectId/notifications",
+    output: workflowNotificationPage,
+  },
+  acknowledgeWorkflowNotification: {
+    method: "post",
+    path: "/:projectId/notifications/acknowledge",
+    body: workflowNotificationKey,
+    output: workflowNotification,
+  },
+  conflictFeedbackReport: {
+    method: "post",
+    path: "/:projectId/conflict-feedback/report",
+    body: conflictFeedbackReportInput,
+    output: conflictFeedbackReport,
   },
   sourceChangeAttention: {
     method: "get",
@@ -373,6 +396,12 @@ export const localRoutes = {
     method: "post",
     path: "/:projectId/runs/:runId/answer",
     body: localRunAnswer,
+    output: workflowRunView,
+  },
+  feedbackRunConflict: {
+    method: "post",
+    path: "/:projectId/runs/:runId/conflict-feedback",
+    body: workflowConflictFeedback,
     output: workflowRunView,
   },
   cancelRun: {

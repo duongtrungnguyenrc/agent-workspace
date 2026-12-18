@@ -4,11 +4,13 @@ import { runNextWorkflowStep, type WorkflowExecutor } from "../application/workf
 import { hashJson } from "../application/content-hash.ts";
 import { inspectGitWorktree, readExecutionHead, verifyGitDelivery } from "../filesystem/git-delivery.ts";
 import type { createArtifacts } from "./artifacts.ts";
+import type { LocalDeliveryRecord } from "../contracts/artifacts.ts";
 import type { machinePrincipal } from "./machine-credentials.ts";
 import type { z } from "zod";
 import { createProjectConfigStore } from "./project-config.ts";
 import { createWorkflowRuns } from "./workflow-runs.ts";
 import { createGitWorktreeStore } from "./git-worktrees.ts";
+import { createGitCommitStore } from "./git-commits.ts";
 import { localVerificationExecutor, type LocalVerification } from "./local-verification.ts";
 
 export function createLocalWorkflowWorker(
@@ -20,13 +22,19 @@ export function createLocalWorkflowWorker(
   executors: ReadonlyMap<string, WorkflowExecutor>,
   verification?: LocalVerification,
   only?: { runId: string; action: string },
+  recordLocalDelivery?: (record: LocalDeliveryRecord) => NonNullable<LocalDeliveryRecord["graph"]>,
 ) {
-  const workflow = createWorkflowRuns(db, undefined, artifacts, (path, prepared) =>
-    readExecutionHead(workspace, path, prepared),
+  const workflow = createWorkflowRuns(
+    db,
+    undefined,
+    artifacts,
+    (path, prepared) => readExecutionHead(workspace, path, prepared),
+    recordLocalDelivery,
   );
   const configurations = createProjectConfigStore(db);
   const discovery = createContextDiscovery(db);
   const gitWorktrees = createGitWorktreeStore(db);
+  const gitCommits = createGitCommitStore(db);
   const registered = new Map(executors);
   if (verification) {
     registered.set(
@@ -40,6 +48,7 @@ export function createLocalWorkflowWorker(
         configurations.get,
         verification,
         (runId, repository) => gitWorktrees.get(projectId, runId, repository),
+        (runId, repository) => gitCommits.get(projectId, runId, repository),
       ),
     );
   }

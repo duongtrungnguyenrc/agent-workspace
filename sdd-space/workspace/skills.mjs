@@ -617,7 +617,33 @@ function createSkill(args) {
   const skillFile = join(dir, "SKILL.md");
   const existing = existsSync(skillFile)
     ? readFileSync(skillFile, "utf8")
-    : "---\nname: my-plugin\ndescription: placeholder\n---\n\n# My Plugin\n\nDescribe when this skill applies and the exact steps to follow.\n";
+    : `---
+name: my-plugin
+description: placeholder
+---
+
+# My Plugin
+
+## Overview
+
+Describe the skill's purpose and expected result.
+
+## When to Use
+
+Describe the tasks and conditions that call for this skill.
+
+## How to Use
+
+Describe the workflow, inputs, and relevant tools or references.
+
+## How to Verify
+
+Describe the checks and evidence that confirm success.
+
+## Do and Don’t
+
+Describe the decisions and constraints that matter for this skill.
+`;
   const body = parseFrontmatter(existing)
     .body.replace(/^#\s+.+$/m, `# ${title}`)
     .replace(/^\n+/, "");

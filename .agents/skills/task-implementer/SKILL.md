@@ -6,7 +6,15 @@ workflow: task-planning
 
 # Task Implementer
 
+## Overview
+
+Carry a source ticket from planning and approval through implementation and delivery.
+
+## When to Use
+
 Use this when the user asks to implement a SDD Space `group`, `feature`, `task`, or one or more external source tickets.
+
+## How to Use
 
 ```bash
 pnpm sdd workflow task-planning
@@ -14,6 +22,14 @@ pnpm sdd workflow task-planning
 
 The work is two documents. `task-planning` reads the request, explores the code, and produces the specification and execution plan the user approves; it ends by handing the approved task to `task-implementation`, which branches, writes the code, verifies, passes the local review, commits, and opens the PR. Start at planning even when the user says "implement": the plan comes first, and the handoff stage carries the ticket across.
 
-Read the document before writing a specification or an execution plan, and follow it stage by stage: start at its `start` stage, follow each stage's `next`, and at a branch pick the condition that matches. Gates decide where you stop, and they apply across the pair, so a task on `task-planning` still cannot be committed before the local review that lives in `task-implementation`. `base_branch` and `implementation_scope` decide where you work, and stages link to the references they need. The documents are edited by the team on the SDD Space Workflows page, so they, not this file, are the authority on what happens.
+Read the document before writing a specification or an execution plan, and follow it stage by stage: start at its `start` stage, follow each stage's `next`, and at a branch pick the condition that matches. Gates decide where you stop, and they apply across the pair, so a task on `task-planning` still cannot be committed before the local review that lives in `task-implementation`. `base_branch` and `implementation_scope` decide where you work, and stages link to the references they need. Use the workflows maintained by the team on the SDD Space Workflows page as the source for execution steps.
 
 This skill carries the lookup material the workflow points at: [references/git-workflow.md](references/git-workflow.md) for branch naming, commit and PR contents, the local review gate and the review stance; [references/react-ui-implementation.md](references/react-ui-implementation.md) for approved React UI work; and [references/react-reusable-components.md](references/react-reusable-components.md) when a task creates, extracts, or materially refactors reusable components. Read one only when a stage asks for it.
+
+## How to Verify
+
+Check the implementation against the approved specification. Follow the workflow’s verification and local review stages before committing or opening the PR.
+
+## Do and Don’t
+
+Start with planning and stay within the approved base branch and implementation scope. Honor each gate and load references when the workflow asks for them.

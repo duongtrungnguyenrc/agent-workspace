@@ -13,7 +13,13 @@ Ensure work happens in an isolated workspace. For SDD Space source subprojects, 
 
 **Announce at start:** "I'm using the using-git-worktrees skill to set up an isolated workspace."
 
-## SDD Space source subprojects
+## When to Use
+
+Use this before implementation that needs isolation, including ticketed work on Git subprojects under the workspace’s `source/` directory.
+
+## How to Use
+
+### SDD Space source subprojects
 
 Before editing a subproject under the SDD Space workspace's `source/`, resolve the actual SDD implementation ticket (`SDD-<id>`) and the Git root of each affected subproject. Use `git -C "$project_path" rev-parse --show-toplevel` and confirm the root is an independent Git checkout under `source/`. If Git resolves to the workspace root, use the general workflow for the workspace repository. If the task lacks a ticket, resolve it through the SDD ticket workflow before creating a source worktree.
 
@@ -32,7 +38,7 @@ The command validates all projects before creating worktrees, checks repository 
 
 Run project setup and baseline checks (Steps 2 and 3) from each ticket worktree, then implement there.
 
-## Step 0: Detect Existing Isolation for Other Repositories
+### Step 0: Detect Existing Isolation for Other Repositories
 
 **Before creating anything, check if you are already in an isolated workspace.**
 
@@ -68,11 +74,11 @@ Has the user already indicated their worktree preference in your instructions? I
 
 Honor any existing declared preference without asking. If the user declines consent, work in place and skip to Step 2.
 
-## Step 1: Create Isolated Workspace
+### Step 1: Create Isolated Workspace
 
 **You have two mechanisms. Try them in this order.**
 
-### 1a. Native Worktree Tools (preferred)
+#### 1a. Native Worktree Tools (preferred)
 
 The user has asked for an isolated workspace (Step 0 consent). Do you already have a way to create a worktree? It might be a tool with a name like `EnterWorktree` or `create_worktree`, a `/worktree` command, or a `--worktree` flag. If you do, use it (passing `<START_HEAD>` if the tool accepts a base ref or revision), then verify the base commit before Step 2.
 
@@ -96,11 +102,11 @@ If it prints `DIVERGED:` (or `git merge --ff-only` fails), stop and ask your hum
 
 Only proceed to Step 1b if you have no native worktree tool available.
 
-### 1b. Git Worktree Fallback
+#### 1b. Git Worktree Fallback
 
 **Only use this if Step 1a does not apply** — you have no native worktree tool available. Create a worktree manually using git.
 
-#### Directory Selection
+##### Directory Selection
 
 Follow this priority order. Explicit user preference always beats observed filesystem state.
 
@@ -117,7 +123,7 @@ Follow this priority order. Explicit user preference always beats observed files
 
 3. **If there is no other guidance available**, default to `.worktrees/` at the project root.
 
-#### Safety Verification (project-local directories only)
+##### Safety Verification (project-local directories only)
 
 Skip this check if the selected directory is outside the repository (for example, an external path declared in your instructions — `git check-ignore` exits 128 outside the repository).
 
@@ -131,7 +137,7 @@ git check-ignore -q "<project-local-worktree-dir>/"
 
 **Why critical:** Prevents accidentally committing worktree contents to repository.
 
-#### Create the Worktree
+##### Create the Worktree
 
 ```bash
 # Determine path based on chosen location
@@ -143,7 +149,7 @@ cd "$worktree_path"
 
 **Sandbox fallback:** If `git worktree add` fails with a permission error (sandbox denial), tell the user the sandbox blocked worktree creation and you're working in the current directory instead. Then run setup and baseline tests in place.
 
-## Step 2: Project Setup
+### Step 2: Project Setup
 
 Auto-detect and run appropriate setup:
 
@@ -162,7 +168,9 @@ if [ -f poetry.lock ] || grep -q '\[tool\.poetry\]' pyproject.toml 2>/dev/null; 
 if [ -f go.mod ]; then go mod download; fi
 ```
 
-## Step 3: Verify Clean Baseline
+## How to Verify
+
+### Step 3: Verify Clean Baseline
 
 Run tests to ensure workspace starts clean:
 
@@ -183,7 +191,11 @@ Tests passing (<N> tests, 0 failures)
 Ready to implement <feature-name>
 ```
 
-## Quick Reference
+## Do and Don’t
+
+For SDD Space source subprojects, use the ticket worktree procedure above. If creation is blocked, preserve the source checkout and resolve the blocker before editing.
+
+### Quick Reference for Other Repositories
 
 | Situation                      | Action                                                    |
 | ------------------------------ | --------------------------------------------------------- |
@@ -201,7 +213,7 @@ Ready to implement <feature-name>
 | No package.json/Cargo.toml     | Skip dependency install                                   |
 | Plan touches multiple repos    | Create a matching worktree in each repo, same branch name |
 
-## Common Rationalizations
+### Common Rationalizations
 
 | Excuse                                                         | Reality                                                                                                                                                                  |
 | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

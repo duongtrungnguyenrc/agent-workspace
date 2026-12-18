@@ -33,19 +33,13 @@ digraph when_to_use {
 }
 ```
 
-**Use when:**
+Use this pattern when delegation is authorized and any of these apply:
 
 - Executing multiple independent investigations without shared state
 - Each problem can be understood without context from others
 - Multiple subsystems broken independently
 
-**Don't use when:**
-
-- Failures are related (fix one might fix others)
-- Need to understand full system state
-- Agents would interfere with each other
-
-## The Pattern
+## How to Use
 
 ### 1. Identify Independent Domains
 
@@ -88,7 +82,7 @@ When agents return:
 - Run full test suite
 - Integrate all changes
 
-## Agent Prompt Structure
+### Agent Prompt Structure
 
 Good agent prompts are:
 
@@ -117,21 +111,7 @@ Do NOT just increase timeouts - find the real issue.
 Return: Summary of what you found and what you fixed.
 ```
 
-## Common Mistakes
-
-**❌ Too broad:** "Fix all the tests" - agent gets lost
-**✅ Specific:** "Fix agent-tool-abort.test.ts" - focused scope
-
-**❌ No context:** "Fix the race condition" - agent doesn't know where
-**✅ Context:** Paste the error messages and test names
-
-**❌ No constraints:** Agent might refactor everything
-**✅ Constraints:** "Do NOT change production code" or "Fix tests only"
-
-**❌ Vague output:** "Fix it" - you don't know what changed
-**✅ Specific:** "Return summary of root cause and changes"
-
-## Real Example from Session
+### Example from a prior session
 
 **Scenario:** 6 test failures across 3 files after major refactoring
 
@@ -159,7 +139,7 @@ Agent 3 → Fix tool-approval-race-conditions.test.ts
 
 **Integration:** All fixes independent, no conflicts, full suite green
 
-## Verification
+## How to Verify
 
 After agents return:
 
@@ -167,3 +147,19 @@ After agents return:
 2. **Check for conflicts** - Did agents edit same code?
 3. **Run full suite** - Verify all fixes work together
 4. **Spot check** - Agents can make systematic errors
+
+## Do and Don’t
+
+Keep related failures together when one fix may address them, when diagnosis needs full system state, or when agents would interfere.
+
+**❌ Too broad:** "Fix all the tests" - agent gets lost
+**✅ Specific:** "Fix agent-tool-abort.test.ts" - focused scope
+
+**❌ No context:** "Fix the race condition" - agent doesn't know where
+**✅ Context:** Paste the error messages and test names
+
+**❌ No constraints:** Agent might refactor everything
+**✅ Constraints:** "Do NOT change production code" or "Fix tests only"
+
+**❌ Vague output:** "Fix it" - you don't know what changed
+**✅ Specific:** "Return summary of root cause and changes"

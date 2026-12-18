@@ -6,12 +6,28 @@ workflow: design-extraction
 
 # Design Collector
 
+## Overview
+
+Capture the visual design language supported by the existing UI and brand evidence.
+
+## When to Use
+
 Use this when the user asks to infer, collect, extract, refresh, or document a project's visual design system in `DESIGN.md`. The output is a contract describing what the project already does, not a redesign proposal.
+
+## How to Use
 
 ```bash
 pnpm sdd workflow design-extraction
 ```
 
-Read that document and follow it stage by stage. It is edited by the team on the SDD Space Workflows page, so it, not this file, is the authority on what happens.
+Read that document and follow it stage by stage. Use the workflow maintained by the team on the SDD Space Workflows page as the source for execution steps.
 
 This skill carries [references/design-md-format.md](references/design-md-format.md): the `DESIGN.md` frontmatter and body schema, the token rules, and the collection guidance.
+
+## How to Verify
+
+Check that `DESIGN.md` follows the linked schema and that tokens and visual patterns are traceable to source. Label approximations from images.
+
+## Do and Don’t
+
+Preserve the existing schema unless the user requests a replacement. Choose a different design direction only when explicitly requested.

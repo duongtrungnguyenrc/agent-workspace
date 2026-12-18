@@ -7,15 +7,23 @@ metadata:
 
 # Use SDD Space
 
+## Overview
+
 Use the project's specifications, decisions, rules, invariants and evidence to guide implementation. SDD Space links these through revisioned knowledge and provides tools for retrieving context, resolving uncertainty, reviewing proposed work and verifying delivery.
 
-## Choose the active project and work
+## When to Use
+
+Use this skill when planning, implementing, reviewing, or tracing work in an SDD Space project.
+
+## How to Use
+
+### Choose the active project and work
 
 - Identify the workspace root and the specific Work Item, workflow run or agent work ticket. Use the supplied reference; search for an existing item before creating another.
 - If assigned an SDD workflow run, inspect the current checkpoint and use its pinned Context Bundle, approved revision, available tools and capability policy. For a group, feature or task managed by the workspace ticket service, read its workflow and follow the relevant stage. These records have distinct APIs and approval state.
 - Use the repository's configured connectors and credentials. Choose the actual project and actor scope; a missing tool or denied operation is a limitation to record, not a reason to expand privileges.
 
-## Retrieve specification and context
+### Retrieve specification and context
 
 For project intake and planning, connect to the **project MCP** server. For an assigned run, use the **run MCP** tools exposed for the registered checkpoint. Both modes use the same `sdd-mcp` executable.
 
@@ -46,7 +54,7 @@ Read the current bundle before compiling a proposal. Search for relevant entitie
 
 If the run indicates missing or conflicting mandatory context, use its clarification/review checkpoint and provide the concrete conflicting claims, source references and decision needed. Continue independent work when the unresolved decision does not affect it. When sources change, recheck the current bundle and approval before executing.
 
-## From specification to delivery
+### From specification to delivery
 
 1. **Define the work.** Use the Work Item and source snapshots as input. Clarify intent, expected behavior, affected components, rules, invariants, acceptance criteria and applicable constraints. Link the proposal to exact evidence and record material assumptions.
 2. **Prepare the proposal.** An Agent Ticket should capture the proposed execution plan and verification strategy grounded in retrieved context. Use the actual workflow to submit or stage the proposal. Approval promotes the reviewed revision to an Executable Ticket and binds execution authority to it.
@@ -54,9 +62,7 @@ If the run indicates missing or conflicting mandatory context, use its clarifica
 4. **Verify the result.** Check acceptance criteria and applicable invariants. Record reproducible commands, results, findings, artifact references and the relevant Git commit/diff. Surface failures and request a decision on blockers through the current workflow.
 5. **Deliver and maintain knowledge.** Use the delivery review checkpoint and managed Git actions when available. Connect results and decisions to the work item and its evidence through supported operations. Mark work complete according to its actual acceptance and review state.
 
-Use `workflow_submit` only with the current checkpoint's expected output schema and live lease. Trust, policy and approvals are assigned by the engine and the authorized actor. Do not invent a successful review, verification receipt, citation, approval or graph write. An agent observation that may become project knowledge should retain provenance and use the supported confirmation flow.
-
-## CLI and other tools
+### CLI and other tools
 
 Use the MCP tool schemas for agent input. If the project server is unavailable, report the missing connection and use the existing CLI only when the task authorizes a fallback. CLI setup, administration and diagnostics remain available to the developer. The local server defaults to loopback port 8765.
 
@@ -64,3 +70,11 @@ Use the MCP tool schemas for agent input. If the project server is unavailable, 
 - [Ticket and workspace workflow operations](references/tickets.md) — group/feature/task hierarchy, source ticket evidence, planning, approval, questions, progress and local review. Read this for workspace ticket work.
 
 Use CodeGraph for source-code structure and AgentMemory for prior agent context when available. Check those findings against the SDD project knowledge and current repository revision before making specification decisions.
+
+## How to Verify
+
+Check the delivered changes against the approved revision, current checkpoint, acceptance criteria, and invariants. Record reproducible verification commands, outcomes, evidence references, and the applicable review state. Check citations against their exact revisions.
+
+## Do and Don’t
+
+Use `workflow_submit` only with the current checkpoint's expected output schema and live lease. Trust, policy and approvals are assigned by the engine and the authorized actor. Do not invent a successful review, verification receipt, citation, approval or graph write. An agent observation that may become project knowledge should retain provenance and use the supported confirmation flow.

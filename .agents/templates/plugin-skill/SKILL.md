@@ -1,26 +1,34 @@
 ---
 name: my-plugin
-description: One sentence, starting with a verb, that says what this plugin reaches and through which system, so an agent can judge when it fits a decision.
+description: Describe the skill's capability and the situation in which an agent should use it.
 ---
 
 # My Plugin
 
-A plugin connects this workspace to a system it does not talk to itself, such as Teams, Slack, Jira, Linear, or an internal API. What the agents do, and in what order, lives in `.agents/workflows/`; a plugin only says what it can reach, what it needs, and what it guarantees.
+## Overview
 
-At decision points (source tickets, blocking questions, notifications, code exploration, design context, review, delivery) the workflows read the installed plugins and propose the ones that fit, so keep the description above precise enough for that judgement.
+Describe the skill's purpose, inputs, and expected outcome. For an integration skill, identify the connected system (such as Teams, Slack, Jira, Linear, or an internal API) and what the skill can reach.
 
-Use this plugin when <situation, for example: the project tracks requirements in Teams and a ticket has open questions>.
+At workflow decision points, agents use the installed skills' descriptions to select the ones that fit. Keep the description precise enough for that judgment.
 
-## Contract
+## When to Use
+
+Describe the concrete situations that call for this skill and any boundaries that prevent incorrect selection.
+
+## How to Use
+
+Describe the steps, inputs, outputs, and relevant tools. Link supporting references where they are needed.
+
+### Integration contract (when applicable)
 
 - Requires: <the CLI, webhook, MCP server, or credential this needs, and how to check it responds>.
 - Reaches: <which audiences or systems, for example the #product Teams channel>.
 - Writes back: results land on the SDD Space ticket, for example `pnpm sdd ticket update <id> --source-snapshot @file` or `pnpm sdd ticket comment <id> --comment "<answer>" --actor user --quiet`.
 - Records: every run is logged with `pnpm sdd ticket action-log <id> --action-type plugin:my-plugin --status <triggered|skipped|failed> --url <url> --description "<what happened>" --quiet`, including `failed` so the caller can fall back.
 
-## Steps, If It Needs Them
+### Workflow (when needed)
 
-A plugin with more than one path deserves a workflow of its own. Create it on the Workflows page, then name it here:
+When the skill is governed by a workspace workflow, create or select it on the Workflows page and add its name to the skill frontmatter:
 
 ```yaml
 workflow: my-plugin-flow
@@ -28,8 +36,10 @@ workflow: my-plugin-flow
 
 `github-source` is the reference: its readiness checks, its three request paths, and the confirmation gate before posting all live in the `github-issue-source` workflow.
 
-## Do Not
+## How to Verify
 
-- Store data outside SDD Space.
-- Post to a human channel without the user's confirmation.
-- Copy credentials or private tokens into ticket fields.
+Describe the observable checks and evidence that confirm the skill's outcome. For an integration, confirm the selected system responds, verify the result on the intended SDD Space ticket, and check the action log status and URL when available. Report failed readiness checks to the caller.
+
+## Do and Don’t
+
+Describe the skill-specific requirements and actions to avoid. For integrations, store ticket results in SDD Space, confirm with the user before posting to a human channel, and keep credentials and private tokens out of ticket fields.

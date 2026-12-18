@@ -17,6 +17,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-11 | Ticket worktrees for source projects      | Closed | Require one ticket-named worktree per affected source repository, with reuse and repository checks.                          |
 | WS-12 | Ticket worktree command                   | Closed | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
 | WS-13 | Remove model Gateway                      | Closed | Remove Gateway server, UI, runtime and SDK dependencies. Verify SDD, MCP, workspace security and stored data.                |
+| WS-14 | Common skill structure                   | Closed | Align the template and all tracked skills to five sections. Verify scaffolding and preserve workflow metadata and references. |
 
 ## CLI inventory
 
@@ -90,3 +91,7 @@ Removed the model Gateway, provider and model routing, model proxy, integrated a
 Verification passed: frozen offline dependency installation, TypeScript, 52 workspace tests, 82 SDD contract tests, eight offline evaluations, production release build and one end-to-end CLI/API/MCP smoke test. The database migration regression verifies security records and historical run preservation. The release has no model SDK dependencies. Restarted the idle local workspace after taking a checked SQLite backup. The live health endpoint returned 200 and the removed proxy, registry, assist, agent and operations endpoints returned 404. SQLite quick_check returned ok and the three shared security tables are present under workspace names.
 
 Implementation commit: `5f5eb17`. All acceptance criteria passed.
+
+## WS-14 evidence
+
+All nine tracked skills and the creation template use Overview, When to Use, How to Use, How to Verify, and Do and Don’t. Skill Creator validation passed on standard frontmatter, with SDD Space's workflow extension checked independently against the existing workflow files. Original skill metadata and reference links were verified. Creating skills through the workspace service with and without the template produced the expected sections in temporary workspaces. TypeScript and `git diff --check` passed.

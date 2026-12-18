@@ -23,6 +23,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-17 | Skill capability categories | Closed | Swap requirement providers without changing planning, preserve evidence and review gates, and keep existing skill references. A live external-source pilot requires a project task link. |
 | WS-18 | Provider and workflow consistency | Closed | Keep shared guidance provider-neutral, align planning and checkout with core gates, and verify existing adapters and project bindings. |
 | WS-19 | Project-owned platform integrations | Closed | Remove bundled third-party platform skills and provider workflow defaults. Use temporary generic source fixtures to verify capability selection. |
+| WS-20 | Remove empty provider wrappers | Closed | Keep `code-exploration` and `project-knowledge` as capability contracts while removing bundled wrappers that perform no provider work. |
 
 ## CLI inventory
 
@@ -136,7 +137,7 @@ Classify the existing skills by purpose as part of the migration. The first impl
 | Source and question-channel integration | project-configured requirement-source adapters |
 | Execution support | `using-git-worktrees`, `multi-agents` |
 
-External tools may be exposed through small provider skills or existing skill metadata that satisfies a capability contract. `doc-collector` consumes code exploration to produce product documentation, while `design-collector` produces a design contract. Their output responsibilities are distinct from the context providers they consume.
+Projects may expose tools through provider skills or existing skill metadata that satisfies a capability contract. The workspace does not provide default wrappers for `code-exploration` or `project-knowledge`. `doc-collector` consumes code exploration to produce product documentation, while `design-collector` produces a design contract. Their output responsibilities are distinct from the context providers they consume.
 
 Proposed skill metadata uses scalar values supported by the current frontmatter parser:
 
@@ -162,8 +163,8 @@ For the first slice, use project-local `PROJECTS.md` instructions to express bin
 capability-bindings:
   requirement-source:
     project-tracker: project-source
-  code-exploration: repository-exploration
-  project-knowledge: sdd-space-knowledge
+  code-exploration: <project-exploration-provider>
+  project-knowledge: <project-knowledge-provider>
   project-memory: project-memory-provider
 ```
 
@@ -201,3 +202,7 @@ Shared workflows and capability references no longer name a particular requireme
 ## WS-19 evidence
 
 Removed bundled external platform adapters and the platform-specific source workflow. Project integrations now supply external source, memory, channel, and delivery capabilities. Capability tests install generic providers only in temporary workspaces. Resolver, CLI source refresh and reapproval, workflow round-trip, and API tests passed, together with TypeScript and static skill-link and workflow-handoff checks. Existing SDD methodology and product-specific knowledge access remain in the workspace.
+
+## WS-20 evidence
+
+Removed `repository-exploration` and `sdd-space-knowledge` because they only repeated generic capability instructions and did not execute a provider. The `code-exploration` and `project-knowledge` contracts remain available for project-owned adapters. Skill-link checks, workflow-dependency checks, TypeScript, and all 57 workspace tests passed.

@@ -20,6 +20,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-14 | Common skill structure                   | Closed | Align the template and all tracked skills to five sections. Verify scaffolding and preserve workflow metadata and references. |
 | WS-15 | 5W1H clarification                        | Closed | Add a reusable brainstorm skill and integrate source comparison into clarification before questions are recorded or routed. |
 | WS-16 | Clarification question writing | Closed | Give Clarifier audience-specific guidance on context, evidence, mentions, and answerable questions. Verify examples against the ticket format. |
+| WS-17 | Skill capability categories | Proposed | A provider can be replaced for one project without changing its planning workflow. Verify a Notion source and preserve evidence, review gates, and existing skill references. |
 
 ## CLI inventory
 
@@ -105,3 +106,85 @@ Brainstorm uses 5W1H to compare applicable sources, distinguish expected changes
 ## WS-16 evidence
 
 Clarifier links to a question-writing reference with examples for all four audiences, source citation guidance, neutral question framing, and verified recipient mentions. The examples passed CLI dry-run and recording in a temporary workspace. The UI question parser verified context, answer choices, and attribution of an inline answer. Skill Creator validation of standard frontmatter and workflow parser checks for unchanged stages, branches, and gates passed. `git diff --check` passed.
+
+## WS-17 plan — Skill capability categories
+
+**Goal.** Let a workflow specify what it needs and let project configuration select the skill or connector that supplies it. A project using Notion for requirements can run the same planning workflow as a project using GitHub Issues. Agent work and approval remain in SDD Space. This is a design proposal for review before implementation.
+
+### Current behavior and proposed contract
+
+`sdd-space/workspace/skills.mjs` derives `core` and `plugin` from workflow references. The workflow parser treats `skills:` as concrete skill names. Planning also names particular code and memory tools in prose. Keep existing role semantics, skill paths, and named stage dependencies. Introduce capability categories as an additive way to resolve interchangeable providers.
+
+| Category | Contract | Examples |
+| --- | --- | --- |
+| `requirement-source` | Fetch an identified source item and return its content, identity, version when available, and evidence. | Notion task, GitHub issue, Jira issue, user-supplied source |
+| `project-knowledge` | Retrieve applicable specifications, decisions, rules, and relationships with revision references. | SDD Space Knowledge Graph through project or run MCP |
+| `project-memory` | Retrieve related historical agent observations and pointers with their provenance. | AgentMemory |
+| `code-exploration` | Locate the affected repository behavior and cite code or tests at the inspected revision. | CodeGraph, Graphify, targeted source reads |
+
+Start with these four categories. Add capabilities such as `clarification-channel` or `design-source` when a workflow needs interchangeable providers for them. `Brainstorm`, `Clarifier`, and fixed workflow handoffs can keep their names because they provide shared project method and routing. Map skills by what they actually provide. A GitHub skill may later expose both requirement reading and question delivery, each with its own permissions.
+
+Classify the existing skills by purpose as part of the migration. The first implementation contract concerns the context providers above, while the following map captures the other responsibilities:
+
+| Responsibility | Current skills |
+| --- | --- |
+| Workflow coordination | `use-sdd-space`, `task-implementer` |
+| Decision analysis and clarification | `brainstorm`, `clarifier` |
+| Specification and design documentation | `documenter`, `doc-collector`, `design-collector` |
+| Source and question-channel integration | `github-source` (and proposed `notion-source` for source reading) |
+| Execution support | `using-git-worktrees`, `multi-agents` |
+
+External tools such as AgentMemory, CodeGraph, and Graphify may be exposed through small provider skills or existing skill metadata that satisfies a capability contract. `doc-collector` consumes code exploration to produce product documentation, while `design-collector` produces a design contract. Their output responsibilities are distinct from the context providers they consume.
+
+Proposed skill metadata uses scalar values supported by the current frontmatter parser:
+
+```yaml
+name: notion-source
+description: Fetch a referenced Notion task and capture its requirements and source evidence.
+metadata:
+  capabilities: requirement-source
+  source-types: notion
+```
+
+Use a comma-separated scalar for skills that provide multiple capabilities. Workflows should request categories with a proposed additive stage field such as `capabilities: requirement-source`. Keep `skills:` for literal skill references. Define required versus optional behavior per stage. A referenced external ticket requires source retrieval or explicitly supplied source material. Memory enriches context, and code exploration may fall back to targeted reads when the project permits it. A mandatory pinned Context Bundle or required project rule must still be available under the active workflow policy.
+
+### Provider selection
+
+1. Resolve the project, the target repository scope, and what the user referenced. A Notion URL identifies the source type, while a short human-readable ID alone may need a project binding. Prefer a provider explicitly requested by the user when it is available and authorized for that source. Otherwise use the project default for the matching category and source type.
+2. If no project binding applies, select an unambiguous installed provider that supports the source reference and the current project scope. Check its readiness with the configured tool connection. If multiple choices remain or a required provider is unavailable, surface the missing decision or input. Accept user-supplied contents or an existing snapshot only when the workflow permits that fallback, and record its freshness and origin.
+3. Resolve each category independently and record the selected provider, scope, and any fallback. Discovery and a declared capability never grant permissions. Reads, external write-back, and SDD mutations continue to use the applicable actor scope and approval gates.
+
+For the first slice, use project-local `PROJECTS.md` instructions to express bindings in a structured block that the resolver can validate. For example, the proposed project binding shape is:
+
+```yaml
+capability-bindings:
+  requirement-source:
+    notion: notion-source
+    github: github-source
+  code-exploration: graphify-provider
+  project-knowledge: sdd-space-knowledge
+  project-memory: agentmemory-provider
+```
+
+The example provider names beyond `github-source` are proposed registrations, subject to the tools installed for the project. Feed the applicable bindings to the resolver when the workflow runs. Defer adding fields to the strict SDD Engine `project.yaml` schema until the pilot establishes the need for stored, revisioned bindings that the Engine itself consumes. There should be one authoritative binding source per execution surface.
+
+### Notion intake and evidence
+
+1. The user supplies a Notion task link or an ID resolvable in the project's configured Notion task database. The `requirement-source` provider fetches the exact item with the project's read access. Capture its stable identity, title, canonical URL, revision or last-edited timestamp when exposed, captured requirements, and relevant links or attachments. Preserve the difference between page text, comments, and inaccessible content.
+2. Hand the source snapshot to SDD through existing contracts. For a workspace ticket, keep `source_type`, `source_id`, `source_url`, `source_snapshot`, and `source_evidence`. An SDD Engine flow uses `source_import` with the fetched text and pins the resulting source revision through its Context Bundle. Reuse the same external identity when refreshing. Workspace `source_*` fields do not constitute a versioned Engine Context Bundle.
+3. Retrieve applicable requirements, decisions and invariants from the project graph. Use memory to find prior decisions or failed approaches and verify them against their sources. Explore the target repository for current behavior, constraints, and tests. Keep each finding attributed so Brainstorm can distinguish requested behavior, approved decisions, historical observations, and existing behavior.
+4. Use Brainstorm for material gaps or conflicts and Clarifier when a human decision remains. Produce an SDD specification and execution plan with source citations. Preserve plan approval, local review, and PR gates. If a refreshed source changes approved scope or acceptance, route the changed specification or plan for review and rely on the existing approval invalidation behavior.
+
+### Implementation slices after plan approval
+
+- [ ] Define category contracts, metadata, project binding rules, and provider readiness outcomes. Document one common integration template and classify existing skills against the contracts they provide.
+- [ ] Add category discovery/resolution and workflow round-trip support while preserving literal `skills:` references. Expose candidate and resolution information through the existing skill and workflow read paths. Verify authoring through CLI/API and save/reload through the workflow editor before migrating stages.
+- [ ] Deliver a read-only Notion source skill as the first interchangeable provider alongside the existing GitHub source. Migrate task planning intake and exploration, shared source-intake references, and the task-implementer entry point to request capabilities. Prove a source swap with the same workflow and preserve provenance through specification and plan review.
+- [ ] Migrate remaining replaceable dependencies when there is a concrete category contract. Keep fixed methodology and workflow handoffs explicit. Consider filtering skills by capability in the Skills UI after the resolver is working.
+
+### Acceptance and verification
+
+- Run the same planning workflow with Notion and GitHub source fixtures by changing only the reference and project binding. Verify a real read-only Notion fetch when an accessible project task is supplied.
+- Test explicit provider selection, two projects with different bindings, source mismatch, ambiguity, unavailable credentials, missing optional memory, and the approved code-read fallback. Verify project boundaries and stable source identity on retry.
+- Verify a plan with attributed Notion, graph, memory, and code evidence. Exercise an expected code difference, an unresolved conflict requiring Clarifier, and a material source refresh after approval.
+- Verify existing skills without capability metadata, workflows using named skills, skill discovery, and workflow/editor round-trips. Confirm approval and external messaging gates still apply.

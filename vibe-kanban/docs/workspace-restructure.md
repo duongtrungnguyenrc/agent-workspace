@@ -2,13 +2,14 @@
 
 Use this tracker for the root workspace restructure. Preserve current CLI, HTTP, and SQLite behavior while organizing implementation by responsibility.
 
-| Item | Scope                                     | Status | Acceptance                                                                                         |
-| ---- | ----------------------------------------- | ------ | -------------------------------------------------------------------------------------------------- |
-| WS-1 | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership.                                               |
-| WS-2 | Shared ticket modules                     | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers.           |
-| WS-3 | Split CLI coordination                    | Closed | Extract cohesive implementation from the CLI facade and verify the supported entry points.         |
-| WS-4 | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.              |
-| WS-5 | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions. |
+| Item | Scope                                     | Status | Acceptance                                                                                                    |
+| ---- | ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
+| WS-1 | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership.                                                          |
+| WS-2 | Shared ticket modules                     | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers.                      |
+| WS-3 | Split CLI coordination                    | Closed | Extract cohesive implementation from the CLI facade and verify the supported entry points.                    |
+| WS-4 | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                         |
+| WS-5 | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.            |
+| WS-6 | Source README                             | Closed | Document architecture, setup, workflows, security, operations and verification of the restructured workspace. |
 
 ## CLI inventory
 
@@ -40,3 +41,7 @@ The ticket-type alias migration and CLI runtime definition variables use respons
 - The Gateway suite passed 265 tests with one installed-runtime detection skip.
 - An archive of the restructure commit also passed TypeScript, its 78 SDD tests and 265 Gateway tests with the same skip. The archive reused installed dependencies and excluded other uncommitted workspace changes.
 - Bundled and source help output matched for both CLI entry points.
+
+## WS-6 evidence
+
+The Vietnamese source README documents setup, architecture, feature boundaries, ticket and SDD workflows, operations, and the distribution. All nine Mermaid diagrams parsed. Local links and heading anchors passed. An isolated workspace verified configuration, login, run creation and status, source import, backup and restore, and the Kanban ticket walkthrough.

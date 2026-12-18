@@ -15,7 +15,7 @@ Holds for every stage:
 
 - The output is a product map inferred from code: `group -> feature[]` and never `task` tickets. This is documentation discovery, not implementation planning.
 - Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields using the actual exploration source type.
-- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
+- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard.
 
 ## Confirm the index
 
@@ -33,11 +33,11 @@ Use text search only for literal labels, menu text, route strings, or after the 
 
 ## Cluster into features
 
-> key: `cluster` · gate: `none` · next: `ambiguous` · skills: `brainstorm`
+> key: `cluster` · gate: `none` · next: `ambiguous` · skills: `analyze-evidence`
 
 Group the findings into coherent product capabilities, each with the code evidence behind it. Before creating anything, list existing tickets with `list --json` and prefer updating an inferred `group` or `feature` whose title or source evidence clearly matches.
 
-Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare discovered capabilities with matching tickets and source evidence through 5W1H. Carry material unresolved actor, scope, or ownership decisions to `ambiguous`.
+Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare discovered capabilities with matching tickets and source evidence through 5W1H. Carry material unresolved actor, scope, or ownership decisions to `ambiguous`.
 
 ## Is the product map ambiguous?
 

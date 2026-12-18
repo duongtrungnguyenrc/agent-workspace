@@ -280,17 +280,17 @@ A skill is how an agent discovers what this workspace can do. Each one is a few 
 
 ```markdown
 ---
-name: task-implementer
+name: implement-tickets
 description: Turn SDD Space or external source tickets into approval-ready task tickets, then implement approved tasks.
-workflow: task-implementation
+workflow: task-planning
 ---
 
-Run `pnpm sdd workflow task-implementation` and follow it stage by stage.
+Run `pnpm sdd workflow task-planning` and follow it stage by stage.
 ```
 
-The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. The bundled skills include `task-implementer`, `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, and `use-sdd-space`.
+The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. The bundled skills include `implement-tickets`, `write-product-specs`, `map-product-features`, `extract-design-system`, `clarify-decisions`, and `use-sdd-space`.
 
-The same shape covers connectors to systems this workspace does not talk to itself — Jira, Teams, Slack, Linear. `github-source` is the worked example, and `.agents/templates/plugin-skill/` is the starting point for your own.
+Projects can register connector skills for the capabilities their workflows need. Use `.agents/templates/plugin-skill/` to author a provider.
 
 ### Skill marketplace
 

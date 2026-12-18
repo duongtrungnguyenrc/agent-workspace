@@ -16,7 +16,7 @@ Holds for every stage:
 - All product documentation lives in SDD Space ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
 - This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, that is the `implementation` workflow, which rescans the code first.
 - Source fields carry external references or imported raw input, never local document paths.
-- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
+- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard.
 
 ## Read the product source
 
@@ -30,11 +30,11 @@ Use `smart-search` to find groups, features, and source ids that already cover t
 
 ## Shape the story
 
-> key: `shape` · gate: `none` · next: `ambiguous` · skills: `brainstorm`
+> key: `shape` · gate: `none` · next: `ambiguous` · skills: `analyze-evidence`
 
 Normalize the raw notes into a concise product story, then identify the distinct features inside it. One `group` commonly has many `feature` children; create as many as the story needs for clear review.
 
-Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
+Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
 
 Not every request is a user story. For UAT feedback, QC feedback, maintenance, or standalone source-ticket work, ask before forcing a `group -> feature` hierarchy; a feedback-themed `group` or top-level `task` tickets may represent the material better. Before recording a task-shaped item as top-level, run `smart-search "<title>" --parent-for task --json` and confirm the suggested parent and detected kind with the user.
 
@@ -65,7 +65,7 @@ pnpm sdd ticket create --type group --title "<story title>" --specification "<st
 pnpm sdd ticket create --type feature --parent-id <group-ticket-id> --title "<Verb Noun>" --specification "<feature markdown>"
 ```
 
-Follow the use case writing standard and the specification shapes in [ticket-templates.md](../skills/documenter/references/ticket-templates.md).
+Follow the use case writing standard and the specification shapes in [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md).
 
 When updating existing documentation, read the ticket tree with `get <id> --json` and update through SDD Space, preserving parent-child links unless the user asks to reorganize.
 

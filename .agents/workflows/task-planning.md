@@ -44,7 +44,7 @@ Read the requested ticket with `get <ticket-id> --json`. For a `group`, read its
 
 ## Explore the codebase
 
-> key: `explore` · gate: `none` · next: `plan` · skills: `brainstorm` · capabilities: `project-knowledge, project-memory, code-exploration`
+> key: `explore` · gate: `none` · next: `plan` · skills: `analyze-evidence` · capabilities: `project-knowledge, project-memory, code-exploration`
 
 Resolve and run the applicable `project-knowledge`, `project-memory`, and `code-exploration` providers using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Preserve applicable approved knowledge and mandatory pinned inputs. Treat unavailable optional memory as a recorded limitation. Use targeted repository reads when no compatible exploration provider is ready and the project permits that fallback. Record the chosen providers, provenance, and limitations in the work ticket or specification.
 
@@ -52,7 +52,7 @@ Use `smart-search "<query>" --parent-for task --json` to find related tickets an
 
 Understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, and test coverage before writing any plan. A plan written without this is guesswork.
 
-Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the request, ticket context, project rules, and explored behavior through 5W1H. If a material decision remains unresolved, run `clarification` with the ticket and the conflicting or missing inputs before drafting or requesting approval for the plan. Continue with supported conclusions and recorded local assumptions.
+Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the request, ticket context, project rules, and explored behavior through 5W1H. If a material decision remains unresolved, run `clarification` with the ticket and the conflicting or missing inputs before drafting or requesting approval for the plan. Continue with supported conclusions and recorded local assumptions.
 
 When intake has no SDD work ticket yet, ask the scoped question in the current conversation and retain the answer for the later specification. Resolve the decision before entering the plan approval gate. The post-plan `blocked` branch checks for any remaining or newly surfaced decision.
 

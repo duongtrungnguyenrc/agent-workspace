@@ -1,11 +1,11 @@
 ---
-name: brainstorm
+name: analyze-evidence
 description: Compare requirements, evidence, and options with 5W1H before choosing an approach or escalating an unresolved decision.
 metadata:
   capabilities: decision-analysis
 ---
 
-# Brainstorm
+# Analyze Evidence
 
 ## Overview
 
@@ -30,7 +30,7 @@ Use before committing to a specification, plan, or design when inputs are incomp
    | How | Observable behavior, plausible approaches, dependencies, and trade-offs. |
 
 3. Check whether differences disappear once the actor, scope, environment, or revision is aligned. Weigh sources by their authority for the claim and their applicability. For example, an approved specification establishes intended behavior, while current code and tests show how the current revision behaves. If they disagree, identify whether the difference is an expected change or an unresolved decision.
-4. Return the supported conclusion with its evidence, a stated assumption for a local reversible choice, or an open decision. For an open decision, include the relevant conflicting or missing inputs, its impact, the realistic options and trade-offs, a recommendation if supported, and the owner who can decide. Pass material unresolved decisions on SDD Space tickets to [Clarifier](../clarifier/SKILL.md). If you are already in its `reason` stage, continue to `answerable` with those findings. In standalone use, ask the focused question in the current conversation.
+4. Return the supported conclusion with its evidence, a stated assumption for a local reversible choice, or an open decision. For an open decision, include the relevant conflicting or missing inputs, its impact, the realistic options and trade-offs, a recommendation if supported, and the owner who can decide. Pass material unresolved decisions on SDD Space tickets to [Clarify Decisions](../clarify-decisions/SKILL.md). If you are already in its `reason` stage, continue to `answerable` with those findings. In standalone use, ask the focused question in the current conversation.
 
 For example, an approved requirement to let managers export reports may differ from code that currently allows only admins. That is consistent with an intended change if the approval covers managers. If one applicable product requirement says managers may export all reports and another limits them to their own team, ask the product owner which scope applies, since that choice changes access and acceptance criteria.
 

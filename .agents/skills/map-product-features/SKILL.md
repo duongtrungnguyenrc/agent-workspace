@@ -1,12 +1,12 @@
 ---
-name: doc-collector
+name: map-product-features
 description: Explicitly scan a project with the project's code-exploration provider to infer feature clusters and create SDD Space group/feature tickets on request.
 workflow: codebase-bootstrap
 metadata:
   capabilities: product-map-authoring
 ---
 
-# Document Collector
+# Map Product Features
 
 ## Overview
 

@@ -1,12 +1,12 @@
 ---
-name: clarifier
+name: clarify-decisions
 description: Investigate blocking uncertainty with 5W1H, classify unresolved decisions by audience (BA, designer, tech lead, ops), record questions on the SDD Space ticket, and confirm the delivery channel with the developer before sending.
 workflow: clarification
 metadata:
   capabilities: decision-clarification
 ---
 
-# Clarifier
+# Clarify Decisions
 
 ## Overview
 
@@ -24,7 +24,7 @@ Before a work ticket exists, use the same question-writing method in the current
 pnpm sdd workflow clarification
 ```
 
-Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Brainstorm](../brainstorm/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue.
+Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Analyze Evidence](../analyze-evidence/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue.
 
 At `classify`, read [Question writing](references/question-writing.md) for the question structure, source citations, audience-specific wording, mentions, and ticket format. Include the relevant context, evidence and uncertainty, impact, and the decision needed. Cite actual sources and present plausible choices where available. Use one self-contained question per decision.
 

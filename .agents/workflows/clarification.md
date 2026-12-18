@@ -11,7 +11,7 @@ start: reason
 
 Run this workflow whenever another workflow hits a decision it cannot make alone: competing intents, unclear scope or acceptance, a UX or data-contract choice, an integration or permission unknown, or an operational blocker. The caller hands over the ticket id and the situation, and does not code, create tickets, or change plans while the question is open.
 
-The ticket-writing stages apply once the caller has an SDD work ticket. For intake that has no work ticket yet, use Brainstorm and the question-writing reference to ask in the current conversation, then return the answer to the caller for its later specification.
+The ticket-writing stages apply once the caller has an SDD work ticket. For intake that has no work ticket yet, use Analyze Evidence and the question-writing reference to ask in the current conversation, then return the answer to the caller for its later specification.
 
 Holds for every stage:
 
@@ -23,9 +23,9 @@ Holds for every stage:
 
 ## Reason before asking
 
-> key: `reason` · gate: `none` · next: `answerable` · skills: `brainstorm`
+> key: `reason` · gate: `none` · next: `answerable` · skills: `analyze-evidence`
 
-Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the current request, ticket tree, approved specification, source snapshots, and applicable project rules. Check code, tests, designs, and prior notes where they bear on the decision. Work through Who, What, When, Where, Why, and How to identify claims that agree, gaps, and apparent mismatches. Check scope, revision, and authority before treating a mismatch as a conflict.
+Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the current request, ticket tree, approved specification, source snapshots, and applicable project rules. Check code, tests, designs, and prior notes where they bear on the decision. Work through Who, What, When, Where, Why, and How to identify claims that agree, gaps, and apparent mismatches. Check scope, revision, and authority before treating a mismatch as a conflict.
 
 For each unresolved decision that affects the current work, prepare these four items before drafting a question:
 
@@ -59,7 +59,7 @@ One situation often produces two questions for two audiences; never send the tec
 | `technical`   | Tech Lead / Developers | Cite the evidence: path, symbol, log line, endpoint, data shape, and the options with their cost.                                                                                             |
 | `operations`  | DevOps / Admin / PM    | Name systems and owners; never paste secret values.                                                                                                                                           |
 
-Read [Question writing](../skills/clarifier/references/question-writing.md). Build each question from the relevant context, cited evidence and uncertainty, impact, and one decision for the recipient. Use exact short quotations when wording matters, neutral wording, and realistic alternatives. Cite product or design sources for product-facing questions and revision-specific code or reproducible observations for technical questions. Mention the intended owner or audience in the delivery message.
+Read [Question writing](../skills/clarify-decisions/references/question-writing.md). Build each question from the relevant context, cited evidence and uncertainty, impact, and one decision for the recipient. Use exact short quotations when wording matters, neutral wording, and realistic alternatives. Cite product or design sources for product-facing questions and revision-specific code or reproducible observations for technical questions. Mention the intended owner or audience in the delivery message.
 
 Write each question as one top-level list item on one line ending with `?`. Keep evidence references in that line. Use indented bullets only for short answer choices when appropriate, and leave room for the recipient to provide their own answer.
 

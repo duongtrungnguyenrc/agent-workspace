@@ -24,6 +24,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-18 | Provider and workflow consistency | Closed | Keep shared guidance provider-neutral, align planning and checkout with core gates, and verify existing adapters and project bindings. |
 | WS-19 | Project-owned platform integrations | Closed | Remove bundled third-party platform skills and provider workflow defaults. Use temporary generic source fixtures to verify capability selection. |
 | WS-20 | Remove empty provider wrappers | Closed | Keep `code-exploration` and `project-knowledge` as capability contracts while removing bundled wrappers that perform no provider work. |
+| WS-21 | Name skills by responsibility | Closed | Rename skills and verify workflow references, discovery, and documentation. |
 
 ## CLI inventory
 
@@ -131,13 +132,13 @@ Classify the existing skills by purpose as part of the migration. The first impl
 
 | Responsibility | Current skills |
 | --- | --- |
-| Workflow coordination | `use-sdd-space`, `task-implementer` |
-| Decision analysis and clarification | `brainstorm`, `clarifier` |
-| Specification and design documentation | `documenter`, `doc-collector`, `design-collector` |
+| Workflow coordination | `use-sdd-space`, `implement-tickets` |
+| Decision analysis and clarification | `analyze-evidence`, `clarify-decisions` |
+| Specification and design documentation | `write-product-specs`, `map-product-features`, `extract-design-system` |
 | Source and question-channel integration | project-configured requirement-source adapters |
-| Execution support | `using-git-worktrees`, `multi-agents` |
+| Execution support | `prepare-git-worktrees`, `delegate-parallel-tasks` |
 
-Projects may expose tools through provider skills or existing skill metadata that satisfies a capability contract. The workspace does not provide default wrappers for `code-exploration` or `project-knowledge`. `doc-collector` consumes code exploration to produce product documentation, while `design-collector` produces a design contract. Their output responsibilities are distinct from the context providers they consume.
+Projects may expose tools through provider skills or existing skill metadata that satisfies a capability contract. The workspace does not provide default wrappers for `code-exploration` or `project-knowledge`. `map-product-features` consumes code exploration to produce product documentation, while `extract-design-system` produces a design contract. Their output responsibilities are distinct from the context providers they consume.
 
 Proposed skill metadata uses scalar values supported by the current frontmatter parser:
 

@@ -1,12 +1,12 @@
 ---
-name: documenter
+name: write-product-specs
 description: Create and update product group (user story) and feature (use case) tickets and work-ticket documentation directly in SDD Space.
 workflow: documentation
 metadata:
   capabilities: specification-authoring
 ---
 
-# Documenter
+# Write Product Specifications
 
 ## Overview
 
@@ -14,7 +14,7 @@ Turn supplied product material into SDD Space ticket specifications.
 
 ## When to Use
 
-Use this when the user asks to create, organize, or update product documentation, user stories, use cases, scenarios, requirements, or acceptance criteria from material they provide. To infer stories from code that already exists, use `doc-collector` instead.
+Use this when the user asks to create, organize, or update product documentation, user stories, use cases, scenarios, requirements, or acceptance criteria from material they provide. To infer stories from code that already exists, use `map-product-features` instead.
 
 ## How to Use
 
@@ -32,4 +32,4 @@ Read back the affected tickets. Check the hierarchy, parent links, and specifica
 
 ## Do and Don’t
 
-Use `doc-collector` to infer stories from existing code. Keep product documentation in ticket specifications and follow the workflow’s scope for tasks and execution plans.
+Use `map-product-features` to infer stories from existing code. Keep product documentation in ticket specifications and follow the workflow’s scope for tasks and execution plans.

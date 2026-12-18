@@ -44,7 +44,7 @@ capability-bindings:
     skill("tracker-source", ["requirement-source"], ["tracker"]),
     skill("billing-tracker", ["requirement-source"], ["tracker"]),
     skill("queue-source", ["requirement-source"], ["queue"]),
-    skill("brainstorm", []),
+    skill("analyze-evidence", []),
   ];
   const resolve = (options = {}) =>
     resolveSkillCapability(providers, workspace, {

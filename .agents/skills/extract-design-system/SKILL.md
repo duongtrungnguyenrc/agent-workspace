@@ -1,12 +1,12 @@
 ---
-name: design-collector
+name: extract-design-system
 description: Extract or refresh a project's design language from existing UI source, styles, screenshots, or brand assets and write it in the repository's DESIGN.md format.
 workflow: design-extraction
 metadata:
   capabilities: design-documentation
 ---
 
-# Design Collector
+# Extract Design System
 
 ## Overview
 

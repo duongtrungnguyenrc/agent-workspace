@@ -535,19 +535,18 @@ The ordered steps used to live inside skill files. They now live in `.agents/wor
 
 | Workflow              | Skill              | What it covers                                                                        |
 | --------------------- | ------------------ | ------------------------------------------------------------------------------------- |
-| `task-planning`       | `task-implementer` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-planning`       | `implement-tickets` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
 | `task-implementation` | (handed off to)    | Branch, implement, verify, local review, commit, PR, close                            |
-| `documentation`       | `documenter`       | Product notes to a `group` with its `feature` children                                |
-| `codebase-bootstrap`  | `doc-collector`    | CodeGraph scan to an inferred `group -> feature[]` tree                               |
-| `clarification`       | `clarifier`        | Reasoning, audience classification, recording, channel delivery, storing answers      |
-| `design-extraction`   | `design-collector` | Reading existing UI sources into `DESIGN.md`                                          |
-| `github-issue-source` | `github-source`    | Reading a GitHub issue onto a work ticket and posting questions back                  |
+| `documentation`       | `write-product-specs`       | Product notes to a `group` with its `feature` children                                |
+| `codebase-bootstrap`  | `map-product-features`    | Repository exploration to an inferred `group -> feature[]` tree                               |
+| `clarification`       | `clarify-decisions`        | Reasoning, audience classification, recording, channel delivery, storing answers      |
+| `design-extraction`   | `extract-design-system` | Reading existing UI sources into `DESIGN.md`                                          |
 
 The split to keep when editing any of it:
 
 - **Skill**: the name and description the runtime surfaces, plus the workflow it runs. Nothing procedural, so it cannot drift from the behavior.
 - **Workflow document**: the stages, gates, branches, and the instructions for each stage. Invariants that hold across every stage of that one flow go in its intro.
-- **Reference** (`.agents/skills/<skill>/references/`): lookup material too long for a stage, kept next to the skill that owns it so the UI can edit it like any other skill file. A workflow links to it, including across skills when two flows share one, as `codebase-bootstrap` does with the documenter's templates.
+- **Reference** (`.agents/skills/<skill>/references/`): lookup material too long for a stage, kept next to the skill that owns it so the UI can edit it like any other skill file. A workflow links to it, including across skills when two flows share one, as `codebase-bootstrap` does with the product specification templates.
 - **AGENTS.md**: routing and workspace-wide invariants.
 
 A skill counts as part of the flow, and is protected from deletion, when it runs a workflow that exists, a stage names it in `skills`, or a workflow document links into it. That last rule is what makes `use-sdd-space` part of the flow: it guides the agent through the Knowledge Graph and supported tools while letting the active workflow govern checkpoints. Its ticket reference documents the ticket-service contract.

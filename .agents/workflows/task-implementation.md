@@ -26,7 +26,7 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 > key: `checkout` · gate: `none` · next: `implement`
 
-Follow [git-workflow.md](../skills/task-implementer/references/git-workflow.md) for naming and Git safety. Use [using-git-worktrees](../skills/using-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
+Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
 
 Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 
@@ -39,13 +39,13 @@ pnpm sdd ticket progress-log <task-ticket-id> --step "Checkout branch" --descrip
 
 ## Implement the approved plan
 
-> key: `implement` · gate: `none` · next: `blocked` · skills: `brainstorm` · capabilities: `code-exploration`
+> key: `implement` · gate: `none` · next: `blocked` · skills: `analyze-evidence` · capabilities: `code-exploration`
 
 Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
 
-When the approved plan and current code appear inconsistent, use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
+When the approved plan and current code appear inconsistent, use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
 
-For UI work, read the nearest `DESIGN.md` first; if the project has none and the change needs one, the `design-extraction` workflow produces it. Then read [react-ui-implementation.md](../skills/task-implementer/references/react-ui-implementation.md), and [react-reusable-components.md](../skills/task-implementer/references/react-reusable-components.md) when the task creates, extracts, or materially refactors reusable components.
+For UI work, read the nearest `DESIGN.md` first; if the project has none and the change needs one, the `design-extraction` workflow produces it. Then read [react-ui-implementation.md](../skills/implement-tickets/references/react-ui-implementation.md), and [react-reusable-components.md](../skills/implement-tickets/references/react-reusable-components.md) when the task creates, extracts, or materially refactors reusable components.
 
 Move the ticket and implement only the approved plan:
 
@@ -87,7 +87,7 @@ Run the project's checks for the changed scope: type check, lint, focused tests,
 > key: `local_review` · gate: `local_review` · next: `reviewed`
 > Gate: request the local review and stop until the user confirms; `add-commit` and `pr` refuse the task otherwise.
 
-Review the diff yourself first, or with a review plugin the project prefers; [git-workflow.md](../skills/task-implementer/references/git-workflow.md) holds the review stance and what this gate means. Then request the review and stop:
+Review the diff yourself first, or with a review plugin the project prefers; [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) holds the review stance and what this gate means. Then request the review and stop:
 
 ```bash
 pnpm sdd ticket local-review <task-ticket-id> --status requested --description @review.md --quiet
@@ -106,7 +106,7 @@ The description lists the changed files, the verification commands and results, 
 
 > key: `commit` · gate: `none` · next: `pr`
 
-Stage only the files that belong to this task. Follow [git-workflow.md](../skills/task-implementer/references/git-workflow.md) for the message and commit contents, then record every commit:
+Stage only the files that belong to this task. Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for the message and commit contents, then record every commit:
 
 ```bash
 pnpm sdd ticket add-commit <task-ticket-id> --commit-hash <hash> --url <commit-url> --branch <branch> --message "<message>" --quiet
@@ -116,7 +116,7 @@ pnpm sdd ticket add-commit <task-ticket-id> --commit-hash <hash> --url <commit-u
 
 > key: `pr` · gate: `none` · next: `close` · capabilities: `delivery`
 
-Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/task-implementer/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
+Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
 
 ```bash
 pnpm sdd ticket pr <task-ticket-id> --pr-url <url> --pr-status open --description "PR created" --quiet

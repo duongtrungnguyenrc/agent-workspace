@@ -82,7 +82,7 @@ const BUILTIN_WORKFLOW = {
       gate: "none",
       next: "implement",
       instructions:
-        "Use the using-git-worktrees skill for the repository and implementation scope. For a source project, create or reuse the ticket worktree with `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. For the workspace repository, follow the general worktree procedure. Record the worktree path, branch, and base commit on the ticket, then log the checkout step.",
+        "Use the prepare-git-worktrees skill for the repository and implementation scope. For a source project, create or reuse the ticket worktree with `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. For the workspace repository, follow the general worktree procedure. Record the worktree path, branch, and base commit on the ticket, then log the checkout step.",
     },
     {
       key: "implement",

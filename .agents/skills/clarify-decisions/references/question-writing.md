@@ -1,6 +1,6 @@
 # Writing questions that support decisions
 
-Use this reference at the clarification workflow's `classify` stage. The input is the unresolved decision from Brainstorm, including the relevant evidence, impact, options, and decision owner.
+Use this reference at the clarification workflow's `classify` stage. The input is the unresolved decision from Analyze Evidence, including the relevant evidence, impact, options, and decision owner.
 
 ## Frame the question
 

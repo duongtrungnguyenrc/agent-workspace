@@ -1,11 +1,11 @@
 ---
-name: using-git-worktrees
+name: prepare-git-worktrees
 description: Set up isolated Git worktrees for implementation plans, including ticket-specific worktrees for SDD Space subprojects under source/.
 metadata:
   capabilities: workspace-isolation
 ---
 
-# Using Git Worktrees
+# Prepare Git Worktrees
 
 ## Overview
 
@@ -13,7 +13,7 @@ Ensure work happens in an isolated workspace. For SDD Space source subprojects, 
 
 **Core principle:** Detect existing isolation first. Then use native tools. Then fall back to git. Never fight the harness.
 
-**Announce at start:** "I'm using the using-git-worktrees skill to set up an isolated workspace."
+**Announce at start:** "I'm using the prepare-git-worktrees skill to set up an isolated workspace."
 
 ## When to Use
 

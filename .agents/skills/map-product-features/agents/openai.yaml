@@ -1,5 +1,5 @@
 interface:
-  display_name: "Document Collector"
+  display_name: "Map Product Features"
   short_description: "Bootstrap group/feature tickets from an indexed codebase"
 policy:
   allow_implicit_invocation: false

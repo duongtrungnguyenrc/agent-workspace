@@ -90,7 +90,7 @@ export function SettingsPage({ tab, onTabChange, onBack, onError, onLogout }: Pr
         ...(network.password ? { password: network.password } : {}),
       });
       toast.success("Security settings saved", {
-        description: "Restart Vibe Kanban to apply listener and session-policy changes.",
+        description: "Restart SDD Space to apply listener and session-policy changes.",
       });
       if (network.password && settings?.lanEnabled) {
         onLogout();

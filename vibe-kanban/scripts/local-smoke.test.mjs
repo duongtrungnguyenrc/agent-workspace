@@ -8,8 +8,8 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const cli = fileURLToPath(new URL("../cli/index.mjs", import.meta.url));
-const sdd = fileURLToPath(new URL("../sdd/cli.mjs", import.meta.url));
+const cli = fileURLToPath(new URL("../cli/sdd.mjs", import.meta.url));
+const sdd = fileURLToPath(new URL("../cli/sdd.mjs", import.meta.url));
 
 async function assertPrivatePosixMode(path) {
   // Windows stat modes do not represent the file's ACL.
@@ -29,7 +29,7 @@ test(
   "the installed CLI, local API and built Kanban share a SQLite workspace",
   { timeout: process.platform === "win32" ? 240_000 : 120_000 },
   async (t) => {
-    const workspace = await mkdtemp(join(tmpdir(), "vk-smoke-"));
+    const workspace = await mkdtemp(join(tmpdir(), "sdd-smoke-"));
     const env = {
       ...process.env,
       VIBE_KANBAN_WORKSPACE: workspace,
@@ -58,7 +58,7 @@ test(
     const url = await new Promise((resolve, reject) => {
       server.stdout.on("data", (chunk) => {
         output += chunk;
-        const match = output.match(/Vibe Kanban running at (http:\/\/127\.0\.0\.1:\d+)/);
+        const match = output.match(/SDD Space running at (http:\/\/127\.0\.0\.1:\d+)/);
         if (match) resolve(match[1]);
       });
       server.once("error", reject);
@@ -82,15 +82,18 @@ test(
     assert.deepEqual(await health.json(), { status: "ready" });
 
     const title = "Local SDD baseline smoke ticket";
-    const ticket = JSON.parse(run("create", "--title", title, "--type", "group", "--json"));
-    const query = `vk-${ticket.id}`;
-    const cliSearch = JSON.parse(run("smart-search", query, "--json"));
+    const ticket = JSON.parse(run("ticket", "create", "--title", title, "--type", "group", "--json"));
+    const query = `sdd-${ticket.id}`;
+    const cliSearch = JSON.parse(run("ticket", "smart-search", query, "--json"));
     assert.equal(cliSearch.results[0].ticket.id, ticket.id);
+    const previousLabel = `vk-${ticket.id}`;
+    assert.equal(JSON.parse(run("ticket", "smart-search", previousLabel, "--json")).results[0].ticket.id, ticket.id);
     const searchUrl = new URL("/api/search", url);
     searchUrl.searchParams.set("q", query);
     const search = await request(searchUrl, { signal: t.signal });
     assert.equal(search.status, 200);
     assert.deepEqual(await search.json(), cliSearch);
+    assert.equal(JSON.parse(run("ticket", "review", String(ticket.id), "--json")).status, "in_review");
     const tickets = await request(new URL("/api/tickets", url), {
       signal: t.signal,
     });

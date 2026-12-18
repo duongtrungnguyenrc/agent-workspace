@@ -8,7 +8,7 @@ import { openDb } from "../../cli/domain.mjs";
 import { telemetrySummary, workflowTelemetry } from "./telemetry.ts";
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "vk-telemetry-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-telemetry-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

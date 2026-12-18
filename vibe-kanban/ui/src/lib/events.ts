@@ -80,7 +80,7 @@ export function eventSummary(type: string, payload: Record<string, unknown>): st
           : "";
       parts.push(`Kind: ${formatKind(kind)}${detected}`);
     }
-    if (typeof payload.parent_id === "number") parts.push(`Parent: VK-${payload.parent_id}`);
+    if (typeof payload.parent_id === "number") parts.push(`Parent: SDD-${payload.parent_id}`);
   }
   if (type === "ticket.deleted") {
     const title = text(payload.title);

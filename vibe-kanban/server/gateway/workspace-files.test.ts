@@ -6,7 +6,7 @@ import test from "node:test";
 import { listWorkspaceFiles, saveWorkspaceAttachment } from "./workspace-files.ts";
 
 function workspace() {
-  const root = mkdtempSync(join(tmpdir(), "vk-files-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-files-"));
   mkdirSync(join(root, "ui", "components"), { recursive: true });
   mkdirSync(join(root, "node_modules", "left-pad"), { recursive: true });
   writeFileSync(join(root, "README.md"), "# readme");

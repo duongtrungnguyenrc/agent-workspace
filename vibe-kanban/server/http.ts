@@ -26,7 +26,7 @@ export function configureHttp(app: Express, dist: string) {
       res
         .status(503)
         .type("text/plain")
-        .send("React UI is not built. Run `pnpm install && pnpm vk:build` from the workspace root.");
+        .send("React UI is not built. Run `pnpm install && pnpm sdd:build` from the workspace root.");
       return;
     }
     res.sendFile(indexPath);

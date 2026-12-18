@@ -602,7 +602,7 @@ POST /api/skills/:name/link            { claude?: bool, codex?: bool } create or
 POST /api/skills/:name/delete          { force? }                     remove the directory and its links; core skills need force
 ```
 
-Each skill carries a `role` (`core` for the skills `AGENTS.md` routes to, `plugin` otherwise), `links` per agent, `warnings` when the frontmatter is missing or its `name` differs from the directory, and a content `hash` over every file. File paths are validated against traversal and limited to text extensions. `pnpm vk skills [--json]` prints the same list.
+Each skill carries a `role` (`core` for the skills `AGENTS.md` routes to, `plugin` otherwise), `links` per agent, `warnings` when the frontmatter is missing or its `name` differs from the directory, and a content `hash` over every file. File paths are validated against traversal and limited to text extensions. `pnpm sdd skills [--json]` prints the same list.
 
 ### Workflows
 
@@ -673,7 +673,7 @@ POST /api/workflows/:name/delete     remove the file (refused for the last workf
 
 A task is stamped with the default workflow when it is created, so `get <ticket-id>` can answer with the workflow it follows, the stage it currently sits at, and that stage's instructions. That is how the flow reaches an agent that would otherwise plan straight from the ticket: the guidance arrives in the call every flow already makes first. The stage is claimed only where ticket state makes it unambiguous, namely an unapproved plan and an unconfirmed local review; a ticket that names no workflow says so instead of guessing. Writing an execution plan on a task also lints it against the plan stage, warning on stderr when there is no top-level checklist item or no specification.
 
-`pnpm vk workflows` lists them; `pnpm vk workflow [name]` prints the document an agent follows, `--skill <name>` resolves the workflow through that skill, `--json` returns the structure, and `--set <json|@file>` writes one. A pre-existing `.agents/workflow.json` from the JSON-based version is migrated to `.agents/workflows/implementation.md` on first use.
+`pnpm sdd workflows` lists them; `pnpm sdd workflow [name]` prints the document an agent follows, `--skill <name>` resolves the workflow through that skill, `--json` returns the structure, and `--set <json|@file>` writes one. A pre-existing `.agents/workflow.json` from the JSON-based version is migrated to `.agents/workflows/implementation.md` on first use.
 
 Gates are enforced per workflow, not globally: `start` checks plan approval only when a reachable stage of the ticket's workflow carries `gate: approval`, and `add-commit`/`pr` check the local review only when one carries `gate: local_review`. `ask_user` is an instruction, not an enforced gate. `start --workflow <name>` picks the workflow for a task; otherwise the ticket's own workflow, then the workspace default, applies.
 
@@ -706,8 +706,8 @@ Agents do not watch files, and most file changes must not disturb work in flight
 
 - Every workflow or skill mutation that arrives through the API inserts a `workspace_revisions` row (`kind`, `name`, `change`, `actor`, `summary`). Edits from git, an editor, or the agent itself write the same files without inserting a row, so they never interrupt a running task.
 - `start` stamps the task with `workflow_name`, `workflow_version`, and the latest revision id.
-- Every ticket-scoped mutation compares that stamp with the revision table and prints a stderr warning while the task is behind: `the user changed the workspace since VK-12 started: workflow implementation (updated); skill github-source (updated). Run pnpm vk reload 12 ...`. Stdout stays clean for `--json`.
-- `pnpm vk reload <task-id>` lists what changed with each file path, prints the current workflow document, re-stamps the task, and records `ticket.workspace_reloaded`. `POST /api/tickets/:id/reload` does the same from the UI.
+- Every ticket-scoped mutation compares that stamp with the revision table and prints a stderr warning while the task is behind: `the user changed the workspace since SDD-12 started: workflow implementation (updated); skill github-source (updated). Run pnpm sdd ticket reload 12 ...`. Stdout stays clean for `--json`.
+- `pnpm sdd ticket reload <task-id>` lists what changed with each file path, prints the current workflow document, re-stamps the task, and records `ticket.workspace_reloaded`. `POST /api/tickets/:id/reload` does the same from the UI.
 - Linking a skill to an agent folder is deliberately not a revision: it changes who can see the skill, not what it says.
 - The server watches `.agents/` (`fs.watch`, recursive, 300 ms debounce) and emits `workspace:changed { kind, source }` so the Skills and Workflow pages refresh and show a toast for changes made outside the UI. API writes suppress the watcher for 1.5 s so a change is announced once.
 - `GET /api/workflows` lists `drift`: in-progress, on-hold, or in-review tasks that have not seen the user's revisions.
@@ -718,7 +718,7 @@ Reloading a _task_ is not the same as reloading an _agent session_. A session li
 
 - The watcher records file-side changes as revisions with `actor = 'file'` (classified `created`, `updated`, or `deleted` by comparing against the roster the server holds), next to the `actor = 'user'` rows the API writes. Task drift reads only the `user` rows, so this never changes what interrupts a running task.
 - `GET /api/workspace` returns `{ reminder, drift }`. The reminder lists the revisions newer than the acknowledged one, the skill and workflow names involved, and `needs_restart`, which is true only when a skill was created or deleted. `POST /api/workspace/ack` stores the latest revision id in `workspace_settings` so the banner stays dismissed across page loads.
-- A banner at the top of every page says what changed and what to do: restart the agent session when a skill appeared or disappeared, otherwise carry on because edited skill content is read the next time an agent uses that skill and workflows are read per command. It always shows the `vk reload <task-id>` line for tasks already in flight.
+- A banner at the top of every page says what changed and what to do: restart the agent session when a skill appeared or disappeared, otherwise carry on because edited skill content is read the next time an agent uses that skill and workflows are read per command. It always shows the `sdd ticket reload <task-id>` line for tasks already in flight.
 - A UI write also lands on disk, so the watcher would report it twice. Suppression is per item and consumed by one burst of file events, which keeps an unrelated change made in the same moment visible.
 
 ### UI
@@ -729,7 +729,7 @@ Reloading a _task_ is not the same as reloading an _agent session_. A session li
 - Workflows page (`/workflows`, `/workflows/<name>`): workflow picker, version and gate badges, drift panel, make-default and delete, and three tabs.
   - **Graph** is a node canvas in the spirit of n8n: pan, wheel zoom, drag cards to position them, drag from a card's bottom port onto another card to connect, click a connection to select and remove it, Add stage / Add branch / Add workflow / Tidy up, and an inspector beside the canvas for the selected node (title, key with reference-safe rename, gate, next or branch conditions, the skills it uses, Markdown instructions with a Write/Preview toggle, set as start, delete). Cards show the gate, the skill badges, and whether the stage carries instructions. Branch nodes show one port per condition with the condition as the edge label. Positions are saved to the document's `layout`.
   - **Stages** is the same workflow as an ordered list for keyboard editing: settings, then one card per node in flow order with title, key, gate, next, branch rows, a skill picker, and the instructions editor.
-  - **Document** renders the saved Markdown file, which is exactly what `vk workflow` prints.
+  - **Document** renders the saved Markdown file, which is exactly what `sdd workflow` prints.
 
 ## Validation
 

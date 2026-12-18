@@ -21,7 +21,7 @@ import {
 } from "./codex-config.ts";
 
 function withConfig(body: string) {
-  const home = mkdtempSync(join(tmpdir(), "vk-codex-"));
+  const home = mkdtempSync(join(tmpdir(), "sdd-codex-"));
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, "config.toml"), body);
   return { env: { CODEX_HOME: home } as NodeJS.ProcessEnv, home };
@@ -85,7 +85,7 @@ env_key = "QUOTED_KEY"
 });
 
 test("a configuration that decides nothing leaves the launch alone", () => {
-  const missing = mkdtempSync(join(tmpdir(), "vk-codex-none-"));
+  const missing = mkdtempSync(join(tmpdir(), "sdd-codex-none-"));
   try {
     assert.equal(readCodexProviderConfig({ CODEX_HOME: missing }), null);
     assert.deepEqual(inheritedCodexCredential({ CODEX_HOME: missing }), {
@@ -145,8 +145,8 @@ test("CODEX_HOME wins over the home directory, the way Codex reads it", () => {
 });
 
 test("a managed home describes itself and keeps nothing of the host's configuration", () => {
-  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
-  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "sdd-codex-host-"));
   writeFileSync(
     join(host, "config.toml"),
     `model_provider = "my_provider"\n\n[model_providers.my_provider]\nenv_key = "HOST_KEY"\n\n[mcp_servers.playwright]\ncommand = "npx"\n`,
@@ -159,7 +159,7 @@ test("a managed home describes itself and keeps nothing of the host's configurat
     // Nothing the host chose survives: no provider, and no MCP server a sandboxed run never asked for.
     assert.equal(/model_provider/.test(config), false);
     assert.equal(/mcp_servers/.test(config), false);
-    assert.match(config, /Written by Vibe Kanban/);
+    assert.match(config, /Written by SDD Space/);
     assert.match(config, /CODEX_HOME/);
     // Reading the managed home finds nothing to inherit, which is the point of pointing runs at it.
     assert.equal(readCodexProviderConfig({ CODEX_HOME: root }), null);
@@ -173,8 +173,8 @@ test("a managed home describes itself and keeps nothing of the host's configurat
 });
 
 test("the sign-in is linked, not copied, so a refreshed token lands where Codex expects it", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
-  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "sdd-codex-host-"));
   writeFileSync(join(host, "auth.json"), '{"token":"host"}');
   try {
     try {
@@ -202,8 +202,8 @@ test("the sign-in is linked, not copied, so a refreshed token lands where Codex 
 });
 
 test("a sign-in a person put in the managed home themselves is left alone", () => {
-  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
-  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "sdd-codex-host-"));
   writeFileSync(join(host, "auth.json"), '{"token":"host"}');
   writeFileSync(join(root, "auth.json"), '{"token":"theirs"}');
   try {
@@ -217,8 +217,8 @@ test("a sign-in a person put in the managed home themselves is left alone", () =
 });
 
 test("a managed home with no sign-in to link is still a usable home", () => {
-  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
-  const host = mkdtempSync(join(tmpdir(), "vk-codex-host-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-codex-managed-"));
+  const host = mkdtempSync(join(tmpdir(), "sdd-codex-host-"));
   try {
     ensureManagedCodexHome(root, { CODEX_HOME: host });
     assert.equal(existsSync(join(root, "config.toml")), true);
@@ -230,7 +230,7 @@ test("a managed home with no sign-in to link is still a usable home", () => {
 });
 
 test("Codex keeps its own state in the managed home, and a relaunch does not throw it away", () => {
-  const root = mkdtempSync(join(tmpdir(), "vk-codex-managed-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-codex-managed-"));
   try {
     ensureManagedCodexHome(root, {});
     // Codex writes here itself: which directories it trusts is recorded in this file, not by us.
@@ -239,7 +239,7 @@ test("Codex keeps its own state in the managed home, and a relaunch does not thr
     ensureManagedCodexHome(root, {});
     const after = readFileSync(config, "utf8");
     assert.match(after, /trust_level = "trusted"/);
-    assert.match(after, /Written by Vibe Kanban/);
+    assert.match(after, /Written by SDD Space/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -43,7 +43,6 @@ flowchart TB
     Human["Developer / Product Owner / Reviewer"]
     IDE["VS Code / Codex / Claude Code"]
     Web["React Kanban & SDD Review"]
-    VK["vk CLI"]
     SDD["sdd CLI"]
     MCP["sdd-mcp"]
     API["Express API + Socket.IO"]
@@ -60,12 +59,11 @@ flowchart TB
     Sources["Source snapshots / Jira MCP"]
     Human --> Web
     Human --> IDE
-    IDE --> VK
     IDE --> SDD
     IDE --> MCP
     Web --> API
-    VK --> Tickets
-    VK --> Workspace
+    SDD -->|ticket| Tickets
+    SDD --> Workspace
     SDD --> API
     MCP --> Engine
     API --> Tickets
@@ -97,7 +95,7 @@ flowchart TB
 - **Local API và UI** cung cấp các điểm tương tác cho người dùng và agent. Socket.IO thông báo thay đổi của board và hoạt động runtime.
 - **SQLite và artifact store** lưu trạng thái bền vững. Git lưu mã dự án, commit và các khai báo cấu hình cần review.
 
-Hai điểm vào `vk` và `sdd` phục vụ các thao tác nghiệp vụ khác nhau. `vk` quản lý công việc và môi trường agent. `sdd` quản lý project, tri thức, revision và workflow thực thi có bằng chứng. Các khái niệm Kanban ticket và SDD Work Item có hợp đồng dữ liệu riêng. Khi sử dụng cả hai, cần liên kết nguồn yêu cầu và ghi lại revision tương ứng trong quá trình làm việc.
+CLI thống nhất `sdd` cung cấp `sdd ticket` để quản lý ticket, các lệnh workspace để quản lý skill và workflow, cùng các lệnh SDD để quản lý project, tri thức, revision và workflow thực thi có bằng chứng. Các thao tác khác tên có thể gọi trực tiếp như `sdd list`. Với `approve`, `review` và `cancel`, dùng namespace `ticket` hoặc ID ticket dạng số để phân biệt với thao tác project/run. Các khái niệm Kanban ticket và SDD Work Item có hợp đồng dữ liệu riêng. Khi sử dụng cả hai, cần liên kết nguồn yêu cầu và ghi lại revision tương ứng trong quá trình làm việc.
 
 ## Cấu trúc repository
 
@@ -164,8 +162,8 @@ Nếu chưa có source checkout, clone repository từ URL mà nhóm phát tri�
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm vk:build
-pnpm vk:serve
+pnpm sdd:build
+pnpm sdd:serve
 ```
 
 Mở **http://127.0.0.1:8765**. Server in ra URL thực tế và đường dẫn SQLite khi khởi động.
@@ -173,8 +171,8 @@ Mở **http://127.0.0.1:8765**. Server in ra URL thực tế và đường dẫn
 Trong terminal khác, kiểm tra:
 
 ```bash
-pnpm vk --help
 pnpm sdd --help
+pnpm sdd ticket --help
 curl http://127.0.0.1:8765/api/health
 ```
 
@@ -197,13 +195,13 @@ Sử dụng bước 2 nếu chỉ muốn chạy local server và tự quản lý
 Terminal 1 chạy backend:
 
 ```bash
-pnpm vk:serve
+pnpm sdd:serve
 ```
 
 Terminal 2 chạy Vite:
 
 ```bash
-pnpm vk:dev
+pnpm sdd:dev
 ```
 
 Mở **http://127.0.0.1:5173**. Vite proxy API và Socket.IO đến backend cổng 8765.
@@ -224,7 +222,7 @@ flowchart LR
 Có hai cách tổ chức phổ biến:
 
 - Phát triển ngay trong repository này, dùng chính root làm workspace.
-- Dùng repository phần mềm riêng, trỏ Vibe Kanban vào đường dẫn dự án đó. Có thể đặt dự án bên dưới `source/` hoặc ở một repository khác. Root Git của nền tảng bỏ qua nội dung trong `source/` theo cấu hình hiện tại.
+- Dùng repository phần mềm riêng, trỏ SDD Space vào đường dẫn dự án đó. Có thể đặt dự án bên dưới `source/` hoặc ở một repository khác. Root Git của nền tảng bỏ qua nội dung trong `source/` theo cấu hình hiện tại.
 
 ```text
 my-project/
@@ -253,10 +251,10 @@ PROJECT_ROOT="/absolute/path/to/my-project"
 export VIBE_KANBAN_WORKSPACE="$PROJECT_ROOT"
 export VIBE_KANBAN_DB="$PROJECT_ROOT/.vibe-kanban/vibe-kanban.sqlite"
 
-pnpm vk:serve --port 8765
+pnpm sdd:serve --port 8765
 ```
 
-Dùng cùng hai biến trong mọi terminal gọi `vk` hoặc `sdd` cho project đó. Với SDD CLI, truyền thêm `--root "$PROJECT_ROOT"` để chọn đúng cấu hình. Các biến môi trường này độc lập, nên việc đổi workspace không tự đổi database. Xem [Public workspace layouts](PUBLIC_README.md#where-your-work-lives) để sử dụng bản phân phối.
+Dùng cùng hai biến trong mọi terminal gọi `sdd` cho project đó. Với SDD CLI, truyền thêm `--root "$PROJECT_ROOT"` để chọn đúng cấu hình. Các biến môi trường này độc lập, nên việc đổi workspace không tự đổi database. Xem [Public workspace layouts](PUBLIC_README.md#where-your-work-lives) để sử dụng bản phân phối.
 
 ## Quy trình quản lý công việc
 
@@ -310,9 +308,9 @@ flowchart LR
 Tạo một task đơn giản:
 
 ```bash
-pnpm vk create --type task --kind feature --title "Thêm bộ lọc trạng thái"
-pnpm vk list --json
-pnpm vk get 1 --json
+pnpm sdd ticket create --type task --kind feature --title "Thêm bộ lọc trạng thái"
+pnpm sdd ticket list --json
+pnpm sdd ticket get 1 --json
 ```
 
 Thay ID 1 bằng ID mà lệnh create trả về. Tạo `specification.md` với mục tiêu, hành vi mong đợi và acceptance criteria. Ví dụ criteria cho bộ lọc gồm hiển thị đúng ticket khi chọn một trạng thái và trả về toàn bộ danh sách khi xóa bộ lọc. Tạo `plan.md` với các bước triển khai:
@@ -324,19 +322,19 @@ Thay ID 1 bằng ID mà lệnh create trả về. Tạo `specification.md` với
 ```
 
 ```bash
-pnpm vk update 1 --specification @specification.md --execution-plan @plan.md
-pnpm vk approve 1 --actor user
-pnpm vk start 1
-pnpm vk progress-log 1 --step 1 --step-status completed --description "Đã kiểm tra API và UI"
-pnpm vk get 1 --json
+pnpm sdd ticket update 1 --specification @specification.md --execution-plan @plan.md
+pnpm sdd ticket approve 1 --actor user
+pnpm sdd ticket start 1
+pnpm sdd ticket progress-log 1 --step 1 --step-status completed --description "Đã kiểm tra API và UI"
+pnpm sdd ticket get 1 --json
 ```
 
 Khi có vấn đề cần người có thẩm quyền quyết định:
 
 ```bash
-pnpm vk questions 1 --category requirement --questions "- Có cần lưu bộ lọc khi reload không?"
-pnpm vk questions 1 --category requirement --question 1 --answer "Có, lưu theo người dùng." --actor user
-pnpm vk move 1 --status in_progress --description "Đã có quyết định và tiếp tục triển khai"
+pnpm sdd ticket questions 1 --category requirement --questions "- Có cần lưu bộ lọc khi reload không?"
+pnpm sdd ticket questions 1 --category requirement --question 1 --answer "Có, lưu theo người dùng." --actor user
+pnpm sdd ticket move 1 --status in_progress --description "Đã có quyết định và tiếp tục triển khai"
 ```
 
 Các category gồm requirement (BA/Product Owner), design (Designer/UX), technical (Tech Lead/Developer), operations (DevOps/Admin/PM). Câu trả lời được lưu ngay trong section tương ứng.
@@ -344,13 +342,13 @@ Các category gồm requirement (BA/Product Owner), design (Designer/UX), techni
 Sau khi hoàn tất checklist và kiểm thử, agent yêu cầu local review. Nội dung description cần nêu các file thực tế đã sửa, kết quả test và cách review local. Reviewer xác nhận sau khi kiểm tra diff và bằng chứng:
 
 ```bash
-pnpm vk local-review 1 --status requested --description "Các file đã sửa, kết quả test và cách review local"
-pnpm vk local-review 1 --status confirmed --actor user
-pnpm vk review 1
-pnpm vk close 1
+pnpm sdd ticket local-review 1 --status requested --description "Các file đã sửa, kết quả test và cách review local"
+pnpm sdd ticket local-review 1 --status confirmed --actor user
+pnpm sdd ticket review 1
+pnpm sdd ticket close 1
 ```
 
-Tham khảo `pnpm vk --help` để ghi commit, PR, pipeline, tìm ticket liên quan (`smart-search`), xem event và activity.
+Tham khảo `pnpm sdd ticket --help` để ghi commit, PR, pipeline, tìm ticket liên quan (`smart-search`), xem event và activity.
 
 ## Quy trình SDD
 
@@ -412,7 +410,7 @@ pnpm sdd bootstrap --root "$PROJECT_ROOT"
 
 `init` tạo manifest, workflow mặc định và database. Nếu `.sdd/` đã tồn tại, dùng validate-config để kiểm tra cấu hình hiện có. Bootstrap tạo owner local và credential project có thời hạn 24 giờ.
 
-Khởi động `pnpm vk:serve` với cùng workspace và DB trong một terminal. Trong terminal thứ hai, thiết lập lại các biến môi trường ở trên rồi chạy:
+Khởi động `pnpm sdd:serve` với cùng workspace và DB trong một terminal. Trong terminal thứ hai, thiết lập lại các biến môi trường ở trên rồi chạy:
 
 ```bash
 pnpm sdd login --root "$PROJECT_ROOT"
@@ -442,7 +440,7 @@ Tạo file `work-item.json`:
 Lệnh `work-item` trả về đối tượng `ref` chứa danh tính và revision. Truyền nguyên đối tượng đó vào trường `workItem` khi tạo run. Ví dụ sau tạo file request từ kết quả thực tế:
 
 ```bash
-node --no-warnings=ExperimentalWarning vibe-kanban/sdd/cli.mjs work-item \
+node --no-warnings=ExperimentalWarning vibe-kanban/cli/sdd.mjs work-item \
   --root "$PROJECT_ROOT" --input work-item.json --json > work-result.json
 
 node -e 'const fs = require("node:fs"); const work = JSON.parse(fs.readFileSync("work-result.json", "utf8")); fs.writeFileSync("run.json", JSON.stringify({workflowId:"ticket-to-delivery", workItem:work.ref, requestId:"filter-status-run-1"}, null, 2))'
@@ -587,13 +585,13 @@ flowchart TD
 Một số skills chính gồm `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, `task-implementer`, `using-git-worktrees` và `vibe-kanban`. Dùng các lệnh khám phá trực tiếp:
 
 ```bash
-pnpm vk skills --json
-pnpm vk workflows --json
-pnpm vk workflow task-planning
-pnpm vk workflow task-implementation
+pnpm sdd skills --json
+pnpm sdd workflows --json
+pnpm sdd workflow task-planning
+pnpm sdd workflow task-implementation
 ```
 
-Trên web, sử dụng Skills và Workflows để xem, thêm hoặc sửa skill, quản lý marketplace và chỉnh stages. Agent đang chạy có thể cần reload khi hướng dẫn hoặc workflow được chỉnh từ UI. `pnpm vk reload TICKET_ID` trả về workflow hiện tại cùng danh sách thay đổi cần đọc.
+Trên web, sử dụng Skills và Workflows để xem, thêm hoặc sửa skill, quản lý marketplace và chỉnh stages. Agent đang chạy có thể cần reload khi hướng dẫn hoặc workflow được chỉnh từ UI. `pnpm sdd ticket reload TICKET_ID` trả về workflow hiện tại cùng danh sách thay đổi cần đọc.
 
 CodeGraph hỗ trợ người hoặc agent khám phá cấu trúc mã. AgentMemory hỗ trợ lưu và truy xuất bối cảnh giữa các phiên. Knowledge Core của SDD lưu các revision và bằng chứng dùng cho quyết định nghiệp vụ theo project.
 
@@ -674,9 +672,9 @@ Xem [Gateway operations](vibe-kanban/docs/gateway-operations.md) để biết th
 
 ```bash
 mkdir -p "$HOME/sdd-backups"
-pnpm vk:backup --bundle "$HOME/sdd-backups/workspace-before-upgrade"
-pnpm vk:restore "$HOME/sdd-backups/workspace-before-upgrade" "$HOME/sdd-backups/rehearsal"
-VIBE_KANBAN_DB="$HOME/sdd-backups/rehearsal/vibe-kanban.sqlite" pnpm vk list --json
+pnpm sdd:backup --bundle "$HOME/sdd-backups/workspace-before-upgrade"
+pnpm sdd:restore "$HOME/sdd-backups/workspace-before-upgrade" "$HOME/sdd-backups/rehearsal"
+VIBE_KANBAN_DB="$HOME/sdd-backups/rehearsal/vibe-kanban.sqlite" pnpm sdd ticket list --json
 ```
 
 Bundle ghi snapshot SQLite và các blob SDD được tham chiếu. Giữ riêng khóa vault gốc, checkout, cấu hình, attachment và storage khác. Khi khôi phục thực tế, dừng server và mọi tiến trình dùng DB trước khi chuyển sang bản đã khôi phục.
@@ -687,11 +685,11 @@ Các lệnh chính từ root mã nguồn:
 
 | Lệnh                                        | Mục đích                                        |
 | ------------------------------------------- | ----------------------------------------------- |
-| pnpm vk:check                               | TypeScript check                                |
+| pnpm sdd:check                              | TypeScript check                                |
 | pnpm --filter vibe-kanban test:gateway      | Gateway, CLI, security, assist và UI unit tests |
 | pnpm sdd:test:contracts                     | Contract, persistence và filesystem tests       |
 | pnpm sdd:test:evaluation                    | Retrieval và conflict evaluation tests          |
-| pnpm vk:build                               | Production UI build                             |
+| pnpm sdd:build                              | Production UI build                             |
 | pnpm sdd:test:local                         | Local CLI/API/Kanban smoke test                 |
 | pnpm --filter vibe-kanban run build:release | Biên dịch bản phân phối                         |
 | pnpm sdd:benchmark-retrieval                | Benchmark retrieval trên corpus                 |
@@ -702,11 +700,11 @@ Thứ tự kiểm tra trước khi bàn giao:
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm vk:check
+pnpm sdd:check
 pnpm --filter vibe-kanban test:gateway
 pnpm sdd:test:contracts
 pnpm sdd:test:evaluation
-pnpm vk:build
+pnpm sdd:build
 pnpm sdd:test:local
 ```
 

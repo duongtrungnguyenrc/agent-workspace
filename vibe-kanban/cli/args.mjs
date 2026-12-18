@@ -3,7 +3,7 @@ import { fail } from "./errors.mjs";
 const BOOLEAN_OPTIONS = new Set(["json", "help", "quiet", "cascade", "dry_run", "clear", "reset", "force"]);
 
 const HELP = `
-vibe-kanban <command> [options]
+sdd ticket <command> [options]
 
 Commands:
   list [--json]

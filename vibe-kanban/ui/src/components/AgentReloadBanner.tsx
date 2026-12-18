@@ -92,7 +92,7 @@ export function AgentReloadBanner({
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs text-muted-foreground">
           A task that is already running picks the change up with{" "}
-          <code className="font-mono text-[11px]">pnpm vk reload &lt;task-id&gt;</code>.
+          <code className="font-mono text-[11px]">pnpm sdd ticket reload &lt;task-id&gt;</code>.
         </span>
         <Button variant="outline" size="xs" className="ml-auto" onClick={acknowledge}>
           I reloaded the agent

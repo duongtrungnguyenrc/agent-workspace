@@ -3,3 +3,4 @@
 3. Set a goal for the restructure and work through it autonomously. Split work into focused, separately verified commits and reference the corresponding tracker item in each commit.
 4. Name features, files, interfaces, and commands by responsibility. Avoid “legacy” and “new” as naming labels. Preserve existing public interfaces and stored data while restructuring shared behavior.
 5. Record scope, status, verification evidence, and remaining acceptance criteria in the tracker. Close each item after its acceptance criteria pass.
+6. Use SDD Space as the product name, `pnpm sdd` as the CLI and `SDD-<id>` as the displayed ticket identifier. Use `sdd ticket` for ticket lifecycle commands and `sdd:<script>` for workspace scripts.

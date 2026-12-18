@@ -56,11 +56,11 @@ export function ConversationPicker({
       (item) =>
         !needle ||
         item.title.toLowerCase().includes(needle) ||
-        (item.ticketId ? `vk-${item.ticketId}`.includes(needle) : false),
+        (item.ticketId ? `sdd-${item.ticketId}`.includes(needle) : false),
     );
     const byTicket = new Map<string, GatewayConversation[]>();
     for (const item of matched) {
-      const key = item.ticketId ? `VK-${item.ticketId}` : "Standalone";
+      const key = item.ticketId ? `SDD-${item.ticketId}` : "Standalone";
       byTicket.set(key, [...(byTicket.get(key) || []), item]);
     }
     return [...byTicket.entries()]

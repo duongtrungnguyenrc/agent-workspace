@@ -142,7 +142,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
     onHeartbeat: (session) => dispatch?.heartbeatRun(session.runId),
     // A skill or a workflow someone tagged travels with the message instead of being a name the agent has to chase.
     expandPrompt: (text, workspaceRoot) => expandMentions(text, createMentionCatalog(deps, { db, workspaceRoot })),
-    // Codex runs from a home Vibe Kanban owns, beside its database, rather than from the one this machine uses by hand.
+    // Codex runs from a home SDD Space owns, beside its database, rather than from the one this machine uses by hand.
     codexHomeRoot: join(dirname(databasePath), "codex"),
   });
   const routing = createRoutingService(db, providerRegistry, runtimeManager);
@@ -403,9 +403,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   });
   server.listen(port, host, () => {
     const address = server.address();
-    console.log(
-      `Vibe Kanban running at http://${host}:${typeof address === "object" && address ? address.port : port}`,
-    );
+    console.log(`SDD Space running at http://${host}:${typeof address === "object" && address ? address.port : port}`);
     console.log(`SQLite database: ${databasePath}`);
   });
 }

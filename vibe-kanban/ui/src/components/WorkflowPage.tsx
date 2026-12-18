@@ -217,7 +217,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
           </h1>
           <p className="m-0 max-w-2xl text-sm text-muted-foreground">
             Each workflow is a Markdown document under <code className="font-mono text-xs">{collection.root}</code> that
-            agents read with <code className="font-mono text-xs">pnpm vk workflow</code>. A skill runs the workflow it
+            agents read with <code className="font-mono text-xs">pnpm sdd workflow</code>. A skill runs the workflow it
             names in its frontmatter.
           </p>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -338,7 +338,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
           </p>
           <p className={mutedTextClass}>
             Only changes you make here interrupt a running task. Each agent is warned on its next command for the task
-            and told to run <code className="font-mono text-xs">pnpm vk reload &lt;id&gt;</code>.
+            and told to run <code className="font-mono text-xs">pnpm sdd ticket reload &lt;id&gt;</code>.
           </p>
           <ul className="m-0 grid list-none gap-1 p-0">
             {drift.map((item) => (
@@ -481,7 +481,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
           <Card className="gap-2 px-5 py-4">
             <p className={mutedTextClass}>
               The saved file at <code className="font-mono text-xs">{workflow.path}</code>, which is exactly what{" "}
-              <code className="font-mono text-xs">pnpm vk workflow {workflow.name}</code> prints
+              <code className="font-mono text-xs">pnpm sdd workflow {workflow.name}</code> prints
               {dirty ? ". Save to include your edits." : "."}
             </p>
             <Markdown value={workflow.rendered.replace(/^---[\s\S]*?---\n/, "")} />

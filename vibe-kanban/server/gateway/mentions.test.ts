@@ -119,9 +119,12 @@ test("the ticket trigger offers tickets and nothing else", () => {
 });
 
 test("a ticket answers to its number", () => {
-  const found = searchMentions(sources, { trigger: "$", query: "vk-42" });
-  assert.equal(found[0].kind, "ticket");
-  assert.equal(found[0].insert, "ticket:42");
+  for (const query of ["sdd-42", "vk-42"]) {
+    const found = searchMentions(sources, { trigger: "$", query });
+    assert.equal(found[0].kind, "ticket");
+    assert.equal(found[0].label, "SDD-42");
+    assert.equal(found[0].insert, "ticket:42");
+  }
 });
 
 test("only tags that name something real are tags", () => {
@@ -140,7 +143,7 @@ test("a tagged skill, workflow and ticket travel with the message", () => {
   assert.ok(prompt.startsWith("follow /skill:documenter"));
   assert.ok(prompt.includes("Run the documentation workflow."));
   assert.ok(prompt.includes("start: read the ticket"));
-  assert.ok(prompt.includes("VK-42 — Add login"));
+  assert.ok(prompt.includes("SDD-42 — Add login"));
   assert.ok(prompt.includes("A person signs in."));
   // A file is listed rather than pasted: the agent has file tools.
   assert.ok(prompt.includes("- server/api.ts"));
@@ -214,7 +217,7 @@ test("a ticket tagged with $ is carried like any other", () => {
     resolved.map((item) => `${item.kind}:${item.id}`),
     ["ticket:42"],
   );
-  assert.ok(prompt.includes("VK-42 — Add login"));
+  assert.ok(prompt.includes("SDD-42 — Add login"));
   assert.ok(prompt.includes("A person signs in."));
 });
 

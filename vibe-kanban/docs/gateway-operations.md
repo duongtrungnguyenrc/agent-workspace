@@ -2,8 +2,8 @@
 
 ## Setup
 
-1. Run `pnpm install` and `pnpm vk:build` from the workspace root.
-2. Start the local server with `pnpm vk:serve`.
+1. Run `pnpm install` and `pnpm sdd:build` from the workspace root.
+2. Start the local server with `pnpm sdd:serve`.
 3. Configure providers in Settings. Give one an endpoint and a credential, which can be stored without leaving the form, then press **Load from provider** and pick the models it should offer. The variable names a runtime is launched with default from the protocol and sit behind a disclosure, since only a proxy with names of its own needs them. Without at least one model the console has nothing to select.
 4. Open Operations for live usage, cost, health, routes, errors, and active sessions. Budgets and retention are configured under Settings > Limits & retention.
 
@@ -155,9 +155,9 @@ Also back up the matching external master-key file. The database alone cannot de
 
 ```bash
 pnpm install
-pnpm vk:check
+pnpm sdd:check
 pnpm --filter vibe-kanban run test:gateway
-pnpm vk:build
+pnpm sdd:build
 ```
 
 On restart, unfinished runtime sessions become interrupted or orphaned and durable leases are reconciled. Retention never deletes active conversations.

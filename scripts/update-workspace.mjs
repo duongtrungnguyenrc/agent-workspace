@@ -274,7 +274,7 @@ async function updateExistingRepository(upstream, args) {
 }
 
 function verifyWorkspace() {
-  const compiledCli = join(workspaceRoot, "cli", "vibe-kanban.mjs");
+  const compiledCli = join(workspaceRoot, "cli", "sdd.mjs");
   const compiledUi = join(workspaceRoot, "assets", "dist", "index.html");
   if (existsSync(compiledCli) && existsSync(compiledUi)) {
     command("pnpm", ["install", "--frozen-lockfile", "--prod", "--ignore-workspace"]);
@@ -284,8 +284,8 @@ function verifyWorkspace() {
 
   if (existsSync(join(workspaceRoot, "vibe-kanban", "package.json"))) {
     command("pnpm", ["install", "--frozen-lockfile"]);
-    command("pnpm", ["vk:check"]);
-    command("pnpm", ["vk:build"]);
+    command("pnpm", ["sdd:check"]);
+    command("pnpm", ["sdd:build"]);
     return;
   }
 

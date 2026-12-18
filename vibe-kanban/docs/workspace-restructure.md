@@ -10,14 +10,15 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-4 | Integration verification                  | Closed | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage.                         |
 | WS-5 | Migration and runtime naming              | Closed | Use responsibility-based names for the internal ticket-type migration and CLI runtime definitions.            |
 | WS-6 | Source README                             | Closed | Document architecture, setup, workflows, security, operations and verification of the restructured workspace. |
+| WS-7 | Unified SDD command naming                | Closed | One public SDD CLI, collision-free ticket commands, SDD labels, updated scripts, workflows, docs and release. |
 
 ## CLI inventory
 
-| Entry point | Responsibilities                                                                                                                                  | Implementation                                                                                                          |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `pnpm vk`   | Ticket CRUD and search, planning and approval, questions and review, progress and delivery tracking, skills, marketplaces and workspace workflows | `cli/index.mjs` dispatches through `cli/commands.mjs` and `cli/domain.mjs`. Express uses the same workspace operations. |
-| `pnpm sdd`  | Project configuration, source import, work item and draft review, workflow runs, knowledge, policy, verification and Git delivery                 | `sdd/cli.mjs` calls the local application through HTTP for online commands.                                             |
-| `sdd-mcp`   | Exposes selected workflow operations to agents                                                                                                    | `sdd/mcp.mjs` uses the local application boundary.                                                                      |
+| Entry point       | Responsibilities                                                                                                                                  | Implementation                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `pnpm sdd ticket` | Ticket CRUD and search, planning and approval, questions and review, progress and delivery tracking, skills, marketplaces and workspace workflows | `cli/sdd.mjs` routes ticket commands through the workspace command handler. Express uses the same workspace operations. |
+| `pnpm sdd`        | Project configuration, source import, work item and draft review, workflow runs, knowledge, policy, verification and Git delivery                 | `sdd/command.mjs` calls the local application through HTTP for online commands.                                         |
+| `sdd-mcp`         | Exposes selected workflow operations to agents                                                                                                    | `sdd/mcp.mjs` uses the local application boundary.                                                                      |
 
 Keep the existing pnpm package and distribution entry points. Group shared code by feature within the package, with a separate package when an independent consumer needs one.
 
@@ -45,3 +46,9 @@ The ticket-type alias migration and CLI runtime definition variables use respons
 ## WS-6 evidence
 
 The Vietnamese source README documents setup, architecture, feature boundaries, ticket and SDD workflows, operations, and the distribution. All nine Mermaid diagrams parsed. Local links and heading anchors passed. An isolated workspace verified configuration, login, run creation and status, source import, backup and restore, and the Kanban ticket walkthrough.
+
+## WS-7 evidence
+
+The public CLI and release use one `sdd` entry point. Ticket commands use the `ticket` namespace, while direct noncolliding commands and numeric ticket arguments also work. Project/run commands keep their existing options. Scripts, CI, IDE tasks, skills, workflow instructions, visible ticket labels and session cookie use SDD naming. Prior ticket labels remain readable for existing references. Database paths, repository folder and environment-variable storage contracts are retained. LAN users must sign in again after the cookie rename.
+
+Verification passed: TypeScript, 82 SDD contracts, 265 Gateway tests (one optional runtime skip), 25 focused mention/security tests, 8 evaluations, production build, local smoke and bundled ticket/project CLI checks.

@@ -60,7 +60,7 @@ export function consoleRunAction(status: string) {
 export function buildTicketAgentPrompt(ticket: TicketDetail | null, prompt: string, includeContext: boolean) {
   if (!ticket || !includeContext) return prompt;
   return [
-    `Work on VK-${ticket.id}: ${ticket.title}`,
+    `Work on SDD-${ticket.id}: ${ticket.title}`,
     ticket.specification ? `Specification:\n${ticket.specification}` : "",
     ticket.execution_plan ? `Approved execution plan:\n${ticket.execution_plan}` : "",
     ticket.open_questions ? `Open questions:\n${ticket.open_questions}` : "",

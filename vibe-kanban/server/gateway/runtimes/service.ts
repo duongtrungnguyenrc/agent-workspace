@@ -280,7 +280,7 @@ export function createRuntimeManager(
     /** Injectable so tests decide what Codex's own configuration says, rather than whatever this machine has. */
     inheritedCredential?: typeof inheritedCodexCredential;
     /**
-     * Where the Codex home Vibe Kanban owns lives. Given one, runs stop reading the host's Codex configuration and
+     * Where the Codex home SDD Space owns lives. Given one, runs stop reading the host's Codex configuration and
      * are described entirely by the workspace, the provider registry, and the vault.
      */
     codexHomeRoot?: string;
@@ -448,7 +448,7 @@ export function createRuntimeManager(
          */
         /**
          * An operator who set CODEX_HOME has said which Codex home to use, so that one is honoured; otherwise the run
-         * gets the one Vibe Kanban owns, and the host's provider, profile and MCP servers stay out of it.
+         * gets the one SDD Space owns, and the host's provider, profile and MCP servers stay out of it.
          */
         const codexRun = session.runtimeId === "codex";
         const codexHome =

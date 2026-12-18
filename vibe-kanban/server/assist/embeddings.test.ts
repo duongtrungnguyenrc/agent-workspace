@@ -12,7 +12,7 @@ const KEYWORDS = ["csv", "export", "report", "login", "password", "auth"];
 const vectorFor = (text: string) => KEYWORDS.map((word) => (text.toLowerCase().includes(word) ? 1 : 0));
 
 function setup({ withModel = true } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "vk-embed-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-embed-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

@@ -142,7 +142,7 @@ test("weighted and capability policies select deterministically", () => {
 });
 
 test("policy CRUD validates targets and previews provider and runtime candidates", () => {
-  const directory = mkdtempSync(join(tmpdir(), "vk-routing-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-routing-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

@@ -87,7 +87,7 @@ async function withNewDirectory(path, action) {
 }
 
 export async function backupDatabase(source, destination) {
-  const temporaryDirectory = await mkdtemp(join(dirname(destination), ".vk-backup-"));
+  const temporaryDirectory = await mkdtemp(join(dirname(destination), ".sdd-backup-"));
   try {
     const copy = join(temporaryDirectory, "snapshot.sqlite");
     await snapshot(source, copy);

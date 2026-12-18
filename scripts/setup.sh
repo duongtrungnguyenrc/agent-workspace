@@ -116,6 +116,6 @@ else
   echo "    None yet; the built-in default applies until you save one from the Workflows page"
 fi
 
-echo "    Read one with: pnpm vk workflow <name>"
+echo "    Read one with: pnpm sdd workflow <name>"
 
 echo "==> Agent setup completed, please reload VS Code to ensure the agents are properly initialized."

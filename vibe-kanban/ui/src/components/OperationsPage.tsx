@@ -141,7 +141,7 @@ export function OperationsPage({
                       <Badge tone="violet">{item.status}</Badge>
                       <span className="ml-2 font-medium">
                         {item.runtimeId}
-                        {item.ticketId ? ` · VK-${item.ticketId}` : ""}
+                        {item.ticketId ? ` · SDD-${item.ticketId}` : ""}
                       </span>
                       <code className="mt-1 block text-[10px] text-muted-foreground">{item.runId}</code>
                     </div>

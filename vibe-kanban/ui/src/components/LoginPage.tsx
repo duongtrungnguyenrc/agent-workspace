@@ -36,7 +36,7 @@ export function LoginPage({ onAuthenticated }: { onAuthenticated: () => void }) 
           </div>
           <h1 className="text-2xl font-semibold tracking-tight">Secure workspace access</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
-            This Vibe Kanban instance is available on the local network. Authenticate before opening tickets, agents, or
+            This SDD Space instance is available on the local network. Authenticate before opening tickets, agents, or
             gateway controls.
           </p>
         </div>

@@ -20,7 +20,7 @@ const DEFAULT_WORKFLOW_NAME = "implementation";
 const BUILTIN_WORKFLOW = {
   name: DEFAULT_WORKFLOW_NAME,
   title: "Implementation",
-  description: "Default workflow for turning an approved Vibe Kanban task into a reviewed pull request.",
+  description: "Default workflow for turning an approved SDD Space task into a reviewed pull request.",
   default: true,
   settings: { base_branch: "develop", implementation_scope: "source/**" },
   start: "intake",
@@ -80,7 +80,7 @@ const BUILTIN_WORKFLOW = {
       gate: "none",
       next: "implement",
       instructions:
-        "Check out a conventional branch from the base branch (`<prefix>/vk-<id>-<short-title>`), record `--branch` and `--base-commit` on the ticket, and log the checkout step.",
+        "Check out a conventional branch from the base branch (`<prefix>/sdd-<id>-<short-title>`), record `--branch` and `--base-commit` on the ticket, and log the checkout step.",
     },
     {
       key: "implement",

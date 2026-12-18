@@ -7,7 +7,7 @@ import test from "node:test";
 
 // The workspace root and the database path are read once, when the domain module is first imported, so the
 // environment has to be in place before that happens: every test in this file shares the one workspace below.
-const root = mkdtempSync(join(tmpdir(), "vk-market-"));
+const root = mkdtempSync(join(tmpdir(), "sdd-market-"));
 const upstream = join(root, "upstream");
 process.env.VIBE_KANBAN_WORKSPACE = join(root, "workspace");
 process.env.VIBE_KANBAN_DB = join(root, "workspace", ".vibe-kanban", "test.sqlite");

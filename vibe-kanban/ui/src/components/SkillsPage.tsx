@@ -270,8 +270,8 @@ export function SkillsPage({ refreshKey, onBack, onOpen, onError }: SkillsPagePr
           Edited skill content is read the next time an agent uses the skill. New or removed skills are discovered when
           an agent session starts, so reload the agent after adding or removing one. Only edits made here interrupt work
           in flight: a running task is warned on its next CLI command and told to run{" "}
-          <code className="font-mono text-xs">pnpm vk reload &lt;task-id&gt;</code>. Editing the same files in your
-          editor or pulling them from git changes nothing for a task that is already running.
+          <code className="font-mono text-xs">pnpm sdd ticket reload &lt;task-id&gt;</code>. Editing the same files in
+          your editor or pulling them from git changes nothing for a task that is already running.
         </p>
       </Card>
 

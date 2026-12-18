@@ -15,8 +15,8 @@ Use this plugin when <situation, for example: the project tracks requirements in
 
 - Requires: <the CLI, webhook, MCP server, or credential this needs, and how to check it responds>.
 - Reaches: <which audiences or systems, for example the #product Teams channel>.
-- Writes back: results land on the Vibe Kanban ticket, for example `pnpm vk update <id> --source-snapshot @file` or `pnpm vk comment <id> --comment "<answer>" --actor user --quiet`.
-- Records: every run is logged with `pnpm vk action-log <id> --action-type plugin:my-plugin --status <triggered|skipped|failed> --url <url> --description "<what happened>" --quiet`, including `failed` so the caller can fall back.
+- Writes back: results land on the SDD Space ticket, for example `pnpm sdd ticket update <id> --source-snapshot @file` or `pnpm sdd ticket comment <id> --comment "<answer>" --actor user --quiet`.
+- Records: every run is logged with `pnpm sdd ticket action-log <id> --action-type plugin:my-plugin --status <triggered|skipped|failed> --url <url> --description "<what happened>" --quiet`, including `failed` so the caller can fall back.
 
 ## Steps, If It Needs Them
 
@@ -30,6 +30,6 @@ workflow: my-plugin-flow
 
 ## Do Not
 
-- Store data outside Vibe Kanban.
+- Store data outside SDD Space.
 - Post to a human channel without the user's confirmation.
 - Copy credentials or private tokens into ticket fields.

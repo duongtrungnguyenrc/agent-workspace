@@ -6,7 +6,7 @@ The [delivery rebaseline](sdd-rebaseline.md) maps Phase 0–2 tickets to this in
 
 | Existing component                                                   | Approach | SDD scope                                                                                                                    |
 | -------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Root pnpm workspace, `vibe-kanban/cli/index.mjs`, `vibe-kanban/ui`   | Reuse    | Local CLI and Kanban entry points                                                                                            |
+| Root pnpm workspace, `vibe-kanban/cli/sdd.mjs`, `vibe-kanban/ui`   | Reuse    | Local CLI and Kanban entry points                                                                                            |
 | `vibe-kanban/cli/domain.mjs`                                         | Refactor | Separate domain rules, application services, and SQLite migrations behind repository interfaces                              |
 | `vibe-kanban/server/api.ts`, `vibe-kanban/server/http.ts`            | Reuse    | Keep the Express adapter over local application services                                                                     |
 | `vibe-kanban/server/gateway/dispatch` and `gateway/persistence`      | Refactor | Reuse dispatch context assembly and durable run records where compatible with Context Bundles and Context Sessions           |
@@ -32,16 +32,16 @@ Use Node 24 and the pnpm version pinned in the root manifest. From the repositor
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm vk:check
+pnpm sdd:check
 pnpm --filter vibe-kanban test:gateway
 pnpm sdd:test:contracts
 pnpm sdd:test:evaluation
-pnpm vk:build
+pnpm sdd:build
 pnpm sdd:test:local
-pnpm vk:serve
+pnpm sdd:serve
 ```
 
-The test suite opens loopback ports. Use the URL printed by `vk:serve` to open Kanban. SQLite initializes on first use. To run against an isolated database, set `VIBE_KANBAN_DB` to an absolute path under an existing private directory before invoking the CLI or server.
+The test suite opens loopback ports. Use the URL printed by `sdd:serve` to open Kanban. SQLite initializes on first use. To run against an isolated database, set `VIBE_KANBAN_DB` to an absolute path under an existing private directory before invoking the CLI or server.
 
 `GET /api/health` follows the existing API authentication policy and reports whether the server can query the ticket database. The local smoke test creates an isolated SQLite database, starts the server on an ephemeral loopback port, writes a ticket through the CLI, reads it through the API, and checks that the built Kanban shell loads.
 
@@ -76,8 +76,8 @@ copied pre-SDD database remains open.
 The CLI and the protected local HTTP API share a validator for workflow JSON:
 
 ```sh
-pnpm vk sdd-validate-workflow vibe-kanban/sdd/fixtures/.sdd/ticket-to-delivery.json
-pnpm vk sdd-workflow-schema
+pnpm sdd sdd-validate-workflow vibe-kanban/sdd/fixtures/.sdd/ticket-to-delivery.json
+pnpm sdd sdd-workflow-schema
 ```
 
 Send a definition to `POST /api/sdd/v0/workflows/validate` for the same validation over HTTP. On success, both entry points return a revision reference with a SHA-256 of the normalized definition. HTTP validation errors return a correlation ID and, where applicable, a precise field path. The CLI exits with status 2 for invalid definitions.
@@ -442,9 +442,9 @@ Run the backup command from the repository root. It reads `VIBE_KANBAN_DB` when 
 
 ```sh
 mkdir -p .vibe-kanban
-pnpm vk:backup .vibe-kanban/pre-upgrade.sqlite
-pnpm vk:backup .vibe-kanban/pre-upgrade-rehearsal.sqlite
-VIBE_KANBAN_DB="$PWD/.vibe-kanban/pre-upgrade-rehearsal.sqlite" pnpm vk list --json
+pnpm sdd:backup .vibe-kanban/pre-upgrade.sqlite
+pnpm sdd:backup .vibe-kanban/pre-upgrade-rehearsal.sqlite
+VIBE_KANBAN_DB="$PWD/.vibe-kanban/pre-upgrade-rehearsal.sqlite" pnpm sdd ticket list --json
 ```
 
 Opening the rehearsal database with the upgraded CLI runs the forward migrations in a transaction. The migration fixture verifies rollback after an injected startup failure and successful retry. Check that the rehearsal contains the expected tickets before upgrading the live database. For recovery, stop all connections to the live database, make a copy of the retained backup in a private directory, and point the previous CLI and server at that copy using `VIBE_KANBAN_DB`. Back up attachments and any separately configured vault state using their own storage locations.
@@ -453,9 +453,9 @@ To rehearse recovery with artifacts, use new paths under an existing private
 parent directory:
 
 ```sh
-pnpm vk:backup --bundle .vibe-kanban/recovery-bundle
-pnpm vk:restore .vibe-kanban/recovery-bundle .vibe-kanban/recovery-rehearsal
-VIBE_KANBAN_DB="$PWD/.vibe-kanban/recovery-rehearsal/vibe-kanban.sqlite" pnpm vk list --json
+pnpm sdd:backup --bundle .vibe-kanban/recovery-bundle
+pnpm sdd:restore .vibe-kanban/recovery-bundle .vibe-kanban/recovery-rehearsal
+VIBE_KANBAN_DB="$PWD/.vibe-kanban/recovery-rehearsal/vibe-kanban.sqlite" pnpm sdd ticket list --json
 ```
 
 The database contains the encrypted credential records. Retain the original

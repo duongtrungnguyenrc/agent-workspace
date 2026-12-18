@@ -491,7 +491,7 @@ export function AgentConsole({
                 <SelectItem value="none">Standalone session</SelectItem>
                 {tickets.map((item) => (
                   <SelectItem key={item.id} value={String(item.id)}>
-                    VK-{item.id} · {item.title}
+                    SDD-{item.id} · {item.title}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -672,7 +672,7 @@ export function AgentConsole({
       {ticketId ? (
         <Button variant="outline" size="sm" className="justify-self-start" asChild>
           <a href={`/tickets/${ticketId}`}>
-            <TicketIcon /> Open VK-{ticketId}
+            <TicketIcon /> Open SDD-{ticketId}
           </a>
         </Button>
       ) : null}
@@ -736,7 +736,7 @@ export function AgentConsole({
           ) : null}
           <Badge tone="neutral">{shownRuntime?.name || shownRuntimeId}</Badge>
           <Badge tone={PERMISSION_TONE[permissionMode] || "neutral"}>{permissionMode}</Badge>
-          {ticketId ? <Badge tone="teal">VK-{ticketId}</Badge> : null}
+          {ticketId ? <Badge tone="teal">SDD-{ticketId}</Badge> : null}
           {usage.inputTokens || usage.outputTokens ? (
             <Badge tone="sky">{usage.inputTokens + usage.outputTokens} tokens</Badge>
           ) : null}

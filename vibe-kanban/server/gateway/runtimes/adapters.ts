@@ -24,7 +24,7 @@ function text(value: any) {
 /**
  * Codex selects its endpoint through `model_provider` in its own config file. A run routed to a configured provider
  * declares that provider on the command line instead, so the workspace config on the host cannot redirect the run
- * or ask for a credential variable Vibe Kanban never injects. Anthropic endpoints are left alone: Codex cannot speak
+ * or ask for a credential variable SDD Space never injects. Anthropic endpoints are left alone: Codex cannot speak
  * to one, so the host config remains the only sensible source.
  */
 /** The agent settings a run carries: how hard Codex thinks, and whether it may search the web. */

@@ -81,7 +81,7 @@ export function projectTree(tickets: TicketListItem[]): TicketTreeNode {
   return {
     ticket: null,
     code: "project",
-    title: "Vibe Kanban",
+    title: "SDD Space",
     type: "project",
     typeLabel: "Project",
     status: "project",

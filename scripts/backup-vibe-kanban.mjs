@@ -8,7 +8,7 @@ const { values, positionals } = parseArgs({
 });
 const [output, extra] = positionals;
 if (!output || extra) {
-  console.error("Usage: pnpm vk:backup [--bundle] <new-backup-path>");
+  console.error("Usage: pnpm sdd:backup [--bundle] <new-backup-path>");
   process.exit(2);
 }
 

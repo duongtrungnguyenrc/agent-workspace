@@ -9,7 +9,7 @@ import { createTicket, openDb } from "../../../cli/domain.mjs";
 import { createGatewayPersistence } from "./service.ts";
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "vk-persistence-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-persistence-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

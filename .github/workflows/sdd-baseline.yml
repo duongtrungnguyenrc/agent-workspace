@@ -19,7 +19,7 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec prettier --check scripts/backup-vibe-kanban.mjs vibe-kanban/cli/database-baseline.test.ts vibe-kanban/scripts/local-smoke.test.mjs vibe-kanban/sdd
-      - run: pnpm vk:check
+      - run: pnpm sdd:check
 
   test:
     name: ${{ matrix.suite }}
@@ -45,7 +45,7 @@ jobs:
           node-version: 24
       - run: pnpm install --frozen-lockfile
       - if: matrix.suite == 'local'
-        run: pnpm vk:build
+        run: pnpm sdd:build
       - name: Run tests and write JUnit report
         id: tests
         env:

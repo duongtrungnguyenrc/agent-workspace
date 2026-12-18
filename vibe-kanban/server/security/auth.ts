@@ -3,7 +3,7 @@ import type { NextFunction, Request, Response } from "express";
 import { isLoopbackHost, type NetworkSecurityConfig } from "./config.ts";
 import { recordAudit } from "./audit.ts";
 
-export const SESSION_COOKIE = "vk_session";
+export const SESSION_COOKIE = "sdd_session";
 
 function hashToken(token: string) {
   return createHash("sha256").update(token).digest("hex");

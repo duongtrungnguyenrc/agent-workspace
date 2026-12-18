@@ -607,7 +607,7 @@ export function createCodexAppServerBackend(
         await request("initialize", {
           clientInfo: {
             name: "vibe_kanban",
-            title: "Vibe Kanban",
+            title: "SDD Space",
             version: "1.0.0",
           },
           capabilities: { experimentalApi: true },

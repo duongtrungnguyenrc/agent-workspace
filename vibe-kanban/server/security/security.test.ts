@@ -34,7 +34,7 @@ const lanConfig: NetworkSecurityConfig = {
 };
 
 test("credential vault encrypts at rest and returns masked metadata only", () => {
-  const directory = mkdtempSync(join(tmpdir(), "vk-vault-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-vault-"));
   try {
     const db = database();
     const keyPath = join(directory, "master.key");
@@ -68,7 +68,7 @@ test("environment master keys reject weak passphrases instead of silently derivi
 });
 
 test("credential replacement, deletion, rotation, and wrong-key recovery fail safely", () => {
-  const directory = mkdtempSync(join(tmpdir(), "vk-vault-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-vault-"));
   try {
     const db = database();
     const keyPath = join(directory, "master.key");
@@ -123,9 +123,9 @@ test("failed login, session authentication, and revocation are enforced", () => 
     remoteAddress: "192.168.1.4",
   });
   assert.ok(session);
-  assert.ok(auth.authenticateSocket({ cookie: `vk_session=${session.token}` }));
+  assert.ok(auth.authenticateSocket({ cookie: `sdd_session=${session.token}` }));
   auth.revoke(session.id);
-  assert.equal(auth.authenticateSocket({ cookie: `vk_session=${session.token}` }), null);
+  assert.equal(auth.authenticateSocket({ cookie: `sdd_session=${session.token}` }), null);
   const failures = db
     .prepare("SELECT COUNT(*) AS count FROM gateway_audit_events WHERE action = 'auth.login' AND status = 'failed'")
     .get() as { count: number };

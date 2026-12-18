@@ -92,7 +92,7 @@ export function listWorkspaceFiles(root: string, query = "", limit = 30) {
 
 /**
  * Keeps a pasted image where the agent can actually read it. Sandboxes are scoped to the workspace root, so an
- * attachment lives inside it, under the directory Vibe Kanban already owns and git already ignores.
+ * attachment lives inside it, under the directory SDD Space already owns and git already ignores.
  */
 export function saveWorkspaceAttachment(root: string, input: { contentType?: string; data?: string; name?: string }) {
   const contentType = String(input.contentType || "").toLowerCase();

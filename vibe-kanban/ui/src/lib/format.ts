@@ -30,7 +30,7 @@ export function formatLocalReview(state: string | null | undefined): string {
 }
 
 export function ticketCode(ticket: Pick<TicketListItem, "id" | "type">): string {
-  return `VK-${ticket.id}`;
+  return `SDD-${ticket.id}`;
 }
 
 export function progressFor(ticket: Pick<TicketListItem, "progress_percent" | "status" | "user_reviewed">): number {

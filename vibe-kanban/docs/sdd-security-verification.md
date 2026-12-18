@@ -5,15 +5,15 @@
 Run the suite from the repository root:
 
 ```sh
-pnpm vk:check
+pnpm sdd:check
 pnpm --filter vibe-kanban test:gateway
 pnpm sdd:test:contracts
 pnpm sdd:test:evaluation
-pnpm vk:build
+pnpm sdd:build
 pnpm sdd:test:local
 ```
 
-The commands exercise temporary SQLite databases, isolated Git repositories, loopback HTTP, and fake provider and agent transports. The installed runtime detection test is opt-in via `VK_REAL_RUNTIME_TESTS=1`. It checks binary availability.
+The commands exercise temporary SQLite databases, isolated Git repositories, loopback HTTP, and fake provider and agent transports. The installed runtime detection test is opt-in via `SDD_REAL_RUNTIME_TESTS=1`. It checks binary availability.
 
 | Threat                                                          | Observed managed outcome                                                                                                                                                                                                                                     | Regression evidence                                                                                                                                                                       |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

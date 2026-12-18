@@ -171,7 +171,7 @@ function ticketGuidance(ticket) {
       name: null,
       version: null,
       path: null,
-      read: "pnpm vk workflows",
+      read: "pnpm sdd workflows",
       reason: "this ticket does not name a workflow; pick the one that matches what the user asked for",
       stage: null,
     };
@@ -200,7 +200,7 @@ function ticketGuidance(ticket) {
     name: workflow.name,
     version: workflow.version,
     path: workflow.path,
-    read: `pnpm vk workflow ${stage ? owner.name : workflow.name}`,
+    read: `pnpm sdd workflow ${stage ? owner.name : workflow.name}`,
     reason,
     stage: stage
       ? {
@@ -1079,8 +1079,8 @@ function warnWorkspaceDrift(db, id) {
   }
   if (!drift) return;
   console.error(
-    `[vibe-kanban] the user changed the workspace since VK-${Number(id)} started: ${drift.revisions.map(revisionLabel).join("; ")}. ` +
-      `Run \`pnpm vk reload ${Number(id)}\`, read what it prints, and follow the current workflow before continuing.`,
+    `[vibe-kanban] the user changed the workspace since SDD-${Number(id)} started: ${drift.revisions.map(revisionLabel).join("; ")}. ` +
+      `Run \`pnpm sdd ticket reload ${Number(id)}\`, read what it prints, and follow the current workflow before continuing.`,
   );
 }
 

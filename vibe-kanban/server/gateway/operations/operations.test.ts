@@ -9,7 +9,7 @@ import { createGatewayPersistence } from "../persistence/service.ts";
 import { createOperationsService } from "./service.ts";
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "vk-operations-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-operations-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

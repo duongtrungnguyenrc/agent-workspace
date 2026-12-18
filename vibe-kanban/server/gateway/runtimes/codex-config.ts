@@ -7,7 +7,7 @@ import { join } from "node:path";
  *
  * A run that selected no model or route is, by design, left to the agent's own configuration. For Codex that means
  * `~/.codex/config.toml`, which may point every turn at a third-party provider and name the environment variable
- * holding its key. Vibe Kanban launches runtimes with a stripped environment, so that variable is dropped and Codex
+ * holding its key. SDD Space launches runtimes with a stripped environment, so that variable is dropped and Codex
  * fails with `Missing environment variable: <NAME>` — which reads like the credential vault was ignored, when in fact
  * no provider was ever resolved for the run. Reading the file is what lets the launch say so, or carry the variable.
  */
@@ -113,18 +113,18 @@ export function inheritedCodexCredential(
 export function unsetCredentialNotice(config: CodexProviderConfig) {
   return [
     `No model or route was selected, so this run fell back to Codex's own configuration (${config.configPath}).`,
-    `That configuration selects the provider "${config.provider}", which reads its key from ${config.envKey}, and ${config.envKey} is not set for the Vibe Kanban server.`,
-    "Select a model or route in Session settings to use a provider and credential configured here, or start Vibe Kanban with that variable exported.",
+    `That configuration selects the provider "${config.provider}", which reads its key from ${config.envKey}, and ${config.envKey} is not set for the SDD Space server.`,
+    "Select a model or route in Session settings to use a provider and credential configured here, or start SDD Space with that variable exported.",
   ].join(" ");
 }
 
 /**
- * A Codex home Vibe Kanban owns.
+ * A Codex home SDD Space owns.
  *
  * Codex reads `$CODEX_HOME/config.toml` for the provider, the model, the profile, and the MCP servers it should
  * start. On a developer's machine that file describes how *they* use Codex, and a run launched from here would
  * silently inherit all of it — a provider nobody selected, and MCP servers nobody asked a sandboxed run to spawn.
- * Pointing the run at a home of our own makes it reproducible: what the run does is what Vibe Kanban decided, passed
+ * Pointing the run at a home of our own makes it reproducible: what the run does is what SDD Space decided, passed
  * on the command line, and a person's own Codex setup is left alone.
  *
  * The sign-in is the exception. `auth.json` is a credential Codex itself issues and refreshes, and nothing here can
@@ -140,10 +140,10 @@ export function ensureManagedCodexHome(root: string, env: NodeJS.ProcessEnv = pr
     writeFileSync(
       config,
       [
-        "# Written by Vibe Kanban. Runs are configured from the workspace, the provider registry,",
+        "# Written by SDD Space. Runs are configured from the workspace, the provider registry,",
         "# and the credential vault, and are passed to Codex on the command line.",
         "# Nothing is read from the host's Codex home, so a run is the same on every machine.",
-        "# To use your own Codex home instead, start Vibe Kanban with CODEX_HOME set.",
+        "# To use your own Codex home instead, start SDD Space with CODEX_HOME set.",
         "",
       ].join("\n"),
     );

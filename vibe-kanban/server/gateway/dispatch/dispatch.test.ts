@@ -19,7 +19,7 @@ function setup(
     registry?: any;
   } = {},
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "vk-dispatch-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-dispatch-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

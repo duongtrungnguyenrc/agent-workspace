@@ -467,7 +467,7 @@ export default function App() {
         id: `workspace-${event.kind}`,
         description:
           event.kind === "instructions"
-            ? "AGENTS.md or PROJECTS.md changed outside Vibe Kanban."
+            ? "AGENTS.md or PROJECTS.md changed outside SDD Space."
             : "Edited by an agent, an editor, or a git checkout. Running tasks are told to reload on their next command.",
         action,
       });
@@ -480,7 +480,7 @@ export default function App() {
 
   const announceWaitingAgent = useCallback(
     (request: WaitingAgentInput) => {
-      const where = request.ticketId ? `VK-${request.ticketId}` : request.conversationTitle || "an agent";
+      const where = request.ticketId ? `SDD-${request.ticketId}` : request.conversationTitle || "an agent";
       toast.warning(request.kind === "approval" ? `${where} needs your approval` : `${where} is waiting for you`, {
         id: `agent-waiting-${request.sessionId}-${request.requestId}`,
         description: request.sensitive ? "The agent asked for something sensitive." : request.prompt.slice(0, 160),
@@ -781,7 +781,7 @@ export default function App() {
               <KanbanSquareIcon className="size-4" />
             </span>
             <span className="min-w-0 max-sm:hidden">
-              <span className="block truncate text-sm font-semibold leading-tight">Vibe Kanban</span>
+              <span className="block truncate text-sm font-semibold leading-tight">SDD Space</span>
               <span className="block truncate text-[11px] leading-tight text-muted-foreground">
                 Agent tickets · plans · trace
               </span>

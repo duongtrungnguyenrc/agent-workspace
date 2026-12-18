@@ -74,7 +74,7 @@ test("ticket context is explicit and can be disabled", () => {
     execution_plan: "- [x] Build",
     open_questions: "",
   };
-  assert.match(buildTicketAgentPrompt(ticket, "Continue", true), /VK-10: Console[\s\S]*Use the UI[\s\S]*Continue/);
+  assert.match(buildTicketAgentPrompt(ticket, "Continue", true), /SDD-10: Console[\s\S]*Use the UI[\s\S]*Continue/);
   assert.equal(buildTicketAgentPrompt(ticket, "Continue", false), "Continue");
 });
 test("console target distinguishes models, aliases, and policies", async () => {

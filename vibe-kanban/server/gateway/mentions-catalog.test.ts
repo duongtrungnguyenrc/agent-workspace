@@ -6,7 +6,7 @@ import test from "node:test";
 import { createMentionCatalog } from "./mentions-catalog.ts";
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "vk-mentions-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-mentions-"));
   mkdirSync(join(root, ".agents", "skills", "documenter"), { recursive: true });
   mkdirSync(join(root, ".agents", "workflows"), { recursive: true });
   writeFileSync(

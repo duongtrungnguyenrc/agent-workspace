@@ -11,8 +11,8 @@ const GENERATED_INTRO = (start) =>
   `Start at \`${start}\` and follow each stage's \`next\`. A branch chooses the next stage from its conditions; \`${END_KEY}\` finishes the task.`;
 const handoffText = (node) =>
   node.next && node.next !== END_KEY
-    ? `Run the \`${node.workflow}\` workflow (\`pnpm vk workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
-    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm vk workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
+    ? `Run the \`${node.workflow}\` workflow (\`pnpm sdd workflow ${node.workflow}\`) with this ticket, then come back and continue at \`${node.next}\`.`
+    : `Hand the ticket to the \`${node.workflow}\` workflow (\`pnpm sdd workflow ${node.workflow}\`) and follow it from its start stage. This workflow ends here.`;
 const GATE_TEXT = {
   approval: "Gate: stop until the user approves the execution plan; `start` refuses an unapproved task.",
   local_review:

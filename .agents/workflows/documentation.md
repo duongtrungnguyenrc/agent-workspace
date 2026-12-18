@@ -1,6 +1,6 @@
 ---
 name: documentation
-description: Turn user-provided product notes into a Vibe Kanban group with its feature children, stopping at product documentation.
+description: Turn user-provided product notes into a SDD Space group with its feature children, stopping at product documentation.
 default: false
 start: read_source
 ---
@@ -13,7 +13,7 @@ Run this workflow when the user asks to create, organize, or update product docu
 
 Holds for every stage:
 
-- All product documentation lives in Vibe Kanban ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
+- All product documentation lives in SDD Space ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
 - This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, that is the `implementation` workflow, which rescans the code first.
 - Source fields carry external references or imported raw input, never local document paths.
 - See [the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
@@ -48,7 +48,7 @@ A minor uncertainty that does not change product meaning is not a blocker: recor
 ## Ask the product owner
 
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `shape`
-> Run the `clarification` workflow (`pnpm vk workflow clarification`) with this ticket, then come back and continue at `shape`.
+> Run the `clarification` workflow (`pnpm sdd workflow clarification`) with this ticket, then come back and continue at `shape`.
 
 Story work mostly produces `requirement` questions for the BA or Product Owner and `design` questions for the Designer, written in product language with no code evidence. The ticket stays on `hold` until they are answered, then shaping resumes with the answers.
 
@@ -59,13 +59,13 @@ Story work mostly produces `requirement` questions for the BA or Product Owner a
 Create the `group` ticket first, then every `feature` under it:
 
 ```bash
-pnpm vk create --type group --title "<story title>" --specification "<story markdown>"
-pnpm vk create --type feature --parent-id <group-ticket-id> --title "<Verb Noun>" --specification "<feature markdown>"
+pnpm sdd ticket create --type group --title "<story title>" --specification "<story markdown>"
+pnpm sdd ticket create --type feature --parent-id <group-ticket-id> --title "<Verb Noun>" --specification "<feature markdown>"
 ```
 
 Follow the use case writing standard and the specification shapes in [ticket-templates.md](../skills/documenter/references/ticket-templates.md).
 
-When updating existing documentation, read the ticket tree with `get <id> --json` and update through Vibe Kanban, preserving parent-child links unless the user asks to reorganize.
+When updating existing documentation, read the ticket tree with `get <id> --json` and update through SDD Space, preserving parent-child links unless the user asks to reorganize.
 
 ## Hand back for review
 

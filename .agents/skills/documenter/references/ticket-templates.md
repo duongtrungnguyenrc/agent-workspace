@@ -1,6 +1,6 @@
-# Vibe Kanban Product Documentation Templates
+# SDD Space Product Documentation Templates
 
-Use these templates as Vibe Kanban ticket content. They are not local file templates.
+Use these templates as SDD Space ticket content. They are not local file templates.
 
 ## `group` Ticket Specification
 
@@ -207,16 +207,16 @@ When human-managed UAT or QC feedback is not naturally a user story but needs re
 - During story-building, stop at `group -> feature[]`.
 - Keep task context in `task` ticket specifications only after implementation is requested.
 - Keep approval-required implementation plans in `task` ticket `execution_plan` fields only after source exploration.
-- For external source tickets, fetch/explore the source with the relevant user-provided skill first, then store `source_type`, `source_id`, `source_url`, `source_snapshot`, and relevant `source_evidence` on the Vibe Kanban work ticket. Preserve useful images and links instead of reducing the source to text only. Do not mirror source tickets as separate Vibe Kanban tickets.
+- For external source tickets, fetch/explore the source with the relevant user-provided skill first, then store `source_type`, `source_id`, `source_url`, `source_snapshot`, and relevant `source_evidence` on the SDD Space work ticket. Preserve useful images and links instead of reducing the source to text only. Do not mirror source tickets as separate SDD Space tickets.
 - Use top-level `task` tickets when source-ticket-driven work is not naturally part of a `group/feature` hierarchy. Ask the user before linking a standalone task to an existing parent.
 - During analysis, stop and ask before writing tickets when multiple intents, actors, workflows, ticket hierarchies, acceptance meanings, or product/UX/data decisions would produce different documentation. Record only minor non-behavioral assumptions directly in the ticket.
 - Do not create local `documents/**`, `document.md`, product-doc `progress.md`, `.agents/processes/**/plan.md`, or `.agents/processes/**/progress.md` files as part of this skill.
-- Use Vibe Kanban task ticket progress, events, commits, branch, PR, pipeline, action items, and action events for implementation trace.
-- Use Vibe Kanban IDs and parent-child links as the durable navigation structure.
+- Use SDD Space task ticket progress, events, commits, branch, PR, pipeline, action items, and action events for implementation trace.
+- Use SDD Space IDs and parent-child links as the durable navigation structure.
 
 ## Open Question Sets
 
-Record blocking questions per audience with `pnpm vk questions <ticket-id> --category <c> --questions @file`. One file per category; the command rejects text that does not fit the category.
+Record blocking questions per audience with `pnpm sdd ticket questions <ticket-id> --category <c> --questions @file`. One file per category; the command rejects text that does not fit the category.
 
 ```markdown
 <!-- requirement.md: BA / Product Owner. Observable behavior and the decision needed. No paths, identifiers, or implementation terms. -->

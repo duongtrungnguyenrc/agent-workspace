@@ -12,7 +12,7 @@ import {
 const ticket = (id: number, done = 0, total = 3) =>
   ({
     id,
-    title: `VK-${id}`,
+    title: `SDD-${id}`,
     plan_steps: Array.from({ length: total }, (_, index) => ({
       text: `step ${index + 1}`,
       status: index < done ? "completed" : "pending",

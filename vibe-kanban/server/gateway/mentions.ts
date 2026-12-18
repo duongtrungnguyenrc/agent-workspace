@@ -92,6 +92,7 @@ const PREFIXES: Record<string, MentionKind> = {
   w: "workflow",
   ticket: "ticket",
   t: "ticket",
+  sdd: "ticket",
   vk: "ticket",
 };
 
@@ -116,7 +117,7 @@ function rank(haystack: string, needle: string) {
 }
 
 function ticketNumber(value: string) {
-  const match = /^(?:vk-?)?(\d+)$/i.exec(value.trim());
+  const match = /^(?:(?:sdd|vk)-?)?(\d+)$/i.exec(value.trim());
   return match ? Number(match[1]) : null;
 }
 
@@ -162,7 +163,7 @@ function ticketItem(ticket: { id: number; title: string; type?: string; status?:
   return {
     kind: "ticket",
     id: String(ticket.id),
-    label: `VK-${ticket.id}`,
+    label: `SDD-${ticket.id}`,
     hint: ticket.title || [ticket.type, ticket.status].filter(Boolean).join(" · "),
     insert: `ticket:${ticket.id}`,
   };
@@ -330,7 +331,7 @@ function section(item: Resolved, sources: MentionSources) {
     const ticket = sources.ticket?.(Number(item.id));
     if (!ticket) return "";
     return [
-      `## Ticket VK-${ticket.id} — ${ticket.title}`,
+      `## Ticket SDD-${ticket.id} — ${ticket.title}`,
       [ticket.type, ticket.status].filter(Boolean).join(" · "),
       ticket.specification ? `\nSpecification:\n${clamp(ticket.specification, TICKET_FIELD_LIMIT)}` : "",
       ticket.execution_plan ? `\nExecution plan:\n${clamp(ticket.execution_plan, TICKET_FIELD_LIMIT)}` : "",

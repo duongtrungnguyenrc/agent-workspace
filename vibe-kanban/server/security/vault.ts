@@ -28,7 +28,7 @@ export function loadMasterKey(options: { create?: boolean; path?: string } = {})
   const path = options.path || masterKeyPath();
   if (existsSync(path)) {
     const key = Buffer.from(readFileSync(path, "utf8").trim(), "base64");
-    if (key.length !== 32) throw new Error(`invalid Vibe Kanban master key at ${path}`);
+    if (key.length !== 32) throw new Error(`invalid SDD Space master key at ${path}`);
     return { key, source: "file" as const, path };
   }
   if (!options.create) return null;
@@ -173,7 +173,7 @@ export function createCredentialVault(db: any, options: { keyPath?: string } = {
     },
     rotate() {
       if (process.env.VIBE_KANBAN_MASTER_KEY)
-        throw new Error("rotate the externally managed VIBE_KANBAN_MASTER_KEY outside Vibe Kanban");
+        throw new Error("rotate the externally managed VIBE_KANBAN_MASTER_KEY outside SDD Space");
       const loaded = requireKey(false);
       if (!loaded.path) throw new Error("file-backed master key is required for rotation");
       const plaintext = rows().map((row: any) => ({

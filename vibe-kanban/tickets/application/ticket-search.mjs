@@ -102,7 +102,7 @@ export function rankTickets(rows, { query, limit, parentFor, isEligible }) {
       score += result.score;
       if (result.matched) matched_fields.push(name);
     }
-    if (String(ticket.id) === query || `vk-${ticket.id}` === exactQuery) {
+    if (String(ticket.id) === query || [`sdd-${ticket.id}`, `vk-${ticket.id}`].includes(exactQuery)) {
       score += 100;
       matched_fields.push("id");
     }

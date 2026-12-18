@@ -150,7 +150,7 @@ export function createDispatchService(options: {
     const conversation =
       continuing ||
       persistence.createConversation({
-        title: `VK-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
+        title: `SDD-${input.ticketId} ${role}${specialistKey ? `: ${specialistKey}` : ""}`,
         ticketId: input.ticketId,
       });
     try {

@@ -1,8 +1,8 @@
-# Vibe Kanban
+# SDD Space
 
 A local control plane for building software with coding agents.
 
-Vibe Kanban gives an AI coding agent the one thing it normally lacks: a durable record of what it was asked to do, what it decided, what you approved, and what it changed. Tickets, plans, approvals, questions, progress, commits, and pull requests live in a single SQLite file next to your code. The agent reads and writes it through a CLI; you read and steer it through a local web UI.
+SDD Space gives an AI coding agent the one thing it normally lacks: a durable record of what it was asked to do, what it decided, what you approved, and what it changed. Tickets, plans, approvals, questions, progress, commits, and pull requests live in a single SQLite file next to your code. The agent reads and writes it through a CLI; you read and steer it through a local web UI.
 
 It runs entirely on your machine. Nothing is sent anywhere except to the model provider you configure yourself.
 
@@ -13,7 +13,7 @@ It runs entirely on your machine. Nothing is sent anywhere except to the model p
                       └──────────────┬───────────────┘
                                      │
                       ┌──────────────▼───────────────┐
-  Claude Code ───────▶│  Vibe Kanban                 │──▶ .vibe-kanban/vibe-kanban.sqlite
+  Claude Code ───────▶│  SDD Space                 │──▶ .vibe-kanban/vibe-kanban.sqlite
   Codex       ───────▶│  CLI · server · gateway      │──▶ .agents/ (skills, workflows)
                       └──────────────┬───────────────┘
                                      │
@@ -49,7 +49,7 @@ This is the **compiled distribution**. The TypeScript and React sources are main
 
 | Path                           | What it is                                                                                        |
 | ------------------------------ | ------------------------------------------------------------------------------------------------- |
-| `cli/vibe-kanban.mjs`          | The whole application — CLI, HTTP server, Socket.IO, and the model gateway, bundled into one file |
+| `cli/sdd.mjs`                  | The whole application — CLI, HTTP server, Socket.IO, and the model gateway, bundled into one file |
 | `assets/dist/`                 | The compiled web UI                                                                               |
 | `.agents/workflows/`           | What the agents do, stage by stage. Plain Markdown you can edit                                   |
 | `.agents/skills/`              | How an agent discovers what this workspace can do                                                 |
@@ -75,7 +75,7 @@ Everything under `.agents/` is yours to change. That is the point: behaviour liv
 - **A model provider.** Either an Anthropic account you sign into with `claude`, or an API key for any OpenAI- or Anthropic-compatible endpoint.
 - **GitHub CLI** (`gh`), if you want the agent to open pull requests.
 
-Vibe Kanban runs on macOS, Linux, and Windows (WSL recommended on Windows).
+SDD Space runs on macOS, Linux, and Windows (WSL recommended on Windows).
 
 ---
 
@@ -113,7 +113,7 @@ pnpm start
 You should see:
 
 ```
-Vibe Kanban running at http://127.0.0.1:8765
+SDD Space running at http://127.0.0.1:8765
 SQLite database: /path/to/vibe-kanban/.vibe-kanban/vibe-kanban.sqlite
 ```
 
@@ -122,7 +122,7 @@ Open <http://127.0.0.1:8765>. The database file is created on first run.
 To use a different port or interface:
 
 ```bash
-pnpm vk serve --port 9000
+pnpm sdd serve --port 9000
 ```
 
 Binding to anything other than loopback is refused until you turn on LAN mode and set a password — see [Security and your data](#security-and-your-data).
@@ -132,10 +132,10 @@ Binding to anything other than loopback is refused until you turn on LAN mode an
 An empty board is hard to judge. This creates a small set of example tickets so you can see the shape of things:
 
 ```bash
-pnpm vk seed
+pnpm sdd ticket seed
 ```
 
-Refresh the browser. Delete them whenever you like with `pnpm vk delete <ticket-id> --cascade`.
+Refresh the browser. Delete them whenever you like with `pnpm sdd ticket delete <ticket-id> --cascade`.
 
 ### 5. Stop it
 
@@ -145,7 +145,7 @@ Refresh the browser. Delete them whenever you like with `pnpm vk delete <ticket-
 
 ## Where your work lives
 
-Vibe Kanban needs to know which directory is "the workspace" — where `.agents/` is read from and where `.vibe-kanban/` is written. It works this out by walking up from the current directory, looking for `.vibe-kanban/vibe-kanban.sqlite`, then `.vibe-kanban`, then `.git`. So commands work from any subdirectory of your project, not just its root.
+SDD Space needs to know which directory is "the workspace" — where `.agents/` is read from and where `.vibe-kanban/` is written. It works this out by walking up from the current directory, looking for `.vibe-kanban/vibe-kanban.sqlite`, then `.vibe-kanban`, then `.git`. So commands work from any subdirectory of your project, not just its root.
 
 There are two sensible layouts.
 
@@ -172,7 +172,7 @@ cd /path/to/your-project
 cp -R /path/to/vibe-kanban/.agents .
 cp /path/to/vibe-kanban/AGENTS.md .
 
-node /path/to/vibe-kanban/cli/vibe-kanban.mjs serve
+node /path/to/vibe-kanban/cli/sdd.mjs serve
 ```
 
 The database lands at `/path/to/your-project/.vibe-kanban/`, the workflows are the copies you now own, and the agent sees your code. Add `.vibe-kanban/` to your project's `.gitignore` unless you want the ticket history committed — it is a legitimate choice either way, and a team that wants shared history commits it.
@@ -180,7 +180,7 @@ The database lands at `/path/to/your-project/.vibe-kanban/`, the workflows are t
 A shell alias makes this comfortable:
 
 ```bash
-alias vk='node /path/to/vibe-kanban/cli/vibe-kanban.mjs'
+alias sdd='node /path/to/vibe-kanban/cli/sdd.mjs'
 ```
 
 If you would rather not copy anything, point at the workspace and the database explicitly instead — they are separate settings, and both are needed:
@@ -195,7 +195,7 @@ VIBE_KANBAN_DB=/path/to/your-project/.vibe-kanban/vibe-kanban.sqlite \
 
 ## Connect a model provider
 
-Vibe Kanban talks to models through its own small gateway: you register providers and models once, and everything else — the agent panel, the assistant that reviews plans and diffs, the OpenAI-compatible proxy — goes through them. It is vendor-neutral; there is no built-in account and no telemetry.
+SDD Space talks to models through its own small gateway: you register providers and models once, and everything else — the agent panel, the assistant that reviews plans and diffs, the OpenAI-compatible proxy — goes through them. It is vendor-neutral; there is no built-in account and no telemetry.
 
 Open **Settings → Providers** and choose **Add provider**.
 
@@ -209,7 +209,7 @@ If you already use Claude Code, you do not need an API key at all.
    - **Authentication**: _Claude account on this machine_
 3. Save, then press **Probe**. A healthy provider reports the account it found.
 
-Vibe Kanban shells out to `claude auth status` to check this and never reads or stores your credentials. If the probe says you are not logged in, run `claude auth login` again.
+SDD Space shells out to `claude auth status` to check this and never reads or stores your credentials. If the probe says you are not logged in, run `claude auth login` again.
 
 ### Option 2 — an API key, stored encrypted
 
@@ -228,7 +228,7 @@ Works with Anthropic, OpenAI, OpenRouter, a company gateway, a local llama.cpp o
 
 ### Add models
 
-With a healthy provider, open it and choose **Load models**. Vibe Kanban asks the provider what it serves and lists them; tick the ones you want. If a provider does not expose a model list, add them by hand — you supply the upstream id, a display name, the context window, and what the model can do (streaming, tools, vision, reasoning). Pricing is optional and only feeds the cost estimates on the Operations page.
+With a healthy provider, open it and choose **Load models**. SDD Space asks the provider what it serves and lists them; tick the ones you want. If a provider does not expose a model list, add them by hand — you supply the upstream id, a display name, the context window, and what the model can do (streaming, tools, vision, reasoning). Pricing is optional and only feeds the cost estimates on the Operations page.
 
 ### Routes
 
@@ -236,7 +236,7 @@ A route is a stable alias — `default`, `fast`, `reviewer` — pointing at a mo
 
 ### Use it as an OpenAI-compatible endpoint
 
-Any tool that speaks the OpenAI API can point at Vibe Kanban:
+Any tool that speaks the OpenAI API can point at SDD Space:
 
 ```bash
 curl http://127.0.0.1:8765/v1/models
@@ -280,7 +280,7 @@ This is the shape of a day's work. Every step is visible in the UI, and every st
 **3. You approve.** On the ticket, or:
 
 ```bash
-pnpm vk approve <ticket-id> --actor "you"
+pnpm sdd ticket approve <ticket-id> --actor "you"
 ```
 
 Nothing is implemented before this. Approval applies to **task** tickets — the leaves that get implemented — not to the groups and features above them.
@@ -290,8 +290,8 @@ Nothing is implemented before this. Approval applies to **task** tickets — the
 **5. You review locally.** The agent asks for a local review before it commits anything. Confirm it, or ask for changes — either answer is delivered straight into the agent's open session, so it picks the work back up without you retyping anything.
 
 ```bash
-pnpm vk local-review <ticket-id> --status confirmed
-pnpm vk local-review <ticket-id> --status changes_requested --description "the empty state still shows a spinner"
+pnpm sdd ticket local-review <ticket-id> --status confirmed
+pnpm sdd ticket local-review <ticket-id> --status changes_requested --description "the empty state still shows a spinner"
 ```
 
 **6. It commits and opens the PR.** Commit hashes, branch, PR number, and pipeline status are all recorded on the ticket, so the ticket is the record of what happened.
@@ -299,7 +299,7 @@ pnpm vk local-review <ticket-id> --status changes_requested --description "the e
 **When the agent needs a human decision** it does not guess. It parks the ticket on `hold` and asks, tagged by who can answer — `requirement` (BA, product), `design` (UX), `technical` (tech lead), `operations` (DevOps, PM). Each question is answered where it is asked on the ticket page, and where the question already names its options, they appear as buttons.
 
 ```bash
-pnpm vk questions <ticket-id> --category requirement --question 1 --answer "Soft delete, keep 30 days"
+pnpm sdd ticket questions <ticket-id> --category requirement --question 1 --answer "Soft delete, keep 30 days"
 ```
 
 ---
@@ -323,11 +323,11 @@ Each document names its stages, the branches between them, the gate where work s
 Edit them on the **Workflows** page. The **Graph** tab is a node canvas — drag cards to arrange, drag from a port onto another card to connect, fork with branch nodes, call another workflow with workflow nodes. **Stages** is the same thing as a list, and **Document** is the file the agent actually reads. Or just edit the Markdown in your editor; both are the same file.
 
 ```bash
-pnpm vk workflows              # every workflow
-pnpm vk workflow task-planning # the document an agent follows
+pnpm sdd workflows              # every workflow
+pnpm sdd workflow task-planning # the document an agent follows
 ```
 
-A task that is already running keeps following the version it started with. When you change a workflow **in the UI**, the agent is told on its next command for that task to run `pnpm vk reload <task-id>`, which prints what changed. Editing the same file in your editor deliberately does not interrupt running work.
+A task that is already running keeps following the version it started with. When you change a workflow **in the UI**, the agent is told on its next command for that task to run `pnpm sdd ticket reload <task-id>`, which prints what changed. Editing the same file in your editor deliberately does not interrupt running work.
 
 ---
 
@@ -338,11 +338,11 @@ A skill is how an agent discovers what this workspace can do. Each one is a few 
 ```markdown
 ---
 name: task-implementer
-description: Turn Vibe Kanban or external source tickets into approval-ready task tickets, then implement approved tasks.
+description: Turn SDD Space or external source tickets into approval-ready task tickets, then implement approved tasks.
 workflow: task-implementation
 ---
 
-Run `pnpm vk workflow task-implementation` and follow it stage by stage.
+Run `pnpm sdd workflow task-implementation` and follow it stage by stage.
 ```
 
 The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. Seven ship with this release: `task-implementer`, `documenter`, `doc-collector`, `design-collector`, `clarifier`, `github-source`, and `vibe-kanban`.
@@ -358,10 +358,10 @@ Paste either a clone URL or **the link you copied from a folder on GitHub, GitLa
 The same from the CLI:
 
 ```bash
-pnpm vk marketplace add --url https://github.com/anthropics/skills/tree/main/skills/frontend-design
-pnpm vk marketplace browse
-pnpm vk marketplace install --entry skills/frontend-design
-pnpm vk marketplace update --name frontend-design
+pnpm sdd marketplace add --url https://github.com/anthropics/skills/tree/main/skills/frontend-design
+pnpm sdd marketplace browse
+pnpm sdd marketplace install --entry skills/frontend-design
+pnpm sdd marketplace update --name frontend-design
 ```
 
 Installing copies the directory into `.agents/skills/` and records where it came from in a `.marketplace.json` beside the `SKILL.md`, so the skill shows its origin on the Skills page and can be updated to the repository's newest commit later.
@@ -431,55 +431,57 @@ pnpm workspace:update --remote-url https://github.com/owner/repository.git
 
 ---
 
+After updating to the unified SDD CLI, run `pnpm sdd --help` to see the commands. Browser sessions from the previous LAN login use a different cookie name. Sign in again after updating.
+
 ## CLI reference
 
-Run any command with `pnpm vk <command>`. Pass options straight through — do **not** put `--` in front of them.
+Run any command with `pnpm sdd <command>`. Use `pnpm sdd ticket <command>` for ticket operations and `pnpm sdd --help` for project and run commands. Pass options straight through — do **not** put `--` in front of them.
 
 ```bash
-pnpm vk --help              # every command and option
-pnpm vk serve --port 8765   # start the server
+pnpm sdd --help              # every command and option
+pnpm sdd serve --port 8765   # start the server
 ```
 
 Reading:
 
 ```bash
-pnpm vk list                                          # the board
-pnpm vk get <ticket-id> --json                        # one ticket in full
-pnpm vk events <ticket-id>                            # its history
-pnpm vk activity --limit 50                           # everything, newest first
-pnpm vk smart-search "<query>" --parent-for task --json
-pnpm vk detect-kind "<task request>" --json
+pnpm sdd ticket list                                          # the board
+pnpm sdd ticket get <ticket-id> --json                        # one ticket in full
+pnpm sdd ticket events <ticket-id>                            # its history
+pnpm sdd ticket activity --limit 50                           # everything, newest first
+pnpm sdd ticket smart-search "<query>" --parent-for task --json
+pnpm sdd ticket detect-kind "<task request>" --json
 ```
 
 Moving work along:
 
 ```bash
-pnpm vk create --title "<title>" --raw-requirement @notes.md
-pnpm vk approve <ticket-id> --actor "you"
-pnpm vk start <ticket-id> --workflow task-implementation
-pnpm vk progress <ticket-id> --percent 60 --note "API done, UI left"
-pnpm vk local-review <ticket-id> --status confirmed
-pnpm vk review <ticket-id>
-pnpm vk close <ticket-id>
-pnpm vk delete <ticket-id> --cascade
+pnpm sdd ticket create --title "<title>" --raw-requirement @notes.md
+pnpm sdd ticket approve <ticket-id> --actor "you"
+pnpm sdd ticket start <ticket-id> --workflow task-implementation
+pnpm sdd ticket progress <ticket-id> --percent 60 --note "API done, UI left"
+pnpm sdd ticket local-review <ticket-id> --status confirmed
+pnpm sdd ticket review <ticket-id>
+pnpm sdd ticket close <ticket-id>
+pnpm sdd ticket delete <ticket-id> --cascade
 ```
 
 Talking to the agent:
 
 ```bash
-pnpm vk comment <ticket-id> --comment "use the existing retry helper" --actor user
-pnpm vk questions <ticket-id> --category requirement --questions @questions.md
-pnpm vk questions <ticket-id> --category requirement --question 1 --answer "Soft delete"
-pnpm vk reload <ticket-id>
+pnpm sdd ticket comment <ticket-id> --comment "use the existing retry helper" --actor user
+pnpm sdd ticket questions <ticket-id> --category requirement --questions @questions.md
+pnpm sdd ticket questions <ticket-id> --category requirement --question 1 --answer "Soft delete"
+pnpm sdd ticket reload <ticket-id>
 ```
 
 Workspace:
 
 ```bash
-pnpm vk skills
-pnpm vk workflows
-pnpm vk workflow <name>
-pnpm vk marketplace browse
+pnpm sdd skills
+pnpm sdd workflows
+pnpm sdd workflow <name>
+pnpm sdd marketplace browse
 ```
 
 Any option taking text also takes `@file` to read it from a file, and `--json` is available almost everywhere for machine-readable output.
@@ -504,11 +506,11 @@ Note that `VIBE_KANBAN_DB` and `VIBE_KANBAN_WORKSPACE` are independent: setting 
 **`SyntaxError` or "Cannot find module 'node:sqlite'" on startup**
 Node is older than 22.5. Check `node --version` and upgrade.
 
-**`pnpm vk -- list` prints the help text**
-Drop the `--`. pnpm passes arguments through on its own; the `--` arrives as an argument and is not a command. Use `pnpm vk list`.
+**Use the ticket namespace when listing tickets**
+Drop the `--`. pnpm passes arguments through on its own. Use `pnpm sdd ticket list`.
 
 **`EADDRINUSE` on 8765**
-Something else has the port. `pnpm vk serve --port 9000`, or stop the other process.
+Something else has the port. `pnpm sdd serve --port 9000`, or stop the other process.
 
 **The board is empty but I know I have tickets**
 You are in a different workspace than you think. The CLI prints the database path on `serve`; for other commands, check that `.vibe-kanban/` or `.git` sits where you expect. `VIBE_KANBAN_DB` overrides it outright.
@@ -532,7 +534,7 @@ The `.claude` or `.codex` folder does not exist in the workspace root. `mkdir -p
 An agent lists its skills when its session starts. Restart the agent session. Editing an existing skill's content does not need this.
 
 **Codex prints "failed to clean up stale arg0 temp dirs: Permission denied"**
-Harmless, and from Codex itself rather than Vibe Kanban. It is a leftover temp directory owned by another user.
+Harmless, and from Codex itself rather than SDD Space. It is a leftover temp directory owned by another user.
 
 **Codex prints "Ignoring malformed agent role definition: agent role `subagent` must define a description"**
 An agent role in your Codex configuration is missing its `description` key. Fix it in `~/.codex/config.toml`; Codex continues without that role in the meantime.

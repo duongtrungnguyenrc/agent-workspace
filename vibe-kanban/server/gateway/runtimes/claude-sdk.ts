@@ -79,12 +79,12 @@ const CREDENTIAL_ENV = /(?:^|_)(?:(?:API|AI)_KEY|ACCESS_TOKEN|AUTH_TOKEN|SECRET(
 const WRITE_TOOLS = new Set(["Edit", "Write", "NotebookEdit", "MultiEdit"]);
 
 /**
- * A run started from Vibe Kanban is not headless: whoever typed the message is sitting in front of the console, and
+ * A run started from SDD Space is not headless: whoever typed the message is sitting in front of the console, and
  * the gateway already carries a question back to them and the answer back to the agent. Without being told that, the
  * agent guesses at decisions that were never its to make, so the standing instruction is that it may simply ask.
  */
 const ASK_THE_PERSON = [
-  "You are running inside Vibe Kanban's agent console. The person who wrote this message is present and can answer you.",
+  "You are running inside SDD Space's agent console. The person who wrote this message is present and can answer you.",
   "When a decision is genuinely theirs — an ambiguous requirement, a choice between approaches with real trade-offs, a missing fact you cannot find in the repository — use the AskUserQuestion tool instead of guessing, and keep working on everything that does not depend on the answer.",
   "Do not ask about things you can settle yourself from the code, the ticket, or a sensible default. One round of questions is better than several.",
   'The composer expands tags a person writes: /skill:<name> and /workflow:<name> arrive as the document itself, $ticket:<id> as the ticket, and a tagged file as a path to read. Treat anything under "Tagged context" as part of the request.',
@@ -364,7 +364,7 @@ export function createClaudeSdkBackend(options: { loadSdk?: () => Promise<Claude
         if (input.workspace.permissionMode === "read-only" && (WRITE_TOOLS.has(toolName) || toolName === "Bash")) {
           return {
             behavior: "deny",
-            message: "This Vibe Kanban session is read-only",
+            message: "This SDD Space session is read-only",
           };
         }
         const requestId = String(detail.requestId || detail.toolUseID || randomUUID());

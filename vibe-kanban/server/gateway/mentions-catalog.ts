@@ -25,7 +25,7 @@ function readDocument(root: string, path?: string) {
 
 /**
  * Binds the picker to what this workspace actually has. Skills and workflows come from the same place the agent reads
- * them from, so a tag and a `pnpm vk workflow` print the same document, and a ticket carries the specification the
+ * them from, so a tag and a `pnpm sdd workflow` print the same document, and a ticket carries the specification the
  * board shows rather than a second copy of it.
  */
 export function createMentionCatalog(

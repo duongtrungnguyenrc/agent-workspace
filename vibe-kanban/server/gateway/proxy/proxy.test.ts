@@ -26,7 +26,7 @@ const streamResponse = (events: any[]) =>
   );
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "vk-proxy-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-proxy-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

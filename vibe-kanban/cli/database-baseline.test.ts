@@ -14,7 +14,7 @@ const cli = fileURLToPath(new URL("./index.mjs", import.meta.url));
 const backupScript = fileURLToPath(new URL("../../scripts/backup-vibe-kanban.mjs", import.meta.url));
 
 test("a workspace bundle restores referenced artifact bytes and rejects corrupted blobs", async (t) => {
-  const root = mkdtempSync(join(tmpdir(), "vk-workspace-recovery-"));
+  const root = mkdtempSync(join(tmpdir(), "sdd-workspace-recovery-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const source = join(root, "live.sqlite");
   const bundle = join(root, "bundle");
@@ -52,7 +52,7 @@ test("a workspace bundle restores referenced artifact bytes and rejects corrupte
 });
 
 test("a legacy WAL database can be backed up and migrated through the CLI", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "vk-baseline-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-baseline-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const livePath = join(directory, "legacy.sqlite");
   const backupPath = join(directory, "backup.sqlite");
@@ -200,7 +200,7 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
 });
 
 test("legacy CLI approval and audit commit together, and editing the plan invalidates approval", (t) => {
-  const directory = mkdtempSync(join(tmpdir(), "vk-legacy-approval-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-legacy-approval-"));
   let fixtureDatabase: DatabaseSync | undefined;
   t.after(() => {
     fixtureDatabase?.close();
@@ -228,7 +228,7 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   );
   assert.equal(create.status, 0, create.stderr);
   const id = String(JSON.parse(create.stdout).id);
-  const search = run("smart-search", `vk-${id}`, "--json");
+  const search = run("smart-search", `sdd-${id}`, "--json");
   assert.equal(search.status, 0, search.stderr);
   const [match] = JSON.parse(search.stdout).results;
   assert.equal(String(match.ticket.id), id);

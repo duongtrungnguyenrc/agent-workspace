@@ -1,6 +1,6 @@
 ---
 name: task-planning
-description: Turn a Vibe Kanban group, feature, or external source ticket into approval-ready task tickets, then hand the approved task to implementation.
+description: Turn a SDD Space group, feature, or external source ticket into approval-ready task tickets, then hand the approved task to implementation.
 default: true
 implementation_scope: source/**
 start: intake
@@ -18,12 +18,12 @@ layout:
 
 > Start at `intake` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
 
-Run this workflow when the user asks to implement a Vibe Kanban `group`, `feature`, `task`, or one or more external source tickets. It reads the request, explores the code it will touch, and produces a specification and an execution plan the user can approve. It writes no implementation code: that is the `task-implementation` workflow, which this one hands the ticket to.
+Run this workflow when the user asks to implement a SDD Space `group`, `feature`, `task`, or one or more external source tickets. It reads the request, explores the code it will touch, and produces a specification and an execution plan the user can approve. It writes no implementation code: that is the `task-implementation` workflow, which this one hands the ticket to.
 
 Holds for every stage:
 
 - Read `PROJECTS.md` in the repository and any applicable project directory, and follow it as mandatory project-specific instruction.
-- Every stage runs against Vibe Kanban: read with `get <id> --json` and record what happened with `progress-log`, so the ticket stays the trace of the work. See [the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for the ticket model and CLI contract.
+- Every stage runs against SDD Space: read with `get <id> --json` and record what happened with `progress-log`, so the ticket stays the trace of the work. See [the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for the ticket model and CLI contract.
 - Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files. The ticket is the record.
 - Do not change implementation code here, not even a small fix found while exploring.
 
@@ -38,7 +38,7 @@ Stop and ask the user when:
 
 > key: `intake` · gate: `none` · next: `explore`
 
-If the request names external source tickets instead of Vibe Kanban ids, read them through the fitting plugin (for example `github-source` for GitHub issues) or the tool the user supplies; otherwise ask the user for the content. Follow [the Source Tickets section of the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for what to store and how.
+If the request names external source tickets instead of SDD Space ids, read them through the fitting plugin (for example `github-source` for GitHub issues) or the tool the user supplies; otherwise ask the user for the content. Follow [the Source Tickets section of the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for what to store and how.
 
 Read the requested ticket with `get <ticket-id> --json`. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
 
@@ -57,7 +57,7 @@ Understand architecture, execution flow, dependencies, affected code, existing a
 > key: `plan` · gate: `approval` · next: `blocked`
 > Gate: stop until the user approves the execution plan; `start` refuses an unapproved task.
 
-Read this stage before writing anything: `get <id> --json` names the workflow and the stage the ticket sits at, and `pnpm vk workflow task-planning` prints this document.
+Read this stage before writing anything: `get <id> --json` names the workflow and the stage the ticket sits at, and `pnpm sdd workflow task-planning` prints this document.
 
 Rewrite the raw requirement into a Markdown specification (Objective, Context, Requirements, Acceptance Criteria, Constraints, Out of Scope). Write it before the plan: the CLI warns on a plan written against an empty specification.
 
@@ -79,7 +79,7 @@ Decide with the stop list at the top of this workflow.
 ## Blocking questions
 
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
-> Run the `clarification` workflow (`pnpm vk workflow clarification`) with this ticket, then come back and continue at `plan`.
+> Run the `clarification` workflow (`pnpm sdd workflow clarification`) with this ticket, then come back and continue at `plan`.
 
 Hand over this ticket id and the situation. Do not plan around an open question. When the answers arrive, update the specification or plan; a changed plan invalidates approval, which is why control returns to `plan`.
 
@@ -93,6 +93,6 @@ Hand over this ticket id and the situation. Do not plan around an open question.
 ## Hand the approved task to implementation
 
 > key: `handoff` · type: `workflow` · workflow: `task-implementation` · next: `end`
-> Hand the ticket to the `task-implementation` workflow (`pnpm vk workflow task-implementation`) and follow it from its start stage. This workflow ends here.
+> Hand the ticket to the `task-implementation` workflow (`pnpm sdd workflow task-implementation`) and follow it from its start stage. This workflow ends here.
 
 Only an approved task crosses this line: `get <id> --json` must show `user_reviewed = true` with a non-empty execution plan. A `group` or `feature` request stops before here, because its generated tasks each need their own approval first.

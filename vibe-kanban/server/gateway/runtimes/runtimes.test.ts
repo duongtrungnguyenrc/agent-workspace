@@ -18,7 +18,7 @@ const waitFor = async (check: () => boolean, timeout = 3000) => {
 };
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "vk-runtime-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-runtime-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();
@@ -60,7 +60,7 @@ const fixtureRuntime: any = {
     if (input.prompt === "wait") return ["-e", "setInterval(()=>{},1000)"];
     const script = [
       `console.log(JSON.stringify({type:'resume',resumeId:'fixture-resume'}))`,
-      `console.log(JSON.stringify({type:'output',text:process.env.VK_RUNTIME_TEST_SECRET||'safe'}))`,
+      `console.log(JSON.stringify({type:'output',text:process.env.SDD_RUNTIME_TEST_SECRET||'safe'}))`,
       `console.log(JSON.stringify({type:'tool',id:'tool-fixture'}))`,
       `console.log(JSON.stringify({type:'usage'}))`,
     ].join(";");
@@ -106,10 +106,10 @@ const fixtureRuntime: any = {
 
 test("runtime manager detects, launches, normalizes, persists, and allowlists environment", async () => {
   const { persistence, createSession, close } = setup();
-  const previousSecret = process.env.VK_RUNTIME_TEST_SECRET;
-  const previousApiKey = process.env.VK_RUNTIME_TEST_API_KEY;
-  process.env.VK_RUNTIME_TEST_SECRET = "must-not-leak";
-  process.env.VK_RUNTIME_TEST_API_KEY = "custom-provider-key";
+  const previousSecret = process.env.SDD_RUNTIME_TEST_SECRET;
+  const previousApiKey = process.env.SDD_RUNTIME_TEST_API_KEY;
+  process.env.SDD_RUNTIME_TEST_SECRET = "must-not-leak";
+  process.env.SDD_RUNTIME_TEST_API_KEY = "custom-provider-key";
   try {
     const manager = createRuntimeManager(persistence, {
       runtimes: [fixtureRuntime],
@@ -124,25 +124,25 @@ test("runtime manager detects, launches, normalizes, persists, and allowlists en
     assert.equal(persistence.repository.usage(session.runId).totalTokens, 5);
     assert.equal(persistence.repository.tools(session.runId)[0].name, "fixture");
   } finally {
-    if (previousSecret === undefined) delete process.env.VK_RUNTIME_TEST_SECRET;
-    else process.env.VK_RUNTIME_TEST_SECRET = previousSecret;
-    if (previousApiKey === undefined) delete process.env.VK_RUNTIME_TEST_API_KEY;
-    else process.env.VK_RUNTIME_TEST_API_KEY = previousApiKey;
+    if (previousSecret === undefined) delete process.env.SDD_RUNTIME_TEST_SECRET;
+    else process.env.SDD_RUNTIME_TEST_SECRET = previousSecret;
+    if (previousApiKey === undefined) delete process.env.SDD_RUNTIME_TEST_API_KEY;
+    else process.env.SDD_RUNTIME_TEST_API_KEY = previousApiKey;
     close();
   }
 });
 
 test("runtime environment accepts routed custom credentials without inheriting host credentials", async () => {
   const { persistence, createSession, close } = setup();
-  const previousSecret = process.env.VK_RUNTIME_TEST_SECRET;
+  const previousSecret = process.env.SDD_RUNTIME_TEST_SECRET;
   const previousAiKey = process.env.BNK_ROUTER_AI_KEY;
-  process.env.VK_RUNTIME_TEST_SECRET = "blocked";
+  process.env.SDD_RUNTIME_TEST_SECRET = "blocked";
   process.env.BNK_ROUTER_AI_KEY = "host-must-not-leak";
   const environmentRuntime: any = {
     ...fixtureRuntime,
     buildArgs: () => [
       "-e",
-      `console.log(JSON.stringify({type:'output',text:JSON.stringify({blocked:Boolean(process.env.VK_RUNTIME_TEST_SECRET),routed:process.env.BNK_ROUTER_AI_KEY==='routed-custom-provider-key',host:process.env.BNK_ROUTER_AI_KEY==='host-must-not-leak'})}))`,
+      `console.log(JSON.stringify({type:'output',text:JSON.stringify({blocked:Boolean(process.env.SDD_RUNTIME_TEST_SECRET),routed:process.env.BNK_ROUTER_AI_KEY==='routed-custom-provider-key',host:process.env.BNK_ROUTER_AI_KEY==='host-must-not-leak'})}))`,
     ],
   };
   try {
@@ -166,8 +166,8 @@ test("runtime environment accepts routed custom credentials without inheriting h
       JSON.stringify({ blocked: false, routed: true, host: false }),
     );
   } finally {
-    if (previousSecret === undefined) delete process.env.VK_RUNTIME_TEST_SECRET;
-    else process.env.VK_RUNTIME_TEST_SECRET = previousSecret;
+    if (previousSecret === undefined) delete process.env.SDD_RUNTIME_TEST_SECRET;
+    else process.env.SDD_RUNTIME_TEST_SECRET = previousSecret;
     if (previousAiKey === undefined) delete process.env.BNK_ROUTER_AI_KEY;
     else process.env.BNK_ROUTER_AI_KEY = previousAiKey;
     close();
@@ -730,7 +730,7 @@ test("Codex and Claude adapters build resumable commands and normalize structure
 
 test(
   "installed Codex and Claude Code runtimes are detectable",
-  { skip: process.env.VK_REAL_RUNTIME_TESTS !== "1" },
+  { skip: process.env.SDD_REAL_RUNTIME_TESTS !== "1" },
   () => {
     const { persistence, close } = setup();
     try {
@@ -895,16 +895,16 @@ test("a tag that cannot be looked up never costs the message", async () => {
 
 test("an unrouted Codex run carries the one key its own configuration names, and nothing else", async () => {
   const { persistence, createSession, close } = setup();
-  const previous = process.env.VK_CODEX_HOST_KEY;
-  const previousOther = process.env.VK_CODEX_OTHER_API_KEY;
-  process.env.VK_CODEX_HOST_KEY = "from-the-host";
-  process.env.VK_CODEX_OTHER_API_KEY = "must-not-leak";
+  const previous = process.env.SDD_CODEX_HOST_KEY;
+  const previousOther = process.env.SDD_CODEX_OTHER_API_KEY;
+  process.env.SDD_CODEX_HOST_KEY = "from-the-host";
+  process.env.SDD_CODEX_OTHER_API_KEY = "must-not-leak";
   const reportingRuntime: any = {
     ...fixtureRuntime,
     buildArgs: () => [
       "-e",
       // Booleans, not the values: a carried key is registered as sensitive and would come back redacted.
-      `console.log(JSON.stringify({type:'output',text:JSON.stringify({carried:process.env.VK_CODEX_HOST_KEY==='from-the-host',other:Boolean(process.env.VK_CODEX_OTHER_API_KEY)})}))`,
+      `console.log(JSON.stringify({type:'output',text:JSON.stringify({carried:process.env.SDD_CODEX_HOST_KEY==='from-the-host',other:Boolean(process.env.SDD_CODEX_OTHER_API_KEY)})}))`,
     ],
   };
   try {
@@ -915,9 +915,9 @@ test("an unrouted Codex run carries the one key its own configuration names, and
         config: {
           configPath: "/home/someone/.codex/config.toml",
           provider: "router",
-          envKey: "VK_CODEX_HOST_KEY",
+          envKey: "SDD_CODEX_HOST_KEY",
         },
-        value: String(process.env.VK_CODEX_HOST_KEY),
+        value: String(process.env.SDD_CODEX_HOST_KEY),
       }),
     });
     const session = createSession();
@@ -931,14 +931,14 @@ test("an unrouted Codex run carries the one key its own configuration names, and
     // The conversation says which credential the run actually used, so the fallback is not silent.
     assert.ok(
       events.some(
-        (event: any) => event.type === "runtime.credential" && /VK_CODEX_HOST_KEY/.test(event.payload.reason),
+        (event: any) => event.type === "runtime.credential" && /SDD_CODEX_HOST_KEY/.test(event.payload.reason),
       ),
     );
   } finally {
-    if (previous === undefined) delete process.env.VK_CODEX_HOST_KEY;
-    else process.env.VK_CODEX_HOST_KEY = previous;
-    if (previousOther === undefined) delete process.env.VK_CODEX_OTHER_API_KEY;
-    else process.env.VK_CODEX_OTHER_API_KEY = previousOther;
+    if (previous === undefined) delete process.env.SDD_CODEX_HOST_KEY;
+    else process.env.SDD_CODEX_HOST_KEY = previous;
+    if (previousOther === undefined) delete process.env.SDD_CODEX_OTHER_API_KEY;
+    else process.env.SDD_CODEX_OTHER_API_KEY = previousOther;
     close();
   }
 });
@@ -953,7 +953,7 @@ test("a run whose own configuration names a variable this machine lacks says so 
         config: {
           configPath: "/home/someone/.codex/config.toml",
           provider: "router",
-          envKey: "VK_CODEX_ABSENT_KEY",
+          envKey: "SDD_CODEX_ABSENT_KEY",
         },
       }),
     });
@@ -962,7 +962,7 @@ test("a run whose own configuration names a variable this machine lacks says so 
     await waitFor(() => persistence.session(session.id).status === "completed");
     const notice = persistence
       .events(session.runId)
-      .find((event: any) => event.type === "runtime.credential" && /VK_CODEX_ABSENT_KEY/.test(event.payload.reason));
+      .find((event: any) => event.type === "runtime.credential" && /SDD_CODEX_ABSENT_KEY/.test(event.payload.reason));
     assert.ok(notice, "the run should name the variable rather than leave it to the runtime");
     assert.match(notice.payload.reason, /Session settings/);
   } finally {
@@ -972,13 +972,13 @@ test("a run whose own configuration names a variable this machine lacks says so 
 
 test("a routed run resolves its own credential and never reaches for the host's", async () => {
   const { persistence, createSession, close } = setup();
-  const previous = process.env.VK_CODEX_HOST_KEY;
-  process.env.VK_CODEX_HOST_KEY = "must-not-leak";
+  const previous = process.env.SDD_CODEX_HOST_KEY;
+  process.env.SDD_CODEX_HOST_KEY = "must-not-leak";
   const reportingRuntime: any = {
     ...fixtureRuntime,
     buildArgs: () => [
       "-e",
-      `console.log(JSON.stringify({type:'output',text:JSON.stringify({host:Boolean(process.env.VK_CODEX_HOST_KEY),routed:process.env.VK_ROUTED_API_KEY==='from-the-vault'})}))`,
+      `console.log(JSON.stringify({type:'output',text:JSON.stringify({host:Boolean(process.env.SDD_CODEX_HOST_KEY),routed:process.env.SDD_ROUTED_API_KEY==='from-the-vault'})}))`,
     ],
   };
   try {
@@ -987,15 +987,15 @@ test("a routed run resolves its own credential and never reaches for the host's"
       withLaunchConfig: (_input, action) =>
         action({
           model: "configured-model",
-          environment: { VK_ROUTED_API_KEY: "from-the-vault" },
-          allowEnv: ["VK_ROUTED_API_KEY"],
-          secretEnv: ["VK_ROUTED_API_KEY"],
+          environment: { SDD_ROUTED_API_KEY: "from-the-vault" },
+          allowEnv: ["SDD_ROUTED_API_KEY"],
+          secretEnv: ["SDD_ROUTED_API_KEY"],
           provider: {
             id: "router",
             name: "Router",
             protocol: "openai-compatible",
             baseUrl: "https://gateway.example.com/v1",
-            authVar: "VK_ROUTED_API_KEY",
+            authVar: "SDD_ROUTED_API_KEY",
             wireApi: "responses",
           },
         }),
@@ -1016,8 +1016,8 @@ test("a routed run resolves its own credential and never reaches for the host's"
     assert.equal(reported.routed, true);
     assert.equal(reported.host, false);
   } finally {
-    if (previous === undefined) delete process.env.VK_CODEX_HOST_KEY;
-    else process.env.VK_CODEX_HOST_KEY = previous;
+    if (previous === undefined) delete process.env.SDD_CODEX_HOST_KEY;
+    else process.env.SDD_CODEX_HOST_KEY = previous;
     close();
   }
 });
@@ -1062,9 +1062,9 @@ test("a provider Codex cannot be told about is refused rather than left to the h
   }
 });
 
-test("a Codex run is pointed at the home Vibe Kanban owns, not the one this machine uses by hand", async () => {
+test("a Codex run is pointed at the home SDD Space owns, not the one this machine uses by hand", async () => {
   const { persistence, createSession, close } = setup();
-  const managedRoot = mkdtempSync(join(tmpdir(), "vk-codex-home-"));
+  const managedRoot = mkdtempSync(join(tmpdir(), "sdd-codex-home-"));
   const previous = process.env.CODEX_HOME;
   delete process.env.CODEX_HOME;
   const reportingRuntime: any = {
@@ -1083,7 +1083,7 @@ test("a Codex run is pointed at the home Vibe Kanban owns, not the one this mach
       ?.payload.delta;
     assert.equal(reported, managedRoot);
     // The home exists and says what it is, so a person who finds it knows why.
-    assert.match(readFileSync(join(managedRoot, "config.toml"), "utf8"), /Written by Vibe Kanban/);
+    assert.match(readFileSync(join(managedRoot, "config.toml"), "utf8"), /Written by SDD Space/);
   } finally {
     if (previous === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = previous;
@@ -1094,8 +1094,8 @@ test("a Codex run is pointed at the home Vibe Kanban owns, not the one this mach
 
 test("an operator who named a Codex home keeps it, and nothing is created behind their back", async () => {
   const { persistence, createSession, close } = setup();
-  const managedRoot = join(mkdtempSync(join(tmpdir(), "vk-codex-home-")), "managed");
-  const chosen = mkdtempSync(join(tmpdir(), "vk-codex-chosen-"));
+  const managedRoot = join(mkdtempSync(join(tmpdir(), "sdd-codex-home-")), "managed");
+  const chosen = mkdtempSync(join(tmpdir(), "sdd-codex-chosen-"));
   const previous = process.env.CODEX_HOME;
   process.env.CODEX_HOME = chosen;
   const reportingRuntime: any = {

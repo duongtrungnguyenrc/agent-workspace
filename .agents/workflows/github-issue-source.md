@@ -1,6 +1,6 @@
 ---
 name: github-issue-source
-description: Read a GitHub issue into a Vibe Kanban work ticket, and post blocking questions back to that issue once the user confirms.
+description: Read a GitHub issue into a SDD Space work ticket, and post blocking questions back to that issue once the user confirms.
 default: false
 start: readiness
 ---
@@ -42,7 +42,7 @@ git remote -v
 Tell the caller that GitHub CLI is unavailable or unauthenticated so it can fall back to asking the user for the content. Record it:
 
 ```bash
-pnpm vk action-log <id> --action-type plugin:github-source --status failed --description "<which check failed>" --quiet
+pnpm sdd ticket action-log <id> --action-type plugin:github-source --status failed --description "<which check failed>" --quiet
 ```
 
 ## Read the issue
@@ -73,14 +73,14 @@ gh issue view <n> --repo <owner>/<repo> --json comments
 Store each answer below the matching ticket question and let the calling workflow decide whether the questions are resolved:
 
 ```bash
-pnpm vk questions <id> --category <category> --question <number> --answer "<answer>" --actor "<login>" --quiet
+pnpm sdd ticket questions <id> --category <category> --question <number> --answer "<answer>" --actor "<login>" --quiet
 ```
 
 ## Store it on the work ticket
 
 > key: `store_source` · gate: `none` · next: `end`
 
-Write the result onto the Vibe Kanban work ticket, never into a mirrored ticket:
+Write the result onto the SDD Space work ticket, never into a mirrored ticket:
 
 - `--source-type github --source-id <owner>/<repo>#<n> --source-url <url>`
 - `--source-snapshot @file`: title, state, labels, body, and the comment thread condensed to what changes requirements or acceptance.
@@ -89,7 +89,7 @@ Write the result onto the Vibe Kanban work ticket, never into a mirrored ticket:
 Record the fetch:
 
 ```bash
-pnpm vk action-log <id> --action-type plugin:github-source --status triggered --url <issue-url> --description "Fetched issue <owner>/<repo>#<n>" --quiet
+pnpm sdd ticket action-log <id> --action-type plugin:github-source --status triggered --url <issue-url> --description "Fetched issue <owner>/<repo>#<n>" --quiet
 ```
 
 ## Post the questions
@@ -100,8 +100,8 @@ pnpm vk action-log <id> --action-type plugin:github-source --status triggered --
 gh issue comment <n> --repo <owner>/<repo> --body-file <questions.md>
 ```
 
-The body starts with `Questions from Vibe Kanban VK-<id>` and lists the questions verbatim. Record the comment URL and keep the ticket on `hold`:
+The body starts with `Questions from SDD Space SDD-<id>` and lists the questions verbatim. Record the comment URL and keep the ticket on `hold`:
 
 ```bash
-pnpm vk action-log <id> --action-type plugin:github-source --status triggered --url <comment-url> --description "Posted requirement questions to <owner>/<repo>#<n>" --quiet
+pnpm sdd ticket action-log <id> --action-type plugin:github-source --status triggered --url <comment-url> --description "Posted requirement questions to <owner>/<repo>#<n>" --quiet
 ```

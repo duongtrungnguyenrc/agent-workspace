@@ -11,7 +11,7 @@ import { createAssistService, readJson } from "./service.ts";
 import { diffReview, planReview, questionAnswer, runDigest, triage } from "./features.ts";
 
 function setup(answer: string | (() => string)) {
-  const directory = mkdtempSync(join(tmpdir(), "vk-assist-"));
+  const directory = mkdtempSync(join(tmpdir(), "sdd-assist-"));
   const previous = process.env.VIBE_KANBAN_DB;
   process.env.VIBE_KANBAN_DB = join(directory, "test.sqlite");
   const db = openDb();

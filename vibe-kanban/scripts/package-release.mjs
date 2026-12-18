@@ -15,7 +15,7 @@ rmSync(releaseRoot, { recursive: true, force: true });
 mkdirSync(resolve(releaseRoot, "cli"), { recursive: true });
 mkdirSync(resolve(releaseRoot, "scripts"), { recursive: true });
 
-const cliOutput = resolve(releaseRoot, "cli", "vibe-kanban.mjs");
+const cliOutput = resolve(releaseRoot, "cli", "sdd.mjs");
 const updaterOutput = resolve(releaseRoot, "scripts", "update-workspace.mjs");
 
 function bundle(entry, outfile, extraArgs = []) {
@@ -37,8 +37,7 @@ function bundle(entry, outfile, extraArgs = []) {
   chmodSync(outfile, 0o755);
 }
 
-bundle(resolve(projectRoot, "cli", "index.mjs"), cliOutput, ["--packages=external"]);
-bundle(resolve(projectRoot, "sdd", "cli.mjs"), resolve(releaseRoot, "cli", "sdd.mjs"), ["--packages=external"]);
+bundle(resolve(projectRoot, "cli", "sdd.mjs"), cliOutput, ["--packages=external"]);
 bundle(resolve(projectRoot, "sdd", "mcp.mjs"), resolve(releaseRoot, "cli", "sdd-mcp.mjs"), ["--packages=external"]);
 bundle(resolve(projectRoot, "..", "scripts", "update-workspace.mjs"), updaterOutput);
 
@@ -61,13 +60,12 @@ const releasePackage = {
   type: "module",
   engines: { node: ">=22.5" },
   bin: {
-    "vibe-kanban": "cli/vibe-kanban.mjs",
     sdd: "cli/sdd.mjs",
     "sdd-mcp": "cli/sdd-mcp.mjs",
   },
   scripts: {
-    start: "node --no-warnings=ExperimentalWarning cli/vibe-kanban.mjs serve",
-    vk: "node --no-warnings=ExperimentalWarning cli/vibe-kanban.mjs",
+    start: "node --no-warnings=ExperimentalWarning cli/sdd.mjs serve",
+    sdd: "node --no-warnings=ExperimentalWarning cli/sdd.mjs",
     "workspace:update": "node scripts/update-workspace.mjs",
   },
   dependencies: sourcePackage.dependencies,

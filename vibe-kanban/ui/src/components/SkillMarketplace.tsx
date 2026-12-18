@@ -308,7 +308,7 @@ export function SkillMarketplace({
             <Card className="px-4 py-8 text-center">
               <p className={mutedTextClass}>
                 No marketplace added yet. Point this at a repository above, or run{" "}
-                <code className="font-mono text-xs">pnpm vk marketplace add --url &lt;repository&gt;</code>.
+                <code className="font-mono text-xs">pnpm sdd marketplace add --url &lt;repository&gt;</code>.
               </p>
             </Card>
           ) : (

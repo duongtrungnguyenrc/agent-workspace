@@ -12,6 +12,7 @@ export const repositoryPath = z
   );
 
 const enforcement = z.enum(["block", "warn", "off"]);
+export const testCaseId = z.string().trim().min(1).max(500);
 
 export const verificationCheck = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -23,22 +24,45 @@ export const verificationCheck = z.discriminatedUnion("kind", [
       .min(1)
       .max(100),
   }),
-  z.strictObject({
-    id,
-    kind: z.literal("command"),
-    enforcement,
-    program: id,
-    args: z
-      .array(
-        z
-          .string()
-          .max(1024)
-          .refine((arg) => !arg.includes("\0")),
-      )
-      .max(40),
-    cwd: repositoryPath,
-    timeoutMs: z.int().min(10).max(120_000),
-  }),
+  z
+    .strictObject({
+      id,
+      kind: z.literal("command"),
+      enforcement,
+      program: id,
+      args: z
+        .array(
+          z
+            .string()
+            .max(1024)
+            .refine((arg) => !arg.includes("\0")),
+        )
+        .max(40),
+      cwd: repositoryPath,
+      timeoutMs: z.int().min(10).max(120_000),
+      report: z.literal("test-cases").optional(),
+      expectedTestIds: z.array(testCaseId).min(1).max(1000).optional(),
+      tdd: z
+        .strictObject({
+          criterionId: id,
+          testId: testCaseId,
+          testFiles: z
+            .array(repositoryPath.refine((path) => path !== "."))
+            .min(1)
+            .max(100),
+        })
+        .optional(),
+    })
+    .refine(
+      (check) =>
+        !check.expectedTestIds ||
+        (check.report === "test-cases" && new Set(check.expectedTestIds).size === check.expectedTestIds.length),
+      "Expected test IDs require a test-cases report and must be unique",
+    )
+    .refine(
+      (check) => !check.tdd || (check.report === "test-cases" && check.enforcement === "block"),
+      "TDD requires blocking per-test verification",
+    ),
 ]);
 
 const finding = z.strictObject({
@@ -53,6 +77,22 @@ export const verificationCommandReport = z.strictObject({
   findings: z.array(finding).max(100),
 });
 
+const testCaseResults = z
+  .array(
+    z.discriminatedUnion("outcome", [
+      z.strictObject({ id: testCaseId, outcome: z.enum(["passed", "skipped"]) }),
+      z.strictObject({
+        id: testCaseId,
+        outcome: z.literal("failed"),
+        failure: z.enum(["assertion", "runner"]),
+      }),
+    ]),
+  )
+  .max(1000)
+  .refine((cases) => new Set(cases.map(({ id }) => id)).size === cases.length, "Test case IDs must be unique");
+
+export const verificationTestReport = z.strictObject({ cases: testCaseResults });
+
 export const verificationFinding = finding.extend({
   check: id,
   severity: z.enum(["block", "warn"]),
@@ -64,6 +104,7 @@ export const verificationCheckResult = z.strictObject({
   outcome: z.enum(["passed", "failed", "inconclusive", "skipped"]),
   diagnostic: id.optional(),
   findings: z.array(verificationFinding).max(100),
+  cases: testCaseResults.optional(),
   verification: revisionRef,
   rules: z.array(revisionRef).max(100),
 });

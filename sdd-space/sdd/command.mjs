@@ -15,6 +15,7 @@ import { provisionLocalSession, provisionMemberSession, readLocalSession } from 
 import { createLocalHttpClient, LocalClientError } from "./interfaces/local-http-client.ts";
 
 import { localApiSchema } from "./interfaces/local-api-schema.ts";
+import { executeTddCycle } from "./filesystem/tdd-execution.ts";
 
 const help = `Usage: sdd <command> [--root DIR] [--json]
   init [--project ID] [--name NAME]
@@ -42,6 +43,7 @@ const help = `Usage: sdd <command> [--root DIR] [--json]
   review-change --change ID --input FILE
   jira-sync | jira-restrict --input CONNECTION.json --issue KEY
   verify --run ID --input FILE
+  tdd-check --input FILE
   git-observe --input FILE
   git-prepare --run ID --input FILE
   git-commit-prepare --run ID --input FILE
@@ -87,6 +89,7 @@ const commands = new Set([
   "jira-sync",
   "jira-restrict",
   "verify",
+  "tdd-check",
   "git-observe",
   "git-prepare",
   "git-commit-prepare",
@@ -217,6 +220,19 @@ async function main(argv) {
     },
   });
   const start = resolve(values.root ?? process.cwd());
+  if (command === "tdd-check") {
+    const controller = new AbortController();
+    const cancel = () => controller.abort();
+    process.once("SIGINT", cancel);
+    process.once("SIGTERM", cancel);
+    try {
+      show(await executeTddCycle(start, readInput(values.input), controller.signal), true);
+    } finally {
+      process.removeListener("SIGINT", cancel);
+      process.removeListener("SIGTERM", cancel);
+    }
+    return;
+  }
   if (command === "init" || command === "validate-config") {
     let result;
     try {

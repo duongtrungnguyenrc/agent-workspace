@@ -15,6 +15,16 @@ const localOptions = z.strictObject({
   repository: id,
   baseCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
   programs: z.record(id.max(100), z.string().min(1).max(4096)).refine((programs) => Object.keys(programs).length <= 16),
+  tddSnapshots: z
+    .record(
+      id,
+      z.strictObject({
+        red: z.string().min(1).max(4096),
+        green: z.string().min(1).max(4096),
+        baseCommit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+      }),
+    )
+    .optional(),
 });
 
 export async function verifyLocalRun(

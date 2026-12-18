@@ -1250,10 +1250,17 @@ test("an approved Git worktree isolates execution and supplies verification evid
 });
 
 test("the local verify CLI records command and path findings and only a passing receipt reaches delivery review", async (t) => {
-  for (const scenario of ["pass", "block", "warn", "malformed", "waived"]) {
+  for (const scenario of ["pass", "block", "warn", "malformed", "waived", "test-cases", "missing-tdd", "execute-tdd"]) {
     const blocked = scenario === "block";
+    const missingTdd = scenario === "missing-tdd";
+    const executeTdd = scenario === "execute-tdd";
     const malformed = scenario === "malformed";
+    const inconclusive = malformed || missingTdd;
     const waived = scenario === "waived";
+    const cases =
+      scenario === "test-cases" || missingTdd || executeTdd
+        ? [{ id: "accounting.rounds-totals", outcome: "passed" }]
+        : undefined;
     const protectedChange = blocked || scenario === "warn";
     await t.test(scenario, (t) => {
       const f = fixture(
@@ -1268,10 +1275,18 @@ test("the local verify CLI records command and path findings and only a passing 
             program: "node",
             cwd: ".",
             timeoutMs: 3_000,
-            args: [
-              "-e",
-              malformed ? "console.log('bad report')" : "console.log(JSON.stringify({passed: true, findings: []}))",
-            ],
+            ...(cases && { report: "test-cases", expectedTestIds: cases.map(({ id }) => id) }),
+            ...((missingTdd || executeTdd) && {
+              tdd: { criterionId: "AC-1", testId: "accounting.rounds-totals", testFiles: ["test.mjs"] },
+            }),
+            args: executeTdd
+              ? ["--test", "--test-reporter=./reporter.mjs", "test.mjs"]
+              : [
+                  "-e",
+                  malformed
+                    ? "console.log('bad report')"
+                    : `console.log(JSON.stringify(${JSON.stringify(cases ? { cases } : { passed: true, findings: [] })}))`,
+                ],
           },
           {
             id: "protected-paths",
@@ -1304,11 +1319,45 @@ test("the local verify CLI records command and path findings and only a passing 
       git("init", "-q");
       const file = protectedChange ? "protected.txt" : "regular.txt";
       writeFileSync(join(repo, file), "base\n");
-      git("add", "--", file);
+      if (executeTdd)
+        writeFileSync(
+          join(repo, "reporter.mjs"),
+          `
+export default async function* (events) {
+  const cases = [];
+  for await (const { type, data } of events) {
+    if (data.name !== "accounting.rounds-totals") continue;
+    if (type === "test:pass") cases.push({ id: data.name, outcome: "passed" });
+    if (type === "test:fail") cases.push({
+      id: data.name, outcome: "failed",
+      failure: data.details.error.cause?.code === "ERR_ASSERTION" ? "assertion" : "runner"
+    });
+  }
+  yield JSON.stringify({ cases });
+}`,
+        );
+      git("add", ".");
       git("commit", "-qm", "base");
       const baseCommit = git("rev-parse", "HEAD");
+      const red = join(f.directory, "red");
+      const green = join(f.directory, "green");
+      if (executeTdd) {
+        writeFileSync(
+          join(repo, "test.mjs"),
+          `
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+test("accounting.rounds-totals", () => assert.equal(readFileSync("regular.txt", "utf8").trim(), "changed"));
+`,
+        );
+        git("add", "test.mjs");
+        git("commit", "-qm", "red");
+        git("worktree", "add", "--detach", red, "HEAD");
+      }
       writeFileSync(join(repo, file), "changed\n");
       git("commit", "-qam", "change");
+      if (executeTdd) git("worktree", "add", "--detach", green, "HEAD");
       const run = f.runtime.start(dev, f.begin);
       const waiting = f.proposal();
       const executable = f.ticket();
@@ -1378,13 +1427,14 @@ test("the local verify CLI records command and path findings and only a passing 
           repository: "main",
           baseCommit,
           programs: { node: process.execPath },
+          ...(executeTdd && { tddSnapshots: { "accounting-tests": { baseCommit, red, green } } }),
         }),
       );
       const invocation = invoke("verify", "--input", input);
       assert.equal(invocation.status, 0, invocation.stderr);
       const next = JSON.parse(invocation.stdout);
-      assert.equal(next.step, blocked ? "discover" : malformed ? "blocked" : "review-delivery");
-      if (malformed) assert.equal(next.state, "held");
+      assert.equal(next.step, blocked ? "discover" : inconclusive ? "blocked" : "review-delivery");
+      if (inconclusive) assert.equal(next.state, "held");
       const completion = f.runtime
         .inspect(review, run.id)
         .events.find(({ type, ordinal }) => type === "step.completed" && ordinal === awaiting.ordinal + 1);
@@ -1393,16 +1443,24 @@ test("the local verify CLI records command and path findings and only a passing 
       const artifacts = createArtifacts(f.db, createArtifactBlobs(join(f.directory, "sdd-artifacts")));
       const receipt = artifacts.inspectRunEvidence(projectId, run.id, next.ordinal, evidenceId as string);
       assert.equal(receipt.trust, "trusted_executor");
-      assert.equal(receipt.result, blocked ? "failed" : malformed ? "inconclusive" : "passed");
+      assert.equal(receipt.result, blocked ? "failed" : inconclusive ? "inconclusive" : "passed");
       assert.equal(receipt.binding.baseCommit, baseCommit);
       assert.equal(receipt.binding.commit, git("rev-parse", "HEAD"));
       assert.deepEqual(receipt.binding.executable, executable);
       assert.deepEqual(receipt.binding.contextBundle, effect.effect?.bundle);
       assert.equal(receipt.checks?.[0].rules[0]?.id, waived ? undefined : "accounting-rule");
+      assert.deepEqual(receipt.checks?.[0].cases, cases);
       assert.equal(receipt.checks?.[1].findingCount, protectedChange ? 1 : 0);
-      assert.equal(receipt.invariantChecks?.[0]?.result, waived ? undefined : malformed ? "inconclusive" : "passed");
+      assert.equal(receipt.invariantChecks?.[0]?.result, waived ? undefined : inconclusive ? "inconclusive" : "passed");
       const report = JSON.parse(Buffer.from(artifacts.read(review, projectId, receipt.artifact).bytes).toString());
       assert.equal(report.evidenceId, evidenceId);
+      assert.deepEqual(report.checks[0].cases, cases);
+      assert.deepEqual(
+        report.tddCycles?.[0]?.runs.map(
+          (entry: { report: { cases: { outcome: string }[] } }) => entry.report.cases[0].outcome,
+        ),
+        executeTdd ? ["failed", "passed", "passed"] : undefined,
+      );
       assert.equal(report.checks[1].findings[0]?.path, protectedChange ? file : undefined);
       if (waived) {
         assert.equal(receipt.compliance?.[0].state, "waived");

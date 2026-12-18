@@ -7,6 +7,8 @@ import { inspectCommitCandidate, inspectGitWorktree, readGitDeliveryState } from
 import type { GitWorktree } from "../contracts/git-worktree.ts";
 import type { GitCommitCandidate } from "../contracts/git-commit.ts";
 import { executeVerificationChecks } from "../filesystem/verification-executor.ts";
+import { executeTddCycle } from "../filesystem/tdd-execution.ts";
+import { resolve } from "node:path";
 import type { createArtifacts } from "./artifacts.ts";
 import type { createWorkflowRuns } from "./workflow-runs.ts";
 import type { machinePrincipal } from "./machine-credentials.ts";
@@ -17,6 +19,7 @@ export type LocalVerification = Readonly<{
   repository: string;
   baseCommit: string;
   programs: ReadonlyMap<string, string>;
+  tddSnapshots?: Record<string, { red: string; green: string; baseCommit: string }>;
 }>;
 
 export function localVerificationExecutor(
@@ -70,6 +73,43 @@ export function localVerificationExecutor(
         changedPaths = paths;
       });
       const results = await executeVerificationChecks(root, path, checks, changedPaths, options.programs, signal);
+      const tddCycles = [];
+      for (const check of checks) {
+        if (check.kind !== "command" || !check.tdd) continue;
+        const result = results.find(({ id }) => id === check.id)!;
+        if (result.outcome !== "passed") continue;
+        const snapshots = options.tddSnapshots?.[check.id];
+        const program = options.programs.get(check.program);
+        if (!snapshots || !program) {
+          result.outcome = "inconclusive";
+          result.diagnostic = "missing_tdd_snapshots";
+          continue;
+        }
+        try {
+          const finalRoot = resolve(root, path);
+          readGitDeliveryState(snapshots.red, ".", options.baseCommit);
+          const cycle = await executeTddCycle(
+            finalRoot,
+            {
+              ...check.tdd,
+              ...snapshots,
+              executable: program,
+              args: check.args,
+              cwd: check.cwd,
+              timeoutMs: check.timeoutMs,
+            },
+            signal,
+          );
+          if (cycle.snapshots[2].commit !== initial.commit) {
+            throw new Error("TDD verified a different delivery commit");
+          }
+          tddCycles.push({ check: check.id, ...cycle });
+        } catch {
+          signal.throwIfAborted();
+          result.outcome = "inconclusive";
+          result.diagnostic = "tdd_execution_failed";
+        }
+      }
       signal.throwIfAborted();
       checkoutForVerification();
       const observed = readGitDeliveryState(root, path, options.baseCommit);
@@ -154,6 +194,7 @@ export function localVerificationExecutor(
               result,
               checks: findingsByCheck,
               invariantChecks,
+              ...(tddCycles.length && { tddCycles }),
             }),
           ),
         ),

@@ -207,3 +207,25 @@ Removed bundled external platform adapters and the platform-specific source work
 ## WS-20 evidence
 
 Removed `repository-exploration` and `sdd-space-knowledge` because they only repeated generic capability instructions and did not execute a provider. The `code-exploration` and `project-knowledge` contracts remain available for project-owned adapters. Skill-link checks, workflow-dependency checks, TypeScript, and all 57 workspace tests passed.
+
+## WS-21 — Test-driven implementation workflow
+
+Status: Implemented on the current branch and awaiting local review. Goal: enforce Red–Green–Refactor cycles using project-owned test runners through a shared verification contract.
+
+- [x] Add an opt-in per-test command report to the existing verification executor and preserve the existing command report and program registration.
+- [x] Verify that assertion failure, passing, skipped, partial and empty selection, runner error, and inconsistent exit status produce distinct evidence.
+- [x] Update task planning and implementation to define and execute small test-first cycles, with final verification and local review.
+- [x] Validate executed assertion-based cycles with `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>`.
+- [x] Pilot Node test runner, Python unittest, and Go test using temporary project-owned adapters. Each runner reported the expected assertion failure at Red and passed after both the minimal change and refactoring.
+- [ ] Complete the local review of the verified slices.
+- [x] Enforce configured TDD checks in managed verification before delivery review. Publish actual cycle outcomes with the trusted test report.
+
+The executor regression tests first failed on the previous command contract, then passed with the structured report and missing-test detection. The workflow test first failed on the previous checkout edge, then passed with the test baseline stage. The integration test confirms normalized cases survive configuration loading, native command execution, artifact publication and trusted receipt retrieval. The cycle contract rejects assertion changes, missing target cases, runner failures and missing post-refactor verification.
+
+Verification: TypeScript passed; 85 contract and persistence tests passed; 58 workspace tests passed; the focused workflow, executor and cycle tests passed. The suites initially encountered loopback sandbox restrictions and passed when rerun with loopback available.
+
+### WS-21 — Executed test gate
+
+The CLI executes the native adapter on actual Red, Green and final Git snapshots. It hashes test inputs from disk, checks that the Red diff changes only declared test inputs, and enforces the expected test outcomes. The checked-in integration test runs a real Node test across all snapshots and checks rejection of caller-supplied outcomes, an empty or missing case, an always-passing report, and changed assertions. The managed verifier integration confirms a configured TDD check holds on missing snapshots and publishes the actual cycle report only after successful execution.
+
+Verification for the execution gate: TypeScript passed, 88 contract tests and 58 workspace tests passed, and the focused native execution test passed again with the always-passing report rejection.

@@ -19,7 +19,10 @@ test("workflow editing preserves both task workflow versions on round trip", () 
 
 test("capabilities coexist with literal skills and affect the workflow version", () => {
   const name = "capability-workflow";
-  const legacy = normalizeWorkflow({ name, nodes: [{ key: "intake", title: "Intake", skills: ["analyze-evidence"] }] }, name);
+  const legacy = normalizeWorkflow(
+    { name, nodes: [{ key: "intake", title: "Intake", skills: ["analyze-evidence"] }] },
+    name,
+  );
   const workflow = normalizeWorkflow(
     { ...legacy, nodes: [{ ...legacy.nodes[0], capabilities: ["requirement-source"] }] },
     name,
@@ -33,4 +36,13 @@ test("capabilities coexist with literal skills and affect the workflow version",
     () => normalizeWorkflow({ ...legacy, nodes: [{ ...legacy.nodes[0], capabilities: ["../../notion"] }] }, name),
     /invalid capability/,
   );
+});
+
+test("implementation establishes a TDD baseline before entering the implementation loop", () => {
+  const name = "task-implementation";
+  const source = readFileSync(new URL(`../../.agents/workflows/${name}.md`, import.meta.url), "utf8");
+  const { nodes } = normalizeWorkflow(parseWorkflowDocument(source, name), name);
+  assert.equal(nodes.find(({ key }) => key === "checkout")?.next, "test_baseline");
+  assert.equal(nodes.find(({ key }) => key === "test_baseline")?.next, "implement");
+  assert.equal(nodes.find(({ key }) => key === "verify")?.next, "local_review");
 });

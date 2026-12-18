@@ -112,3 +112,56 @@ test("verification cancels a running process before returning", async (t) => {
   t.after(() => clearTimeout(timer));
   assert.equal((await running)[0].diagnostic, "cancelled");
 });
+
+test("structured test reports retain individual outcomes and reject contradictory or empty results", async (t) => {
+  const workspace = mkdtempSync(join(tmpdir(), "sdd-test-reports-"));
+  t.after(() => rmSync(workspace, { recursive: true, force: true }));
+
+  const scenarios = [
+    { id: "green", exit: 0, cases: [{ id: "handles-empty", outcome: "passed" }] },
+    { id: "red", exit: 1, cases: [{ id: "handles-empty", outcome: "failed", failure: "assertion" }] },
+    { id: "skipped", exit: 0, cases: [{ id: "handles-empty", outcome: "skipped" }] },
+    { id: "empty", exit: 0, cases: [] },
+    { id: "setup", exit: 1, cases: [{ id: "handles-empty", outcome: "failed", failure: "runner" }] },
+    { id: "contradiction", exit: 1, cases: [{ id: "handles-empty", outcome: "passed" }] },
+    {
+      id: "mixed",
+      exit: 0,
+      cases: [
+        { id: "handles-empty", outcome: "passed" },
+        { id: "handles-null", outcome: "skipped" },
+      ],
+    },
+  ];
+  const results = await executeVerificationChecks(
+    workspace,
+    ".",
+    scenarios.map(({ id, exit, cases }) => ({
+      ...verifier,
+      id,
+      report: "test-cases" as const,
+      expectedTestIds: id === "green" ? ["handles-empty", "handles-null"] : ["handles-empty"],
+      args: [
+        "-e",
+        "console.log(process.argv[1]); process.exitCode = Number(process.argv[2]);",
+        JSON.stringify({ cases }),
+        String(exit),
+      ],
+    })),
+    [],
+    new Map([["node", process.execPath]]),
+    new AbortController().signal,
+  );
+  assert.deepEqual(
+    results.map(({ outcome, diagnostic, cases }) => [outcome, diagnostic, cases?.[0]]),
+    [
+      ["inconclusive", "missing_test_cases", scenarios[0].cases[0]],
+      ["failed", undefined, scenarios[1].cases[0]],
+      ["inconclusive", "incomplete_test_run", scenarios[2].cases[0]],
+      ["inconclusive", "incomplete_test_run", undefined],
+      ["inconclusive", "test_runner_error", scenarios[4].cases[0]],
+      ["inconclusive", "invalid_report", undefined],
+      ["inconclusive", "incomplete_test_run", scenarios[6].cases[0]],
+    ],
+  );
+});

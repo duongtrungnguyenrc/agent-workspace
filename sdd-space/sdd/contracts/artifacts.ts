@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { contentHash, id, revisionRef } from "./v0.ts";
 import { verificationCheckResult } from "./verification.ts";
+import { tddCycle } from "./tdd-cycle.ts";
 
 export const artifactInput = z.strictObject({
   id,
@@ -76,6 +77,18 @@ export const localVerificationReport = z.strictObject({
   result: evidenceInput.shape.result,
   checks: z.array(verificationCheckResult).min(1).max(16),
   invariantChecks: evidenceInput.shape.invariantChecks,
+  tddCycles: z
+    .array(
+      tddCycle.safeExtend({
+        check: id,
+        valid: z.literal(true),
+        snapshots: z
+          .array(z.strictObject({ baseCommit: gitCommit, commit: gitCommit, diffHash: contentHash }))
+          .length(3),
+      }),
+    )
+    .max(16)
+    .optional(),
 });
 
 export const implementationLink = z.strictObject({

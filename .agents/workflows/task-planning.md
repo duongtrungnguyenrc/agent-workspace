@@ -67,6 +67,8 @@ Rewrite the raw requirement into a Markdown specification (Objective, Context, R
 
 Write the execution plan as top-level Markdown checklist items (`- [ ]` at column 0); indented items are supporting detail and are not tracked. Group the plan by the child projects that actually exist inside the implementation scope. Name what changes, why, the files or modules, the order, dependencies, tests to add or change, and the real risks. `approve` refuses a plan with no top-level checklist item.
 
+Give each observable acceptance criterion a stable ID and identify its native test runner, test code and fixtures, expected behavior, and expected Red assertion failure. Plan small Red–Green–Refactor cycles before implementation. For behavior-preserving changes, identify passing characterization tests to run before and after refactoring. For outcomes requiring specialized or manual verification, specify the observable check and required evidence. Include executable regression checks and final candidate verification in the checklist.
+
 For a `group`, `feature`, or source-ticket request, create or upsert the smallest independently reviewable `task` tickets by matching existing child titles or source identifiers, each with `--kind` and `--parent-id`. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
 
 New or changed plans stay `open` and unapproved. Stop and hand the tickets back for review.

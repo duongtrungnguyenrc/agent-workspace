@@ -7,6 +7,7 @@ import {
   repositoryPath,
   verificationCommandReport,
   verificationFinding,
+  verificationTestReport,
   type verificationCheck,
 } from "../contracts/verification.ts";
 
@@ -19,6 +20,7 @@ type CheckResult = {
   outcome: Outcome;
   diagnostic?: string;
   findings: Finding[];
+  cases?: z.output<typeof verificationTestReport>["cases"];
 };
 const maxOutput = 128 * 1024;
 
@@ -153,9 +155,29 @@ export async function executeVerificationChecks(
       continue;
     }
     try {
-      const report = verificationCommandReport.parse(
-        redactSensitiveValue(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(command.stdout))),
+      const payload = redactSensitiveValue(
+        JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(command.stdout)),
       );
+      if (check.report === "test-cases") {
+        const { cases } = verificationTestReport.parse(payload);
+        const failed = cases.filter(({ outcome }) => outcome === "failed");
+        if (failed.some((test) => test.outcome === "failed" && test.failure === "runner")) {
+          result.diagnostic = "test_runner_error";
+        } else if (cases.length === 0) {
+          result.diagnostic = "incomplete_test_run";
+        } else if (failed.length > 0 !== (command.code === 1)) {
+          throw new Error("Exit status disagrees with the report");
+        } else if (cases.some(({ outcome }) => outcome === "skipped")) {
+          result.diagnostic = "incomplete_test_run";
+        } else if (check.expectedTestIds?.some((id) => !cases.some((test) => test.id === id))) {
+          result.diagnostic = "missing_test_cases";
+        } else {
+          result.outcome = failed.length > 0 ? "failed" : "passed";
+        }
+        result.cases = cases;
+        continue;
+      }
+      const report = verificationCommandReport.parse(payload);
       if (report.passed !== (command.code === 0)) throw new Error("Exit status disagrees with the report");
       result.outcome = report.passed ? "passed" : "failed";
       result.findings = report.findings.map((finding) =>

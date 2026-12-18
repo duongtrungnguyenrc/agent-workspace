@@ -24,7 +24,7 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 ## Create the working branch
 
-> key: `checkout` · gate: `none` · next: `implement`
+> key: `checkout` · gate: `none` · next: `test_baseline`
 
 Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
 
@@ -36,6 +36,12 @@ Record the trace:
 pnpm sdd ticket update <task-ticket-id> --branch "<branch>" --base-commit <base-head> --quiet
 pnpm sdd ticket progress-log <task-ticket-id> --step "Checkout branch" --description "Created implementation branch" --percent 5 --quiet
 ```
+
+## Establish the test baseline
+
+> key: `test_baseline` · gate: `none` · next: `implement`
+
+Record the base commit, project-owned native runner, exact commands and selected regression results. Establish a passing characterization baseline for behavior-preserving refactors. Record known failures separately and resolve setup problems before treating a test result as Red.
 
 ## Implement the approved plan
 
@@ -52,6 +58,14 @@ Move the ticket and implement only the approved plan:
 ```bash
 pnpm sdd ticket start <task-ticket-id> --workflow task-implementation --description "Approved task implementation started" --quiet
 ```
+
+For each small behavior change, repeat Red–Green–Refactor:
+
+1. Red: select an acceptance criterion or invariant, write a native test for one observable behavior, then run it before changing the corresponding production behavior. Preserve a clean test-only Git checkpoint and record its stable test identity, test inputs, exact command and expected assertion failure. An empty selection, skip, timeout or setup error is inconclusive.
+2. Green: make the smallest production change that satisfies the test. Run the same test and relevant regression tests. Preserve a clean Green checkpoint and record the runner output. When the test inputs change, establish a fresh Red on the pre-implementation behavior.
+3. Refactor: improve structure with the tests green, running the relevant tests after each refactoring change. For behavior-preserving work, maintain the passing characterization baseline.
+
+Repeat until the approved acceptance criteria are covered. Use the project's native test framework and runner; for outcomes that require manual or specialized verification, document the applicable observable check and evidence in the approved plan. Use the existing verification executor's per-test command report when configured. See [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md) for the adapter contract.
 
 Treat every top-level checklist item as a monitorable step. Set it `in_progress` before executing it and `completed` after verifying it:
 
@@ -80,7 +94,7 @@ Hand over this ticket id and the situation, and stop coding until it is answered
 
 > key: `verify` · gate: `none` · next: `local_review`
 
-Run the project's checks for the changed scope: type check, lint, focused tests, and a build when the change can break one. Record the exact commands and their results on the verification step.
+Run the project's checks for the changed scope: type check, lint, focused tests, and a build when the change can break one. Re-run the acceptance tests on the final candidate and check that each approved behavior has corresponding Red and Green evidence, or a passing characterization baseline for refactoring. Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` for every behavioral TDD cycle, or use the equivalent configured blocking managed verification check. Test code, executed results and a zero exit status are required before local review. A missing or failed check holds the ticket in verification. Record the exact commands, results and candidate snapshot on the verification step.
 
 ## Local user review
 

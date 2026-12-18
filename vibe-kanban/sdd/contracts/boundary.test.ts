@@ -38,10 +38,10 @@ test("SDD contract modules depend only on Zod or other contract modules", () => 
   for (const name of modules) visit(name);
 });
 
-test("legacy ticket rules run without the CLI, transport, or SQLite", () => {
-  const modules = ["legacy-ticket-approval.ts", "legacy-ticket-plan.ts", "legacy-ticket-search.mjs"];
+test("workspace ticket rules run without the CLI, transport, or SQLite", () => {
+  const modules = ["ticket-approval.ts", "ticket-plan.ts", "ticket-search.mjs"];
   for (const name of modules) {
-    const source = readFileSync(new URL(`../application/${name}`, import.meta.url), "utf8");
+    const source = readFileSync(new URL(`../../tickets/application/${name}`, import.meta.url), "utf8");
     const { importedFiles, referencedFiles } = ts.preProcessFile(source, true, true);
     assert.deepEqual(
       [...importedFiles, ...referencedFiles].map(({ fileName }) => fileName),

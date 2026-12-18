@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { parsePlanSteps } from "../application/legacy-ticket-plan.ts";
+import { parsePlanSteps } from "../application/ticket-plan.ts";
 
 export function syncPlanSteps(db: DatabaseSync, ticketId: number, plan: unknown) {
   const parsed = parsePlanSteps(plan);

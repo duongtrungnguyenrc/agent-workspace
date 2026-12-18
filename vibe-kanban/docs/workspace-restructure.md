@@ -5,8 +5,8 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | Item | Scope | Status | Acceptance |
 | --- | --- | --- | --- |
 | WS-1 | Repository instructions and CLI inventory | Closed | Record both entry points and their module ownership. |
-| WS-2 | Shared ticket modules | In progress | Use responsibility-based names for shared ticket code and verify the existing consumers. |
-| WS-3 | Split CLI coordination | Planned | Extract cohesive implementation from the CLI facade and verify the supported entry points. |
+| WS-2 | Shared ticket modules | Closed | Use responsibility-based names for shared ticket code and verify the existing consumers. |
+| WS-3 | Split CLI coordination | In progress | Extract cohesive implementation from the CLI facade and verify the supported entry points. |
 | WS-4 | Integration verification | Planned | Verify type checking, contract, gateway, evaluation, build, and local smoke coverage. |
 
 ## CLI inventory
@@ -18,3 +18,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | `sdd-mcp` | Exposes selected workflow operations to agents | `sdd/mcp.mjs` uses the local application boundary. |
 
 Keep the existing pnpm package and distribution entry points. Group shared code by feature within the package, with a separate package when an independent consumer needs one.
+
+## WS-2 evidence
+
+Ticket approval, plan, search, reads and history now reside under `tickets/application` and `tickets/persistence`. Workspace database initialization remains with SDD migrations in `sdd/persistence/workspace-database.ts`. TypeScript and all five focused database and boundary tests passed.

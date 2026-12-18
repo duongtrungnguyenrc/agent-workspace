@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import { appendLegacyTicketEvent } from "./legacy-ticket-history.ts";
+import { appendTicketEvent } from "./ticket-history.ts";
 
-export function persistLegacyApproval(
+export function persistTicketApproval(
   db: DatabaseSync,
   ticketId: number,
   actor: string,
@@ -24,7 +24,7 @@ export function persistLegacyApproval(
     WHERE id = ?
   `,
   ).run(approvedRevision, createdAt, ticketId);
-  appendLegacyTicketEvent(
+  appendTicketEvent(
     db,
     ticketId,
     "ticket.approved",

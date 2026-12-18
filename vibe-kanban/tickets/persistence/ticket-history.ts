@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-export function appendLegacyTicketEvent(
+export function appendTicketEvent(
   db: DatabaseSync,
   ticketId: number,
   type: string,
@@ -17,7 +17,7 @@ export function appendLegacyTicketEvent(
   );
 }
 
-export function appendLegacyTicketRevision(db: DatabaseSync, ticketId: number, kind: string, content: string) {
+export function appendTicketRevision(db: DatabaseSync, ticketId: number, kind: string, content: string) {
   const result = db
     .prepare("INSERT INTO ticket_revisions(ticket_id, kind, content, created_at) VALUES (?, ?, ?, ?)")
     .run(ticketId, kind, content, new Date().toISOString());
@@ -25,7 +25,7 @@ export function appendLegacyTicketRevision(db: DatabaseSync, ticketId: number, k
 }
 
 // The caller holds a write transaction for the ticket and its audit event.
-export function persistLegacyTicketTransition(
+export function persistTicketTransition(
   db: DatabaseSync,
   ticketId: number,
   status: string,
@@ -34,5 +34,5 @@ export function persistLegacyTicketTransition(
   changedAt: string,
 ) {
   db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(status, changedAt, ticketId);
-  appendLegacyTicketEvent(db, ticketId, eventType, payload, "agent", changedAt);
+  appendTicketEvent(db, ticketId, eventType, payload, "agent", changedAt);
 }

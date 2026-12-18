@@ -1,11 +1,11 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { backfillPlanSteps } from "./legacy-ticket-plan.ts";
+import { backfillPlanSteps } from "../../tickets/persistence/ticket-plan.ts";
 import { applySddMigrations } from "./migrations.ts";
 import { writeTransaction } from "./transaction.ts";
 
-export function openLegacyDatabase(path: string) {
+export function openWorkspaceDatabase(path: string) {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   // The local server keeps a long-lived connection while agents run CLI commands against the same file.

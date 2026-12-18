@@ -17,23 +17,23 @@ import { dirname, extname, isAbsolute, join, relative, resolve, sep } from "node
 import { fileURLToPath } from "node:url";
 import { execFileSync, spawnSync } from "node:child_process";
 import { startServer } from "../server/index.ts";
-import { legacyApprovalValidation } from "../sdd/application/legacy-ticket-approval.ts";
-import { lintExecutionPlan, reviewImpact } from "../sdd/application/legacy-ticket-plan.ts";
-import { rankLegacyTickets, suggestLegacyParent } from "../sdd/application/legacy-ticket-search.mjs";
-import { persistLegacyApproval } from "../sdd/persistence/legacy-ticket-approval.ts";
-import { openLegacyDatabase } from "../sdd/persistence/legacy-database.ts";
+import { validateTicketApproval } from "../tickets/application/ticket-approval.ts";
+import { lintExecutionPlan, reviewImpact } from "../tickets/application/ticket-plan.ts";
+import { rankTickets, suggestTicketParent } from "../tickets/application/ticket-search.mjs";
+import { persistTicketApproval } from "../tickets/persistence/ticket-approval.ts";
+import { openWorkspaceDatabase } from "../sdd/persistence/workspace-database.ts";
 import {
-  findLegacyTicket,
-  listLegacyTickets as listTickets,
-  normalizeLegacyTicketRow as boolRow,
-  readLegacySearchRelations,
-} from "../sdd/persistence/legacy-ticket-read.mjs";
+  findTicket,
+  listTickets,
+  normalizeTicketRow as boolRow,
+  readTicketSearchRelations,
+} from "../tickets/persistence/ticket-read.mjs";
 import {
-  appendLegacyTicketEvent as recordEvent,
-  appendLegacyTicketRevision as revision,
-  persistLegacyTicketTransition,
-} from "../sdd/persistence/legacy-ticket-history.ts";
-import { replacePlanStepsAndRecalculateProgress, syncPlanSteps } from "../sdd/persistence/legacy-ticket-plan.ts";
+  appendTicketEvent as recordEvent,
+  appendTicketRevision as revision,
+  persistTicketTransition,
+} from "../tickets/persistence/ticket-history.ts";
+import { replacePlanStepsAndRecalculateProgress, syncPlanSteps } from "../tickets/persistence/ticket-plan.ts";
 import { writeTransaction } from "../sdd/persistence/transaction.ts";
 import { fail } from "./errors.mjs";
 import {
@@ -394,7 +394,7 @@ function dbPath() {
 }
 
 function openDb(path = dbPath()) {
-  return openLegacyDatabase(path);
+  return openWorkspaceDatabase(path);
 }
 
 function normalizeType(type) {
@@ -617,7 +617,7 @@ function ticketWithGuidance(db, id) {
 }
 
 function requireTicket(db, id) {
-  const ticket = findLegacyTicket(db, id);
+  const ticket = findTicket(db, id);
   if (!ticket) fail(`ticket not found: ${id}`);
   return ticket;
 }
@@ -649,7 +649,7 @@ function smartSearch(db, args) {
   }
   const kindFilter = normalizeKind(args.kind);
 
-  const scored = rankLegacyTickets(listTickets(db), {
+  const scored = rankTickets(listTickets(db), {
     query,
     limit,
     parentFor,
@@ -663,7 +663,7 @@ function smartSearch(db, args) {
   });
 
   const results = scored.map(({ ticket, score, matched_fields, related_children }) => {
-    const relations = readLegacySearchRelations(db, ticket);
+    const relations = readTicketSearchRelations(db, ticket);
     return {
       score,
       matched_fields,
@@ -676,7 +676,7 @@ function smartSearch(db, args) {
     query,
     kind_detection: detectKind({ title: query }),
     parent_for: parentFor,
-    parent_suggestion: suggestLegacyParent(results, parentFor),
+    parent_suggestion: suggestTicketParent(results, parentFor),
     results,
   };
 }
@@ -1232,7 +1232,7 @@ function transition(db, id, to, eventType = "ticket.status_changed", args = {}, 
 function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
-  persistLegacyTicketTransition(
+  persistTicketTransition(
     db,
     Number(id),
     to,
@@ -1250,13 +1250,13 @@ function moveTicket(db, id, to, args = {}) {
 function approve(db, id, actor = "user", args = {}) {
   return writeTransaction(db, () => {
     const ticket = requireTicket(db, id);
-    const validation = legacyApprovalValidation({
+    const validation = validateTicketApproval({
       type: ticket.type,
       executionPlan: ticket.execution_plan,
       planStepCount: ticket.plan_steps.length,
     });
     if (validation) fail(validation);
-    persistLegacyApproval(db, Number(id), actor, eventDescription(args), now());
+    persistTicketApproval(db, Number(id), actor, eventDescription(args), now());
     return requireTicket(db, id);
   });
 }

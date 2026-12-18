@@ -57,7 +57,7 @@ function tokenWeights(rows, tokens) {
   );
 }
 
-export function suggestLegacyParent(results, parentFor) {
+export function suggestTicketParent(results, parentFor) {
   if (!parentFor || !results.length) return null;
   const [top, second] = results;
   const ratio = second ? top.score / second.score : Infinity;
@@ -90,7 +90,7 @@ export function suggestLegacyParent(results, parentFor) {
   };
 }
 
-export function rankLegacyTickets(rows, { query, limit, parentFor, isEligible }) {
+export function rankTickets(rows, { query, limit, parentFor, isEligible }) {
   const exactQuery = query.toLowerCase();
   const tokens = uniqueTokens(query);
   const weights = tokenWeights(rows, tokens);

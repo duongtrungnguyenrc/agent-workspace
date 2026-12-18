@@ -1,4 +1,4 @@
-export function normalizeLegacyTicketRow(row) {
+export function normalizeTicketRow(row) {
   if (!row) return row;
   let sourceEvidence = [];
   try {
@@ -26,12 +26,12 @@ export function normalizeLegacyTicketRow(row) {
   };
 }
 
-export function findLegacyTicket(db, id) {
+export function findTicket(db, id) {
   const ticket = db.prepare("SELECT * FROM tickets WHERE id = ?").get(Number(id));
   if (!ticket) return null;
-  const full = normalizeLegacyTicketRow(ticket);
+  const full = normalizeTicketRow(ticket);
   full.parent = full.parent_id
-    ? normalizeLegacyTicketRow(
+    ? normalizeTicketRow(
         db
           .prepare("SELECT id, parent_id, title, type, kind, status, user_reviewed FROM tickets WHERE id = ?")
           .get(full.parent_id),
@@ -42,7 +42,7 @@ export function findLegacyTicket(db, id) {
       "SELECT id, parent_id, title, type, kind, status, user_reviewed FROM tickets WHERE parent_id = ? ORDER BY type, id",
     )
     .all(full.id)
-    .map(normalizeLegacyTicketRow);
+    .map(normalizeTicketRow);
   full.revisions = db.prepare("SELECT * FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(full.id);
   full.commits = db.prepare("SELECT * FROM ticket_commits WHERE ticket_id = ? ORDER BY id").all(full.id);
   full.plan_steps = db
@@ -57,13 +57,13 @@ export function findLegacyTicket(db, id) {
   return full;
 }
 
-export function listLegacyTickets(db) {
-  return db.prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC").all().map(normalizeLegacyTicketRow);
+export function listTickets(db) {
+  return db.prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC").all().map(normalizeTicketRow);
 }
 
 function summarizeTicket(row) {
   if (!row) return null;
-  return normalizeLegacyTicketRow({
+  return normalizeTicketRow({
     id: row.id,
     parent_id: row.parent_id,
     title: row.title,
@@ -78,7 +78,7 @@ function summarizeTicket(row) {
   });
 }
 
-export function readLegacySearchRelations(db, ticket) {
+export function readTicketSearchRelations(db, ticket) {
   const parent = ticket.parent_id ? db.prepare("SELECT * FROM tickets WHERE id = ?").get(ticket.parent_id) : null;
   const children = db
     .prepare(

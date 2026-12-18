@@ -25,8 +25,8 @@ test("selects providers by explicit choice, scoped binding, and compatible sourc
 \`\`\`yaml
 capability-bindings:
   requirement-source:
-    notion: notion-source
-    github: github-source
+    tracker: tracker-source
+    queue: queue-source
 \`\`\`
 `,
   );
@@ -35,30 +35,30 @@ capability-bindings:
     `\`\`\`yaml
 capability-bindings:
   requirement-source:
-    notion: billing-notion
+    tracker: billing-tracker
 \`\`\`
 `,
   );
 
   const providers = [
-    skill("notion-source", ["requirement-source"], ["notion"]),
-    skill("billing-notion", ["requirement-source"], ["notion"]),
-    skill("github-source", ["requirement-source"], ["github"]),
+    skill("tracker-source", ["requirement-source"], ["tracker"]),
+    skill("billing-tracker", ["requirement-source"], ["tracker"]),
+    skill("queue-source", ["requirement-source"], ["queue"]),
     skill("brainstorm", []),
   ];
   const resolve = (options = {}) =>
     resolveSkillCapability(providers, workspace, {
       capability: "requirement-source",
-      source_type: "notion",
+      source_type: "tracker",
       project: "source/billing",
       ...options,
     });
-  assert.equal(resolve().selected?.name, "billing-notion");
-  assert.equal(resolve({ project: "source/storefront" }).selected?.name, "notion-source");
-  assert.equal(resolve({ source_type: "github" }).selected?.name, "github-source");
-  assert.equal(resolve({ provider: "notion-source" }).reason, "explicit-provider");
-  assert.equal(resolve({ provider: "github-source" }).status, "unavailable");
-  assert.equal(resolve({ source_type: "jira" }).reason, "no-compatible-provider");
+  assert.equal(resolve().selected?.name, "billing-tracker");
+  assert.equal(resolve({ project: "source/storefront" }).selected?.name, "tracker-source");
+  assert.equal(resolve({ source_type: "queue" }).selected?.name, "queue-source");
+  assert.equal(resolve({ provider: "tracker-source" }).reason, "explicit-provider");
+  assert.equal(resolve({ provider: "queue-source" }).status, "unavailable");
+  assert.equal(resolve({ source_type: "backlog" }).reason, "no-compatible-provider");
   assert.equal(resolve({ source_type: "" }).status, "ambiguous");
   assert.equal(resolve({ source_type: "" }).reason, "source-type-required");
   const oneInstalled = resolveSkillCapability([providers[0]], workspace, {
@@ -69,9 +69,9 @@ capability-bindings:
   assert.equal(oneInstalled.reason, "source-type-required");
   writeFileSync(
     join(workspace, "source", "storefront", "PROJECTS.md"),
-    "```yaml\ncapability-bindings:\n  requirement-source: github-source\n```\n",
+    "```yaml\ncapability-bindings:\n  requirement-source: queue-source\n```\n",
   );
-  assert.equal(resolve({ source_type: "", project: "source/storefront" }).selected?.name, "github-source");
+  assert.equal(resolve({ source_type: "", project: "source/storefront" }).selected?.name, "queue-source");
   assert.equal(resolve({ project: "source/storefront" }).status, "unavailable");
   assert.equal(resolve({ capability: "project-memory" }).status, "unavailable");
   assert.equal(resolve().readiness, "unchecked");

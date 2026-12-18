@@ -30,7 +30,7 @@ metadata:
 ### Integration contract (when applicable)
 
 - Requires: <the CLI, webhook, MCP server, or credential this needs, and how to check it responds>.
-- Reaches: <which audiences or systems, for example the #product Teams channel>.
+- Reaches: <which audiences or systems, for example the project's product discussion channel>.
 - Writes back: results land on the SDD Space ticket, for example `pnpm sdd ticket update <id> --source-snapshot @file` or `pnpm sdd ticket comment <id> --comment "<answer>" --actor user --quiet`.
 - Records: every run is logged with `pnpm sdd ticket action-log <id> --action-type plugin:my-plugin --status <triggered|skipped|failed> --url <url> --description "<what happened>" --quiet`, including `failed` so the caller can fall back.
 

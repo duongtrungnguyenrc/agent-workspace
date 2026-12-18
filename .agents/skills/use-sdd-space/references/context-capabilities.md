@@ -30,6 +30,8 @@ Capabilities describe the services a stage may need. The stage's instructions de
 
 Providers return evidence and outcomes to the calling stage. They follow its scope, approval state, and persistence contract. A provider-specific workflow handles connector details only after that provider is selected. Core planning controls task creation and approval. Core clarification controls question categories and delivery confirmation. Core implementation controls execution and local review. Direct user approval and the current assigned workflow remain authoritative.
 
+The workspace supplies capability contracts and SDD methodology. Projects install or author external platform providers and bind them explicitly. A missing integration returns `unavailable` and the caller follows its input or tool fallback. Connector-specific workflows belong with the corresponding project integration.
+
 Use the active execution surface's records. A workspace ticket uses `source_*` and ticket approval, while an Engine run uses its source revisions, Context Bundle, and checkpoint policy. In a ticket-only project, read available ticket specifications and project rules and record an unavailable knowledge connector as a limitation. Required Engine context or required project inputs still block the affected work when missing.
 
 ## Requirement source
@@ -51,3 +53,7 @@ For workspace tickets, record the selected skill and fetch outcome using `pnpm s
 ## Clarification channel
 
 When a project sends questions outside SDD Space, a `clarification-channel` skill identifies its supported channel types in `metadata.source-types`. It describes how to verify the recipient and channel and return the message URL or delivery status. Select it through the same capability resolver, and follow the clarification workflow's developer confirmation before sending. If no provider is available, the developer may select an authorized tool or respond in the current conversation.
+
+## Delivery
+
+A `delivery` provider describes the project's repository host, authentication checks, branch publication, and review-request operation. Return the resulting review URL, identifier, and state for the core workflow to record. If no provider is registered, use an authorized project-supplied tool if available. Otherwise report the missing capability with the branch and commit needed to resume. Local review and completion gates remain with the implementation workflow.

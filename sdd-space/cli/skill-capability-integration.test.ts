@@ -1,17 +1,29 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdtempSync, rmSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+
+function installSourceFixtures(workspace: string) {
+  for (const type of ["tracker", "queue"]) {
+    const directory = join(workspace, ".agents", "skills", `${type}-source`);
+    mkdirSync(directory, { recursive: true });
+    writeFileSync(
+      join(directory, "SKILL.md"),
+      `---\nname: ${type}-source\ndescription: Read a test requirement fixture.\nmetadata:\n  capabilities: requirement-source\n  source-types: ${type}\n---\n\n# Test Source\n`,
+    );
+  }
+}
 
 test("the same planning workflow reads both provider declarations while a refreshed specification requires reapproval", (t) => {
   const workspace = mkdtempSync(join(tmpdir(), "sdd-source-planning-"));
   t.after(() => rmSync(workspace, { recursive: true, force: true }));
   const cli = fileURLToPath(new URL("./sdd.mjs", import.meta.url));
   cpSync(new URL("../../.agents", import.meta.url), join(workspace, ".agents"), { recursive: true });
+  installSourceFixtures(workspace);
   const run = (...args: string[]) =>
     JSON.parse(
       execFileSync(process.execPath, [cli, ...args, "--json"], {
@@ -26,11 +38,11 @@ test("the same planning workflow reads both provider declarations while a refres
   ]);
   const fixtures = [
     {
-      type: "notion",
-      id: "974031e4-023e-46fc-b25d-47729cb571dd",
-      url: "https://www.notion.so/974031e4023e46fcb25d47729cb571dd",
+      type: "tracker",
+      id: "tracker/task-42",
+      url: "https://tracker.invalid/tasks/42",
     },
-    { type: "github", id: "example/workspace#42", url: "https://github.com/example/workspace/issues/42" },
+    { type: "queue", id: "queue/work-item-42", url: "https://queue.invalid/items/42" },
   ];
   for (const source of fixtures) {
     const provider = run("skills", "--capability", "requirement-source", "--source-type", source.type);
@@ -83,6 +95,7 @@ test(
   async (t) => {
     const workspace = mkdtempSync(join(tmpdir(), "sdd-capability-api-"));
     cpSync(new URL("../../.agents", import.meta.url), join(workspace, ".agents"), { recursive: true });
+    installSourceFixtures(workspace);
     const cli = fileURLToPath(new URL("./sdd.mjs", import.meta.url));
     const server = spawn(process.execPath, [cli, "serve", "--host", "127.0.0.1", "--port", "0"], {
       cwd: workspace,
@@ -128,8 +141,8 @@ test(
       assert.ok(response.ok, `${response.status}: ${path}`);
       return response.json();
     };
-    const provider = await get("/api/skills?capability=requirement-source&source_type=notion");
-    assert.equal(provider.selected.name, "notion-source");
+    const provider = await get("/api/skills?capability=requirement-source&source_type=tracker");
+    assert.equal(provider.selected.name, "tracker-source");
     const copied = await get("/api/workflows", { name: "planning-copy", copy_from: "task-planning" });
     assert.deepEqual(copied.nodes.find(({ key }: { key: string }) => key === "intake").capabilities, [
       "requirement-source",

@@ -65,7 +65,7 @@ The API schema describes the exact input and response structures. Prefer JSON fi
 - `search --query TEXT` searches visible entity names. Use `retrieve --input FILE` for ranked retrieval and `traverse --input FILE` for typed relationship traversal with explicit graph bounds. Use `api-schema` to build the actual payloads. Retain references including ID, revision and content hash.
 - `changes --filter reviewable`, `review-change --change ID --input FILE`, `notifications` expose source changes and work requiring review.
 - `confirm-claim --input FILE` and `confirm-decision-link --input FILE` are authorized human confirmation operations. Prepare evidence for the reviewer when acting as an agent.
-- Jira source integration uses `jira-sync --input CONNECTION.json --issue KEY` under the configured read scope.
+- External source integrations use the project's configured `requirement-source` provider under its read scope.
 
 An Entity identifies a knowledge object across revisions. A Claim states something about it. Relationships connect exact revisions, and Evidence supports or refutes claims with provenance. Use current valid references for decisions and historical references for replay. Prefer explicit confirmation for mandatory rules and decisions; inferred relationships may guide exploration.
 

@@ -20,7 +20,7 @@ Phrase the question neutrally and give choices comparable detail. Include an alt
 | SDD Space or external ticket | Displayed ticket ID, title or section, and source URL or revision when available. |
 | Requirement or decision document | Document title, exact section or decision ID, applicable revision or date, and accessible link. |
 | Design | Screen or flow, frame or state, design version, and approved Figma or design link when available. |
-| Code and tests | Repository, file and line or symbol, commit or working-tree context. Use a verified commit permalink to cite a committed GitHub file. |
+| Code and tests | Repository, file and line or symbol, commit or working-tree context. Use a verified immutable revision link to cite committed source code. |
 | Logs or reproduction | Environment, relevant timestamp or run ID, sanitized observation, and reproducible steps where needed. |
 | Conversation | Speaker, date and message or thread reference when available. Attribute a statement accurately without assuming the speaker approved a decision. |
 

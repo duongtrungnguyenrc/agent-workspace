@@ -182,7 +182,7 @@ When human-managed UAT or QC feedback is not naturally a user story but needs re
 
 ## Source Context
 
-- Source system: <jira|kanban|linear|github|other>
+- Source system: <configured-source-type>
 - Source tickets: <ids or links>
 - Discovered summary: <what the source material says>
 

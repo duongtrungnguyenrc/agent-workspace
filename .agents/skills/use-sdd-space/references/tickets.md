@@ -34,7 +34,7 @@ Standalone tasks are allowed when the running workflow chooses them. Story work 
 
 ## Source Tickets
 
-A Jira, external Kanban, Linear, GitHub Issue, or similar human-managed ticket is the **source requirement**. A SDD Space `group`, `feature`, or `task` is the **agent work ticket**. They are not the same thing, and a source ticket never becomes a mirrored SDD Space ticket of its own.
+An external human-managed source item is the **source requirement**. A SDD Space `group`, `feature`, or `task` is the **agent work ticket**. They are not the same thing, and a source ticket never becomes a mirrored SDD Space ticket of its own.
 
 ### Reading One
 

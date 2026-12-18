@@ -136,7 +136,7 @@ const BUILTIN_WORKFLOW = {
       gate: "none",
       next: "close",
       instructions:
-        "Push the branch, open the PR with GitHub CLI, record the PR, pipeline, and external actions on the ticket, and move the task to `in_review`.",
+        "Resolve the project's delivery capability and verify its repository and credentials. Use its authorized tools to push and create the PR, record the PR, pipeline, and external actions on the ticket, and move the task to `in_review`.",
     },
     {
       key: "close",

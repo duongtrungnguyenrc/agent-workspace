@@ -20,7 +20,7 @@ Holds for every stage:
 - Keep unrelated user changes intact and commit only the files that belong to this task.
 - Record progress against the plan's checklist steps as you go, so the board and the floating monitor stay truthful.
 
-Stop and ask the user when the approved plan and the current code conflict in a way that changes product behavior or migration risk, when the base branch is unavailable or wrong for this repository, or when GitHub CLI is unavailable, unauthenticated, or has no remote once a PR is requested.
+Stop and ask the user when the approved plan and the current code conflict in a way that changes product behavior or migration risk, when the base branch is unavailable or wrong for this repository, or when the selected delivery capability cannot authenticate or reach the target repository once a PR is requested.
 
 ## Create the working branch
 
@@ -93,7 +93,7 @@ Review the diff yourself first, or with a review plugin the project prefers; [gi
 pnpm sdd ticket local-review <task-ticket-id> --status requested --description @review.md --quiet
 ```
 
-The description lists the changed files, the verification commands and results, and the local URL or command the user can use to try the change. Do not run `git commit`, `git push`, or `gh pr create` until `local_review` is `confirmed`.
+The description lists the changed files, the verification commands and results, and the local URL or command the user can use to try the change. Wait for `local_review` to be `confirmed` before committing, pushing, or creating the PR.
 
 ## What did the local review say?
 
@@ -114,9 +114,9 @@ pnpm sdd ticket add-commit <task-ticket-id> --commit-hash <hash> --url <commit-u
 
 ## Pull request
 
-> key: `pr` · gate: `none` · next: `close`
+> key: `pr` · gate: `none` · next: `close` · capabilities: `delivery`
 
-Push the branch and open the PR with GitHub CLI, or the delivery plugin the project prefers; [git-workflow.md](../skills/task-implementer/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
+Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/task-implementer/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
 
 ```bash
 pnpm sdd ticket pr <task-ticket-id> --pr-url <url> --pr-status open --description "PR created" --quiet

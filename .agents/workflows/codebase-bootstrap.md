@@ -33,9 +33,11 @@ Use text search only for literal labels, menu text, route strings, or after Code
 
 ## Cluster into features
 
-> key: `cluster` · gate: `none` · next: `ambiguous`
+> key: `cluster` · gate: `none` · next: `ambiguous` · skills: `brainstorm`
 
 Group the findings into coherent product capabilities, each with the code evidence behind it. Before creating anything, list existing tickets with `list --json` and prefer updating an inferred `group` or `feature` whose title or source evidence clearly matches.
+
+Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare discovered capabilities with matching tickets and source evidence through 5W1H. Carry material unresolved actor, scope, or ownership decisions to `ambiguous`.
 
 ## Is the product map ambiguous?
 

@@ -21,13 +21,15 @@ Holds for every stage:
 
 ## Reason before asking
 
-> key: `reason` · gate: `none` · next: `answerable`
+> key: `reason` · gate: `none` · next: `answerable` · skills: `brainstorm`
 
-Write the question only once you can state all four of these. If you cannot, investigate first (ticket tree, source snapshot, CodeGraph, memory) instead of asking.
+Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the current request, ticket tree, approved specification, source snapshots, and applicable project rules. Check code, tests, designs, and prior notes where they bear on the decision. Work through Who, What, When, Where, Why, and How to identify claims that agree, gaps, and apparent mismatches. Check scope, revision, and authority before treating a mismatch as a conflict.
+
+For each unresolved decision that affects the current work, prepare these four items before drafting a question:
 
 - **Decision**: what exactly must be decided, in one sentence.
 - **Why it blocks**: which step cannot proceed, and what would be wrong if you guessed.
-- **Options**: the two or three concrete answers you can see and what each implies, including your recommended default.
+- **Options**: the realistic answers you can see and what each implies, with a recommendation if the evidence supports one.
 - **Owner**: who can actually answer, which picks the category.
 
 Do not ask what you can find out yourself, do not bundle unrelated decisions, and do not ask the user to choose between options you have not described.
@@ -36,8 +38,11 @@ Do not ask what you can find out yourself, do not bundle unrelated decisions, an
 
 > key: `answerable` · type: `branch`
 >
-> - **Yes: the evidence is available to you** → `end`
-> - **No: it needs a human decision** → `classify`
+>
+> - **Yes: evidence settles it, or the caller can proceed with a local, reversible assumption** → `end`
+> - **No: a material mismatch or gap still needs a human decision** → `classify`
+
+Evaluate each decision independently. Choose `end` when all decisions are settled or safe to revisit, and return the conclusions, evidence, and assumptions. Otherwise continue to `classify` with only the material unresolved questions. The answer must change the intended scope, behavior, acceptance, contract, or operational risk.
 
 ## Classify and write for that audience
 

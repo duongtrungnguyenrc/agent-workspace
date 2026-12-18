@@ -44,13 +44,15 @@ Read the requested ticket with `get <ticket-id> --json`. For a `group`, read its
 
 ## Explore the codebase
 
-> key: `explore` · gate: `none` · next: `plan`
+> key: `explore` · gate: `none` · next: `plan` · skills: `brainstorm`
 
 Recall project memory first when a memory plugin is available, then explore the product area with CodeGraph. If the repository has no `.codegraph/` index and no exploration plugin fits, use targeted reads and record that limitation in the task `specification`.
 
 Use `smart-search "<query>" --parent-for task --json` to find related tickets and the likely parent before deciding context is missing. Read `kind_detection` and `parent_suggestion` from its output.
 
 Understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, and test coverage before writing any plan. A plan written without this is guesswork.
+
+Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the request, ticket context, project rules, and explored behavior through 5W1H. If a material decision remains unresolved, run `clarification` with the ticket and the conflicting or missing inputs before drafting or requesting approval for the plan. Continue with supported conclusions and recorded local assumptions.
 
 ## Specification and execution plan
 

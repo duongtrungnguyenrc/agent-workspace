@@ -18,6 +18,7 @@ Use this tracker for the root workspace restructure. Preserve current CLI, HTTP,
 | WS-12 | Ticket worktree command                   | Closed | Create or reuse ticket worktrees in one command with explicit project paths and base refs. Verify batch preflight and retry. |
 | WS-13 | Remove model Gateway                      | Closed | Remove Gateway server, UI, runtime and SDK dependencies. Verify SDD, MCP, workspace security and stored data.                |
 | WS-14 | Common skill structure                   | Closed | Align the template and all tracked skills to five sections. Verify scaffolding and preserve workflow metadata and references. |
+| WS-15 | 5W1H clarification                        | Closed | Add a reusable brainstorm skill and integrate source comparison into clarification before questions are recorded or routed. |
 
 ## CLI inventory
 
@@ -95,3 +96,7 @@ Implementation commit: `5f5eb17`. All acceptance criteria passed.
 ## WS-14 evidence
 
 All nine tracked skills and the creation template use Overview, When to Use, How to Use, How to Verify, and Do and Don’t. Skill Creator validation passed on standard frontmatter, with SDD Space's workflow extension checked independently against the existing workflow files. Original skill metadata and reference links were verified. Creating skills through the workspace service with and without the template produced the expected sections in temporary workspaces. TypeScript and `git diff --check` passed.
+
+## WS-15 evidence
+
+Brainstorm uses 5W1H to compare applicable sources, distinguish expected changes from unresolved decisions, and give Clarifier only the questions that materially affect the work. It is exposed at the relevant analysis stages of clarification, planning, implementation, documentation, design extraction, and codebase bootstrap. Skill Creator validation and CLI discovery passed. The SDD workflow parser confirmed all six skill links and verified that stage targets and gates stayed identical. `git diff --check` passed.

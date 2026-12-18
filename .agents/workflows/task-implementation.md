@@ -48,9 +48,11 @@ pnpm sdd ticket progress-log <task-ticket-id> --step "Checkout branch" --descrip
 
 ## Implement the approved plan
 
-> key: `implement` · gate: `none` · next: `blocked`
+> key: `implement` · gate: `none` · next: `blocked` · skills: `brainstorm`
 
 Re-check the scopes the plan names with CodeGraph before editing them. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
+
+When the approved plan and current code appear inconsistent, use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
 
 For UI work, read the nearest `DESIGN.md` first; if the project has none and the change needs one, the `design-extraction` workflow produces it. Then read [react-ui-implementation.md](../skills/task-implementer/references/react-ui-implementation.md), and [react-reusable-components.md](../skills/task-implementer/references/react-reusable-components.md) when the task creates, extracts, or materially refactors reusable components.
 

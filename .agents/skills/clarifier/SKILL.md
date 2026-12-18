@@ -1,6 +1,6 @@
 ---
 name: clarifier
-description: Turn a blocking uncertainty into well-formed questions, classify each by who must answer it (BA, designer, tech lead, ops), record them on the SDD Space ticket, then find channel skills (Teams, Slack, Jira, GitHub) and ask the developer before sending.
+description: Investigate blocking uncertainty with 5W1H, classify unresolved decisions by audience (BA, designer, tech lead, ops), record questions on the SDD Space ticket, and confirm the delivery channel with the developer before sending.
 workflow: clarification
 ---
 
@@ -8,7 +8,7 @@ workflow: clarification
 
 ## Overview
 
-Record and route blocking questions on an SDD Space ticket.
+Compare conflicting or incomplete inputs with 5W1H, then record and route questions that need a human decision on an SDD Space ticket.
 
 ## When to Use
 
@@ -20,12 +20,12 @@ Use this whenever another flow hits a decision it cannot make alone: competing i
 pnpm sdd workflow clarification
 ```
 
-Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage.
+Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Brainstorm](../brainstorm/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue. For a material decision that remains open, classify and write one question for the person who can answer it. Carry forward the impact and available options, using evidence and wording appropriate to that audience.
 
 ## How to Verify
 
-Confirm the questions are recorded in the right category and the ticket stays on hold while awaiting answers. When an answer arrives, check its wording and attribution under the matching question.
+Check that each question addresses an unresolved decision and states what the answer changes. Confirm the questions are recorded in the right category and the ticket stays on hold while awaiting answers. When an answer arrives, check its wording and attribution under the matching question.
 
 ## Do and Don’t
 
-Investigate before asking. Confirm the audience and channel with the developer before sending, and keep blocked work paused while the question is open.
+Use 5W1H to investigate before asking. Skip questions the evidence resolves and leave local, reversible assumptions to the caller. Confirm the audience and channel with the developer before sending, and keep blocked work paused while the question is open.

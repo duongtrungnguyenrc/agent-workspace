@@ -30,9 +30,11 @@ Use `smart-search` to find groups, features, and source ids that already cover t
 
 ## Shape the story
 
-> key: `shape` · gate: `none` · next: `ambiguous`
+> key: `shape` · gate: `none` · next: `ambiguous` · skills: `brainstorm`
 
 Normalize the raw notes into a concise product story, then identify the distinct features inside it. One `group` commonly has many `feature` children; create as many as the story needs for clear review.
+
+Use [Brainstorm](../skills/brainstorm/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
 
 Not every request is a user story. For UAT feedback, QC feedback, maintenance, or standalone source-ticket work, ask before forcing a `group -> feature` hierarchy; a feedback-themed `group` or top-level `task` tickets may represent the material better. Before recording a task-shaped item as top-level, run `smart-search "<title>" --parent-for task --json` and confirm the suggested parent and detected kind with the user.
 

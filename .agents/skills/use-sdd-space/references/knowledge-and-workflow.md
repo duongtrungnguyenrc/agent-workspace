@@ -57,7 +57,7 @@ pnpm sdd status --root /path/to/project --json
 pnpm sdd api-schema
 ```
 
-The API schema describes the exact input and response structures. Prefer JSON files for structured input rather than guessing fields. In a source checkout, `sdd-space/docs/sdd-baseline.md` has detailed setup, verification, security and migration instructions.
+The API schema describes the exact input and response structures. Prefer JSON files for structured input rather than guessing fields. In a source checkout, `sdd-space/docs/implementation-guide.md` has detailed setup, verification, security and migration instructions.
 
 ## Retrieve and maintain knowledge
 

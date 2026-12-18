@@ -21,3 +21,7 @@ PROJECTS.md
 .vibe-kanban/
 
 graphify-out/
+
+# Keep only the implementation guide in package documentation
+/sdd-space/docs/*
+!/sdd-space/docs/implementation-guide.md

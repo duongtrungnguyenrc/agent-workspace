@@ -1,6 +1,88 @@
-1. Implement SDD Space in the root repository following the project plan. Use the repository's skills to develop this workspace.
-2. Create or update a tracking ticket before each refactoring slice. For the workspace restructure, use `sdd-space/docs/workspace-restructure.md` to track work locally. For other SDD work, update the relevant Notion ticket during execution unless the user directs otherwise.
-3. Set a goal for the restructure and work through it autonomously. Split work into focused, separately verified commits and reference the corresponding tracker item in each commit.
-4. Name features, files, interfaces, and commands by responsibility. Avoid “legacy” and “new” as naming labels. Preserve existing public interfaces and stored data while restructuring shared behavior.
-5. Record scope, status, verification evidence, and remaining acceptance criteria in the tracker. Close each item after its acceptance criteria pass.
-6. Use SDD Space as the product name, `sdd-space` for the source package and `SDD_*` for environment variables, `pnpm sdd` as the CLI and `SDD-<id>` as the displayed ticket identifier. Use `sdd ticket` for ticket lifecycle commands and `sdd:<script>` for workspace scripts.
+# SDD Space contributor instructions
+
+## Before changing the repository
+
+SDD Space is a local-first specification-driven development workspace. Read this file, applicable project instructions, the relevant skill, and the current tracker before editing code.
+
+- Preserve unrelated working-tree changes. Inspect `git status --short` before selecting files.
+- Use the existing skills and workflows in `.agents/`. Ticket work follows `task-planning` and `task-implementation`.
+- Create or update a tracker item before each refactoring slice. Use `sdd-space/docs/workspace-restructure.md` for workspace restructuring. Update the relevant Notion item for other SDD work unless the user directs another tracker.
+- Work on the current branch when requested. Keep each slice independently reviewable and reference its tracker item in the commit.
+- Record scope, status, verification evidence, open acceptance criteria, and meaningful limitations.
+
+## Scope discipline
+
+Start from a concrete behavior, failure, acceptance criterion, or approved decision. Check existing tickets, code, tests, and project knowledge before creating duplicate work. Keep one problem in each slice.
+
+Preserve public interfaces, persisted data, migration compatibility, and existing callers unless the approved requirement changes them. Name code by responsibility. Do not use `legacy` or `new` as feature, file, interface, or command names.
+
+Use these conventions throughout the repository.
+
+- Product: `SDD Space`
+- Source package: `sdd-space`
+- Environment variables: `SDD_*`
+- Root CLI: `pnpm sdd`
+- Ticket lifecycle: `sdd ticket ...`
+- Workspace scripts: `sdd:<script>` where applicable
+- Displayed ticket identifier: `SDD-<id>`
+
+## Test-driven development
+
+Apply Red–Green–Refactor to every feature, bug fix, behavior change, and refactor.
+
+1. Define one observable behavior and the production break the test should catch.
+2. Write the smallest real test using the native framework. Use hand-derived expected values and real components at their public boundary. Mock only a slow or external dependency whose side effects are understood.
+3. Run the test before production code changes. Confirm it fails because the intended behavior is missing or wrong. Fix setup or assertion errors until the failure is meaningful.
+4. Implement the smallest production change that makes the test pass. Run the same test and relevant regression tests.
+5. Refactor only while tests are green. Run the focused test after each refactoring change.
+6. Run the complete documented regression suite before local review. Report every failure by name, including pre-existing failures.
+
+For managed verification, use the thin test contract and project-owned polyglot adapter. `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` must execute native test code on Red, Green, and final Git snapshots. Test inputs, fixtures, configuration, adapter, expected Red assertion, and selected cases must be traceable. A fabricated report, changed assertion, missing case, skipped case, empty suite, runner failure, or inconsistent exit status cannot satisfy verification.
+
+Test documents and workflows by executing their consumer behavior. Do not prove behavior by grepping source text. Add a regression test for every bug fixed. Keep test-only helpers and cleanup in test code.
+
+## SDD workflow
+
+### Planning
+
+- Read source requirements, parent context, project knowledge, decisions, constraints, current implementation, and existing tests.
+- Assign stable IDs to acceptance criteria. Identify native test code, fixtures, expected Red assertion, regression command, and final evidence.
+- Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
+- Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
+
+### Implementation
+
+- Establish the base commit and a passing characterization baseline where behavior is being preserved.
+- Use the approved scope and current checkpoint. Record progress for each plan item.
+- Keep test and production changes in the same reviewable slice. Do not write production code before the intended failing test.
+- If implementation and approved plan conflict materially, return to planning or clarification.
+
+### Verification and delivery
+
+- Run focused tests, type checking, linting, build, complete regression suites, and applicable smoke checks.
+- Bind evidence to the exact source snapshot, Git commit/diff, configuration revision, test inputs, and trusted executor.
+- Review the complete diff for unrelated changes, tautological assertions, accidental mocks, missing cleanup, and fabricated evidence.
+- Request local review with changed files, exact commands, results, limitations, and a reproducible inspection path.
+- Do not commit, push, or open a pull request until the local-review gate is confirmed. Do not claim approval, review, test execution, or delivery that did not occur.
+
+## Repository checks
+
+Run checks relevant to the slice. The standard root sequence is:
+
+```bash
+pnpm install --frozen-lockfile
+pnpm sdd:check
+pnpm --filter sdd-space test:workspace
+pnpm sdd:test:contracts
+pnpm sdd:test:evaluation
+pnpm sdd:build
+pnpm sdd:test:local
+```
+
+Use `pnpm sdd:build` for the production UI build and `pnpm --filter sdd-space run build:release` for release packaging. Use the project-owned native runner for polyglot tests and retain its real output in verification evidence.
+
+## Tracker and reporting
+
+Keep tracker status truthful. Record exact commands, scope, results, commit or working-tree snapshot, known failures, and remaining acceptance criteria. Close an item only after its acceptance criteria and review gate pass. If an external service, permission, or environment prevents a check, record the limitation and do not convert it into a successful result.
+
+Before declaring work complete, check the diff, tests, documentation links, generated artifacts, and tracker status. Mention meaningful assumptions, unverified checks, and existing failures in the final report.

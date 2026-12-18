@@ -2,49 +2,28 @@
 
 ## Purpose
 
-This is a lightweight internal developer tool named `sdd-space` that gives coding agents a persistent Kanban workflow for implementation tickets.
-
-The tool should help an agent and user trace an implementation through:
-
-- raw requirement
-- rewritten implementation specification
-- source exploration
-- execution plan
-- user approval
-- implementation progress
-- Git commits
-- pull requests
-- pipelines and external actions
-- user review comments
-- open questions
-- activity history
-- global activity logs
-
-Keep the implementation deliberately small and local to the project.
+SDD Space is a local-first workspace for specification-driven development. Use it to capture requirements, approve a specification and execution plan, track implementation and review, and retain Git and verification evidence. The source workspace runs on Node.js 24 and the pnpm version pinned in the root manifest. [Setup and repository layout](../../README.md)
 
 ## Scope Boundaries
 
-Use local-first building blocks:
+The application uses SQLite, Express, Socket.IO, React, Vite, TypeScript, and Tailwind CSS. The server binds to loopback by default. LAN mode requires explicit configuration and authentication. Connector credentials are encrypted in the workspace vault.
 
-- SQLite for persistence
-- a local Express HTTP server
-- React 19, Vite, TypeScript, and Tailwind CSS v4 for the UI, with shadcn/ui components (`radix-ui`, `class-variance-authority`, `lucide-react`, `sonner`) as the component layer and a few ReactBits pieces for motion accents
-- Node.js scripts for the agent CLI and local server
-- lightweight Socket.IO events for realtime UI refresh
-- straightforward SQL instead of an ORM, unless the host project already uses one
-- every connection opens SQLite with `journal_mode = WAL`, `busy_timeout = 5000`, and `synchronous = NORMAL`, so the long-lived server connection and short-lived CLI commands can overlap without "database is locked" failures; the server never watches the database file's mtime (WAL writes do not change it) and logs, rather than dies on, a failed poll or request
-
-Do not introduce Python, external databases, cloud queues, microservices, or broad project-management features. Authentication is required only when the explicitly configured network mode exposes the workspace beyond loopback; local-only mode remains the default.
-
-Keep the CLI under `cli/*.mjs`: `index.mjs` owns process startup, `args.mjs` owns help and argument parsing, `commands.mjs` owns command dispatch, `output.mjs` owns human-readable rendering, `errors.mjs` owns CLI errors, and `domain.mjs` owns shared domain and persistence operations. Keep the Express runtime under `server/*.ts`: `api.ts` owns Express API routes, `http.ts` owns static SPA delivery and HTTP error handling, `watchers.ts` owns workspace file watching, and `index.ts` composes Express, HTTP, Socket.IO, polling, and shutdown. The server receives domain dependencies from `domain.mjs` so CLI and API behavior cannot drift.
-
-`sdd-space` stores source-ticket references and snapshots; it does not need to fetch or understand Jira, GitHub, Linear, or other external issue systems. Agents should use the source-specific skill or tool the user provides, then store the discovered snapshot on the SDD Space work ticket.
+Project MCP uses a project-scoped session. Run MCP uses a machine credential and checks the assigned run, lease, checkpoint, and tool policy. The managed engine binds Git operations and verification evidence to approved revisions. The agent host owns model access and process, filesystem, and network isolation for actions outside those managed operations. Host containment needs separate verification for each deployed harness.
 
 ## Local application architecture
 
-The local Express server publishes workspace ticket and configuration APIs, authenticated SDD APIs and Socket.IO ticket/workspace notifications. External coding agents use project MCP for knowledge and workflow tools and run MCP for the assigned checkpoint under a machine credential. The agent host owns its model and process lifecycle. SDD approval, evidence, and managed delivery policies remain in the workflow engine.
+| Area                                                 | Responsibility                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and dispatches project and run commands to the [SDD command handler](../sdd/command.mjs).                                                                                                                                      |
+| [Tickets](../tickets/application/ticket-service.mjs) | Shares ticket operations between the CLI and HTTP API. Ticket persistence lives under `tickets/persistence/`.                                                                                                                                                                        |
+| [Workspace](../workspace/)                           | Resolves workspace paths, settings, skills, capabilities, and workflow documents.                                                                                                                                                                                                    |
+| [SDD engine](../sdd/)                                | Owns versioned contracts, workflow execution, knowledge, evidence, and managed Git operations.                                                                                                                                                                                       |
+| [Server](../server/index.ts)                         | Composes the HTTP and Socket.IO runtime. [API](../server/api.ts) owns workspace routes, [HTTP](../server/http.ts) serves the SPA and handles errors, and [watchers](../server/watchers.ts) handle file changes. [Local SDD routes](../server/local-sdd.ts) expose engine operations. |
+| [UI](../ui/src/)                                     | Provides Kanban, ticket detail, SDD review, and workspace editors.                                                                                                                                                                                                                   |
 
-Network access is loopback by default. LAN access requires explicit authentication; connector credentials use the encrypted vault and secret redaction.
+The engine stores project-scoped entities, immutable revisions, claims, relationships, and evidence. Source imports retain provenance. Context discovery pins the applicable configuration, Work Item, source and rule revisions before proposal and approval. Knowledge retrieval and conflict feedback are advisory until an authorized actor confirms a decision.
+
+A workflow run pins its definition and policy. Automatic checkpoints use registered executors, expiring leases, and retry policies. An uncertain side effect is held for review. Managed verification and delivery recheck the current authorization and candidate repository, commit, diff, context and evidence before allowing the effect. The workspace ticket approval flow and engine proposal approval have separate contracts.
 
 ## Ticket Types
 
@@ -114,26 +93,9 @@ Treat that flow as a convention, not a hard transition graph. The CLI, API, and 
 
 ## Approval Gate
 
-Every ticket has a `user_reviewed` approval state that defaults to `false`. In the product-doc workflow, only `task` tickets are approved and started for implementation.
+Use [task planning](../../.agents/workflows/task-planning.md) to read the source and parent context, inspect the current code and native tests, and write the specification before the execution plan. Resolve material product, design, data, and integration questions through the clarification workflow. Record approval for the current task plan before starting. Material plan changes require approval again.
 
-Allowed before task approval:
-
-- inspect the ticket
-- inspect the codebase
-- use CodeGraph or other source exploration tools
-- rewrite the raw requirement into an implementation specification
-- create or revise the execution plan
-- update ticket metadata and history
-- when the requested implementation target is a `group` or `feature`, create or update child `task` tickets after source exploration and stop for review
-
-Not allowed before task approval:
-
-- modifying implementation code for that ticket
-- beginning implementation work that changes the product or tests
-
-If the execution plan changes after approval, set `user_reviewed` back to `false` and record an activity event. The user must approve the new plan before implementation continues.
-
-Pending approval should allow user comments without approving the task. Store those comments on `user_comments` and record a `ticket.user_commented` event. When the agent has unresolved questions that block accurate planning or implementation, store them in `open_questions`, move the ticket to `hold`, and record a `ticket.questions_opened` event.
+[Task implementation](../../.agents/workflows/task-implementation.md) establishes the checkout and test baseline, records progress per plan step, verifies the candidate, and requests local review. Wait for confirmed local review before committing, pushing, or opening a pull request. Follow the current repository rules for worktree scope and delivery. [Contributor instructions](../../AGENTS.md)
 
 ## Ticket Content
 
@@ -190,7 +152,7 @@ Extend the sections when useful, but keep the format predictable.
 
 ### Execution Plan
 
-Create the execution plan only after the user asks for implementation and after exploring the current source code. Use the project's available exploration tools, including CodeGraph when available, to understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, test coverage, and realistic implementation scope.
+Create the execution plan only after the user asks for implementation and after exploring the current source code. Use the project's available code-exploration capability to understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, test coverage, and realistic implementation scope.
 
 Do not generate an implementation plan purely from the ticket description.
 
@@ -201,7 +163,7 @@ Use top-level Markdown checklist items (`- [ ]` at column 0) as ordered, monitor
 - relevant files or modules
 - implementation order
 - dependencies
-- tests to add or modify
+- stable acceptance IDs, native test cases and fixtures, the expected Red assertion, and regression commands
 - important risks or constraints
 
 Group the execution plan by the child projects that actually exist inside the workflow's implementation scope, such as backend, frontend, mobile, or other project-specific areas. Do not invent groups that are not present in the repository.
@@ -289,7 +251,7 @@ The global activity endpoint is cursor-paginated by event id: `GET /api/activity
 
 Use SQLite as the only datastore. Keep the schema small and inspectable.
 
-Suggested tables:
+Core workspace ticket tables:
 
 ```text
 tickets
@@ -301,52 +263,94 @@ ticket_plan_steps
 
 Store `parent_id` on `tickets` to link `group -> feature[] -> task[]` when that hierarchy exists. Multiple tickets may share the same `parent_id`, so no uniqueness constraint should prevent a group from having many features or a feature or group from having many tasks. Store revision rows when the specification or execution plan changes so approval state can be tied to the current plan.
 
-## CLI and Agent Interface
+### Backup and migration rehearsal
 
-Expose simple commands an agent can use:
+[E1.7](https://app.notion.com/p/ba35abba56b383f2a43581c175e56250) stores artifact metadata in workspace SQLite and immutable blobs in the adjacent `sdd-artifacts/` directory. The workspace bundle captures SQLite first and copies the blobs referenced by that snapshot. The restore command verifies both and places them side by side in a new private directory. The blob store verifies SHA-256 on reads. Trusted evidence requires a project-scoped verifier credential and its active workflow lease. Evidence lookup checks the pinned repository, commit, diff, context, and environment.
 
-```bash
-sdd-space list
-sdd-space smart-search "<query>" --parent-for task --json
-sdd-space smart-search "<query>" --type task --kind bugfix --json
-sdd-space detect-kind "<text>" --json
-sdd-space get <ticket-id>
-sdd-space create
-sdd-space create --type feature --parent-id <group-ticket-id>
-sdd-space create --type task --kind bugfix --parent-id <feature-ticket-id>
-sdd-space create --type task --source-type jira --source-id PROJ-123 --source-snapshot <text>
-sdd-space create --type group --title <feedback-group>
-sdd-space update <ticket-id> --kind <kind>
-sdd-space delete <ticket-id> --description <text> --quiet
-sdd-space delete <ticket-id> --cascade --description <text> --quiet
-sdd-space activity --limit 50 --before <event-id> --json
-sdd-space approve <ticket-id> --description <text> --quiet
-sdd-space comment <ticket-id> --comment <text> --actor user --quiet
-sdd-space questions <ticket-id> --category <requirement|design|technical|operations> --questions <text> --description <text> --dry-run --quiet
-sdd-space questions <ticket-id> --category <category> --question <number|exact-text> --answer <text> --actor <name> --quiet
-sdd-space questions <ticket-id> --clear --category <category> --quiet
-sdd-space start <ticket-id> --description <text> --quiet
-sdd-space progress <ticket-id> --percent <0-100> --note <text> --description <text> --quiet
-sdd-space progress-log <ticket-id> --step <name|number> --step-status <pending|in_progress|completed|blocked> --description <text> --percent <0-100> --quiet
-sdd-space hold <ticket-id> --description <text> --quiet
-sdd-space local-review <ticket-id> --status <requested|changes_requested|confirmed> --description <text> --actor <name> --quiet
-sdd-space review <ticket-id> --description <text> --quiet
-sdd-space close <ticket-id> --description <text> --quiet
-sdd-space pr <ticket-id> --pr-url <url> --pr-status <status> --description <text> --quiet
-sdd-space pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url> --description <text> --quiet
-sdd-space action-log <ticket-id> --action-type <type> --status <status> --url <url> --description <text> --quiet
-sdd-space events <ticket-id>
-sdd-space skills --json
-sdd-space workflows [--json]
-sdd-space workflow [<name>] [--skill <skill-name>] [--json] [--set @workflow.json]
-sdd-space reload <ticket-id>
+Run the backup command from the repository root. It reads `SDD_DB` when set and otherwise uses `.sdd-space/workspace.sqlite`. Use an existing private destination directory. The snapshot includes committed data in the SQLite write-ahead log and the command refuses to replace an existing destination.
+
+```sh
+mkdir -p .sdd-space
+pnpm sdd:backup .sdd-space/pre-upgrade.sqlite
+pnpm sdd:backup .sdd-space/pre-upgrade-rehearsal.sqlite
+SDD_DB="$PWD/.sdd-space/pre-upgrade-rehearsal.sqlite" pnpm sdd ticket list --json
 ```
 
-Support JSON output for agent-facing reads:
+Opening the rehearsal database with the upgraded CLI runs the forward migrations in a transaction. The migration fixture verifies rollback after an injected startup failure and successful retry. Check that the rehearsal contains the expected tickets before upgrading the live database. For recovery, stop all connections to the live database, make a copy of the retained backup in a private directory, and point the previous CLI and server at that copy using `SDD_DB`. Back up attachments and any separately configured vault state using their own storage locations.
+
+To rehearse recovery with artifacts, use new paths under an existing private
+parent directory:
+
+```sh
+pnpm sdd:backup --bundle .sdd-space/recovery-bundle
+pnpm sdd:restore .sdd-space/recovery-bundle .sdd-space/recovery-rehearsal
+SDD_DB="$PWD/.sdd-space/recovery-rehearsal/workspace.sqlite" pnpm sdd ticket list --json
+```
+
+The database contains the encrypted credential records. Retain the original
+vault key through your separate credential recovery procedure. For a
+file-backed key, set `SDD_MASTER_KEY_FILE` to the private recovered key
+file when starting the restored workspace. For a secret-manager key, supply
+`SDD_MASTER_KEY` through that same manager. The bundle covers SQLite
+and SDD artifact blobs. Keep the project checkout, configuration files, and
+any separately configured attachment stores with your recovery materials.
+
+Run `sdd diagnostics` against the workspace API to inspect queued and running
+work, expired leases, human holds, and recently captured context blockers for
+the selected project. If the oldest runnable item keeps aging, check whether
+its local runner is active. Inspect a held run with `sdd status --run ID` and
+its current bundle with `sdd context --run ID`. A worker restart recovers
+eligible expired leases through the workflow policy. Use the approved
+cancellation or recovery path for effects whose outcome remains uncertain.
+
+SDD migrations live in `sdd/persistence/migrations.ts` and use an append-only ledger. Add new versions at the end of the list and preserve applied versions. Workspace startup applies legacy startup changes and pending SDD migrations in one SQLite write transaction. Repository transactions hold the write lock only for local reads and writes.
+
+## CLI and Agent Interface
+
+Run these commands from the repository root. Use `pnpm sdd --help` for project and run commands and `pnpm sdd ticket --help` for ticket commands.
 
 ```bash
-sdd-space get <ticket-id> --json
-sdd-space smart-search "<query>" --json
+pnpm sdd ticket list
+pnpm sdd ticket smart-search "<query>" --parent-for task --json
+pnpm sdd ticket smart-search "<query>" --type task --kind bugfix --json
+pnpm sdd ticket detect-kind "<text>" --json
+pnpm sdd ticket get <ticket-id>
+pnpm sdd ticket create --title "Implement approved behavior"
+pnpm sdd ticket create --title "Document the use case" --type feature --parent-id <group-ticket-id>
+pnpm sdd ticket create --title "Fix the reported behavior" --type task --kind bugfix --parent-id <feature-ticket-id>
+pnpm sdd ticket create --title "Implement the source requirement" --type task --source-type jira --source-id PROJ-123 --source-snapshot <text>
+pnpm sdd ticket create --type group --title <feedback-group>
+pnpm sdd ticket update <ticket-id> --kind <kind>
+pnpm sdd ticket delete <ticket-id> --description <text> --quiet
+pnpm sdd ticket delete <ticket-id> --cascade --description <text> --quiet
+pnpm sdd ticket activity --limit 50 --before <event-id> --json
+pnpm sdd ticket approve <ticket-id> --description <text> --quiet
+pnpm sdd ticket comment <ticket-id> --comment <text> --actor user --quiet
+pnpm sdd ticket questions <ticket-id> --category <requirement|design|technical|operations> --questions <text> --description <text> --dry-run --quiet
+pnpm sdd ticket questions <ticket-id> --category <category> --question <number|exact-text> --answer <text> --actor <name> --quiet
+pnpm sdd ticket questions <ticket-id> --clear --category <category> --quiet
+pnpm sdd ticket start <ticket-id> --description <text> --quiet
+pnpm sdd ticket progress <ticket-id> --percent <0-100> --note <text> --description <text> --quiet
+pnpm sdd ticket progress-log <ticket-id> --step <name|number> --step-status <pending|in_progress|completed|blocked> --description <text> --percent <0-100> --quiet
+pnpm sdd ticket hold <ticket-id> --description <text> --quiet
+pnpm sdd ticket local-review <ticket-id> --status <requested|changes_requested|confirmed> --description <text> --actor <name> --quiet
+pnpm sdd ticket review <ticket-id> --description <text> --quiet
+pnpm sdd ticket close <ticket-id> --description <text> --quiet
+pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status> --description <text> --quiet
+pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url> --description <text> --quiet
+pnpm sdd ticket action-log <ticket-id> --action-type <type> --status <status> --url <url> --description <text> --quiet
+pnpm sdd ticket events <ticket-id>
+pnpm sdd skills --json
+pnpm sdd workflows [--json]
+pnpm sdd workflow [<name>] [--skill <skill-name>] [--json] [--set @workflow.json]
+pnpm sdd ticket reload <ticket-id>
+```
+
+Use JSON output for agent-facing reads.
+
+```bash
+pnpm sdd ticket get <ticket-id> --json
+pnpm sdd ticket smart-search "<query>" --json
 ```
 
 JSON should include enough ticket, specification, plan, approval, status, Git, and event information for an agent to continue work without parsing HTML.
@@ -362,6 +366,15 @@ Task tickets also carry a local review gate. `local_review` moves `pending -> re
 The `comment` command appends a timestamped user comment and should not change approval state by itself. The `questions` command stores open questions as classified sections (`## <Category> — for <audience>`), replacing only the section for the given `--category`, and moves the ticket to `hold`. Categories and their content rules: `requirement` (BA / Product Owner) and `design` (Designer / UX) must not contain code evidence (file paths, identifiers, method calls, stack traces, SQL, endpoints, implementation terms); `technical` (Tech Lead / Developers) should cite evidence and gets a warning when it does not; `operations` (DevOps / Admin / PM) may reference systems. Every category rejects secret values. `--dry-run` validates without writing. `--question <number|exact text> --answer <text|@file>` inserts an attributed answer directly below the matching top-level list question and records `ticket.question_answered`, including the number of unanswered questions left. `--clear [--category]` removes a question-and-answer section and records `ticket.questions_cleared`; it is no longer the normal answer path. The `ticket.questions_opened` payload carries `category`, `audience`, `count`, and lint `warnings` so notifications and plugins can route each section to the right people. Agents should use any available human-notification skill or tool after writing open questions; if none exists, the current conversation is the fallback notification channel.
 
 Status-changing commands should accept `--description <text|@file>` so agents can explain why a ticket moved. `progress-log` records implementation activity, optionally updates a derived checklist step, records `ticket.progress_logged`, and produces no CLI output by default unless `--json` is requested. When `--step-status` is given without `--percent`, `progress_percent` is recomputed as completed steps over total steps.
+
+Use `pnpm sdd api-schema` to inspect the project and run API contracts. Initialize a project in an isolated target directory and validate its versioned `.sdd/` configuration.
+
+```sh
+pnpm sdd init --root /path/to/workspace --project my-project
+pnpm sdd validate-config --root /path/to/workspace --json
+```
+
+The project and run MCP modes serve external agents through different authority scopes. Use the skill reference for setup, online commands, and tool selection. [Knowledge and workflow tools](../../.agents/skills/use-sdd-space/references/knowledge-and-workflow.md)
 
 ## Local UI
 
@@ -442,7 +455,7 @@ POST /api/instructions/:agents|projects  { content, expected_hash } -> saved doc
 
 ### Skills
 
-A skill is a directory under `.agents/skills/<name>/` with a `SKILL.md` whose frontmatter `name` and `description` are the whole contract (see `AGENTS.md`). The server exposes:
+A skill is a directory under `.agents/skills/<name>/` with a `SKILL.md` containing frontmatter `name` and `description`. A skill can declare its workflow and capability metadata. The server exposes these routes:
 
 ```text
 GET  /api/skills                       -> { root, targets, template, fingerprint, snapshot, skills[] }
@@ -462,57 +475,9 @@ A workflow is a Markdown document under `.agents/workflows/**/*.md`, so an agent
 
 `base_branch` and `implementation_scope` are optional: a workflow that never touches Git leaves them out, and the document does not mention them. The document is the source of truth and round-trips losslessly through the editor:
 
-```md
----
-name: implementation
-description: Default workflow for turning an approved task into a reviewed pull request.
-default: true
-base_branch: develop
-implementation_scope: source/**
-start: intake
-layout:
-  intake: 40,0
----
+Use the checked-in [planning workflow](../../.agents/workflows/task-planning.md) for a complete example. Each node uses a level-two heading and a metadata blockquote. A stage points to its next node or `end`. A branch names each condition and its target. A workflow node names a child workflow and its continuation. Canvas positions live in frontmatter and do not affect the workflow version.
 
-# Implementation
-
-> Start at `intake` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
-
-## Read the ticket and its source context
-
-> key: `intake` · gate: `none` · next: `explore`
-
-Instructions the agent must follow in this stage.
-
-## Blocked on a decision only a human can make?
-
-> key: `blocked` · type: `branch`
->
-> - **Yes: scope, UX, data contract, or risk is unresolved** → `clarify`
-> - **No** → `branch`
-```
-
-Rules for the format:
-
-- One `## Heading` per node. The blockquote directly under the heading carries the structure; everything after it is the stage's instructions.
-- Inline `key: value` pairs in the blockquote are read from backticks: `key`, `gate`, `type`, `next`, and `skills` (comma separated). Branch conditions are blockquote list items `- **label** → \`target\``.
-- Generated lines (the "how to read this" sentence, the gate explanation) live inside blockquotes precisely so the parser ignores them and re-saving never duplicates them.
-- `layout` in frontmatter holds canvas positions as `key: x,y`. Positions are presentation only and never affect the workflow version.
-- `next: \`end\``(or no`next`) ends the task. The `version`is a short hash over settings, start, and nodes, so a`git pull` changes it the same way a UI save does.
-
-A node is a `stage` (gate, one `next`, instructions), a `branch` (two or more labelled conditions, each with a target), or a `workflow` (runs another document):
-
-```md
-## Blocking questions
-
-> key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
-
-## Hand off to implementation
-
-> key: `handoff` · type: `workflow` · workflow: `implementation` · next: `end`
-```
-
-A `workflow` node's `next` decides the shape of the call. A stage key means call and return: run that workflow with this ticket, then continue here, which is how `implementation` reaches `clarification` and comes back to `plan`. `end` means a tail handoff: the other workflow takes the ticket and this one is finished, which is how a planning flow can end by giving the ticket to an implementation flow. The explanation line under the metadata is generated from `workflow` and `next`, so it never drifts. A workflow node carries no gate, because the gates that matter live in the document it calls; it may still carry instructions, which are the context to hand over. Saving refuses a node that names no workflow, names one that does not exist, or names the document it belongs to; a hand-edited file reports the same things as warnings. Each analyzed workflow exposes `calls`, the documents it reaches, and `effective_gates`, the union of its own gates and those of the workflows it calls. Enforcement reads the effective set, which is what lets a flow be split without losing a gate: a task on `task-planning` is still refused a commit by the local review gate that now lives in `task-implementation`. Either kind may name the `skills` a stage hands off to. The shipped workflows leave it empty, because they pick a plugin by description at the decision point rather than hardcoding one; it exists for a project that has decided, for example a `channel` stage that always posts through that team's `teams-notify`. A stage naming a skill that is not installed is reported as a warning, never an error. Cycles are allowed and useful: `clarify` loops back to `plan`, and a local review that requests changes loops back to `implement`. Reachability from `start` decides what actually runs, so a node left off the path is inert without being deleted.
+A `workflow` node's `next` decides the shape of the call. A stage key means call and return: run that workflow with this ticket, then continue here, which is how `implementation` reaches `clarification` and comes back to `plan`. `end` means a tail handoff: the other workflow takes the ticket and this one is finished, which is how a planning flow can end by giving the ticket to an implementation flow. The explanation line under the metadata is generated from `workflow` and `next`, so it never drifts. A workflow node carries no gate, because the gates that matter live in the document it calls; it may still carry instructions, which are the context to hand over. Saving refuses a node that names no workflow, names one that does not exist, or names the document it belongs to; a hand-edited file reports the same things as warnings. Each analyzed workflow exposes `calls`, the documents it reaches, and `effective_gates`, the union of its own gates and those of the workflows it calls. Enforcement reads the effective set, which is what lets a flow be split without losing a gate: a task on `task-planning` is still refused a commit by the local review gate that now lives in `task-implementation`. A stage may name skill dependencies with `skills`. Stages can also declare `capabilities` for project-selected providers, such as requirement intake or repository exploration. Project bindings and provider availability determine which implementation is used. A stage naming a skill that is not installed is reported as a warning, never an error. Cycles are allowed and useful: `clarify` loops back to `plan`, and a local review that requests changes loops back to `implement`. Reachability from `start` decides what actually runs, so a node left off the path is inert without being deleted.
 
 ```text
 GET  /api/workflows                  -> { root, source, default_workflow, workflows[], drift[] }
@@ -533,13 +498,13 @@ Gates are enforced per workflow, not globally: `start` checks plan approval only
 
 The ordered steps used to live inside skill files. They now live in `.agents/workflows/`, and each skill is a few lines naming the workflow it runs:
 
-| Workflow              | Skill              | What it covers                                                                        |
-| --------------------- | ------------------ | ------------------------------------------------------------------------------------- |
-| `task-planning`       | `implement-tickets` | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
-| `task-implementation` | (handed off to)    | Branch, implement, verify, local review, commit, PR, close                            |
-| `documentation`       | `write-product-specs`       | Product notes to a `group` with its `feature` children                                |
-| `codebase-bootstrap`  | `map-product-features`    | Repository exploration to an inferred `group -> feature[]` tree                               |
-| `clarification`       | `clarify-decisions`        | Reasoning, audience classification, recording, channel delivery, storing answers      |
+| Workflow              | Skill                   | What it covers                                                                        |
+| --------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
+| `task-planning`       | `implement-tickets`     | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-implementation` | (handed off to)         | Branch, implement, verify, local review, commit, PR, close                            |
+| `documentation`       | `write-product-specs`   | Product notes to a `group` with its `feature` children                                |
+| `codebase-bootstrap`  | `map-product-features`  | Repository exploration to an inferred `group -> feature[]` tree                       |
+| `clarification`       | `clarify-decisions`     | Reasoning, audience classification, recording, channel delivery, storing answers      |
 | `design-extraction`   | `extract-design-system` | Reading existing UI sources into `DESIGN.md`                                          |
 
 The split to keep when editing any of it:
@@ -584,29 +549,31 @@ Reloading a _task_ is not the same as reloading an _agent session_. A session li
 
 ## Validation
 
-When building the tool, verify the meaningful invariants:
+Independent deployed-host containment testing and release sign-off require separate evidence. Earlier baseline estimates and security verification results are available in Git at `d5317e3`, under `sdd-space/docs/`.
 
-- a new ticket starts unapproved
-- implementation cannot start before plan approval
-- changing the plan after approval invalidates approval
-- pending approval accepts user comments without approving the task
-- open questions move the ticket to hold, inline answers remain attached to their questions, and both remain visible on detail pages
-- supported status moves work in both directions
-- unsupported status values fail clearly
-- JSON output contains enough state for agent continuation
-- the UI refreshes ticket changes through Socket.IO notifications
-- instruction APIs expose only `AGENTS.md` and `PROJECTS.md`, create a missing `PROJECTS.md`, and reject stale saves
-- Git commit records can be associated with a ticket
-- seeded sample tickets cover multiple ticket types and statuses
-- task progress can be updated by agent command and reflected in the UI progress bars
-- a task created without `--kind` receives a detected kind and the created event records the detection source
-- `smart-search --parent-for task` ranks a matching use case above its parent story and returns a parent suggestion with confidence
-- deleting a ticket with children fails without cascade, succeeds with cascade, and keeps `ticket.deleted` events in the activity log
-- the activity endpoint paginates by cursor without gaps or duplicates
-- CLI mutations reach connected browsers as full event notifications without duplicate emissions
-- a workflow document survives save -> read -> save with an unchanged version, and generated gate lines are never duplicated
-- a branch node round-trips its conditions and targets, and canvas positions land in `layout` without changing the version
-- `start` stamps the workflow; a later UI edit makes the next ticket command warn, an editor or git edit of the same file does not, and `reload` clears the warning
-- removing the `approval` or `local_review` gate from a workflow lifts the matching CLI check for tasks that run it, while tasks on another workflow stay gated
-- skill file writes reject paths outside the skill directory and non-text extensions; `SKILL.md` keeps a `name` and `description`
-- a skill pointing at a deleted workflow is reported as a warning rather than breaking the skill
+Define native tests during planning. For refactoring, establish a passing characterization baseline and verify the same behavior at the public entry point after the change. For changed behavior, observe the expected assertion failure at Red, make the smallest Green change, then run the focused test after refactoring.
+
+For managed behavioral verification, the project-owned adapter must execute the selected native tests on the Red, Green, and final Git snapshots. The recorded execution input identifies the adapter, selected cases, test inputs, and expected Red assertion. The verifier rejects missing or skipped cases, a mismatched assertion, a runner failure, and inconsistent exit status.
+
+```sh
+pnpm sdd tdd-check --root <final-checkout> --input <execution.json>
+```
+
+Run the repository checks from the root. The workspace, contract, and smoke suites can require loopback listeners.
+
+```sh
+pnpm install --frozen-lockfile
+pnpm sdd:check
+pnpm --filter sdd-space test:workspace
+pnpm sdd:test:contracts
+pnpm sdd:test:evaluation
+pnpm sdd:build
+pnpm sdd:test:local
+```
+
+- Workspace coverage includes ticket approval and invalidation, SQLite migration, snapshot recovery, workflow round-tripping, and LAN authentication. [Workspace migration regression](../cli/database-baseline.test.ts)
+- Contract coverage includes checkpoint and lease scope, project authority, revision pins, managed policy, Git delivery, and exact test evidence. [Workflow runtime regression](../sdd/persistence/workflow-runs.test.ts) · [Native TDD execution regression](../sdd/filesystem/tdd-execution.test.ts)
+- Evaluation checks use a synthetic corpus to exercise retrieval and advisory conflict scoring. [Evaluation suites](../sdd/evaluation/)
+- The local smoke test starts the built application with private temporary SQLite state and exercises CLI, HTTP, MCP, and the Kanban shell. [Local smoke test](../scripts/local-smoke.test.mjs)
+
+Record the exact candidate snapshot, configuration and input revisions, commands, and outcomes. Include every failure by name and distinguish host restrictions from observed application failures. Use the production build for UI checks and the release build to verify distribution packaging.

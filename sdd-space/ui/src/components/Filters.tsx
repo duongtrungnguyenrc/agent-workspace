@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { ChevronDownIcon, KanbanSquareIcon, ListTreeIcon, SearchIcon, WaypointsIcon, XIcon } from "lucide-react";
 import type { GroupBy, ReviewFilter, TicketKind, TicketStatus, TicketType } from "../types/kanban";
 import { formatKind, formatStatus, formatType } from "../lib/format";
@@ -14,10 +15,39 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 
 export type BoardView = "kanban" | "list" | "graph";
+
+export function BoardViews({
+  view,
+  onView,
+  children,
+}: {
+  view: BoardView;
+  onView: (view: BoardView) => void;
+  children: ReactNode;
+}) {
+  return (
+    <Tabs value={view} onValueChange={(value) => onView(value as BoardView)}>
+      <TabsList className="h-8 self-end" aria-label="Board views">
+        <TabsTrigger value="kanban" aria-label="Board" className="px-2.5">
+          <KanbanSquareIcon /> <span className="max-sm:hidden">Board</span>
+        </TabsTrigger>
+        <TabsTrigger value="list" aria-label="Tree" className="px-2.5">
+          <ListTreeIcon /> <span className="max-sm:hidden">Tree</span>
+        </TabsTrigger>
+        <TabsTrigger value="graph" aria-label="Graph" className="px-2.5">
+          <WaypointsIcon /> <span className="max-sm:hidden">Graph</span>
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value={view} className="min-w-0">
+        {children}
+      </TabsContent>
+    </Tabs>
+  );
+}
 
 interface FiltersProps {
   query: string;
@@ -38,7 +68,6 @@ interface FiltersProps {
   onStatuses: (value: TicketStatus[]) => void;
   onReviews: (value: ReviewFilter[]) => void;
   onGroupBy: (value: GroupBy) => void;
-  onView: (value: BoardView) => void;
   onReset: () => void;
 }
 
@@ -190,24 +219,9 @@ export function Filters(props: FiltersProps) {
           <XIcon /> Reset
         </Button>
       ) : null}
-      <div className="ml-auto flex items-center gap-3">
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {props.shown === props.total ? `${props.total} tickets` : `${props.shown} of ${props.total} tickets`}
-        </span>
-        <Tabs value={props.view} onValueChange={(value) => props.onView(value as BoardView)}>
-          <TabsList className="h-8">
-            <TabsTrigger value="kanban" className="px-2.5">
-              <KanbanSquareIcon /> <span className="max-sm:hidden">Board</span>
-            </TabsTrigger>
-            <TabsTrigger value="list" className="px-2.5">
-              <ListTreeIcon /> <span className="max-sm:hidden">Tree</span>
-            </TabsTrigger>
-            <TabsTrigger value="graph" className="px-2.5">
-              <WaypointsIcon /> <span className="max-sm:hidden">Graph</span>
-            </TabsTrigger>
-          </TabsList>
-        </Tabs>
-      </div>
+      <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+        {props.shown === props.total ? `${props.total} tickets` : `${props.shown} of ${props.total} tickets`}
+      </span>
     </section>
   );
 }

@@ -1,6 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { graphRequest, knowledgeRelationship } from "../contracts/knowledge.ts";
+import {
+  graphRequest,
+  knowledgeEntity,
+  knowledgeGraphResult,
+  knowledgePredicate,
+  knowledgeRelationship,
+} from "../contracts/knowledge.ts";
 import { id } from "../contracts/v0.ts";
 import { entitySourcesAreVisible, sourceIsVisible } from "./knowledge-visibility.ts";
 import { readTransaction } from "./transaction.ts";
@@ -9,7 +15,7 @@ type Link = z.infer<typeof knowledgeRelationship>;
 
 export function createKnowledgeGraph(db: DatabaseSync) {
   const root = db.prepare(
-    `SELECT 1 FROM sdd_knowledge_entity_revisions e
+    `SELECT e.document FROM sdd_knowledge_entity_revisions e
     WHERE e.project_id = $project AND e.entity_id = $start
       AND e.revision = (
         SELECT MAX(newer.revision) FROM sdd_knowledge_entity_revisions newer
@@ -17,9 +23,21 @@ export function createKnowledgeGraph(db: DatabaseSync) {
       )
       AND ${entitySourcesAreVisible("e", "$scopes")}`,
   );
-  const edges = db.prepare(`
+  const visibleNodes = db.prepare(`
+    SELECT e.document FROM sdd_knowledge_entity_revisions e
+    WHERE e.project_id = $project AND NOT EXISTS (
+      SELECT 1 FROM sdd_knowledge_entity_revisions newer
+      WHERE newer.project_id = e.project_id AND newer.entity_id = e.entity_id AND newer.revision > e.revision
+    )
+    AND ${entitySourcesAreVisible("e", "'[]'")}
+    ORDER BY e.entity_id
+  `);
+  function edgesFor(endpoint: string) {
+    return db.prepare(`
     SELECT a.document FROM sdd_knowledge_assertions a
-    WHERE a.project_id = $project AND a.subject_id = $subject AND a.kind = 'relationship'
+    WHERE a.project_id = $project AND a.kind = 'relationship'
+      AND (${endpoint})
+      AND a.assertion_id NOT IN (SELECT value FROM json_each($seen))
       AND a.predicate IN (SELECT value FROM json_each($predicates))
       AND a.lifecycle = 'active'
       AND json_extract(a.document, '$.freshness') = 'current'
@@ -61,9 +79,23 @@ export function createKnowledgeGraph(db: DatabaseSync) {
           AND object.revision = a.object_revision
           AND ${entitySourcesAreVisible("object", "$scopes")}
       )
+      AND EXISTS (
+        SELECT 1 FROM sdd_knowledge_entity_revisions subject
+        WHERE subject.project_id = a.project_id AND subject.entity_id = a.subject_id
+          AND subject.revision = a.subject_revision
+          AND ${entitySourcesAreVisible("subject", "$scopes")}
+      )
     ORDER BY a.predicate, a.object_id, a.assertion_id
     LIMIT $limit
-  `);
+    `);
+  }
+  const edges = {
+    outgoing: edgesFor("a.subject_id = $node"),
+    incoming: edgesFor("a.object_id = $node"),
+    both: edgesFor("a.subject_id = $node OR a.object_id = $node"),
+  };
+
+  const allEdges = edgesFor("1 = 1");
 
   function traverse(project: string, request: z.output<typeof graphRequest>) {
     const predicates = JSON.stringify(request.predicates);
@@ -72,14 +104,16 @@ export function createKnowledgeGraph(db: DatabaseSync) {
 
     const matches: Array<{ relationship: Link; path: Link["ref"][] }> = [];
     if (!root.get({ $project: project, $start: request.start, $scopes: scopes })) return { matches, truncated: false };
+    const seen = new Set<string>();
     const visited = new Set([request.start]);
     const queue: Array<{ entityId: string; path: Link["ref"][] }> = [{ entityId: request.start, path: [] }];
 
     for (const { entityId, path } of queue) {
       if (path.length >= request.depth) continue;
-      const candidates = edges.iterate({
+      const candidates = edges[request.direction].iterate({
         $project: project,
-        $subject: entityId,
+        $node: entityId,
+        $seen: JSON.stringify([...seen]),
         $predicates: predicates,
         $includeInferred: Number(request.includeInferred),
         $time: time,
@@ -89,11 +123,13 @@ export function createKnowledgeGraph(db: DatabaseSync) {
       for (const { document } of candidates) {
         if (matches.length === request.limit) return { matches, truncated: true };
         const relationship = knowledgeRelationship.parse(JSON.parse(String(document)));
+        seen.add(relationship.ref.id);
         const next = [...path, relationship.ref];
         matches.push({ relationship, path: next });
-        if (!visited.has(relationship.object.id)) {
-          visited.add(relationship.object.id);
-          queue.push({ entityId: relationship.object.id, path: next });
+        const neighbor = relationship.subject.id === entityId ? relationship.object.id : relationship.subject.id;
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor);
+          queue.push({ entityId: neighbor, path: next });
         }
       }
     }
@@ -107,20 +143,54 @@ export function createKnowledgeGraph(db: DatabaseSync) {
       asOf: parsed.asOf ?? new Date().toISOString(),
     };
     const trusted = traverse(project, { ...request, includeInferred: false });
-    if (!request.includeInferred || trusted.truncated) return trusted;
+    function withNodes(result: z.output<typeof knowledgeGraphResult>) {
+      if (!request.includeNodes) return result;
+      const ids = new Set([request.start]);
+      for (const { relationship } of result.matches) {
+        ids.add(relationship.subject.id);
+        ids.add(relationship.object.id);
+      }
+      const nodes = [...ids].flatMap((entityId) => {
+        const row = root.get({ $project: project, $start: entityId, $scopes: JSON.stringify(request.scopes) });
+        if (!row) return [];
+        const { schemaVersion, ref, name, kind } = knowledgeEntity.parse(JSON.parse(String(row.document)));
+        return [{ schemaVersion, ref, name, kind }];
+      });
+      return { ...result, nodes };
+    }
+    if (!request.includeInferred || trusted.truncated) return withNodes(trusted);
     const expanded = traverse(project, request);
     const seen = new Set(trusted.matches.map(({ relationship }) => relationship.ref.id));
     const combined = [
       ...trusted.matches,
       ...expanded.matches.filter(({ relationship }) => !seen.has(relationship.ref.id)),
     ];
-    return {
+    return withNodes({
       matches: combined.slice(0, request.limit),
       truncated: expanded.truncated || combined.length > request.limit,
-    };
+    });
   }
 
   return {
+    overview(projectId: string) {
+      const project = id.parse(projectId);
+      return readTransaction(db, () => ({
+        nodes: visibleNodes
+          .all({ $project: project })
+          .map(({ document }) => knowledgeEntity.parse(JSON.parse(String(document)))),
+        relationships: allEdges
+          .all({
+            $project: project,
+            $seen: "[]",
+            $scopes: "[]",
+            $predicates: JSON.stringify(knowledgePredicate.options),
+            $time: new Date().toISOString(),
+            $includeInferred: 1,
+            $limit: -1,
+          })
+          .map(({ document }) => knowledgeRelationship.parse(JSON.parse(String(document)))),
+      }));
+    },
     traverseSnapshot,
     traverse(projectId: string, input: z.input<typeof graphRequest>) {
       return readTransaction(db, () => traverseSnapshot(projectId, input));

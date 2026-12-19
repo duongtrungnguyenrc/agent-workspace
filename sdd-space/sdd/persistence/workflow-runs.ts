@@ -105,6 +105,14 @@ export function createWorkflowRuns(
     ORDER BY CASE state WHEN 'waiting_human' THEN 0 WHEN 'held' THEN 1 ELSE 2 END,
       updated_at DESC, id LIMIT 101 OFFSET ?
   `);
+  const itemRuns = db.prepare(`
+    SELECT id, state FROM sdd_workflow_runs
+    WHERE project_id = ?
+      AND json_extract(work_item_ref, '$.id') = ?
+      AND json_extract(work_item_ref, '$.revision') = ?
+      AND json_extract(work_item_ref, '$.contentHash') = ?
+    ORDER BY updated_at DESC, id
+  `);
   const unstartedItems = db.prepare(`
     SELECT revision.document
     FROM sdd_knowledge_entities entity
@@ -687,6 +695,14 @@ export function createWorkflowRuns(
             payload: JSON.parse(String(entry.payload)),
           })),
         };
+      });
+    },
+    inspectWorkItem(actorId: string, projectId: string, ref: Run["workItem"]) {
+      return readTransaction(db, () => {
+        controller(actorId, projectId, "project.read");
+        const item = entities.getRevision(projectId, ref);
+        if (item?.kind !== "work_item" || !itemSourcesArePublic(projectId, item)) return null;
+        return { item, runs: itemRuns.all(projectId, ref.id, ref.revision, ref.contentHash) };
       });
     },
     reviewInbox(actorId: string, projectId: string, offset = 0) {

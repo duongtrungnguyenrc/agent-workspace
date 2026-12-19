@@ -230,6 +230,70 @@ test("graph traversal is deterministic, bounded, and excludes restricted or stal
   assert.deepEqual(snapshots.getSnapshot(project, source.ref), source);
 });
 
+test("KG-03 incoming traversal preserves edge direction and returns only visible pinned nodes", (t) => {
+  const { db, source, snapshots, entities, assertions, module, graph, assertion } = fixture();
+  t.after(() => db.close());
+  const a = module("alpha");
+  const b = module("beta");
+  const c = module("gamma");
+  const isolated = module("isolated");
+  const restricted = entities.create(project, {
+    schemaVersion: 0,
+    id: "hidden",
+    kind: "module",
+    name: "Restricted label",
+    sources: [source.ref],
+  });
+  const publicSource = snapshots.addSnapshot(project, {
+    ...source,
+    ref: { ...source.ref, id: "public" },
+    permissionScope: [],
+  });
+  const connect = (id: string, subject: typeof a.ref, object: typeof a.ref) =>
+    assertions.saveRelationship(project, human, id, {
+      ...assertion,
+      provenance: [{ snapshot: publicSource.ref, locator: "spec#rules" }],
+      predicate: "relates_to",
+      origin: "explicit",
+      subject,
+      object,
+    });
+  const incoming = connect("incoming", a.ref, b.ref);
+  const outgoing = connect("outgoing", b.ref, c.ref);
+  const cycle = connect("cycle", c.ref, a.ref);
+  connect("restricted", restricted.ref, b.ref);
+  const options = {
+    start: b.ref.id,
+    predicates: ["relates_to" as const],
+    direction: "incoming" as const,
+    includeNodes: true,
+    depth: 1,
+  };
+  const result = graph.traverse(project, options);
+  assert.deepEqual(result.matches, [{ relationship: incoming, path: [incoming.ref] }]);
+  assert.deepEqual(
+    result.nodes?.map(({ name, ref }) => [name, ref]),
+    [
+      [b.name, b.ref],
+      [a.name, a.ref],
+    ],
+  );
+  const both = graph.traverse(project, { ...options, direction: "both", depth: 3 });
+  assert.deepEqual(
+    both.matches.map(({ relationship }) => relationship.ref.id).sort(),
+    [cycle.ref.id, incoming.ref.id, outgoing.ref.id].sort(),
+  );
+  assert.equal(both.truncated, false);
+  assert.equal(graph.traverse(project, { ...options, start: restricted.ref.id }).nodes?.length, 0);
+  const overview = graph.overview(project);
+  assert.deepEqual(
+    overview.nodes.map(({ ref }) => ref),
+    [a.ref, b.ref, c.ref, isolated.ref],
+  );
+  assert.deepEqual(overview.relationships.map(({ ref }) => ref.id).sort(), ["cycle", "incoming", "outgoing"]);
+  assert.deepEqual(graph.overview("project-2"), { nodes: [], relationships: [] });
+});
+
 test("entity source pins must resolve to exact revisions in the same project", (t) => {
   const { db, entities, source } = fixture();
   t.after(() => db.close());

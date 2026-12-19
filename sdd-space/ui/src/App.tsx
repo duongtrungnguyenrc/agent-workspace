@@ -4,6 +4,9 @@ import {
   BlocksIcon,
   HistoryIcon,
   ClipboardCheckIcon,
+  FileDiffIcon,
+  MenuIcon,
+  NetworkIcon,
   KanbanSquareIcon,
   PlusIcon,
   RotateCwIcon,
@@ -12,6 +15,7 @@ import {
   WorkflowIcon,
 } from "lucide-react";
 import { toast } from "sonner";
+import { reviewClient, type SddRef } from "./lib/sdd-review";
 import { api } from "./lib/api";
 import type { SecurityStatus, WorkspaceChangeEvent } from "./types/workspace";
 import type {
@@ -27,13 +31,12 @@ import type {
 } from "./types/kanban";
 import { ActivityPage } from "./components/ActivityPage";
 import { AgentReloadBanner } from "./components/AgentReloadBanner";
-import { Filters, type BoardView } from "./components/Filters";
+import { BoardViews, Filters, type BoardView } from "./components/Filters";
 import { FloatingPlanStepper } from "./components/FloatingPlanStepper";
 import { monitorProgress, refreshMonitored, stopMonitoring } from "./lib/progress-monitors";
 import { HierarchyPage } from "./components/HierarchyPage";
 import { InstructionsPage } from "./components/InstructionsPage";
 import { KanbanBoard } from "./components/KanbanBoard";
-import { MindMapPage } from "./components/MindMapPage";
 import { SkillDetailPage } from "./components/SkillDetailPage";
 import { SkillsPage } from "./components/SkillsPage";
 import { Summary } from "./components/Summary";
@@ -46,14 +49,22 @@ import { SettingsPage } from "./components/SettingsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 const SddReviewPage = lazy(() =>
   import("./components/SddReviewPage").then(({ SddReviewPage }) => ({
     default: SddReviewPage,
+  })),
+);
+
+const SddKnowledgeExplorer = lazy(() =>
+  import("./components/SddKnowledgeExplorer").then(({ SddKnowledgeExplorer }) => ({
+    default: SddKnowledgeExplorer,
   })),
 );
 
@@ -72,7 +83,23 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | "sddReview";
+type SddPage = "sddRuns" | "sddChanges";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | SddPage;
+const sddPaths: Record<SddPage, string> = {
+  sddRuns: "/sdd/runs",
+  sddChanges: "/sdd/changes",
+};
+function sddRunFromPath() {
+  return new URLSearchParams(window.location.search).get("run");
+}
+
+function sddWorkItemFromPath(): SddRef | null {
+  const params = new URLSearchParams(window.location.search);
+  const id = params.get("item");
+  const revision = Number(params.get("revision"));
+  const contentHash = params.get("hash");
+  return id && Number.isSafeInteger(revision) && revision > 0 && contentHash ? { id, revision, contentHash } : null;
+}
 
 function pageFromPath(): Page {
   const path = window.location.pathname;
@@ -81,7 +108,8 @@ function pageFromPath(): Page {
   if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
-  if (path === "/sdd/reviews") return "sddReview";
+  if (path === "/sdd/reviews" || path === sddPaths.sddRuns) return "sddRuns";
+  if (path === sddPaths.sddChanges) return "sddChanges";
   return "board";
 }
 
@@ -158,12 +186,19 @@ export default function App() {
   const [collection, setCollection] = useState<TicketCollection>(defaultCollection);
   const [selectedId, setSelectedId] = useState<number | null>(selectedIdFromPath);
   const [page, setPage] = useState<Page>(pageFromPath);
+  const [sddRunId, setSddRunId] = useState(sddRunFromPath);
+  const [sddWorkItem, setSddWorkItem] = useState(sddWorkItemFromPath);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [sourceChangeAttention, setSourceChangeAttention] = useState(0);
   const [settingsTab, setSettingsTab] = useState<string>(settingsTabFromPath);
   const [skillName, setSkillName] = useState<string | null>(() => nameFromPath("skills"));
   const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
   // Bumped when skills or the workflow change (from the UI, an agent, an editor, or git) so those pages refetch.
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
-  const [boardView, setBoardView] = useState<BoardView>("kanban");
+  const [boardView, setBoardView] = useState<BoardView>(() =>
+    window.location.pathname === "/sdd/knowledge" ? "graph" : "kanban",
+  );
+  const [knowledgeClient] = useState(reviewClient);
   const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
   const [activityCursor, setActivityCursor] = useState<number | null>(null);
@@ -209,7 +244,7 @@ export default function App() {
     setPage("board");
     setSelectedId(null);
     setDetail(null);
-    window.history.pushState({}, "", "/");
+    if (window.location.pathname + window.location.search !== "/") window.history.pushState({}, "", "/");
   }, []);
 
   const openTicket = useCallback((id: number) => {
@@ -261,12 +296,20 @@ export default function App() {
     window.history.pushState({}, "", tab ? `/settings?tab=${tab}` : "/settings");
   }, []);
 
-  const openSddReview = useCallback(() => {
-    setPage("sddReview");
+  const openSddPage = useCallback((next: SddPage, runId?: string) => {
+    setPage(next);
+    setSddRunId(runId ?? null);
+    setSddWorkItem(null);
     setSelectedId(null);
     setDetail(null);
-    window.history.pushState({}, "", "/sdd/reviews");
+    const path = sddPaths[next] + (runId ? "?run=" + encodeURIComponent(runId) : "");
+    if (path !== window.location.pathname + window.location.search) window.history.pushState({}, "", path);
   }, []);
+
+  function openBoardView(view: BoardView) {
+    setBoardView(view);
+    if (page !== "board" || selectedId) backToBoard();
+  }
 
   const refreshDetail = useCallback(
     async (id: number | null) => {
@@ -439,6 +482,9 @@ export default function App() {
     const onPopState = () => {
       setSelectedId(selectedIdFromPath());
       setPage(pageFromPath());
+      if (window.location.pathname === "/sdd/knowledge") setBoardView("graph");
+      setSddRunId(sddRunFromPath());
+      setSddWorkItem(sddWorkItemFromPath());
       setSettingsTab(settingsTabFromPath());
       setSkillName(nameFromPath("skills"));
       setWorkflowName(nameFromPath("workflows"));
@@ -575,8 +621,42 @@ export default function App() {
     [backToBoard, collection.tickets, refreshTickets],
   );
 
-  const navClass = (active: boolean) =>
-    cn("h-8 gap-1.5 px-2.5 text-muted-foreground", active && "bg-accent text-foreground");
+  const navigation = [
+    { page: "board", label: "Board", icon: KanbanSquareIcon, open: () => openBoardView("kanban") },
+    { page: "activity", label: "Activity", icon: HistoryIcon, open: openActivity },
+    { page: "instructions", label: "Instructions", icon: ScrollTextIcon, open: openInstructions },
+    { page: "skills", label: "Skills", icon: BlocksIcon, open: openSkills },
+    { page: "workflow", label: "Workflow Editor", icon: WorkflowIcon, open: openWorkflow },
+    { page: "sddRuns", label: "Workflow Runs", icon: ClipboardCheckIcon, open: () => openSddPage("sddRuns") },
+    { page: "sddKnowledge", label: "Knowledge Graph", icon: NetworkIcon, open: () => openBoardView("graph") },
+    { page: "sddChanges", label: "Source Changes", icon: FileDiffIcon, open: () => openSddPage("sddChanges") },
+    { page: "settings", label: "Settings", icon: SettingsIcon, open: () => openSettings() },
+  ] as const;
+  function navigationLinks() {
+    return navigation.map(({ page: item, label, icon: Icon, open }) => {
+      const active = page === item;
+      return (
+        <Button
+          key={item}
+          variant={active ? "secondary" : "ghost"}
+          size="sm"
+          className="w-full justify-start px-3"
+          aria-current={active ? "page" : undefined}
+          onClick={() => {
+            open();
+            setNavigationOpen(false);
+          }}
+        >
+          <Icon /> {label}
+          {item === "sddChanges" && sourceChangeAttention > 0 ? (
+            <Badge variant="secondary" className="ml-auto" aria-label={`${sourceChangeAttention} awaiting your review`}>
+              {sourceChangeAttention}
+            </Badge>
+          ) : null}
+        </Button>
+      );
+    });
+  }
 
   if (!securityStatus) {
     return (
@@ -617,65 +697,21 @@ export default function App() {
               </span>
             </span>
           </button>
-          <nav className="ml-2 flex min-w-0 items-center gap-1 overflow-x-auto p-1 sm:ml-3" aria-label="Pages">
-            <Button variant="ghost" size="sm" className={navClass(page === "board")} onClick={backToBoard}>
-              <KanbanSquareIcon /> Board
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Activity"
-              className={navClass(page === "activity")}
-              onClick={openActivity}
-            >
-              <HistoryIcon /> <span className="max-lg:hidden">Activity</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Instructions"
-              className={navClass(page === "instructions")}
-              onClick={openInstructions}
-            >
-              <ScrollTextIcon /> <span className="max-lg:hidden">Instructions</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Skills"
-              className={navClass(page === "skills")}
-              onClick={openSkills}
-            >
-              <BlocksIcon /> <span className="max-lg:hidden">Skills</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Workflows"
-              className={navClass(page === "workflow")}
-              onClick={openWorkflow}
-            >
-              <WorkflowIcon /> <span className="max-lg:hidden">Workflows</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="SDD Review"
-              className={navClass(page === "sddReview")}
-              onClick={openSddReview}
-            >
-              <ClipboardCheckIcon /> <span className="max-xl:hidden">SDD Review</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label="Settings"
-              className={navClass(page === "settings")}
-              onClick={() => openSettings()}
-            >
-              <SettingsIcon /> <span className="max-xl:hidden">Settings</span>
-            </Button>
-          </nav>
+          <Sheet open={navigationOpen} onOpenChange={setNavigationOpen}>
+            <SheetTrigger asChild>
+              <Button className="lg:hidden" variant="ghost" size="icon" aria-label="Open navigation">
+                <MenuIcon />
+              </Button>
+            </SheetTrigger>
+            <SheetContent side="left" className="w-[min(18rem,85vw)]" aria-describedby={undefined}>
+              <SheetHeader>
+                <SheetTitle>SDD Space</SheetTitle>
+              </SheetHeader>
+              <nav aria-label="Workspace navigation" className="grid content-start gap-1 overflow-auto px-3 pb-4">
+                {navigationLinks()}
+              </nav>
+            </SheetContent>
+          </Sheet>
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <Tooltip>
               <TooltipTrigger asChild>
@@ -694,6 +730,11 @@ export default function App() {
       </header>
 
       <div className="flex w-full items-start">
+        <aside className="sticky top-[var(--app-bar-height)] hidden h-[calc(100dvh-var(--app-bar-height))] w-48 shrink-0 overflow-auto border-r bg-background p-3 lg:block">
+          <nav aria-label="Workspace navigation" className="grid gap-1">
+            {navigationLinks()}
+          </nav>
+        </aside>
         <main className="mx-auto min-w-0 flex-1 px-4 pt-5 pb-10 sm:px-6" style={{ maxWidth: 1800 }}>
           {error ? (
             <div
@@ -723,9 +764,15 @@ export default function App() {
               onBack={backToBoard}
               onOpen={openTicket}
             />
-          ) : page === "sddReview" ? (
+          ) : page === "sddRuns" || page === "sddChanges" ? (
             <Suspense fallback={<DetailSkeleton />}>
-              <SddReviewPage />
+              <SddReviewPage
+                view={page === "sddRuns" ? "board" : "changes"}
+                runId={page === "sddRuns" ? sddRunId : null}
+                workItem={page === "sddRuns" ? sddWorkItem : null}
+                onOpenRun={(id) => openSddPage("sddRuns", id)}
+                onSourceChangeAttention={setSourceChangeAttention}
+              />
             </Suspense>
           ) : page === "instructions" ? (
             <InstructionsPage refreshKey={workspaceVersion} onBack={backToBoard} onError={setError} />
@@ -787,48 +834,53 @@ export default function App() {
               <DetailSkeleton />
             )
           ) : (
-            <>
-              <Summary tickets={filteredTickets} statuses={collection.statuses} />
-              <Filters
-                query={query}
-                typesSelected={typesSelected}
-                kindsSelected={kindsSelected}
-                statusesSelected={statusesSelected}
-                reviewsSelected={reviewsSelected}
-                groupBy={groupBy}
-                types={collection.types}
-                kinds={collection.kinds}
-                statuses={collection.statuses}
-                view={boardView}
-                shown={filteredTickets.length}
-                total={collection.tickets.length}
-                onQuery={setQuery}
-                onTypes={setTypesSelected}
-                onKinds={setKindsSelected}
-                onStatuses={setStatusesSelected}
-                onReviews={setReviewsSelected}
-                onGroupBy={setGroupBy}
-                onView={setBoardView}
-                onReset={resetFilters}
-              />
-              {boardView === "kanban" ? (
-                <KanbanBoard
-                  tickets={filteredTickets}
-                  allTickets={collection.tickets}
-                  statuses={collection.statuses}
-                  types={collection.types}
-                  kinds={collection.kinds}
-                  groupBy={groupBy}
-                  onOpen={openTicket}
-                  onMove={moveTicket}
-                  onAction={runAction}
-                />
-              ) : boardView === "list" ? (
-                <HierarchyPage tickets={filteredTickets} allTickets={collection.tickets} onOpen={openTicket} />
+            <BoardViews view={boardView} onView={setBoardView}>
+              {boardView === "graph" ? (
+                <Suspense fallback={<DetailSkeleton />}>
+                  <SddKnowledgeExplorer client={knowledgeClient} tickets={collection.tickets} />
+                </Suspense>
               ) : (
-                <MindMapPage tickets={filteredTickets} onOpen={openTicket} />
+                <>
+                  <Summary tickets={filteredTickets} statuses={collection.statuses} />
+                  <Filters
+                    query={query}
+                    typesSelected={typesSelected}
+                    kindsSelected={kindsSelected}
+                    statusesSelected={statusesSelected}
+                    reviewsSelected={reviewsSelected}
+                    groupBy={groupBy}
+                    types={collection.types}
+                    kinds={collection.kinds}
+                    statuses={collection.statuses}
+                    view={boardView}
+                    shown={filteredTickets.length}
+                    total={collection.tickets.length}
+                    onQuery={setQuery}
+                    onTypes={setTypesSelected}
+                    onKinds={setKindsSelected}
+                    onStatuses={setStatusesSelected}
+                    onReviews={setReviewsSelected}
+                    onGroupBy={setGroupBy}
+                    onReset={resetFilters}
+                  />
+                  {boardView === "kanban" ? (
+                    <KanbanBoard
+                      tickets={filteredTickets}
+                      allTickets={collection.tickets}
+                      statuses={collection.statuses}
+                      types={collection.types}
+                      kinds={collection.kinds}
+                      groupBy={groupBy}
+                      onOpen={openTicket}
+                      onMove={moveTicket}
+                      onAction={runAction}
+                    />
+                  ) : (
+                    <HierarchyPage tickets={filteredTickets} allTickets={collection.tickets} onOpen={openTicket} />
+                  )}
+                </>
               )}
-            </>
+            </BoardViews>
           )}
         </main>
       </div>

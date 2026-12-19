@@ -54,7 +54,8 @@ export class LocalApiError extends Error {
 }
 
 type Action = z.infer<typeof projectAction>;
-type Principal = NonNullable<ReturnType<ReturnType<typeof createLocalHumanCredentials>["authenticate"]>>;
+type CredentialPrincipal = NonNullable<ReturnType<ReturnType<typeof createLocalHumanCredentials>["authenticate"]>>;
+type Principal = Pick<CredentialPrincipal, "kind" | "id" | "projectId">;
 type Ref = z.infer<typeof revisionRef>;
 
 function equal(first: Ref, second: Ref) {
@@ -103,7 +104,7 @@ export function createLocalApi(deps: Dependencies) {
     authenticate(token: string) {
       return deps.credentials.authenticate(token);
     },
-    logout(actor: Principal, project: string) {
+    logout(actor: CredentialPrincipal, project: string) {
       if (actor.projectId !== project) {
         throw new LocalApiError("forbidden", "Credential is scoped to a different project");
       }
@@ -216,6 +217,10 @@ export function createLocalApi(deps: Dependencies) {
       access(actor, project, "project.read");
       return deps.retrieve(project, knowledgeRetrievalInput.parse(input));
     },
+    knowledgeOverview(actor: Principal, project: string) {
+      access(actor, project, "project.read");
+      return deps.graph.overview(project);
+    },
     traverseKnowledge(actor: Principal, project: string, input: unknown) {
       access(actor, project, "project.read");
       return deps.graph.traverse(project, {
@@ -318,6 +323,12 @@ export function createLocalApi(deps: Dependencies) {
         ...localRunStart.parse(input),
         projectId: project,
       });
+    },
+    inspectWorkItem(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "project.read");
+      const result = deps.workflow.inspectWorkItem(actor.id, project, revisionRef.parse(input));
+      if (!result) throw new LocalApiError("not_found", "Work Item was not found");
+      return result;
     },
     reviewInbox(actor: Principal, project: string, query: unknown) {
       access(actor, project, "project.read");

@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { isAlias, LineCounter, parseDocument, visit } from "yaml";
 import { compileProjectConfig, manifestFile, parseProjectManifest } from "../application/project-config.ts";
 import type { ConfigDiagnostic } from "../application/compile-workflow.ts";
@@ -76,6 +76,15 @@ function loadDocument(directory: string, file: string) {
   }
 }
 
+export function defaultProjectId(root: string) {
+  return (
+    basename(root)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "local-project"
+  );
+}
+
 export function discoverProjectRoot(start = process.cwd()) {
   let directory = realpathSync(resolve(start));
   while (true) {
@@ -91,11 +100,11 @@ export function discoverProjectRoot(start = process.cwd()) {
   }
 }
 
-export function loadProjectConfig(start?: string) {
+export function loadProjectConfig(start?: string, exactRoot = false) {
   let directory: string;
   try {
     const root = discoverProjectRoot(start);
-    if (!root)
+    if (!root || (exactRoot && root !== realpathSync(resolve(start ?? process.cwd()))))
       return {
         diagnostics: [diagnose(manifestFile, "No .sdd/ workspace found")],
       };

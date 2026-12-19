@@ -542,18 +542,21 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
               <Input name="description" placeholder="Fast path for production incidents." />
             </div>
             <div className="grid gap-1.5">
-              <Label className="text-xs text-muted-foreground">Copy stages from</Label>
-              <select
-                name="copy_from"
-                className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-                defaultValue={workflow.name}
-              >
-                {collection.workflows.map((item) => (
-                  <option key={item.name} value={item.name}>
-                    {item.title}
-                  </option>
-                ))}
-              </select>
+              <Label htmlFor="workflow-copy-from" className="text-xs text-muted-foreground">
+                Copy stages from
+              </Label>
+              <Select name="copy_from" defaultValue={workflow.name}>
+                <SelectTrigger id="workflow-copy-from" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {collection.workflows.map((item) => (
+                    <SelectItem key={item.name} value={item.name}>
+                      {item.title}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <SheetFooter className="flex-row justify-end px-0">
               <Button type="submit">Create workflow</Button>

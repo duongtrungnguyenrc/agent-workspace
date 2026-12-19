@@ -21,6 +21,7 @@ import {
   confirmDecisionLink,
   knowledgeRelationship,
   knowledgeGraphResult,
+  knowledgeOverviewResult,
   knowledgeRetrievalInput,
   knowledgeRetrievalResult,
   knowledgeSearchResult,
@@ -47,6 +48,7 @@ import {
 } from "./workflow-runtime.ts";
 
 export const localProjectApi = "/api/sdd/v0/projects";
+export const localWorkspaceApi = "/api/sdd/v0/workspace";
 export const localActivateInput = z.strictObject({
   reference: revisionRef,
   expected: revisionRef,
@@ -148,6 +150,13 @@ export const reviewInbox = z.object({
     )
     .max(100),
   hasMore: z.boolean(),
+});
+export const workItemInspection = z.object({
+  item: entity.extend({
+    description: z.string().optional(),
+    sources: z.array(revisionRef).optional(),
+  }),
+  runs: z.array(workflowRunView.pick({ id: true, state: true })),
 });
 export const runReview = z.object({
   run: workflowRunView,
@@ -296,6 +305,11 @@ export const localRoutes = {
     body: knowledgeRetrievalInput,
     output: knowledgeRetrievalResult,
   },
+  knowledgeOverview: {
+    method: "get",
+    path: "/:projectId/knowledge/overview",
+    output: knowledgeOverviewResult,
+  },
   traverseKnowledge: {
     method: "post",
     path: "/:projectId/knowledge/traverse",
@@ -339,6 +353,12 @@ export const localRoutes = {
     path: "/:projectId/drafts/approve",
     body: approveAgentTicketInput,
     output: executableTicket,
+  },
+  inspectWorkItem: {
+    method: "post",
+    path: "/:projectId/work-items/inspect",
+    body: revisionRef,
+    output: workItemInspection,
   },
   reviewInbox: {
     method: "get",

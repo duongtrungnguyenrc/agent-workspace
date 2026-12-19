@@ -1,5 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import type {
   ChangeFilter,
   HistoricalContext,
@@ -70,23 +73,27 @@ export function SddSourceChanges({
           Refresh changes
         </Button>
       </header>
-      <label className="flex flex-wrap items-center gap-2 text-sm">
-        Show
-        <select
-          className="rounded-md border bg-background px-2 py-1.5"
+      <div className="flex flex-wrap items-center gap-2">
+        <Label htmlFor="sdd-change-filter">Show</Label>
+        <Select
           value={filter}
-          onChange={(event) => {
-            setFilter(event.currentTarget.value as ChangeFilter);
+          onValueChange={(value) => {
+            setFilter(value as ChangeFilter);
             setMessage("");
             setOffset(0);
           }}
         >
-          <option value="reviewable">Needs my review</option>
-          <option value="open">All open changes</option>
-          <option value="resolved">Resolved and dismissed</option>
-          <option value="all">All changes</option>
-        </select>
-      </label>
+          <SelectTrigger id="sdd-change-filter">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="reviewable">Needs my review</SelectItem>
+            <SelectItem value="open">All open changes</SelectItem>
+            <SelectItem value="resolved">Resolved and dismissed</SelectItem>
+            <SelectItem value="all">All changes</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       {message ? (
         <p role="status" className="text-sm">
           {message}
@@ -309,16 +316,10 @@ function ChangeCard({
         </div>
       ) : change.canReview ? (
         <form onSubmit={review} className="grid gap-2 border-t pt-3">
-          <label className="grid gap-1 font-medium">
+          <Label className="grid gap-1">
             Review rationale
-            <textarea
-              name="rationale"
-              required
-              maxLength={4000}
-              rows={2}
-              className="rounded-md border bg-background p-2 font-normal"
-            />
-          </label>
+            <Textarea name="rationale" required maxLength={4000} rows={2} className="font-normal" />
+          </Label>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" type="submit" name="decision" value="reviewed" disabled={busy}>
               Mark reviewed

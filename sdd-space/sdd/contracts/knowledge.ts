@@ -45,6 +45,8 @@ export const graphRequest = z.strictObject({
   depth: z.int().min(1).max(10).default(2),
   limit: z.int().min(1).max(500).default(100),
   includeInferred: z.boolean().default(false),
+  direction: z.enum(["outgoing", "incoming", "both"]).default("outgoing"),
+  includeNodes: z.boolean().default(false),
   asOf: z.iso.datetime({ offset: true }).optional(),
 });
 
@@ -60,8 +62,13 @@ export const knowledgeSearchQuery = knowledgeSearchInput.extend({
 export const localGraphInput = graphRequest.omit({ scopes: true });
 
 export const knowledgeSearchResult = z.array(knowledgeEntity.omit({ description: true, sources: true })).max(100);
+export const knowledgeOverviewResult = z.strictObject({
+  nodes: knowledgeEntity.array(),
+  relationships: knowledgeRelationship.array(),
+});
 export const knowledgeGraphResult = z.strictObject({
   truncated: z.boolean(),
+  nodes: knowledgeSearchResult.element.array().max(1001).optional(),
   matches: z
     .array(
       z.strictObject({
@@ -83,7 +90,7 @@ export const knowledgeRetrievalInput = knowledgeSearchInput.extend({
   matchMode: z.enum(["all", "any"]).default("all"),
   truthDomain: claim.shape.truthDomain.optional(),
   offset: z.int().nonnegative().max(10_000).default(0),
-  graph: localGraphInput.omit({ asOf: true }).optional(),
+  graph: localGraphInput.omit({ asOf: true, direction: true, includeNodes: true }).optional(),
 });
 
 export const knowledgeRetrievalResult = z.strictObject({
@@ -104,6 +111,7 @@ export const knowledgeRetrievalResult = z.strictObject({
           })
           .optional(),
         snippet: z.string(),
+        subjectId: id.optional(),
         record: z.discriminatedUnion("type", [
           z.strictObject({
             type: z.literal("entity"),

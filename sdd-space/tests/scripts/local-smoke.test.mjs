@@ -133,7 +133,9 @@ test(
   "the installed CLI, local API and built Kanban share a SQLite workspace",
   { timeout: process.platform === "win32" ? 240_000 : 120_000 },
   async (t) => {
-    const workspace = await mkdtemp(join(tmpdir(), "sdd-smoke-"));
+    const temporaryRoot = await mkdtemp(join(tmpdir(), "sdd-smoke-"));
+    const workspace = join(temporaryRoot, "smoke-project");
+    await mkdir(workspace);
     const env = {
       ...process.env,
       SDD_WORKSPACE: workspace,
@@ -151,7 +153,7 @@ test(
       try {
         await closed;
       } finally {
-        await rm(workspace, { recursive: true, force: true });
+        await rm(temporaryRoot, { recursive: true, force: true });
       }
     });
 
@@ -308,7 +310,49 @@ test(
     assert.equal(denied.error.code, "unauthenticated");
     assert.equal(denied.error.correlationId, unauthenticated.headers.get("x-correlation-id"));
 
+    const browser = (path = "", options = {}) =>
+      request(new URL(`/api/sdd/v0/workspace${path}`, url), { signal: t.signal, ...options });
+    const uninitialized = await browser();
+    assert.equal(uninitialized.status, 200, "a fresh workspace opens directly without setup");
+    assert.equal((await uninitialized.json()).projectId, project);
+    assert.equal((await browser("/reviews")).status, 200);
+    assert.equal((await browser("/notifications")).status, 200);
+    assert.deepEqual(await (await browser("/knowledge/overview")).json(), { nodes: [], relationships: [] });
+    const workspaceDb = new DatabaseSync(env.SDD_DB, { readOnly: true });
+    try {
+      assert.equal(workspaceDb.prepare("SELECT COUNT(*) AS count FROM sdd_local_human_credentials").get().count, 0);
+    } finally {
+      workspaceDb.close();
+    }
+
     offline("init", "--project", project);
+    const workspaceProject = await browser();
+    assert.equal(workspaceProject.status, 200, "the configured project opens without a browser credential");
+    assert.equal((await workspaceProject.json()).projectId, project);
+    const knowledgeRequest = {
+      method: "POST",
+      headers: { Origin: url, "Content-Type": "application/json" },
+      body: JSON.stringify({ query: "workspace search" }),
+    };
+    assert.equal((await browser("/knowledge/retrieve", knowledgeRequest)).status, 200);
+    assert.equal(
+      (await browser("/knowledge/retrieve", { ...knowledgeRequest, headers: { "Content-Type": "application/json" } }))
+        .status,
+      403,
+    );
+    assert.equal(
+      (
+        await browser("/knowledge/retrieve", {
+          ...knowledgeRequest,
+          headers: { ...knowledgeRequest.headers, Origin: "https://untrusted.invalid" },
+        })
+      ).status,
+      403,
+    );
+    assert.equal((await browser("/other/knowledge/retrieve", knowledgeRequest)).status, 404);
+    assert.equal((await browser("/session/revoke", knowledgeRequest)).status, 404);
+    assert.equal((await request(route, { signal: t.signal })).status, 401);
+
     // Exercise an actual human wait/answer through HTTP. The full starter
     // workflow runs with a fake executor in the SQLite integration suite.
     await writeFile(
@@ -489,6 +533,34 @@ steps:
       type: "entity",
       entity: work,
     });
+    const browserRetrieval = await browser("/knowledge/retrieve", {
+      ...knowledgeRequest,
+      body: JSON.stringify({ query: "authenticated", kind: "work_item" }),
+    });
+    assert.equal(browserRetrieval.status, 200);
+    assert.deepEqual(await browserRetrieval.json(), retrieved);
+    const overview = await browser("/knowledge/overview");
+    assert.equal(overview.status, 200);
+    assert.ok((await overview.json()).nodes.some((node) => node.ref.id === work.ref.id));
+    const workItemDetail = await browser("/work-items/inspect", {
+      ...knowledgeRequest,
+      body: JSON.stringify(work.ref),
+    });
+    assert.equal(workItemDetail.status, 200);
+    assert.deepEqual(await workItemDetail.json(), { item: work, runs: [] });
+    assert.equal(
+      (
+        await browser("/work-items/inspect", {
+          ...knowledgeRequest,
+          body: JSON.stringify({ ...work.ref, revision: work.ref.revision + 1 }),
+        })
+      ).status,
+      404,
+    );
+    assert.equal(
+      (await request(new URL("/api/sdd/v0/projects/other/knowledge/overview", url), { headers })).status,
+      403,
+    );
     const wrongRetrieval = await request(new URL("/api/sdd/v0/projects/other/knowledge/retrieve", url), {
       method: "POST",
       headers: { ...headers, "Content-Type": "application/json" },
@@ -557,6 +629,12 @@ steps:
     assert.equal(revokedMcp.isError, true);
     assert.equal(decodeTool(revokedMcp).error.code, "unauthenticated");
     assert.equal(started.state, "waiting_human");
+    const linkedWorkItem = await browser("/work-items/inspect", {
+      ...knowledgeRequest,
+      body: JSON.stringify(work.ref),
+    });
+    assert.equal(linkedWorkItem.status, 200);
+    assert.deepEqual(await linkedWorkItem.json(), { item: work, runs: [{ id: started.id, state: started.state }] });
 
     const missingContext = await request(`${route.href}/runs/${started.id}/context/replay`, {
       method: "POST",
@@ -566,11 +644,11 @@ steps:
     });
     assert.equal(missingContext.status, 404);
     assert.equal((await missingContext.json()).error.code, "not_found");
-    const reviewShell = await request(new URL("/sdd/reviews", url), {
-      signal: t.signal,
-    });
-    assert.equal(reviewShell.status, 200);
-    assert.match(await reviewShell.text(), /<div id="root">/);
+    for (const page of ["/sdd/reviews", "/sdd/runs", "/sdd/knowledge", "/sdd/changes"]) {
+      const shell = await request(new URL(page, url), { signal: t.signal });
+      assert.equal(shell.status, 200, page);
+      assert.match(await shell.text(), /<div id="root">/);
+    }
     const inboxResponse = await request(`${route.href}/reviews`, {
       headers,
       signal: t.signal,

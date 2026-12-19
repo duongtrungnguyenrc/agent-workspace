@@ -1,32 +1,19 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { SearchIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { SearchIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { KnowledgeQuery, KnowledgeRelationships, KnowledgeResults, ReviewClient, SddRef } from "@/lib/sdd-review";
+import type { KnowledgeOverview, KnowledgeQuery, KnowledgeResults, ReviewClient, SddRef } from "@/lib/sdd-review";
 import { Pin } from "./SddRunReview";
+import type { TicketListItem } from "@/types/kanban";
+import { KnowledgeGraphExplorer } from "./KnowledgeGraphExplorer";
+import { graphKey, matchedNodeIds, narrowGraph, overviewGraph, type KnowledgeNode } from "./knowledge-graph-model";
 
 type Match = KnowledgeResults["matches"][number];
 type Citation = { snapshot: SddRef; locator: string };
-const selectStyle = "h-9 rounded-md border bg-background px-3 text-sm";
-const predicates = [
-  "derived_from",
-  "relates_to",
-  "implements",
-  "depends_on",
-  "constrained_by",
-  "supersedes",
-  "touches",
-  "child_of",
-] as const;
-const relatedQuery = (start: string) => ({
-  start,
-  predicates: [...predicates],
-  depth: 2,
-  limit: 30,
-  includeInferred: true,
-});
-
 function ReferenceList({ label, refs }: { label: string; refs: readonly SddRef[] }) {
   if (!refs.length) return null;
   return (
@@ -60,7 +47,7 @@ function Citations({ citations }: { citations: readonly Citation[] }) {
   );
 }
 
-function MatchCard({ match, onGraph }: { match: Match; onGraph: (id: string, title: string) => void }) {
+function MatchCard({ match, onGraph }: { match: Match; onGraph: (node: KnowledgeNode) => void }) {
   const { record } = match;
   const subject =
     record.type === "entity"
@@ -87,7 +74,7 @@ function MatchCard({ match, onGraph }: { match: Match; onGraph: (id: string, tit
           ? [record.source.origin, "current"]
           : [record.evidence.relation, record.evidence.freshness];
   return (
-    <article className="grid min-w-0 gap-2 rounded-lg border bg-card p-4 text-sm">
+    <Card role="article" className="grid min-w-0 gap-2 p-4 text-sm">
       <p className="break-words text-xs capitalize text-muted-foreground">
         {[record.type, ...labels].join(" · ").replaceAll("_", " ")}
       </p>
@@ -109,13 +96,8 @@ function MatchCard({ match, onGraph }: { match: Match; onGraph: (id: string, tit
       {record.type === "entity" ? (
         <>
           <ReferenceList label="Sources" refs={record.entity.sources ?? []} />
-          <Button
-            size="sm"
-            variant="outline"
-            className="justify-self-start"
-            onClick={() => onGraph(record.entity.ref.id, title)}
-          >
-            View relationships
+          <Button size="sm" variant="outline" className="justify-self-start" onClick={() => onGraph(record.entity)}>
+            Focus in graph
           </Button>
         </>
       ) : null}
@@ -161,119 +143,169 @@ function MatchCard({ match, onGraph }: { match: Match; onGraph: (id: string, tit
           <Citations citations={[record.evidence.provenance]} />
         </>
       ) : null}
-    </article>
+    </Card>
   );
 }
 
-export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
-  const [search, setSearch] = useState<{
-    query: KnowledgeQuery;
-    result: KnowledgeResults;
-  }>();
-  const [graph, setGraph] = useState<{
-    start: string;
-    title: string;
-    result: KnowledgeRelationships;
-  }>();
+export function SddKnowledgeExplorer({
+  client,
+  tickets,
+}: {
+  client: ReviewClient;
+  tickets: readonly TicketListItem[];
+}) {
+  const [overview, setOverview] = useState<KnowledgeOverview>();
+  const [overviewError, setOverviewError] = useState("");
+  const [revision, setRevision] = useState(0);
+  const [search, setSearch] = useState<KnowledgeResults["matches"]>();
+  const [resultLimit, setResultLimit] = useState(20);
+  const [queryText, setQueryText] = useState("");
+  const [recordType, setRecordType] = useState<NonNullable<KnowledgeQuery["recordType"]> | "all">("all");
+  const [truthDomain, setTruthDomain] = useState<NonNullable<KnowledgeQuery["truthDomain"]> | "all">("all");
+  const [includeNeighbors, setIncludeNeighbors] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<{ key: string }>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController>(null);
-  const graphPanel = useRef<HTMLElement>(null);
-  useEffect(() => () => active.current?.abort(), []);
-  useEffect(() => {
-    if (graph) graphPanel.current?.focus();
-  }, [graph]);
 
-  async function load(action: (signal: AbortSignal) => Promise<void>) {
+  useEffect(() => {
+    const controller = new AbortController();
+    setOverviewError("");
+    client
+      .knowledgeOverview(controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) setOverview(result);
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setOverviewError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => controller.abort();
+  }, [client, revision]);
+
+  useEffect(() => () => active.current?.abort(), [client]);
+  const full = useMemo(() => overview && overviewGraph(overview), [overview]);
+  const graph = useMemo(() => {
+    if (!full || !search) return full;
+    return narrowGraph(full, matchedNodeIds(full, search), includeNeighbors);
+  }, [full, search, includeNeighbors]);
+
+  function reset() {
+    active.current?.abort();
+    setQueryText("");
+    setRecordType("all");
+    setTruthDomain("all");
+    setIncludeNeighbors(false);
+    setSearch(undefined);
+    setFocusRequest(undefined);
+    setBusy(false);
+    setError("");
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = queryText.trim();
+    if (!text) {
+      reset();
+      return;
+    }
     active.current?.abort();
     const controller = new AbortController();
     active.current = controller;
     setBusy(true);
     setError("");
     try {
-      await action(controller.signal);
-    } catch (error) {
-      if (!controller.signal.aborted) setError((error as Error).message);
+      const matches: KnowledgeResults["matches"] = [];
+      let offset: number | null = 0;
+      do {
+        const page = await client.retrieve(
+          {
+            query: text,
+            limit: 100,
+            offset,
+            ...(recordType !== "all" && { recordType }),
+            ...(truthDomain !== "all" && { truthDomain }),
+          },
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        matches.push(...page.matches);
+        offset = page.nextOffset;
+      } while (offset !== null);
+      setSearch(matches);
+      setResultLimit(20);
+      setFocusRequest(undefined);
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
     } finally {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
 
-  function retrieve(query: KnowledgeQuery) {
-    setGraph(undefined);
-    setSearch(undefined);
-    void load(async (signal) => {
-      const result = await client.retrieve(query, signal);
-      if (!signal.aborted) setSearch({ query, result });
-    });
-  }
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const query = String(form.get("query")).trim();
-    if (!query) return;
-    const recordType = form.get("recordType") as KnowledgeQuery["recordType"] | "";
-    const truthDomain = form.get("truthDomain") as KnowledgeQuery["truthDomain"] | "";
-    retrieve({
-      query,
-      limit: 20,
-      ...(recordType && { recordType }),
-      ...(truthDomain && { truthDomain }),
-      ...(graph &&
-        form.has("includeRelationships") && {
-          graph: relatedQuery(graph.start),
-        }),
-    });
-  }
-
-  function relationships(start: string, title: string) {
-    setGraph(undefined);
-    void load(async (signal) => {
-      const result = await client.traverse(relatedQuery(start), signal);
-      if (!signal.aborted) setGraph({ start, title, result });
-    });
-  }
-
   return (
     <section className="grid min-w-0 gap-4" aria-label="Knowledge explorer">
-      <form
-        onSubmit={submit}
-        className="grid gap-3 rounded-lg border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_auto_auto_auto] sm:items-end"
-      >
-        <div className="grid gap-2">
-          <Label htmlFor="sdd-knowledge-query">Search knowledge</Label>
-          <Input id="sdd-knowledge-query" name="query" required maxLength={240} />
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="sdd-knowledge-type">Record type</Label>
-          <select id="sdd-knowledge-type" name="recordType" className={selectStyle}>
-            <option value="">All records</option>
-            <option value="entity">Entity</option>
-            <option value="claim">Claim</option>
-            <option value="evidence">Evidence</option>
-            <option value="source">Source</option>
-          </select>
-        </div>
-        <div className="grid gap-2">
-          <Label htmlFor="sdd-knowledge-domain">Truth domain</Label>
-          <select id="sdd-knowledge-domain" name="truthDomain" className={selectStyle}>
-            <option value="">All domains</option>
-            <option value="intent">Intent</option>
-            <option value="implementation">Implementation</option>
-            <option value="verification">Verification</option>
-          </select>
-        </div>
-        <Button type="submit">
-          <SearchIcon /> Search
-        </Button>
-        {graph ? (
-          <label className="flex items-start gap-2 text-sm sm:col-span-full">
-            <input className="mt-1" type="checkbox" name="includeRelationships" />
-            Include relationships for {graph.title}
-          </label>
-        ) : null}
-      </form>
+      <Card className="gap-3 p-4">
+        <form
+          onSubmit={submit}
+          className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_minmax(10rem,auto)_auto] lg:items-end"
+        >
+          <div className="grid gap-2">
+            <Label htmlFor="sdd-knowledge-query">Search knowledge</Label>
+            <Input
+              id="sdd-knowledge-query"
+              value={queryText}
+              name="query"
+              maxLength={240}
+              placeholder="Narrow the project graph…"
+              onChange={(event) => setQueryText(event.target.value)}
+            />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="sdd-knowledge-type">Record type</Label>
+            <Select value={recordType} onValueChange={(value) => setRecordType(value as typeof recordType)}>
+              <SelectTrigger id="sdd-knowledge-type" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All records</SelectItem>
+                <SelectItem value="entity">Entity</SelectItem>
+                <SelectItem value="claim">Claim</SelectItem>
+                <SelectItem value="evidence">Evidence</SelectItem>
+                <SelectItem value="source">Source</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="sdd-knowledge-domain">Truth domain</Label>
+            <Select value={truthDomain} onValueChange={(value) => setTruthDomain(value as typeof truthDomain)}>
+              <SelectTrigger id="sdd-knowledge-domain" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All domains</SelectItem>
+                <SelectItem value="intent">Intent</SelectItem>
+                <SelectItem value="implementation">Implementation</SelectItem>
+                <SelectItem value="verification">Verification</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit">
+              <SearchIcon /> Search
+            </Button>
+            {search || queryText ? (
+              <Button type="button" variant="outline" onClick={reset} aria-label="Clear search">
+                <XIcon /> Clear
+              </Button>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 items-center gap-2 sm:col-span-full">
+            <Switch id="sdd-knowledge-relationships" checked={includeNeighbors} onCheckedChange={setIncludeNeighbors} />
+            <Label htmlFor="sdd-knowledge-relationships" className="min-w-0 font-normal">
+              Include connected nodes in search
+            </Label>
+          </div>
+        </form>
+      </Card>
       {busy ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading knowledge…
@@ -284,65 +316,41 @@ export function SddKnowledgeExplorer({ client }: { client: ReviewClient }) {
           {error}
         </p>
       ) : null}
-      {graph ? (
-        <section
-          aria-label="Knowledge relationships"
-          ref={graphPanel}
-          tabIndex={-1}
-          className="grid gap-3 rounded-lg border bg-muted/30 p-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="break-words font-semibold">Relationships for {graph.title}</h2>
-            <Button size="sm" variant="ghost" onClick={() => setGraph(undefined)}>
-              Close relationships
-            </Button>
-          </div>
-          {graph.result.matches.length ? (
-            <ul className="grid gap-2">
-              {graph.result.matches.map(({ relationship, path }) => (
-                <li key={relationship.ref.id} className="grid min-w-0 gap-2 rounded border bg-card p-3 text-sm">
-                  <p className="break-all font-medium">
-                    {relationship.subject.id} · {relationship.predicate.replaceAll("_", " ")} · {relationship.object.id}
-                  </p>
-                  <p className="capitalize text-muted-foreground">
-                    {[
-                      relationship.truthDomain,
-                      relationship.epistemicStatus,
-                      relationship.lifecycle,
-                      relationship.freshness,
-                    ].join(" · ")}
-                  </p>
-                  {relationship.scope.length ? (
-                    <p className="break-words">Scope {relationship.scope.join(", ")}</p>
-                  ) : null}
-                  <Pin value={relationship.ref} />
-                  <ReferenceList label="Relationship path" refs={path} />
-                  <Citations citations={relationship.provenance} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-sm text-muted-foreground">No visible relationships.</p>
-          )}
-          {graph.result.truncated ? (
-            <p className="text-sm text-muted-foreground">
-              Relationship results are limited to two hops and 30 matches.
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-      {search?.result.matches.length ? (
+      {overviewError ? (
+        <Card className="items-start gap-2 p-4">
+          <p role="alert" className="text-sm text-destructive">
+            {overviewError}
+          </p>
+          <Button variant="outline" onClick={() => setRevision((value) => value + 1)}>
+            Retry graph
+          </Button>
+        </Card>
+      ) : !graph ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Loading project graph…
+        </p>
+      ) : (
+        <KnowledgeGraphExplorer
+          initial={graph}
+          full={full ?? graph}
+          client={client}
+          tickets={tickets}
+          focusRequest={focusRequest}
+          filtered={search !== undefined}
+        />
+      )}
+      {search?.length ? (
         <section aria-label="Knowledge search results" className="grid min-w-0 gap-3">
-          {search.result.matches.map((match, index) => (
-            <MatchCard key={index} match={match} onGraph={relationships} />
+          {search.slice(0, resultLimit).map((match, index) => (
+            <MatchCard key={index} match={match} onGraph={(node) => setFocusRequest({ key: graphKey(node.ref) })} />
           ))}
-          {search.result.nextOffset !== null ? (
+          {resultLimit < search.length ? (
             <Button
               variant="outline"
               className="justify-self-start"
-              onClick={() => retrieve({ ...search.query, offset: search.result.nextOffset! })}
+              onClick={() => setResultLimit((limit) => limit + 20)}
             >
-              Next results
+              More results
             </Button>
           ) : null}
         </section>

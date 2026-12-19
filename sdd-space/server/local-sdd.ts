@@ -1,4 +1,5 @@
 import { createKnowledgeAssertionStore } from "../sdd/persistence/knowledge-assertions.ts";
+import { defaultProjectId, loadProjectConfig } from "../sdd/filesystem/project-config.ts";
 import { readExecutionHead } from "../sdd/filesystem/git-delivery.ts";
 import { createLocalDiagnostics } from "../sdd/persistence/local-diagnostics.ts";
 import { createSourceImports } from "../sdd/persistence/source-imports.ts";
@@ -91,11 +92,34 @@ const conflicts = new Set([
   "The runtime assigns the ExecutableTicket output",
 ]);
 
-export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string, workspace: string) {
+const workspaceOperations = new Set<keyof typeof localRoutes>([
+  "status",
+  "reviewInbox",
+  "inspectWorkItem",
+  "workflowNotifications",
+  "acknowledgeWorkflowNotification",
+  "listSourceChanges",
+  "sourceChangeAttention",
+  "resolveSourceChange",
+  "inspectSource",
+  "retrieveKnowledge",
+  "traverseKnowledge",
+  "knowledgeOverview",
+  "inspectRunReview",
+  "inspectRun",
+  "inspectPriorDraft",
+  "inspectRunEvidence",
+  "replayRunContext",
+  "answerRun",
+  "feedbackRunConflict",
+]);
+
+export function createLocalSddRouters(db: DatabaseSync, artifactDirectory: string, workspace: string) {
   const artifacts = createArtifacts(db, createArtifactBlobs(artifactDirectory));
+  const credentials = createLocalHumanCredentials(db);
   const service = createLocalApi({
     diagnostics: createLocalDiagnostics(db),
-    credentials: createLocalHumanCredentials(db),
+    credentials,
     authority: createLocalProjectAuthority(db),
     config: createProjectConfigStore(db),
     entities: createKnowledgeEntityStore(db),
@@ -111,16 +135,24 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
     artifacts,
     reviews: createAgentTicketReviewStore(db),
   });
-  type Actor = NonNullable<ReturnType<typeof service.authenticate>>;
-  const router = Router();
+  type Actor = NonNullable<ReturnType<typeof credentials.workspaceOwner>> & { credentialId?: string };
+  const projectRouter = Router();
+  const workspaceRouter = Router();
+  let configuredProject: string | undefined;
+  const existingProjects = db.prepare("SELECT id FROM sdd_projects ORDER BY id LIMIT 2");
+  const existingProject = db.prepare("SELECT 1 FROM sdd_projects WHERE id = ?");
 
-  router.use((req, res, next) => {
+  const requireLoopback: RequestHandler = (req, res, next) => {
     res.set("Cache-Control", "no-store");
     res.locals.correlationId = randomUUID();
     res.set("X-Correlation-Id", res.locals.correlationId);
     if (!isLocalRequest(req)) {
       throw new LocalApiError("forbidden", "The local API requires a loopback address and matching Origin");
     }
+    next();
+  };
+
+  projectRouter.use(requireLoopback, (req, res, next) => {
     const authorization = req.headers.authorization?.match(/^Bearer (sddh_[A-Za-z0-9_-]{43})$/);
     const actor = authorization && service.authenticate(authorization[1]);
     if (!actor) {
@@ -131,6 +163,47 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
     next();
   });
 
+  workspaceRouter.use(requireLoopback, (req, res, next) => {
+    // Browser requests must use the workspace origin, including read-only POSTs.
+    if (req.headers["sec-fetch-site"] === "cross-site" || (req.method === "POST" && !req.headers.origin)) {
+      throw new LocalApiError("forbidden", "SDD Review requires a same-origin browser request");
+    }
+    if (!configuredProject) {
+      const config = loadProjectConfig(workspace, true);
+      const projects = existingProjects.all().map((row) => String(row.id));
+      if (config.bundle) {
+        const configured = config.bundle.manifest.project.id;
+        if (projects.length && !existingProject.get(configured)) {
+          throw new LocalApiError(
+            "conflict",
+            "The configured project differs from the project already in this workspace.",
+          );
+        }
+        configuredProject = configured;
+      } else {
+        const missing = config.diagnostics.some(({ message }) => message === "No .sdd/ workspace found");
+        if (!missing) {
+          throw new LocalApiError(
+            "conflict",
+            "The workspace project configuration is invalid. Run pnpm sdd validate-config.",
+          );
+        }
+        if (projects.length > 1) {
+          throw new LocalApiError(
+            "conflict",
+            "This workspace has multiple projects. Configure its project in .sdd/project.yaml.",
+          );
+        }
+        configuredProject = projects[0] ?? defaultProjectId(workspace);
+      }
+    }
+    const actor = credentials.workspaceOwner(configuredProject);
+    if (!actor) throw new LocalApiError("forbidden", "The local workspace owner is unavailable");
+    res.locals.actor = actor;
+    res.locals.project = configuredProject;
+    next();
+  });
+
   const projectJson = express.json({ limit: "1mb" });
   const bundleJson = express.json({ limit: "10mb" });
 
@@ -138,7 +211,7 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
     const definition = localRoutes[name];
     const route: RequestHandler = (req, res) => {
       const actor: Actor = res.locals.actor;
-      const project = id.parse(req.params.projectId);
+      const project = res.locals.project ?? id.parse(req.params.projectId);
 
       if (containsSensitiveKey(req.body) || hasInlineSecret(req.body)) {
         throw new LocalApiError("invalid_input", "Use credential references instead of inline secrets");
@@ -151,7 +224,11 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
       res.json(response.data);
     };
     const parsers = "body" in definition ? ["large" in definition ? bundleJson : projectJson] : [];
-    router[definition.method](definition.path, ...parsers, route);
+    projectRouter[definition.method](definition.path, ...parsers, route);
+    if (workspaceOperations.has(name)) {
+      const path = definition.path.slice("/:projectId".length) || "/";
+      workspaceRouter[definition.method](path, ...parsers, route);
+    }
   }
 
   register("importSource", (actor, project, req) => service.importSource(actor, project, req.body));
@@ -172,15 +249,20 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
   register("confirmDecisionLink", (actor, project, req) => service.confirmDecisionLink(actor, project, req.body));
   register("searchKnowledge", (actor, project, req) => service.searchKnowledge(actor, project, req.query));
   register("retrieveKnowledge", (actor, project, req) => service.retrieveKnowledge(actor, project, req.body));
+  register("knowledgeOverview", (actor, project) => service.knowledgeOverview(actor, project));
   register("traverseKnowledge", (actor, project, req) => service.traverseKnowledge(actor, project, req.body));
   register("status", (actor, project) => service.status(actor, project));
   register("diagnostics", (actor, project) => service.diagnostics(actor, project));
-  register("logout", (actor, project) => service.logout(actor, project));
+  register("logout", (actor, project) => {
+    if (!actor.credentialId) throw new LocalApiError("unauthenticated", "A current SDD local credential is required");
+    return service.logout({ ...actor, credentialId: actor.credentialId }, project);
+  });
   register("stageConfig", (actor, project, req) => service.stageConfig(actor, project, req.body));
   register("activateConfig", (actor, project, req) => service.activateConfig(actor, project, req.body));
   register("createWorkItem", (actor, project, req) => service.createWorkItem(actor, project, req.body));
   register("stageDraft", (actor, project, req) => service.stageDraft(actor, project, req.body));
   register("approveDraft", (actor, project, req) => service.approveDraft(actor, project, req.body));
+  register("inspectWorkItem", (actor, project, req) => service.inspectWorkItem(actor, project, req.body));
   register("reviewInbox", (actor, project, req) => service.reviewInbox(actor, project, req.query));
   register("inspectRunReview", (actor, project, req) =>
     service.inspectRunReview(actor, project, id.parse(req.params.runId)),
@@ -216,9 +298,9 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
   register("cancelRun", (actor, project, req) =>
     service.cancelRun(actor, project, id.parse(req.params.runId), req.body),
   );
-  router.use(() => {
+  const notFound: RequestHandler = () => {
     throw new LocalApiError("not_found", "Local API resource was not found");
-  });
+  };
 
   const onError: ErrorRequestHandler = (error, _req, res, _next) => {
     let code: keyof typeof statusFor = "internal";
@@ -271,6 +353,7 @@ export function createLocalSddRouter(db: DatabaseSync, artifactDirectory: string
       error: { code, message, correlationId: res.locals.correlationId },
     });
   };
-  router.use(onError);
-  return router;
+  projectRouter.use(notFound, onError);
+  workspaceRouter.use(notFound, onError);
+  return { projectRouter, workspaceRouter };
 }

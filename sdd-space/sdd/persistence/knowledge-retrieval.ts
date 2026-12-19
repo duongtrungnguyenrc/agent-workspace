@@ -244,6 +244,7 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
             rank,
             snippet,
             ...explanation,
+            subjectId: id.parse(row.subject),
             record: { type: "evidence", evidence: evidence.parse(value) },
           };
         case "claim": {

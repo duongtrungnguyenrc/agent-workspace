@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import type { LocalDeliveryRecord } from "../../../sdd/contracts/artifacts";
 import type { ConflictFeedbackRecord } from "../../../sdd/contracts/workflow-runtime";
@@ -596,63 +598,70 @@ export function SddRunReview({
                       candidates
                     </p>
                     {advisory.candidates.length ? (
-                      <ul className="grid gap-2">
-                        {advisory.candidates.map((candidate) => (
-                          <li key={candidate.ref.id} className="grid gap-2 rounded-md border p-2">
-                            <label className="flex min-w-0 items-start gap-2">
-                              {detail.canAnswer ? (
-                                <input
-                                  type="radio"
-                                  name="sdd-advisory-candidate"
-                                  value={candidate.ref.id}
-                                  checked={candidateId === candidate.ref.id}
-                                  onChange={() => setCandidateId(candidate.ref.id)}
-                                  disabled={busy || loading}
-                                  className="mt-1"
-                                />
-                              ) : null}
-                              <span className="min-w-0 break-words font-medium">
-                                Rank {candidate.rankScore} · {candidate.classification.replaceAll("_", " / ")}
-                                <span className="block text-xs font-normal text-muted-foreground">
-                                  {candidate.claim.id} ({candidate.claimStatus}){" · "}
-                                  {candidate.kind === "incompatible_claim_values"
-                                    ? `${candidate.conflictingClaim.id} (${candidate.conflictingStatus})`
-                                    : candidate.evidence.id}
+                      <RadioGroup
+                        value={candidateId}
+                        onValueChange={setCandidateId}
+                        disabled={busy || loading || !detail.canAnswer}
+                        aria-label="Advisory conflict candidates"
+                        asChild
+                      >
+                        <ul className="grid gap-2">
+                          {advisory.candidates.map((candidate) => (
+                            <li key={candidate.ref.id} className="grid gap-2 rounded-md border p-2">
+                              <Label
+                                htmlFor={`sdd-candidate-${candidate.ref.id}`}
+                                className="flex min-w-0 items-start gap-2"
+                              >
+                                {detail.canAnswer ? (
+                                  <RadioGroupItem
+                                    id={`sdd-candidate-${candidate.ref.id}`}
+                                    value={candidate.ref.id}
+                                    className="mt-0.5"
+                                  />
+                                ) : null}
+                                <span className="min-w-0 break-words font-medium">
+                                  Rank {candidate.rankScore} · {candidate.classification.replaceAll("_", " / ")}
+                                  <span className="block text-xs font-normal text-muted-foreground">
+                                    {candidate.claim.id} ({candidate.claimStatus}){" · "}
+                                    {candidate.kind === "incompatible_claim_values"
+                                      ? `${candidate.conflictingClaim.id} (${candidate.conflictingStatus})`
+                                      : candidate.evidence.id}
+                                  </span>
                                 </span>
-                              </span>
-                            </label>
-                            {candidate.kind === "incompatible_claim_values" ? (
-                              <p className="break-words text-xs">
-                                {candidate.key} · {candidate.basis} · {JSON.stringify(candidate.value)} /{" "}
-                                {JSON.stringify(candidate.conflictingValue)}
-                              </p>
-                            ) : (
-                              <p className="text-xs">Current evidence refutes this provisional claim.</p>
-                            )}
-                            <details>
-                              <summary className="cursor-pointer text-xs font-medium">
-                                Inspect candidate evidence
-                              </summary>
-                              <div className="grid gap-2 pt-2">
-                                <Pin value={candidate.ref} />
-                                <Pin value={candidate.claim} />
-                                <Pin
-                                  value={
-                                    candidate.kind === "incompatible_claim_values"
-                                      ? candidate.conflictingClaim
-                                      : candidate.evidence
-                                  }
-                                />
-                                <p className="text-xs text-muted-foreground">Rule {candidate.ruleVersion}</p>
-                                {candidate.relationshipPath.map((ref) => (
-                                  <Pin key={ref.contentHash} value={ref} />
-                                ))}
-                                <CitationList citations={candidate.citations} onSource={readSource} />
-                              </div>
-                            </details>
-                          </li>
-                        ))}
-                      </ul>
+                              </Label>
+                              {candidate.kind === "incompatible_claim_values" ? (
+                                <p className="break-words text-xs">
+                                  {candidate.key} · {candidate.basis} · {JSON.stringify(candidate.value)} /{" "}
+                                  {JSON.stringify(candidate.conflictingValue)}
+                                </p>
+                              ) : (
+                                <p className="text-xs">Current evidence refutes this provisional claim.</p>
+                              )}
+                              <details>
+                                <summary className="cursor-pointer text-xs font-medium">
+                                  Inspect candidate evidence
+                                </summary>
+                                <div className="grid gap-2 pt-2">
+                                  <Pin value={candidate.ref} />
+                                  <Pin value={candidate.claim} />
+                                  <Pin
+                                    value={
+                                      candidate.kind === "incompatible_claim_values"
+                                        ? candidate.conflictingClaim
+                                        : candidate.evidence
+                                    }
+                                  />
+                                  <p className="text-xs text-muted-foreground">Rule {candidate.ruleVersion}</p>
+                                  {candidate.relationshipPath.map((ref) => (
+                                    <Pin key={ref.contentHash} value={ref} />
+                                  ))}
+                                  <CitationList citations={candidate.citations} onSource={readSource} />
+                                </div>
+                              </details>
+                            </li>
+                          ))}
+                        </ul>
+                      </RadioGroup>
                     ) : (
                       <p className="text-xs text-muted-foreground">No candidates meet the configured sensitivity.</p>
                     )}
@@ -713,23 +722,26 @@ export function SddRunReview({
           {detail.drafts.length ? (
             <section className="grid gap-3 rounded-lg border bg-card p-4">
               <Label htmlFor="sdd-draft">Agent Ticket revision</Label>
-              <select
-                id="sdd-draft"
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+              <Select
                 value={draftId}
                 disabled={busy || loading}
-                onChange={(event) => {
-                  setDraftId(event.target.value);
+                onValueChange={(value) => {
+                  setDraftId(value === "_none" ? "" : value);
                   setComparison(null);
                 }}
               >
-                <option value="">Select a revision to inspect</option>
-                {detail.drafts.map(({ ref }) => (
-                  <option key={ref.id} value={ref.id}>
-                    {revision(ref)}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="sdd-draft" className="w-full">
+                  <SelectValue placeholder="Select a revision to inspect" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="_none">Select a revision to inspect</SelectItem>
+                  {detail.drafts.map(({ ref }) => (
+                    <SelectItem key={ref.id} value={ref.id}>
+                      {revision(ref)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {draft ? <Proposal draft={draft} onSource={readSource} /> : null}
               {draft && draft.ref.revision > 1 ? (
                 <Button
@@ -776,48 +788,50 @@ export function SddRunReview({
                   {clarification && detail.context?.potentialConflicts.length ? (
                     <>
                       <Label htmlFor="sdd-conflict">Conflict to resolve</Label>
-                      <select
-                        id="sdd-conflict"
-                        className="rounded-md border bg-background px-3 py-2"
+                      <Select
                         value={conflictId}
                         disabled={busy || loading}
-                        onChange={(event) => {
-                          setConflictId(event.target.value);
+                        onValueChange={(value) => {
+                          setConflictId(value === "_none" ? "" : value);
                           setClaimToRevise("primary");
                         }}
                       >
-                        <option value="">Select a conflict</option>
-                        {detail.context.potentialConflicts
-                          .filter((entry) => entry.conflict)
-                          .map((entry) => (
-                            <option key={entry.ref.id} value={entry.ref.id}>
-                              {entry.conflict?.claim.id} ·{" "}
-                              {entry.conflict?.kind === "incompatible_claim_values"
-                                ? entry.conflict.conflictingClaim.id
-                                : entry.conflict?.evidence.id}
-                            </option>
-                          ))}
-                      </select>
+                        <SelectTrigger id="sdd-conflict" className="w-full">
+                          <SelectValue placeholder="Select a conflict" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="_none">Select a conflict</SelectItem>
+                          {detail.context.potentialConflicts
+                            .filter((entry) => entry.conflict)
+                            .map((entry) => (
+                              <SelectItem key={entry.ref.id} value={entry.ref.id}>
+                                {entry.conflict?.claim.id} ·{" "}
+                                {entry.conflict?.kind === "incompatible_claim_values"
+                                  ? entry.conflict.conflictingClaim.id
+                                  : entry.conflict?.evidence.id}
+                              </SelectItem>
+                            ))}
+                        </SelectContent>
+                      </Select>
                       {mismatch ? (
                         <>
                           <p className="break-words">
                             {mismatch.key} · {mismatch.basis} · {mismatch.classification.replaceAll("_", " / ")}
                           </p>
                           <Label htmlFor="sdd-claim-to-revise">Claim to reconcile</Label>
-                          <select
-                            id="sdd-claim-to-revise"
-                            className="rounded-md border bg-background px-3 py-2"
-                            value={claimToRevise}
-                            onChange={(event) => setClaimToRevise(event.target.value)}
-                            disabled={busy || loading}
-                          >
-                            <option value="primary">
-                              {mismatch.claim.id} to {JSON.stringify(mismatch.conflictingValue)}
-                            </option>
-                            <option value="alternative">
-                              {mismatch.conflictingClaim.id} to {JSON.stringify(mismatch.value)}
-                            </option>
-                          </select>
+                          <Select value={claimToRevise} onValueChange={setClaimToRevise} disabled={busy || loading}>
+                            <SelectTrigger id="sdd-claim-to-revise" className="w-full">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="primary">
+                                {mismatch.claim.id} to {JSON.stringify(mismatch.conflictingValue)}
+                              </SelectItem>
+                              <SelectItem value="alternative">
+                                {mismatch.conflictingClaim.id} to {JSON.stringify(mismatch.value)}
+                              </SelectItem>
+                            </SelectContent>
+                          </Select>
                         </>
                       ) : null}
                       <Label htmlFor="sdd-statement">Revised claim statement</Label>

@@ -10,7 +10,7 @@ import { openDb } from "../cli/domain.mjs";
 import { createLocalHumanCredentials } from "./persistence/local-human-credentials.ts";
 import { id, revisionRef } from "./contracts/v0.ts";
 import { initProject } from "./filesystem/init-project.ts";
-import { discoverProjectRoot, loadProjectConfig } from "./filesystem/project-config.ts";
+import { defaultProjectId, discoverProjectRoot, loadProjectConfig } from "./filesystem/project-config.ts";
 import { provisionLocalSession, provisionMemberSession, readLocalSession } from "./filesystem/local-session.ts";
 import { createLocalHttpClient, LocalClientError } from "./interfaces/local-http-client.ts";
 
@@ -237,13 +237,7 @@ async function main(argv) {
     let result;
     try {
       const name = values.name ?? (basename(start) || "Local project");
-      const projectId =
-        values.project ??
-        (basename(start)
-          .toLowerCase()
-          .replace(/[^a-z0-9-]+/g, "-")
-          .replace(/^-+|-+$/g, "") ||
-          "local-project");
+      const projectId = values.project ?? defaultProjectId(start);
       result =
         command === "init"
           ? initProject(start, { id: projectId, name }, (workspace) => openWorkspace(workspace).close())

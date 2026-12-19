@@ -1,29 +1,118 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { RotateCwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { reviewClient, type ReviewClient, type SddInbox } from "@/lib/sdd-review";
-import { SddRunReview } from "./SddRunReview";
+import {
+  reviewClient,
+  runState,
+  type ReviewClient,
+  type SddInbox,
+  type SddRef,
+  type WorkItemInspection,
+} from "@/lib/sdd-review";
+import { graphKey } from "./knowledge-graph-model";
+import { Pin, SddRunReview } from "./SddRunReview";
 import { SddWorkflowBoard } from "./SddWorkflowBoard";
-import { SddKnowledgeExplorer } from "./SddKnowledgeExplorer";
 import { SddSourceChanges } from "./SddSourceChanges";
 import { SddNotifications } from "./SddNotifications";
 
+type ReviewView = "board" | "changes";
+
+const titles: Record<ReviewView, string> = {
+  board: "Workflow Runs",
+  changes: "Source Changes",
+};
+
 type Selection = { kind: "item" | "run"; id: string };
 
-export function SddReviewPage() {
-  const [client, setClient] = useState<ReviewClient | null>(null);
-  const [selected, setSelected] = useState<Selection | null>(() => {
-    const run = new URLSearchParams(location.search).get("run");
-    return run ? { kind: "run", id: run } : null;
-  });
+function WorkItemDetail({ client, itemRef, onClose }: { client: ReviewClient; itemRef: SddRef; onClose: () => void }) {
+  const [result, setResult] = useState<WorkItemInspection>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    client
+      .workItem(itemRef, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
+      .then((result) => {
+        if (!controller.signal.aborted) setResult(result);
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => controller.abort();
+  }, [client, itemRef]);
+  return (
+    <section className="grid min-w-0 gap-3 rounded-lg border bg-card p-5" aria-label="Linked Work Item">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="min-w-0 break-words font-semibold">{result?.item.name ?? "Work Item"}</h2>
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Close details
+        </Button>
+      </div>
+      <Pin value={itemRef} />
+      {error ? (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {!error && !result ? (
+        <p role="status" className="text-sm">
+          Loading Work Item…
+        </p>
+      ) : null}
+      {result ? (
+        <>
+          {result.item.description ? (
+            <p className="whitespace-pre-wrap break-words text-sm">{result.item.description}</p>
+          ) : null}
+          <h3 className="text-sm font-medium">Workflow Runs</h3>
+          {result.runs.length ? (
+            <ul className="grid gap-1">
+              {result.runs.map((run) => (
+                <li key={run.id}>
+                  <Button variant="link" size="sm" className="h-auto whitespace-normal break-all px-0" asChild>
+                    <a href={`/sdd/runs?run=${encodeURIComponent(run.id)}`}>
+                      {runState(run.state)} · {run.id}
+                    </a>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-sm text-muted-foreground">No workflow runs for this revision.</p>
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+export function SddReviewPage({
+  view,
+  runId,
+  workItem,
+  onOpenRun,
+  onSourceChangeAttention,
+}: {
+  view: ReviewView;
+  runId: string | null;
+  workItem: SddRef | null;
+  onOpenRun: (id?: string) => void;
+  onSourceChangeAttention: (count: number) => void;
+}) {
+  const [client] = useState<ReviewClient>(reviewClient);
+  const [project, setProject] = useState<string>();
+  const [projectError, setProjectError] = useState("");
+  const [projectReload, setProjectReload] = useState(0);
+  const [selectedItemId, setSelectedItemId] = useState<string>();
+  const selected: Selection | null = runId
+    ? { kind: "run", id: runId }
+    : selectedItemId
+      ? { kind: "item", id: selectedItemId }
+      : null;
   const [inbox, setInbox] = useState<SddInbox | null>(null);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const [offset, setOffset] = useState(0);
   const [listing, setListing] = useState(false);
-  const [view, setView] = useState<"board" | "knowledge" | "changes">("board");
   const [changeAttention, setChangeAttention] = useState(0);
   const [changeRefresh, setChangeRefresh] = useState(0);
   const details = useRef<HTMLDivElement>(null);
@@ -31,7 +120,21 @@ export function SddReviewPage() {
   const refreshChanges = () => setChangeRefresh((value) => value + 1);
 
   useEffect(() => {
-    if (!client) return;
+    const controller = new AbortController();
+    setProjectError("");
+    client
+      .status(AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]))
+      .then(({ projectId }) => {
+        if (!controller.signal.aborted) setProject(projectId);
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) setProjectError(reason instanceof Error ? reason.message : String(reason));
+      });
+    return () => controller.abort();
+  }, [client, projectReload]);
+
+  useEffect(() => {
+    if (!project) return;
     const controller = new AbortController();
     const requestAttention = client.changeAttention;
     let pending = false;
@@ -41,9 +144,15 @@ export function SddReviewPage() {
       try {
         const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
         const result = await requestAttention(signal);
-        if (!controller.signal.aborted) setChangeAttention(result.pending);
+        if (!controller.signal.aborted) {
+          setChangeAttention(result.pending);
+          onSourceChangeAttention(result.pending);
+        }
       } catch {
-        if (!controller.signal.aborted) setChangeAttention(0);
+        if (!controller.signal.aborted) {
+          setChangeAttention(0);
+          onSourceChangeAttention(0);
+        }
       } finally {
         pending = false;
       }
@@ -56,10 +165,10 @@ export function SddReviewPage() {
       document.removeEventListener("visibilitychange", fetchAttention);
       controller.abort();
     };
-  }, [client, changeRefresh]);
+  }, [client, project, changeRefresh, onSourceChangeAttention]);
 
   useEffect(() => {
-    if (!client || view !== "board") return;
+    if (!project || view !== "board") return;
     const fetchInbox = client.inbox;
     const controller = new AbortController();
     let pending = false;
@@ -95,21 +204,16 @@ export function SddReviewPage() {
       document.removeEventListener("visibilitychange", refreshVisibleBoard);
       controller.abort();
     };
-  }, [client, refresh, offset, view]);
-
-  function connect(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const values = new FormData(event.currentTarget);
-    setClient(reviewClient(String(values.get("project")).trim(), String(values.get("token")).trim()));
-    event.currentTarget.reset();
-  }
+  }, [client, project, refresh, offset, view]);
 
   function choose(kind: Selection["kind"], id: string) {
-    setSelected({ kind, id });
-    const url = new URL(location.href);
-    if (kind === "run") url.searchParams.set("run", id);
-    else url.searchParams.delete("run");
-    history.replaceState({}, "", url);
+    if (kind === "run") {
+      setSelectedItemId(undefined);
+      onOpenRun(id);
+    } else {
+      setSelectedItemId(id);
+      if (runId || workItem) onOpenRun();
+    }
     details.current?.focus();
   }
 
@@ -126,98 +230,45 @@ export function SddReviewPage() {
   return (
     <section className="mx-auto grid w-full min-w-0 max-w-7xl gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">SDD Review</h1>
-        {client ? (
-          <div className="flex gap-2">
-            {view === "board" ? (
-              <Button variant="outline" size="sm" onClick={reload}>
-                <RotateCwIcon /> Refresh
-              </Button>
-            ) : null}
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setClient(null);
-                setOffset(0);
-                setInbox(null);
-                setError("");
-                setChangeAttention(0);
-                setView("board");
-              }}
-            >
-              Disconnect
-            </Button>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-xl font-semibold">{titles[view]}</h1>
+          {project ? <p className="break-words text-sm text-muted-foreground">{project}</p> : null}
+        </div>
+        {project && view === "board" ? (
+          <Button variant="outline" size="sm" onClick={reload}>
+            <RotateCwIcon /> Refresh
+          </Button>
         ) : null}
       </header>
-      {client ? (
-        <nav aria-label="SDD workspace views" className="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            variant={view === "board" ? "secondary" : "ghost"}
-            aria-pressed={view === "board"}
-            onClick={() => setView("board")}
-          >
-            Workflow board
-          </Button>
-          <Button
-            size="sm"
-            variant={view === "knowledge" ? "secondary" : "ghost"}
-            aria-pressed={view === "knowledge"}
-            onClick={() => setView("knowledge")}
-          >
-            Knowledge
-          </Button>
-          <Button
-            size="sm"
-            variant={view === "changes" ? "secondary" : "ghost"}
-            aria-pressed={view === "changes"}
-            aria-label={changeAttention ? `Changes, ${changeAttention} awaiting your review` : undefined}
-            onClick={() => setView("changes")}
-          >
-            Changes
-            {changeAttention ? (
-              <span aria-hidden="true" className="rounded-full bg-primary px-1.5 text-xs text-primary-foreground">
-                {changeAttention}
-              </span>
-            ) : null}
-          </Button>
-        </nav>
-      ) : null}
+      {project ? <SddNotifications client={client} refresh={refresh} onRun={(id) => choose("run", id)} /> : null}
 
-      {client ? (
-        <SddNotifications client={client} refresh={refresh} onRun={(id) => { choose("run", id); setView("board"); }} />
-      ) : null}
-
-      {!client ? (
-        <form onSubmit={connect} className="grid max-w-md gap-4 rounded-lg border bg-card p-5">
-          <div className="grid gap-2">
-            <Label htmlFor="sdd-review-project">Project ID</Label>
-            <Input id="sdd-review-project" name="project" required />
+      {!project ? (
+        projectError ? (
+          <div className="grid justify-items-start gap-3 rounded-lg border bg-card p-4">
+            <p role="alert" className="text-sm">
+              {projectError}
+            </p>
+            <Button size="sm" variant="outline" onClick={() => setProjectReload((value) => value + 1)}>
+              Retry
+            </Button>
           </div>
-          <div className="grid gap-2">
-            <Label htmlFor="sdd-review-token">Local SDD token</Label>
-            <Input id="sdd-review-token" name="token" type="password" autoComplete="off" required />
-          </div>
-          <Button className="justify-self-start" type="submit">
-            Open review inbox
-          </Button>
-        </form>
-      ) : view === "knowledge" ? (
-        <SddKnowledgeExplorer client={client} />
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">
+            Loading workspace project…
+          </p>
+        )
       ) : view === "changes" ? (
         <SddSourceChanges
           client={client}
           initialFilter={changeAttention ? "reviewable" : "all"}
           onQueueChange={refreshChanges}
-          onRun={(id) => {
-            choose("run", id);
-            setView("board");
-          }}
+          onRun={(id) => choose("run", id)}
         />
       ) : (
-        <>
+        <div className="grid min-w-0 gap-5">
+          {workItem && !runId ? (
+            <WorkItemDetail key={graphKey(workItem)} client={client} itemRef={workItem} onClose={() => onOpenRun()} />
+          ) : null}
           <section aria-label="Workflow board" className="grid min-w-0 gap-3">
             {error ? (
               <p className="text-sm text-destructive" role="alert">
@@ -284,7 +335,7 @@ export function SddReviewPage() {
               </section>
             ) : null}
           </div>
-        </>
+        </div>
       )}
     </section>
   );

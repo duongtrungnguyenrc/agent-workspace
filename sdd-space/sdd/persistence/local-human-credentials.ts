@@ -75,29 +75,36 @@ export function createLocalHumanCredentials(db: DatabaseSync) {
     return { projectId, actorId, expiresAt };
   }
 
+  function ownerId(project: string) {
+    return id.parse(`${project}:owner`);
+  }
+
+  function ensureOwner(project: string) {
+    const owner = ownerId(project);
+    if (!findProject.get(project)) {
+      const pending = { id: project, revision: 1, contentHash: "0".repeat(64) };
+      authority.putProject({ id: project, configuration: pending, policy: pending });
+      authority.createActor({ id: owner, kind: "human" });
+      for (const role of ["project_admin", "developer", "approver"] as const) {
+        authority.grantRole(owner, project, role);
+      }
+    }
+    return owner;
+  }
+
   return {
-    // The offline command operates under the same OS trust boundary as
-    // writing the workspace SQLite file. This is never wired to HTTP.
+    // Only the trusted workspace adapter supplies this project ID.
+    workspaceOwner(projectId: string) {
+      const project = id.parse(projectId);
+      const owner = findProject.get(project) ? ownerId(project) : writeTransaction(db, () => ensureOwner(project));
+      return authority.authorize(owner, project, "project.read")
+        ? { kind: "human" as const, id: owner, projectId: project }
+        : undefined;
+    },
     provisionOwner(projectId: string, publish: (token: string) => void) {
       const project = id.parse(projectId);
-      const owner = id.parse(`${project}:owner`);
       return writeTransaction(db, () => {
-        if (!findProject.get(project)) {
-          const pending = {
-            id: project,
-            revision: 1,
-            contentHash: "0".repeat(64),
-          };
-          authority.putProject({
-            id: project,
-            configuration: pending,
-            policy: pending,
-          });
-          authority.createActor({ id: owner, kind: "human" });
-          for (const role of ["project_admin", "developer", "approver"] as const) {
-            authority.grantRole(owner, project, role);
-          }
-        }
+        const owner = ensureOwner(project);
         if (!authority.authorize(owner, project, "policy.configure")) {
           throw new Error("Owner provisioning is unavailable for this project");
         }

@@ -1,6 +1,6 @@
 # Project Rule File Layouts
 
-Write these files as durable Markdown in the workspace. Use project-relative paths for code evidence and workspace-relative paths for locating rule files.
+Write durable Markdown in the workspace. Use project-relative paths for code evidence and workspace-relative paths for rule documents. Put a short navigation table at the top of each project file, then detailed sections by unit or concern. Use the actual project pattern; omit inapplicable topics.
 
 ```text
 .agents/project-rules/
@@ -13,59 +13,83 @@ Write these files as durable Markdown in the workspace. Use project-relative pat
     conventions.md
 ```
 
-The directory names above illustrate project keys. Use the actual path of the original project relative to `source/`.
-
 ## README.md
 
-List every registered project, its original source path, and links to both rule files. Preserve entries for other projects when refreshing one.
+Index registered projects by their original path relative to `source/`. Preserve entries for other projects on refresh.
 
-| Project | Source            | Required documents                                                       |
-| ------- | ----------------- | ------------------------------------------------------------------------ |
-| backend | `source/backend/` | [Structure](backend/structure.md), [Conventions](backend/conventions.md) |
+| Project | Source            | Responsibilities | Required documents                                                       |
+| ------- | ----------------- | ---------------- | ------------------------------------------------------------------------ |
+| backend | `source/backend/` | Invoice API      | [Structure](backend/structure.md), [Conventions](backend/conventions.md) |
 
-Include a sentence requiring agents to read both documents for each affected project before implementation. Add the index link to the workspace's instructions if necessary.
+Require agents to read both linked files before implementing. Link the index from workspace instructions.
 
 ## structure.md
 
-### Scope and revision
+### Start here
 
-State the repository path, inspected commit, date, dirty-file relevance, technology and build/test tooling. Identify inspection limits.
+Record the repository path, inspected commit, date, relevant dirty changes, stack, entry points and build/test tooling. Show the shortest paths to the relevant detailed sections and representative source for each kind of modification.
 
-### Required project structure
+| Task                            | Start with                            | Then inspect                                                     | Focused verification              |
+| ------------------------------- | ------------------------------------- | ---------------------------------------------------------------- | --------------------------------- |
+| Add invoice endpoint            | Example route and registration        | Input schema, service, repository boundary and API contract      | Existing invoice HTTP suite       |
+| Investigate invoice calculation | Public handler and calculation symbol | Service callers, input validation, stored values and error paths | Existing service regression suite |
 
-Show the actual root and nested units in an annotated tree. For each type of unit, show where each kind of component must live. Document unit ownership, public interfaces, allowed dependency directions, and entry points. Give placement and naming rules stable IDs such as `STR-001`; record path or symbol evidence and scope.
+Replace these illustrative entries with real file paths, exported symbols, test paths and commands. Link to sections below to keep the navigation compact.
 
-Example component breakdown for a service:
+### Project and unit map
 
-| ID      | Component and example path | Responsibility and required placement                            | Evidence                               |
-| ------- | -------------------------- | ---------------------------------------------------------------- | -------------------------------------- |
-| STR-001 | `http/router.ts`           | Put HTTP registration and dispatch in the HTTP boundary          | Route registration and handler imports |
-| STR-002 | `invoice/service.ts`       | Put invoice orchestration and calculations in its owning service | Service exports, callers and tests     |
-| STR-003 | `persistence/invoices.ts`  | Keep invoice storage within the persistence boundary             | Store interfaces and migrations        |
-| STR-004 | `tests/invoice.test.ts`    | Place native tests in the established test source set            | Runner configuration                   |
+Show an annotated tree of significant directories, entry points, runtime and build boundaries, test roots, generated artifacts and dependencies between units. Include all distinct units within scope. Group units sharing the same architecture and identify exceptions.
 
-The example is illustrative; derive actual paths and component roles from source. Include relevant internal parts of modules, features, packages or services, and note what belongs in generated outputs. If the codebase uses more than one layout, document each scope.
+For each unit or feature type, include:
+
+- Responsibility, owner boundary, public interfaces and dependency direction.
+- Component layout showing directory, normal file-name pattern, when the component is needed and what belongs in it. Include real sibling examples.
+- Registration and assembly points, configuration and runtime dependencies, public contract exports and consumers.
+- The matching test/fixture layout and generated or maintained assets.
+
+| ID      | Required component location and pattern | Responsibility and when it is needed                         | Evidence                                      |
+| ------- | --------------------------------------- | ------------------------------------------------------------ | --------------------------------------------- |
+| STR-001 | `http/<resource>.routes.ts`             | Register HTTP endpoints and delegate to the owning feature   | Actual route registration and handler imports |
+| STR-002 | `invoice/service.ts`                    | Own invoice orchestration and calculations                   | Service exports, callers and tests            |
+| STR-003 | `persistence/invoices.ts`               | Access invoice storage when persistence is required          | Store interfaces and migrations               |
+| STR-004 | `tests/invoice.test.ts`                 | Exercise invoice behavior through the native test source set | Runner configuration and suite                |
+
+Assign stable IDs to required placement and boundary rules. The illustrative table explains the content, and the actual project determines which components exist.
 
 ### Execution and integration
 
-Trace representative request, command, event or build flows across components. Identify configuration, runtime resources, public contracts and build artifacts.
+Trace representative paths through real symbols and files, including registration and the public boundary, data transformation, decisions, persistence and response or side effect where applicable. Identify reverse consumers, shared contracts, error paths and cross-unit dependencies. Show where changes to schemas, routes, config or generated code must propagate.
+
+### Feature implementation
+
+For each distinct kind of feature, give the nearest complete implementation as a reference. Provide the project's typical change sequence with concrete paths or filename patterns, required registration and exports, inputs/outputs, reuse points, conditional files, matching tests and commands. Identify shared consumers or migrations to update when a public contract changes. Cite the governing rule IDs.
+
+### Maintenance
+
+For each meaningful unit or feature type, give the entry point and diagnostic path from an observable issue to the owning implementation, important callers or dependencies, configuration/state and native regression suite. Identify invariants and compatibility boundaries. Explain the applicable reproduction or characterization baseline, focused checks and follow-up regression commands. Cover existing bug fixes, refactors and integration/dependency maintenance where these have different entry points or risks.
 
 ## conventions.md
 
-### Authority and scope
+### Start here
 
-State the source revision and that the following requirements apply to changes in the identified project. Follow repository instructions and approved decisions when evidence conflicts.
+Identify the project and revision. Provide a compact index of rule groups with real section links, high-impact rules and their applicability. Include the common setup and focused verification entry points or link to the verification section.
 
 ### Mandatory rules
 
-Express each requirement as an actionable instruction. Give it a stable ID such as `CON-001`. Cover relevant naming, placement, dependency boundaries, public interfaces, data and configuration, error handling, formatting, test organization, build, release and review.
+Group actionable rules by concern. Capture concrete requirements for applicable topics in the extraction checklist. Use stable IDs and include real examples, exceptions and verification. Preserve IDs when refreshing.
 
-| ID      | Required rule                                                   | Scope       | Basis                | Evidence and exceptions               |
-| ------- | --------------------------------------------------------------- | ----------- | -------------------- | ------------------------------------- |
-| CON-001 | Pair database schema changes with a migration and a schema test | Persistence | Documented, enforced | Migration instructions and CI command |
+| ID      | Required rule                                                 | Scope       | Basis                | Evidence / working example                                 | Verification                             |
+| ------- | ------------------------------------------------------------- | ----------- | -------------------- | ---------------------------------------------------------- | ---------------------------------------- |
+| CON-001 | Pair database schema changes with a migration and schema test | Persistence | Documented, enforced | Migration instructions, existing migration and schema test | Project's migration verification command |
 
-Basis values are **Documented** (applicable instructions), **Enforced** (tool, build or CI), and **Observed** (recurring source practice). Cite multiple independent examples for observed rules and identify material exceptions. The extracted, compatible rules are required for subsequent implementation. Unresolved inconsistencies and unsupported patterns belong in open items, with evidence and the decision required.
+Basis values are **Documented** (applicable instructions), **Enforced** (tool, build or CI), and **Observed** (recurring source practice). Cite the actual enforcing command for enforced rules. Cite independent examples for recurring patterns. Scope single precedents to the unit they describe. Required rules cover evidenced conventions; unsupported patterns and conflicts belong in open items.
+
+Make rules specific enough to choose file names, symbol names, ownership and import direction, schema/validation strategy, error semantics, state and resource handling, configuration, native tests and applicable UI/component practices. Record exceptions where a unit differs, especially where its source set or runtime differs. Reference structure rule IDs instead of restating entire component maps.
 
 ### Verification
 
-List commands and working directories for setup, native tests, type check, lint, build and smoke checks. Mark which commands were discovered and which were executed. Identify the applicable rule IDs for verification. For each material exception or open item, record scope, evidence and impact. Keep these records current through explicit extraction or planning refresh; do not remove a rule because the current task violates it.
+List the exact setup, focused test, regression, type check, lint, build, integration and smoke commands applicable to each kind of change, with working directory, prerequisites and side effects. Identify fixtures or test IDs, expected failure conditions and the applicable rule IDs. Distinguish discovered commands from executed results. Guide feature work through its native acceptance tests and maintenance through characterization or reproduction plus regression checks.
+
+### Exceptions and open items
+
+For each material exception or unresolved conflict, record its scope, evidence, impact and decision needed. Preserve approved rules during implementation and refresh through explicit extraction or planning. Record material changes by rule ID when refreshing.

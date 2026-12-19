@@ -1,34 +1,36 @@
 ---
 name: extract-project-characteristics
-description: Extract and persist mandatory code structure and engineering conventions for each source project in Markdown, then register them for planning, implementation and review.
+description: Extract and persist mandatory source-project structure, engineering conventions and concrete implementation and maintenance guidance for planning, coding and review.
 ---
 
 # Extract Project Characteristics
 
 ## Overview
 
-Maintain a durable, evidence-backed project rule set in the workspace. These files guide where code belongs, how components are organized and which conventions every subsequent change must follow.
+Maintain a durable project rule set that lets an agent find the correct implementation boundary, representative source, extension points, compatibility requirements and native verification quickly.
 
 ## When to Use
 
-Run on explicit requests to extract or refresh project structure and conventions. During task planning, bootstrap missing rule sets for affected projects and refresh relevant stale evidence. Implementation consumes the registered files in the actual checkout.
+Run on explicit extraction or refresh requests, and during planning when an affected project has missing or stale rules or lacks guidance for the task. Implementation consumes the registered files in the actual checkout.
 
 ## How to Use
 
-1. Resolve the workspace root and discover actual projects under `source/` from Git roots, manifests and build boundaries. With no requested subset, scan all source projects. Exclude generated outputs, dependencies and `source/.worktrees/` from discovery. For a ticket worktree, resolve the original repository using [Prepare Git Worktrees](../prepare-git-worktrees/SKILL.md). Use its original path relative to `source/` as the project key, such as `backend` or `apps/web`. For workspace maintenance, follow the workspace's own contributor instructions.
-2. Inspect each selected project's current source, applicable instructions, workspace/build manifests, CI, tests and representative implementation paths. Map nested units with separate responsibilities, public entry points and dependencies. Trace representative flows, compare repeated implementation patterns, and identify exceptions and conflicts.
-3. Persist the results using the [project rule file layouts](references/project-profile.md). Write two Markdown files for every selected project to the workspace, at `.agents/project-rules/<project-key>/structure.md` and `conventions.md`. Create or update `.agents/project-rules/README.md` as the index with explicit links to both files for each registered project. Do this by default on extraction, including standalone runs. Preserve unrelated projects and existing approved rules; reconcile changes against the source and applicable decisions. Record the source checkout, revision, relevant dirty changes, and inspection date.
-4. Turn documented and enforced requirements and consistent, compatible observed patterns into actionable mandatory rules with stable IDs, scope, evidence and exceptions. Keep conflicting or insufficiently supported patterns as open items. A proposed architecture or rule that changes existing behavior or established requirements requires the normal project decision process.
-5. Ensure workspace `AGENTS.md` links to the index and requires the applicable rule files before planning, setup, implementation and review. Update existing instructions or links when needed, preserving their other project-specific guidance. Report the file paths and material gaps after writing them.
+1. Resolve the workspace root and discover actual projects under `source/` using Git roots, manifests and build boundaries. With no requested subset, scan all source projects. Exclude generated outputs, dependency directories and `source/.worktrees/` from discovery. Resolve linked worktrees to their original repository using [Prepare Git Worktrees](../prepare-git-worktrees/SKILL.md). Use the original path relative to `source/` as the project key. For workspace maintenance, follow the workspace's own contributor instructions.
+2. Inspect instructions, manifests, build and CI configuration, source, and native tests. For each meaningful unit, follow representative implemented features end to end from the public entry point through registration, validation, behavior, integration or persistence, and verification. Inspect callers, exports and tests to establish ownership and extension points. Compare actual examples to determine patterns and exceptions. Use [the extraction checklist](references/extraction-checklist.md) to cover relevant engineering boundaries and both implementation and maintenance tasks.
+3. Persist the [project rule files](references/project-profile.md) at `.agents/project-rules/<project-key>/structure.md` and `conventions.md`. Create or update `.agents/project-rules/README.md` with explicit links for each registered project. Both documents must begin with a concise navigation section and link to real source examples and tests. Record the inspected checkout, revision, relevant dirty changes and date. Preserve unrelated projects, approved rules and stable rule IDs when refreshing.
+4. Express documented and enforced requirements and consistent compatible observed patterns as actionable mandatory rules with scope, evidence and exceptions. For each rule, show what a change must do and how to verify it. Treat discrepancies and insufficient evidence as open items. Route proposed architecture or behavioral changes through project decisions.
+5. Ensure workspace `AGENTS.md` references the index and the requirement to read both files before planning, setup, implementation and review. Preserve existing project-specific guidance. Report the output paths and material gaps.
 
-For planning, read the registered files for each affected project. If absent, run extraction and register the files before drafting the specification and execution plan. Cite the file paths, relevant rule IDs, and inspected revision in the specification. Derive proposed component placement and native test paths from those rules.
+### Consume the rule files
 
-For implementation, resolve the original project key, read both files before setup or coding, and compare the rule evidence with the actual checkout. If files are absent, extract them first. If an applicable rule or approved plan conflicts materially with the actual checkout, resolve it through planning or clarification. Refresh the rule set when explicitly requested or during planning when evidence changes. Preserve the rules used for the approved task until a change is agreed.
+For planning, read both files for every affected project and use their task entry points. If existing files lack a relevant entry point, refresh the affected unit and preserve unrelated content and rule IDs. Identify whether the task adds a feature or changes existing behavior. For feature work, locate the closest working example, list the owned components, registration points, contracts and tests together. For maintenance, trace the affected entry point to its callers, state, dependencies and existing tests, identify the failure or invariant to preserve, and check compatibility. Apply both approaches to a mixed task. Cite the applicable rule IDs and inspected revision in the specification and execution plan.
+
+For implementation, read both files before setup or coding, including direct resumes. Open the referenced precedent and affected source/test files in the actual checkout and verify that the recorded guidance still applies. If files are absent, extract them first. If an applicable rule or approved plan conflicts materially with the checkout, resolve it through planning or clarification. Preserve the rules used for the approved task until a change is agreed.
 
 ## How to Verify
 
-Check that the index links resolve and that each project has both files. Check rule IDs, evidence paths, scope and exceptions against actual source. Verify that the workspace instructions and implementing workflows require reading the files. Compare changed files, interfaces, tests and commands against the recorded rules before review; record any authorized deviation by rule ID.
+Check the index links, rule IDs, source paths, scope and exceptions. For each documented feature or maintenance entry point, confirm that its referenced code, registration and native test or verification command are reachable in the inspected checkout. The files should let another agent select real files to read and a focused test to run without rediscovering the architecture. During review, compare the diff and verification against the applicable rules and record authorized deviations by rule ID.
 
 ## Do and Don’t
 
-Keep the persisted rules under workspace ownership so all linked worktrees use the same files. Apply the rules to the project scope they describe. Keep production code and existing project decisions intact during extraction. Follow established approval gates for material changes.
+Use workspace-owned rules across linked worktrees. Derive project-specific instructions from evidence and preserve existing decisions. Follow established approval gates for material changes. Keep extraction focused on maintained source and the implementation rules an agent needs.

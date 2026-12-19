@@ -44,5 +44,25 @@ test("implementation establishes a TDD baseline before entering the implementati
   const { nodes } = normalizeWorkflow(parseWorkflowDocument(source, name), name);
   assert.equal(nodes.find(({ key }) => key === "checkout")?.next, "test_baseline");
   assert.equal(nodes.find(({ key }) => key === "test_baseline")?.next, "implement");
-  assert.equal(nodes.find(({ key }) => key === "verify")?.next, "local_review");
+});
+
+test("implementation loops through agent worktree review and verification before local user review", () => {
+  const name = "task-implementation";
+  const source = readFileSync(new URL(`../../../.agents/workflows/${name}.md`, import.meta.url), "utf8");
+  const { nodes } = normalizeWorkflow(parseWorkflowDocument(source, name), name);
+  const stage = (key: string) => nodes.find((node) => node.key === key);
+  assert.equal(stage("verify")?.next, "agent_review");
+  assert.ok(stage("agent_review")?.skills.includes("review-worktree"));
+  assert.equal(stage("agent_review")?.next, "agent_review_result");
+  assert.deepEqual(
+    stage("agent_review_result")?.branches.map(({ next }) => next),
+    ["agent_fix", "clarify", "local_review"],
+  );
+  assert.equal(stage("agent_fix")?.next, "verify");
+  assert.equal(stage("local_review")?.gate, "local_review");
+  assert.equal(stage("local_review")?.next, "reviewed");
+  assert.deepEqual(
+    stage("reviewed")?.branches.map(({ next }) => next),
+    ["commit", "implement"],
+  );
 });

@@ -6,7 +6,7 @@ SDD Space is a local-first specification-driven development workspace. Read this
 
 - For each affected source project, read its required `structure.md` and `conventions.md` from the project rule index at `.agents/project-rules/README.md` before planning, setup, implementation or review. If the index or project files are missing, use [extract-project-characteristics](.agents/skills/extract-project-characteristics/SKILL.md) to create them. Follow their scoped mandatory rules and cite applicable rule IDs in the plan and final verification. Use the documented feature implementation or maintenance entry points to locate the actual precedent, affected boundaries and native tests before editing.
 - Preserve unrelated working-tree changes. Inspect `git status --short` before selecting files.
-- Use the existing skills and workflows in `.agents/`. Ticket work follows `task-planning` and `task-implementation`.
+- Use the existing skills and workflows in `.agents/`. Ticket work follows `task-planning` and `task-implementation`. When delegation is authorized and available, follow [delegate-parallel-tasks](.agents/skills/delegate-parallel-tasks/SKILL.md) for independent exploration, implementation and verification. Preserve shared contracts and assign clear ownership; the coordinating agent owns integration, progress and review gates.
 - Create or update a tracker item before each refactoring slice. Use `sdd-space/docs/workspace-restructure.md` for workspace restructuring. Update the relevant Notion item for other SDD work unless the user directs another tracker.
 - Work on the current branch when requested. Keep each slice independently reviewable and reference its tracker item in the commit.
 - Record scope, status, verification evidence, open acceptance criteria, and meaningful limitations.
@@ -62,9 +62,9 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 
 - Run focused tests, type checking, linting, build, complete regression suites, and applicable smoke checks.
 - Bind evidence to the exact source snapshot, Git commit/diff, configuration revision, test inputs, and trusted executor.
-- Review the complete diff for unrelated changes, tautological assertions, accidental mocks, missing cleanup, and fabricated evidence.
+- Run [review-worktree](.agents/skills/review-worktree/SKILL.md) on the verified candidate. Review the complete diff for unrelated changes, tautological assertions, accidental mocks, missing cleanup, and fabricated evidence. Fix confirmed findings within the approved scope, then verify and review the candidate again before requesting local user review.
 - Request local review with changed files, exact commands, results, limitations, and a reproducible inspection path.
-- Do not commit, push, or open a pull request until the local-review gate is confirmed. Do not claim approval, review, test execution, or delivery that did not occur.
+- Keep delivery-branch commits, pushes, and pull requests behind the confirmed local-review gate. Authorized disposable Git snapshots used by managed TDD are verification evidence. Do not claim approval, review, test execution, or delivery that did not occur.
 
 ## Repository checks
 

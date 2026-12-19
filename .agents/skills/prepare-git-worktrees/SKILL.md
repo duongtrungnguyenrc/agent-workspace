@@ -38,7 +38,7 @@ Specify `--source-commit <commit>` to pin a revision. If both source ref options
 
 The command validates all projects before creating worktrees, checks repository identity, verifies ignored destinations, and reuses compatible worktrees and ticket branches. It uses local refs. If creation fails partway, rerun the same command after resolving the error to resume completed worktrees. If creation is blocked, keep edits out of the source checkout. Use a native worktree tool instead when it supports the required repository, ticket path, branch, and base.
 
-Run project setup and baseline checks (Steps 2 and 3) from each ticket worktree, then implement there.
+Run project setup and baseline checks (Steps 2 and 3) from each ticket worktree, then implement there. For parallel assignments, the coordinator prepares the required ticket worktrees first and assigns each agent its checkout and write scope. Keep the ticket worktree under coordinator ownership. Use separate disposable verification worktrees and indexes from the pinned base for concurrent same-repository TDD checkpoints, and isolated test resources where shared mutable state would interfere. If isolation is unavailable, sequence the affected work. Coordinate delivery Git index and branch changes centrally; agents verify in their assigned checkouts and return evidence.
 
 ### Step 0: Detect Existing Isolation for Other Repositories
 

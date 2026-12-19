@@ -25,9 +25,11 @@ Resolve `code-exploration` using [Context capabilities](../skills/use-sdd-space/
 
 ## Scan the product surface
 
-> key: `scan` · gate: `none` · next: `cluster`
+> key: `scan` · gate: `none` · next: `cluster` · skills: `delegate-parallel-tasks`
 
 Explore with the selected provider first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
+
+When several product domains can be scanned independently, use [Delegate Parallel Tasks](../skills/delegate-parallel-tasks/SKILL.md) for read-only exploration with the selected provider. Return source-linked feature evidence; the coordinating agent reconciles overlapping domains and owns ticket creation.
 
 Use text search only for literal labels, menu text, route strings, or after the selected provider has identified a file.
 

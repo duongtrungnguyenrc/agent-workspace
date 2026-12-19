@@ -36,9 +36,9 @@ If the branch already exists, inspect it rather than recreating it. Confirm it i
 
 ## Local Review Gate
 
-The local review happens before the first commit, and SDD Space enforces it: `ticket_add_commit` and `ticket_pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
+The local review happens before the first delivery-branch commit. Authorized disposable Git checkpoints required by managed TDD are retained solely as verification evidence; they use isolated verification checkouts. SDD Space enforces the delivery gate: `ticket_add_commit` and `ticket_pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
 
-- The review request description must list the changed files, the verification commands and their results, and the local URL or command the user can use to try the change.
+- The review request follows the [agent worktree review and fix loop](../../review-worktree/SKILL.md). Include its findings and dispositions, the changed files, the verification commands and results, and the local URL or command the user can use to try the reviewed candidate.
 - `requested` means the agent has stopped. Do not run `git commit`, `git push`, or the delivery provider while a task sits there.
 - The user answers in the UI or with `local-review <id> --status confirmed --actor user`. On `changes_requested`, address the notes, verify again, and request the review again.
 - A specification or execution-plan change re-arms the gate: `local_review` returns to `pending` so the work that follows gets its own review, even when the task already has commits. Only a `closed` or `cancelled` ticket is left alone.

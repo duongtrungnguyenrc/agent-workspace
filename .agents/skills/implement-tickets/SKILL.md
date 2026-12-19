@@ -28,11 +28,13 @@ Resolve the project's `requirement-source`, `project-knowledge`, `project-memory
 
 Read each affected source project's mandatory `structure.md` and `conventions.md` through the workspace index `.agents/project-rules/README.md` before implementation. Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) to create missing rules during planning or checkout. Use the documented feature implementation or maintenance entry point to find the closest working example, required wiring, affected consumers and native tests. Cite rule IDs and the concrete source/test paths in the plan and verify compliance against the final diff.
 
+Use [Delegate Parallel Tasks](../delegate-parallel-tasks/SKILL.md) at the workflow's exploration, implementation and verification stages when independent work packages exist and delegation is authorized. Record dependencies and ownership in the plan; give agents the project rules, acceptance IDs and evidence requirements. The coordinating agent integrates their results and owns ticket state and review gates.
+
 This skill carries the lookup material the workflow points at: [references/git-workflow.md](references/git-workflow.md) for branch naming, commit and PR contents, the local review gate and the review stance; [references/react-ui-implementation.md](references/react-ui-implementation.md) for approved React UI work; and [references/react-reusable-components.md](references/react-reusable-components.md) when a task creates, extracts, or materially refactors reusable components. Read one only when a stage asks for it.
 
 ## How to Verify
 
-Check the implementation against the approved specification. Follow the workflow’s verification and local review stages before committing or opening the PR.
+Check the implementation against the approved specification. After verification run [Review Worktree](../review-worktree/SKILL.md). Fix in-scope findings, then repeat verification and agent review on the integrated candidate. Request local user review after the loop passes. Git delivery follows user confirmation of that candidate.
 
 ## Do and Don’t
 

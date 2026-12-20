@@ -37,6 +37,7 @@ import { monitorProgress, refreshMonitored, stopMonitoring } from "./lib/progres
 import { HierarchyPage } from "./components/HierarchyPage";
 import { InstructionsPage } from "./components/InstructionsPage";
 import { KanbanBoard } from "./components/KanbanBoard";
+import { MindMapPage } from "./components/MindMapPage";
 import { SkillDetailPage } from "./components/SkillDetailPage";
 import { SkillsPage } from "./components/SkillsPage";
 import { Summary } from "./components/Summary";
@@ -83,10 +84,11 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type SddPage = "sddRuns" | "sddChanges";
+type SddPage = "sddRuns" | "sddKnowledge" | "sddChanges";
 type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | SddPage;
 const sddPaths: Record<SddPage, string> = {
   sddRuns: "/sdd/runs",
+  sddKnowledge: "/sdd/knowledge",
   sddChanges: "/sdd/changes",
 };
 function sddRunFromPath() {
@@ -109,6 +111,7 @@ function pageFromPath(): Page {
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
   if (path === "/settings") return "settings";
   if (path === "/sdd/reviews" || path === sddPaths.sddRuns) return "sddRuns";
+  if (path === sddPaths.sddKnowledge) return "sddKnowledge";
   if (path === sddPaths.sddChanges) return "sddChanges";
   return "board";
 }
@@ -195,9 +198,7 @@ export default function App() {
   const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
   // Bumped when skills or the workflow change (from the UI, an agent, an editor, or git) so those pages refetch.
   const [workspaceVersion, setWorkspaceVersion] = useState(0);
-  const [boardView, setBoardView] = useState<BoardView>(() =>
-    window.location.pathname === "/sdd/knowledge" ? "graph" : "kanban",
-  );
+  const [boardView, setBoardView] = useState<BoardView>("kanban");
   const [knowledgeClient] = useState(reviewClient);
   const [detail, setDetail] = useState<TicketDetail | null>(null);
   const [activity, setActivity] = useState<ActivityEvent[]>([]);
@@ -306,9 +307,9 @@ export default function App() {
     if (path !== window.location.pathname + window.location.search) window.history.pushState({}, "", path);
   }, []);
 
-  function openBoardView(view: BoardView) {
-    setBoardView(view);
-    if (page !== "board" || selectedId) backToBoard();
+  function openBoard() {
+    setBoardView("kanban");
+    backToBoard();
   }
 
   const refreshDetail = useCallback(
@@ -482,7 +483,6 @@ export default function App() {
     const onPopState = () => {
       setSelectedId(selectedIdFromPath());
       setPage(pageFromPath());
-      if (window.location.pathname === "/sdd/knowledge") setBoardView("graph");
       setSddRunId(sddRunFromPath());
       setSddWorkItem(sddWorkItemFromPath());
       setSettingsTab(settingsTabFromPath());
@@ -622,13 +622,13 @@ export default function App() {
   );
 
   const navigation = [
-    { page: "board", label: "Board", icon: KanbanSquareIcon, open: () => openBoardView("kanban") },
+    { page: "board", label: "Board", icon: KanbanSquareIcon, open: openBoard },
     { page: "activity", label: "Activity", icon: HistoryIcon, open: openActivity },
     { page: "instructions", label: "Instructions", icon: ScrollTextIcon, open: openInstructions },
     { page: "skills", label: "Skills", icon: BlocksIcon, open: openSkills },
     { page: "workflow", label: "Workflow Editor", icon: WorkflowIcon, open: openWorkflow },
     { page: "sddRuns", label: "Workflow Runs", icon: ClipboardCheckIcon, open: () => openSddPage("sddRuns") },
-    { page: "sddKnowledge", label: "Knowledge Graph", icon: NetworkIcon, open: () => openBoardView("graph") },
+    { page: "sddKnowledge", label: "Knowledge Graph", icon: NetworkIcon, open: () => openSddPage("sddKnowledge") },
     { page: "sddChanges", label: "Source Changes", icon: FileDiffIcon, open: () => openSddPage("sddChanges") },
     { page: "settings", label: "Settings", icon: SettingsIcon, open: () => openSettings() },
   ] as const;
@@ -764,6 +764,13 @@ export default function App() {
               onBack={backToBoard}
               onOpen={openTicket}
             />
+          ) : page === "sddKnowledge" ? (
+            <section className="mx-auto grid w-full min-w-0 max-w-7xl gap-5">
+              <h1 className="text-xl font-semibold">Knowledge Graph</h1>
+              <Suspense fallback={<DetailSkeleton />}>
+                <SddKnowledgeExplorer client={knowledgeClient} tickets={collection.tickets} />
+              </Suspense>
+            </section>
           ) : page === "sddRuns" || page === "sddChanges" ? (
             <Suspense fallback={<DetailSkeleton />}>
               <SddReviewPage
@@ -835,50 +842,44 @@ export default function App() {
             )
           ) : (
             <BoardViews view={boardView} onView={setBoardView}>
-              {boardView === "graph" ? (
-                <Suspense fallback={<DetailSkeleton />}>
-                  <SddKnowledgeExplorer client={knowledgeClient} tickets={collection.tickets} />
-                </Suspense>
+              <Summary tickets={filteredTickets} statuses={collection.statuses} />
+              <Filters
+                query={query}
+                typesSelected={typesSelected}
+                kindsSelected={kindsSelected}
+                statusesSelected={statusesSelected}
+                reviewsSelected={reviewsSelected}
+                groupBy={groupBy}
+                types={collection.types}
+                kinds={collection.kinds}
+                statuses={collection.statuses}
+                view={boardView}
+                shown={filteredTickets.length}
+                total={collection.tickets.length}
+                onQuery={setQuery}
+                onTypes={setTypesSelected}
+                onKinds={setKindsSelected}
+                onStatuses={setStatusesSelected}
+                onReviews={setReviewsSelected}
+                onGroupBy={setGroupBy}
+                onReset={resetFilters}
+              />
+              {boardView === "kanban" ? (
+                <KanbanBoard
+                  tickets={filteredTickets}
+                  allTickets={collection.tickets}
+                  statuses={collection.statuses}
+                  types={collection.types}
+                  kinds={collection.kinds}
+                  groupBy={groupBy}
+                  onOpen={openTicket}
+                  onMove={moveTicket}
+                  onAction={runAction}
+                />
+              ) : boardView === "list" ? (
+                <HierarchyPage tickets={filteredTickets} allTickets={collection.tickets} onOpen={openTicket} />
               ) : (
-                <>
-                  <Summary tickets={filteredTickets} statuses={collection.statuses} />
-                  <Filters
-                    query={query}
-                    typesSelected={typesSelected}
-                    kindsSelected={kindsSelected}
-                    statusesSelected={statusesSelected}
-                    reviewsSelected={reviewsSelected}
-                    groupBy={groupBy}
-                    types={collection.types}
-                    kinds={collection.kinds}
-                    statuses={collection.statuses}
-                    view={boardView}
-                    shown={filteredTickets.length}
-                    total={collection.tickets.length}
-                    onQuery={setQuery}
-                    onTypes={setTypesSelected}
-                    onKinds={setKindsSelected}
-                    onStatuses={setStatusesSelected}
-                    onReviews={setReviewsSelected}
-                    onGroupBy={setGroupBy}
-                    onReset={resetFilters}
-                  />
-                  {boardView === "kanban" ? (
-                    <KanbanBoard
-                      tickets={filteredTickets}
-                      allTickets={collection.tickets}
-                      statuses={collection.statuses}
-                      types={collection.types}
-                      kinds={collection.kinds}
-                      groupBy={groupBy}
-                      onOpen={openTicket}
-                      onMove={moveTicket}
-                      onAction={runAction}
-                    />
-                  ) : (
-                    <HierarchyPage tickets={filteredTickets} allTickets={collection.tickets} onOpen={openTicket} />
-                  )}
-                </>
+                <MindMapPage tickets={filteredTickets} onOpen={openTicket} />
               )}
             </BoardViews>
           )}

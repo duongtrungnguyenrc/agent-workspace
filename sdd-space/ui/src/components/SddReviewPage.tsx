@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import { RotateCwIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,9 +63,9 @@ function WorkItemDetail({ client, itemRef, onClose }: { client: ReviewClient; it
               {result.runs.map((run) => (
                 <li key={run.id}>
                   <Button variant="link" size="sm" className="h-auto whitespace-normal break-all px-0" asChild>
-                    <a href={`/sdd/runs?run=${encodeURIComponent(run.id)}`}>
+                    <Link to="/sdd/runs" search={{ run: run.id }}>
                       {runState(run.state)} · {run.id}
-                    </a>
+                    </Link>
                   </Button>
                 </li>
               ))}

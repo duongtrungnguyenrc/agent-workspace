@@ -86,7 +86,9 @@ export default function KnowledgeGraphViewport({
   const showPopup = node && !overlay && dismissed !== focus;
   const viewport = useRef<GraphViewport | null>(null);
   const callbacks = useRef({ onNode, onEdge, onUnavailable });
-  callbacks.current = { onNode, onEdge, onUnavailable };
+  useEffect(() => {
+    callbacks.current = { onNode, onEdge, onUnavailable };
+  }, [onNode, onEdge, onUnavailable]);
   const [ready, setReady] = useState(0);
   const [software, setSoftware] = useState(false);
   const [autoLowPower] = useState(() => detectLowPowerDevice());

@@ -165,14 +165,12 @@ test("LAN HTTP, origin, and Socket.IO paths share the authentication boundary", 
     ["workspace_password_hash", hashPassword("correct horse battery staple")],
   ]);
   const setting = (_db: any, key: string, fallback: string | null = null) => values.get(key) ?? fallback;
-  const setSetting = (_db: any, key: string, value: string) => {
-    values.set(key, value);
-  };
-  const security = createSecurity({ db, setting, setSetting });
+  const security = createSecurity({ db, setting });
   const app = express();
   app.use(express.json());
   app.use("/api", security.publicRouter, security.protectedRouter);
   app.get("/api/private", (_req, res) => res.json({ ok: true }));
+  app.post("/api/private", (_req, res) => res.json({ ok: true }));
   const server = createServer(app);
   const io = new SocketServer(server);
   io.use((socket, next) =>
@@ -207,7 +205,7 @@ test("LAN HTTP, origin, and Socket.IO paths share the authentication boundary", 
     assert.equal((await fetch(`${base}/api/private`, { headers: { cookie } })).status, 200);
     assert.equal(
       (
-        await fetch(`${base}/api/security/settings`, {
+        await fetch(`${base}/api/private`, {
           method: "POST",
           headers: {
             cookie,

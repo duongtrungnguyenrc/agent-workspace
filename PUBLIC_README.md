@@ -327,7 +327,7 @@ The **Instructions** page shows both side by side as editable Markdown with a li
 
 ## Security and your data
 
-**It listens on loopback only.** `127.0.0.1` is the default, and binding to anything else is refused outright unless you enable LAN mode under **Settings → Network & access** _and_ set a password of at least twelve characters. With that on, authentication covers workspace API and realtime connections.
+**It listens on loopback only.** `127.0.0.1` is the default, and binding to anything else is refused outright unless LAN mode and a password of at least twelve characters are configured in workspace settings (`workspace_lan_enabled` and `workspace_password_hash`). With that on, authentication covers workspace API and realtime connections.
 
 **Credentials are encrypted.** API keys are sealed with AES-GCM under a 32-byte master key before they reach the database, and no read API returns a secret.
 
@@ -451,7 +451,7 @@ Something else has the port. `pnpm sdd serve --port 9000`, or stop the other pro
 You are in a different workspace than you think. The CLI prints the database path on `serve`; for other commands, check that `.sdd-space/` or `.git` sits where you expect. `SDD_DB` overrides it outright.
 
 **"non-loopback binding requires LAN mode and a configured password"**
-You asked it to bind to a public interface. Enable LAN mode and set a password under **Settings → Network & access** first, or bind to `127.0.0.1`.
+You asked it to bind to a public interface. Configure LAN mode and a password in workspace settings (`workspace_lan_enabled` and `workspace_password_hash`) first, or bind to `127.0.0.1`.
 
 **The Skills page shows the agent toggles greyed out**
 The `.claude` or `.codex` folder does not exist in the workspace root. `mkdir -p .claude/skills` (or `.codex/skills`) and reload the page.

@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
@@ -38,7 +39,7 @@ import {
   projectEntityBranchAtStep,
 } from "@/lib/branch-playback";
 import { eventLabel, eventSummary, eventTone } from "@/lib/events";
-import { workItemHref, type ReviewClient, type SddRef, type SourceView } from "@/lib/sdd-review";
+import { type ReviewClient, type SddRef, type SourceView } from "@/lib/sdd-review";
 import { tone } from "@/lib/styles";
 import type { BranchHistoryResponse, TicketListItem } from "@/types/kanban";
 import { formatDate, formatStatus } from "@/lib/format";
@@ -467,9 +468,9 @@ export function KnowledgeGraphExplorer({
     <div className="flex flex-wrap gap-1.5">
       {current.ticketId !== undefined ? (
         <Button variant="outline" size="xs" asChild>
-          <a href={`/tickets/${current.ticketId}`}>
+          <Link to="/tickets/$ticketId" params={{ ticketId: String(current.ticketId) }}>
             <ExternalLinkIcon /> Open SDD-{current.ticketId}
-          </a>
+          </Link>
         </Button>
       ) : null}
       {related.length || sources.size ? (
@@ -483,12 +484,16 @@ export function KnowledgeGraphExplorer({
             {related.length ? <DropdownMenuLabel>Work Items</DropdownMenuLabel> : null}
             {related.map(({ node, distance }) => (
               <DropdownMenuItem key={graphKey(node.ref)} asChild>
-                <a href={workItemHref(node.ref)} className="whitespace-normal">
+                <Link
+                  to="/sdd/runs"
+                  search={{ item: node.ref.id, revision: node.ref.revision, hash: node.ref.contentHash }}
+                  className="whitespace-normal"
+                >
                   <span className="min-w-0 break-words">{node.name}</span>
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                     {distance ? `${distance} hop${distance === 1 ? "" : "s"}` : "Selected"}
                   </span>
-                </a>
+                </Link>
               </DropdownMenuItem>
             ))}
             {sources.size ? <DropdownMenuLabel>Source snapshots</DropdownMenuLabel> : null}
@@ -1345,12 +1350,13 @@ export function KnowledgeGraphExplorer({
                                 <span className="font-mono">
                                   event #{entry.id} · {entry.type}
                                 </span>
-                                <a
-                                  href={`/tickets/${entry.ticketId}`}
+                                <Link
+                                  to="/tickets/$ticketId"
+                                  params={{ ticketId: String(entry.ticketId) }}
                                   className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                                 >
                                   Open SDD-{entry.ticketId} <ExternalLinkIcon className="size-3" />
-                                </a>
+                                </Link>
                               </div>
                               {entry.versionSnapshots.length ? (
                                 <div className="grid gap-1.5">
@@ -1494,9 +1500,9 @@ export function KnowledgeGraphExplorer({
                 <div className="flex flex-wrap gap-2">
                   {linkedTickets.map((ticket) => (
                     <Button key={ticket.id} size="sm" variant="outline" asChild>
-                      <a href={`/tickets/${ticket.id}`}>
+                      <Link to="/tickets/$ticketId" params={{ ticketId: String(ticket.id) }}>
                         Open SDD-{ticket.id} <ExternalLinkIcon />
-                      </a>
+                      </Link>
                     </Button>
                   ))}
                   {externalUrl ? (

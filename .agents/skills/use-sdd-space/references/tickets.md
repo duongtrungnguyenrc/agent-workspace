@@ -32,6 +32,9 @@ Send `source_type`, `source_id`, `source_url`, `source_snapshot`, and `source_ev
 
 | Tool | Example arguments |
 | --- | --- |
+| `ticket_brief` | `{ "id": 42, "max_bytes": 24576 }` |
+| `ticket_branch_history` | `{ "id": 42, "filter": "decisions", "limit": 20 }` |
+| `ticket_link_knowledge` | `{ "ticket_id": 42, "entity_id": "dec-1", "relation": "constrained_by" }` |
 | `ticket_get` | `{ "id": 42 }` |
 | `workspace_workflow_get` | `{ "name": "task-planning" }` |
 | `ticket_search` | `{ "query": "notification preferences", "parent_for": "task" }` |

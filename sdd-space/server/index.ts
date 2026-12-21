@@ -72,7 +72,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   const app = express();
   const localSdd = createLocalSddRouters(db, join(dirname(databasePath), "sdd-artifacts"), deps.workspaceRoot);
   app.use(localProjectApi, localSdd.projectRouter);
-  const security = createSecurity({ db, setting: deps.setting, setSetting: deps.setSetting });
+  const security = createSecurity({ db, setting: deps.setting });
   app.use(localWorkspaceApi, (req, res, next) => security.auth.middleware(req, res, next), localSdd.workspaceRouter);
   // The previous HTTP layer parsed every request body as JSON regardless of Content-Type.
   app.use(express.json({ limit: "1mb", type: "*/*" }));

@@ -32,7 +32,8 @@ For project intake and planning, connect to the **project MCP** server. For an a
 | -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
 | `project_status`, `project_diagnostics`                                    | Check project, active configuration, and blocked work.                     |
 | `source_import`, `source_inspect`, `source_changes`                        | Import supplied source text, inspect exact snapshots and review freshness. |
-| `space_entities`, `space_search`, `space_neighbors`                        | Find entities, retrieve knowledge and follow typed relationships.          |
+| `space_entities`, `space_search`, `space_neighbors`, `space_get`           | Find entities, retrieve knowledge, follow typed relationships and inspect exact revisions. |
+| `space_propose_claim`, `space_propose_link`                                | Propose inferred claims or relationships with verified provenance for human review.        |
 | `work_item_create`, `proposal_stage`                                       | Create a Work Item or stage a proposal for review.                         |
 | `workflow_start`, `workflow_status`, `workflow_reviews`, `workflow_review` | Start and inspect project runs and review queues.                          |
 | `space_brief`, `context_replay`, `artifact_get`, `evidence_get`            | Read exact context and evidence for review.                                |

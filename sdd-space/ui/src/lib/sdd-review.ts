@@ -49,17 +49,6 @@ export type KnowledgeProposalItem = z.output<typeof knowledgeProposalItem>;
 export type ResolveKnowledgeProposal = z.input<typeof resolveKnowledgeProposal>;
 export type HistoricalContext = z.output<typeof historicalContext>;
 
-export function workItemHref(ref: SddRef) {
-  return (
-    "/sdd/runs?" +
-    new URLSearchParams({
-      item: ref.id,
-      revision: String(ref.revision),
-      hash: ref.contentHash,
-    })
-  );
-}
-
 export function reviewClient() {
   const base = "/api/sdd/v0/workspace";
   async function request<T>(path: string, signal?: AbortSignal, body?: unknown): Promise<T> {

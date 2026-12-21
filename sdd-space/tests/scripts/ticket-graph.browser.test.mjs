@@ -291,11 +291,37 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
     () => evaluate('Boolean(document.querySelector(\'[aria-label="Cinematic playback"]\'))'),
     "cinematic playback HUD renders",
   );
+  await until(
+    () => evaluate('document.querySelector(\'[aria-label="Cinematic playback"]\')?.innerText.includes("Step 1 / 2")'),
+    "playback starts at Step 1 / 2",
+  );
+  await clickButton("Next", '[aria-label="Cinematic playback"]');
+  await until(
+    () => evaluate('document.querySelector(\'[aria-label="Cinematic playback"]\')?.innerText.includes("Step 2 / 2")'),
+    "playback advances to Step 2 / 2",
+  );
+  await clickButton("Prev", '[aria-label="Cinematic playback"]');
+  await until(
+    () => evaluate('document.querySelector(\'[aria-label="Cinematic playback"]\')?.innerText.includes("Step 1 / 2")'),
+    "playback steps back to Step 1 / 2",
+  );
+  // Closing Branch history drawer must keep playback HUD active and functional.
+  await clickButton("Close", '[aria-label="Branch lifetime history"]');
+  await until(
+    () => evaluate('!document.querySelector(\'[aria-label="Branch lifetime history"]\')'),
+    "branch history closes during playback",
+  );
+  assert.equal(
+    await evaluate('Boolean(document.querySelector(\'[aria-label="Cinematic playback"]\'))'),
+    true,
+    "playback HUD must remain visible when closing branch history",
+  );
   await clickButton("Exit playback", '[aria-label="Cinematic playback"]');
   await until(
     () => evaluate('!document.querySelector(\'[aria-label="Cinematic playback"]\')'),
     "cinematic playback exits",
   );
+  await clickButton("Branch history");
 
   // Branch lifetime history drawer for isolated branch.
   await until(

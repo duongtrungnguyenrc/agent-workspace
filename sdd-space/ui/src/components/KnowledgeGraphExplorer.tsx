@@ -31,7 +31,12 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { buildBranchLifetime, type BranchLifetimeFilter } from "@/lib/branch-history";
-import { projectBranchAtStep } from "@/lib/branch-playback";
+import {
+  buildEntityLifecycleSteps,
+  pickDefaultPlaybackRoot,
+  projectBranchAtStep,
+  projectEntityBranchAtStep,
+} from "@/lib/branch-playback";
 import { eventLabel, eventSummary, eventTone } from "@/lib/events";
 import { workItemHref, type ReviewClient, type SddRef, type SourceView } from "@/lib/sdd-review";
 import { tone } from "@/lib/styles";
@@ -97,6 +102,7 @@ export function KnowledgeGraphExplorer({
   const [unavailable, setUnavailable] = useState<string>();
   const [lowPower, setLowPower] = useState(() => detectLowPowerDevice());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [showBranchHistory, setShowBranchHistory] = useState(false);
   const [branchHistory, setBranchHistory] = useState<BranchHistoryResponse>();
   const [branchHistoryLoading, setBranchHistoryLoading] = useState(false);
@@ -146,7 +152,7 @@ export function KnowledgeGraphExplorer({
       if (!document.fullscreenElement) setIsFullscreen(false);
     }
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && isFullscreen && !event.defaultPrevented && !sourceRef) {
+      if (event.key === "Escape" && isFullscreen && !event.defaultPrevented && !sourceRef && playbackStep === null) {
         setIsFullscreen(false);
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
@@ -159,7 +165,7 @@ export function KnowledgeGraphExplorer({
       document.removeEventListener("fullscreenchange", handleFullscreenChange);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isFullscreen, sourceRef]);
+  }, [isFullscreen, sourceRef, playbackStep]);
 
   function toggleFullscreen() {
     if (isFullscreen) {
@@ -174,11 +180,21 @@ export function KnowledgeGraphExplorer({
   }
 
   useEffect(() => {
-    if (!scope || !showBranchHistory || !branchTicketIdsKey) {
+    const needsHistory = Boolean(
+      scope && branchTicketIdsKey && (showBranchHistory || playbackStep !== null || pendingAutoPlay),
+    );
+    if (!needsHistory) {
       setBranchHistory(undefined);
       setBranchHistoryError("");
       setBranchHistoryLoading(false);
       return;
+    }
+    if (branchHistory && branchHistoryLoading === false) {
+      const currentIds = branchTicketIdsKey.split(",").map(Number);
+      const loadedIds = branchHistory.tickets.map((t) => t.id).sort((a, b) => a - b);
+      if (loadedIds.length === currentIds.length && loadedIds.every((id, idx) => id === currentIds[idx])) {
+        return;
+      }
     }
     const controller = new AbortController();
     setBranchHistoryLoading(true);
@@ -195,13 +211,14 @@ export function KnowledgeGraphExplorer({
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) {
           setBranchHistoryError(reason instanceof Error ? reason.message : String(reason));
+          setPendingAutoPlay(false);
         }
       })
       .finally(() => {
         if (!controller.signal.aborted) setBranchHistoryLoading(false);
       });
     return () => controller.abort();
-  }, [scope, showBranchHistory, branchTicketIdsKey]);
+  }, [scope, showBranchHistory, playbackStep, pendingAutoPlay, branchTicketIdsKey]);
 
   const lifetime = useMemo(() => {
     if (!branchHistory) return null;
@@ -227,42 +244,166 @@ export function KnowledgeGraphExplorer({
     }).entries;
   }, [branchHistory]);
 
+  const isEntityBranch = Boolean(scope && !branchTicketIds.length);
+  const entitySteps = useMemo(() => {
+    if (!scope || !isEntityBranch) return [];
+    return buildEntityLifecycleSteps(scope.graph, scope.root);
+  }, [scope, isEntityBranch]);
+  const totalPlaybackSteps = isEntityBranch ? entitySteps.length : chronologicalEntries.length;
+
   const playbackFrame = useMemo(() => {
-    if (!scope || playbackStep === null || !chronologicalEntries.length) return null;
-    return projectBranchAtStep(scope.graph, chronologicalEntries, playbackStep);
-  }, [scope, playbackStep, chronologicalEntries]);
+    if (!scope || playbackStep === null) return null;
+    if (isEntityBranch) {
+      if (!entitySteps.length) return null;
+      return projectEntityBranchAtStep(scope.graph, entitySteps, playbackStep);
+    }
+    if (!chronologicalEntries.length) return null;
+    return projectBranchAtStep(scope.graph, chronologicalEntries, playbackStep, branchHistory?.tickets ?? []);
+  }, [scope, playbackStep, isEntityBranch, entitySteps, chronologicalEntries, branchHistory?.tickets]);
+
+  const playbackSignal = useMemo(() => {
+    if (!playbackFrame) return undefined;
+    if ("mode" in playbackFrame) {
+      return {
+        stepId: playbackFrame.activeStep.stepId,
+        activeKey: playbackFrame.activeStep.nodeKey,
+        label: `${playbackFrame.activeStep.nodeName} · ${playbackFrame.activeStep.label}`,
+        tone: playbackFrame.eventTone,
+        createdNow: playbackFrame.createdNow,
+        parentKey: playbackFrame.parentKey,
+      };
+    }
+    return {
+      stepId: playbackFrame.activeEntry.id,
+      activeKey: `board-ticket/${playbackFrame.activeEntry.ticketId}`,
+      label: `SDD-${playbackFrame.activeEntry.ticketId} · ${playbackFrame.activeEntry.label}`,
+      tone: playbackFrame.eventTone,
+      createdNow: playbackFrame.createdNow,
+      parentKey: playbackFrame.parentKey,
+    };
+  }, [playbackFrame]);
 
   const graph = playbackFrame ? playbackFrame.graph : baseGraph;
   const active = activeNode(graph);
   const current = graph.nodes.get(active);
   const neighbors = adjacentEdges(graph, active);
   const edge = selectedEdge ? graph.edges.get(selectedEdge) : undefined;
+  const totalBranchTickets = branchTicketIds.length;
 
   useEffect(() => {
-    if (pendingAutoPlay && scope && !branchHistoryLoading && chronologicalEntries.length > 0) {
+    if (active) setInspectorOpen(true);
+  }, [active]);
+
+  useEffect(() => {
+    if (!pendingAutoPlay || !scope) return;
+    if (isEntityBranch) {
+      setPendingAutoPlay(false);
+      if (entitySteps.length > 0) {
+        setPlaybackStep(0);
+        setPlaybackPlaying(true);
+      }
+      return;
+    }
+    if (branchHistoryLoading) return;
+    if (chronologicalEntries.length > 0) {
       setPendingAutoPlay(false);
       setPlaybackStep(0);
       setPlaybackPlaying(true);
+    } else if (branchHistory) {
+      setPendingAutoPlay(false);
     }
-  }, [pendingAutoPlay, scope, branchHistoryLoading, chronologicalEntries.length]);
+  }, [pendingAutoPlay, scope, isEntityBranch, entitySteps.length, branchHistoryLoading, branchHistory, chronologicalEntries.length]);
 
   useEffect(() => {
-    if (!playbackPlaying || playbackStep === null || !chronologicalEntries.length) return;
-    if (playbackStep >= chronologicalEntries.length - 1) {
+    if (playbackStep === null) return;
+    const currentStep = playbackStep;
+    function handlePlaybackKey(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        exitPlayback();
+      } else if (event.key === " ") {
+        event.preventDefault();
+        setPlaybackPlaying((playing) => {
+          if (!playing && currentStep >= totalPlaybackSteps - 1) {
+            setPlaybackStep(0);
+          }
+          return !playing;
+        });
+      } else if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setPlaybackPlaying(false);
+        setPlaybackStep((step) => (step === null ? null : Math.max(0, step - 1)));
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setPlaybackPlaying(false);
+        setPlaybackStep((step) =>
+          step === null ? null : Math.min(Math.max(0, totalPlaybackSteps - 1), step + 1),
+        );
+      }
+    }
+    window.addEventListener("keydown", handlePlaybackKey);
+    return () => window.removeEventListener("keydown", handlePlaybackKey);
+  }, [playbackStep, totalPlaybackSteps]);
+
+  useEffect(() => {
+    if (!playbackPlaying || playbackStep === null || !totalPlaybackSteps) return;
+    if (playbackStep >= totalPlaybackSteps - 1) {
       setPlaybackPlaying(false);
       return;
     }
     const timer = window.setTimeout(() => {
       setPlaybackStep((step) => {
         if (step === null) return null;
-        return Math.min(chronologicalEntries.length - 1, step + 1);
+        return Math.min(totalPlaybackSteps - 1, step + 1);
       });
     }, Math.round(2200 / playbackSpeed));
     return () => window.clearTimeout(timer);
-  }, [playbackPlaying, playbackStep, playbackSpeed, chronologicalEntries.length]);
+  }, [playbackPlaying, playbackStep, playbackSpeed, totalPlaybackSteps]);
+
+  function startPlaybackFromOverview() {
+    if (active && baseGraph.nodes.get(active)?.kind !== "board_ticket") {
+      isolate(active, 1);
+      setPendingAutoPlay(true);
+      return;
+    }
+    const startKey = pickDefaultPlaybackRoot(baseGraph, active) ?? [...baseGraph.nodes.keys()][0];
+    if (!startKey) return;
+    const isTicket = baseGraph.nodes.get(startKey)?.kind === "board_ticket";
+    isolate(startKey, isTicket ? Number.POSITIVE_INFINITY : 1);
+    if (isTicket) setShowBranchHistory(true);
+    setPendingAutoPlay(true);
+  }
+
+  function playFromNode(key: string) {
+    const targetNode = full.nodes.get(key) ?? graph.nodes.get(key);
+    const isTicket = targetNode?.kind === "board_ticket";
+    if (scope && scope.graph.nodes.has(key)) {
+      startPlayback();
+      return;
+    }
+    isolate(key, isTicket ? Number.POSITIVE_INFINITY : 1);
+    if (isTicket) setShowBranchHistory(true);
+    setPendingAutoPlay(true);
+  }
 
   function startPlayback() {
-    if (!scope || !branchTicketIds.length) return;
+    if (!scope) return;
+    if (isEntityBranch) {
+      if (!entitySteps.length) return;
+      setPlaybackStep(0);
+      setPlaybackPlaying(true);
+      return;
+    }
     if (!showBranchHistory) setShowBranchHistory(true);
     if (!chronologicalEntries.length) {
       setPendingAutoPlay(true);
@@ -304,6 +445,14 @@ export function KnowledgeGraphExplorer({
     if (!lifetime || nextIndex < 0 || nextIndex >= lifetime.entries.length) return;
     setActiveStepIndex(nextIndex);
     const entry = lifetime.entries[nextIndex];
+    if (playbackStep !== null) {
+      const targetIdx = chronologicalEntries.findIndex((item) => item.id === entry.id);
+      if (targetIdx >= 0) {
+        setPlaybackPlaying(false);
+        setPlaybackStep(targetIdx);
+        return;
+      }
+    }
     const key = `board-ticket/${entry.ticketId}`;
     if (graph.nodes.has(key)) focus(key);
   }
@@ -351,7 +500,16 @@ export function KnowledgeGraphExplorer({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
-      <Button variant="outline" size="xs" onClick={() => isolate(active, 1)}>
+      {playbackStep === null ? (
+        <Button variant="default" size="xs" onClick={() => playFromNode(active)}>
+          <PlayIcon /> Play lifecycle
+        </Button>
+      ) : null}
+      <Button
+        variant="outline"
+        size="xs"
+        onClick={() => isolate(active, current.kind === "board_ticket" ? Number.POSITIVE_INFINITY : 1)}
+      >
         <UnfoldHorizontalIcon /> Isolate branch
       </Button>
     </div>
@@ -370,6 +528,35 @@ export function KnowledgeGraphExplorer({
   const externalUrl = snapshot && /^https?:\/\//i.test(snapshot.locator) ? snapshot.locator : undefined;
 
   function focus(key: string) {
+    if (playbackStep !== null) {
+      if (isEntityBranch) {
+        const targetIdx = entitySteps.findIndex((item) => item.nodeKey === key);
+        if (targetIdx >= 0) {
+          setPlaybackPlaying(false);
+          setPlaybackStep(targetIdx);
+          return;
+        }
+      } else if (key.startsWith("board-ticket/")) {
+        const targetId = Number(key.slice("board-ticket/".length));
+        if (Number.isInteger(targetId)) {
+          let targetIdx = -1;
+          for (let i = Math.min(playbackStep, chronologicalEntries.length - 1); i >= 0; i -= 1) {
+            if (chronologicalEntries[i].ticketId === targetId) {
+              targetIdx = i;
+              break;
+            }
+          }
+          if (targetIdx < 0) {
+            targetIdx = chronologicalEntries.findIndex((item) => item.ticketId === targetId);
+          }
+          if (targetIdx >= 0) {
+            setPlaybackPlaying(false);
+            setPlaybackStep(targetIdx);
+            return;
+          }
+        }
+      }
+    }
     navigate(focusNode(graph, key));
   }
   function follow(key: string) {
@@ -430,6 +617,21 @@ export function KnowledgeGraphExplorer({
               ))}
             </select>
           ) : null}
+          {!scope ? (
+            <Button
+              size="sm"
+              variant="default"
+              disabled={baseGraph.nodes.size === 0}
+              title={
+                baseGraph.nodes.size > 0
+                  ? "Isolate the active node or largest ticket branch and replay its lifecycle"
+                  : "No nodes available in the current graph"
+              }
+              onClick={startPlaybackFromOverview}
+            >
+              <PlayIcon /> Play lifecycle
+            </Button>
+          ) : null}
           {unavailable ? (
             <Button size="sm" variant="default" onClick={() => setUnavailable(undefined)}>
               Retry 3D
@@ -455,16 +657,15 @@ export function KnowledgeGraphExplorer({
               <SelectItem value="Infinity">All connected</SelectItem>
             </SelectContent>
           </Select>
-          {branchTicketIds.length ? (
-            <Button
-              variant={playbackStep !== null ? "default" : "outline"}
-              size="sm"
-              onClick={playbackStep !== null ? exitPlayback : startPlayback}
-            >
-              {playbackStep !== null ? <XIcon /> : <PlayIcon />}
-              {playbackStep !== null ? "Exit playback" : "Play lifecycle"}
-            </Button>
-          ) : null}
+          <Button
+            variant={playbackStep !== null ? "default" : "outline"}
+            size="sm"
+            disabled={playbackStep === null && scope.graph.nodes.size === 0}
+            onClick={playbackStep !== null ? exitPlayback : startPlayback}
+          >
+            {playbackStep !== null ? <XIcon /> : <PlayIcon />}
+            {playbackStep !== null ? "Exit playback" : "Play lifecycle"}
+          </Button>
           <Button
             variant={showBranchHistory ? "default" : "outline"}
             size="sm"
@@ -500,52 +701,206 @@ export function KnowledgeGraphExplorer({
           {filtered ? "No graph nodes match these filters." : "This project has no visible knowledge yet."}
         </p>
       ) : (
-        <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(250px,310px)]">
-          <div className="grid min-w-0 content-start gap-2">
-            <Suspense
-              fallback={
-                <div className="grid min-h-[320px] place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
-                  Loading 3D view…
-                </div>
+        <div className="grid min-w-0 content-start gap-2">
+          <Suspense
+            fallback={
+              <div className="grid min-h-[380px] place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
+                Loading 3D view…
+              </div>
+            }
+          >
+            <Viewport
+              graph={graph}
+              selectedEdge={selectedEdge}
+              playback={playbackSignal}
+              fitScope={scope?.graph ?? initial}
+              actions={actions}
+              fullscreen={isFullscreen}
+              lowPower={lowPower}
+              onToggleLowPower={() => setLowPower((value) => !value)}
+              onToggleFullscreen={toggleFullscreen}
+              onNode={focus}
+              onEdge={selectEdge}
+              onUnavailable={(reason) => setUnavailable(reason)}
+              inspector={
+                current ? (
+                  inspectorOpen ? (
+                    <aside
+                      aria-label="Selected knowledge and relationships"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onWheel={(event) => event.stopPropagation()}
+                      className={`absolute top-3 right-3 z-20 flex w-[min(300px,calc(100%-1.5rem))] flex-col gap-2.5 overflow-hidden rounded-lg border border-border/80 bg-popover/90 p-3 text-popover-foreground shadow-xl backdrop-blur-md ${
+                        playbackFrame ? "max-h-[calc(100%-12.5rem)]" : "max-h-[calc(100%-1.5rem)]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="grid min-w-0 gap-1">
+                          <Badge variant="secondary" className="w-fit capitalize">
+                            {display(current.kind)}
+                          </Badge>
+                          <h3 className="break-words text-sm leading-snug font-semibold">{current.name}</h3>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label="Collapse inspector"
+                          onClick={() => setInspectorOpen(false)}
+                        >
+                          <XIcon />
+                        </Button>
+                      </div>
+                      {current.ref ? (
+                        <Pin value={current.ref} />
+                      ) : (
+                        <div className="grid gap-1.5">
+                          <p className="text-xs text-muted-foreground">
+                            SDD-{current.ticketId}
+                            {current.status ? ` · ${formatStatus(current.status)}` : ""}
+                            {current.planVersion ? ` · v${current.planVersion}` : ""}
+                          </p>
+                          {current.pendingFeedbackCount ? (
+                            <div className="grid gap-1 rounded-md border border-orange-500/40 bg-orange-500/10 p-2 text-xs">
+                              <span className="font-semibold text-orange-700 dark:text-orange-300">
+                                Pending feedback · {current.pendingFeedbackCount}
+                              </span>
+                              {current.latestPendingFeedback ? (
+                                <p className="m-0 break-words text-foreground/90">{current.latestPendingFeedback}</p>
+                              ) : null}
+                            </div>
+                          ) : null}
+                          {current.latestRevisionReason ? (
+                            <div className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+                              <span className="font-semibold text-amber-700 dark:text-amber-300">
+                                Latest decision reason
+                              </span>
+                              <p className="m-0 break-words text-foreground/90">{current.latestRevisionReason}</p>
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                      {actions}
+                      <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+                        Connected knowledge ({neighbors.length})
+                      </h4>
+                      <div className="grid min-h-0 flex-1 gap-1.5 overflow-auto pr-0.5">
+                        {neighbors.map(({ key, edge, neighbor, incoming }) => (
+                          <div
+                            key={key}
+                            className={`grid gap-1 rounded-md border bg-background/75 p-2 ${
+                              selectedEdge === key ? "border-primary" : "border-border/70"
+                            }`}
+                          >
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-auto min-w-0 justify-start px-1 text-left whitespace-normal"
+                              onClick={() => follow(key)}
+                            >
+                              {incoming ? (
+                                <ArrowDownLeftIcon className="size-4 shrink-0 text-muted-foreground" />
+                              ) : (
+                                <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="min-w-0 break-words">{graph.nodes.get(neighbor)?.name}</span>
+                              <ChevronRightIcon className="ml-auto size-3 shrink-0" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="xs"
+                              className="h-auto justify-start px-1 text-left whitespace-normal capitalize text-muted-foreground"
+                              onClick={() => selectEdge(key)}
+                            >
+                              {incoming ? "Incoming" : "Outgoing"} · {display(edge.predicate)} · {edge.epistemicStatus}
+                            </Button>
+                          </div>
+                        ))}
+                        {!neighbors.length ? (
+                          <p className="text-xs text-muted-foreground">No visible relationships.</p>
+                        ) : null}
+                      </div>
+                    </aside>
+                  ) : (
+                    <div
+                      className="absolute top-3 right-3 z-20"
+                      onPointerDown={(event) => event.stopPropagation()}
+                      onWheel={(event) => event.stopPropagation()}
+                    >
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        className="border border-border/80 bg-popover/90 shadow-lg backdrop-blur-md"
+                        onClick={() => setInspectorOpen(true)}
+                      >
+                        Connected ({neighbors.length})
+                      </Button>
+                    </div>
+                  )
+                ) : null
               }
-            >
-              <Viewport
-                graph={graph}
-                selectedEdge={selectedEdge}
-                fitScope={scope?.graph ?? initial}
-                actions={actions}
-                fullscreen={isFullscreen}
-                lowPower={lowPower}
-                onToggleLowPower={() => setLowPower((value) => !value)}
-                onToggleFullscreen={toggleFullscreen}
-                onNode={focus}
-                onEdge={selectEdge}
-                onUnavailable={(reason) => setUnavailable(reason)}
-                overlay={
-                  playbackFrame ? (
+              overlay={
+                  pendingAutoPlay && branchHistoryLoading ? (
+                    <div
+                      role="status"
+                      className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-border/80 bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-lg backdrop-blur-md"
+                    >
+                      Loading branch lifecycle…
+                    </div>
+                  ) : playbackFrame ? (
                     <section
                       aria-label="Cinematic playback"
-                      className="absolute inset-x-3 bottom-3 z-20 grid gap-2 rounded-lg border border-border/80 bg-popover/95 p-3 text-popover-foreground shadow-xl backdrop-blur-md"
+                      className="absolute inset-x-3 bottom-3 z-20 grid max-h-44 gap-1.5 overflow-auto rounded-lg border border-border/80 bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur-md"
                     >
                       <div className="flex flex-wrap items-center gap-2 text-xs">
                         <ToneBadge tone="sky">
                           Step {playbackFrame.stepIndex + 1} / {playbackFrame.totalSteps}
                         </ToneBadge>
-                        <span className="font-mono font-semibold text-primary">
-                          SDD-{playbackFrame.activeEntry.ticketId}
-                        </span>
-                        <span className="min-w-0 truncate font-semibold">
-                          {playbackFrame.activeEntry.label}
-                        </span>
-                        {playbackFrame.activeEntry.versionNumber !== null ? (
-                          <ToneBadge tone={playbackFrame.activeEntry.versionNumber > 1 ? "amber" : "neutral"}>
-                            v{playbackFrame.activeEntry.versionNumber}
-                          </ToneBadge>
-                        ) : null}
-                        {playbackFrame.createdNow ? <ToneBadge tone="emerald">New node</ToneBadge> : null}
-                        <span className="ml-auto text-muted-foreground tabular-nums">
-                          {playbackFrame.activeEntry.actor} · {formatDate(playbackFrame.activeEntry.createdAt)}
-                        </span>
+                        {"mode" in playbackFrame ? (
+                          <>
+                            <ToneBadge tone="neutral">
+                              Visible nodes: {playbackFrame.visibleNodeCount} / {playbackFrame.totalSteps}
+                            </ToneBadge>
+                            <ToneBadge tone={playbackFrame.eventTone === "orange" ? "orange" : playbackFrame.eventTone === "amber" ? "amber" : playbackFrame.eventTone === "violet" ? "violet" : playbackFrame.eventTone === "emerald" ? "emerald" : "sky"}>
+                              {playbackFrame.activeStep.nodeKind.replaceAll("_", " ")}
+                            </ToneBadge>
+                            <span className="min-w-0 truncate font-semibold">
+                              {playbackFrame.activeStep.nodeName}
+                            </span>
+                            {playbackFrame.activeStep.predicate ? (
+                              <ToneBadge tone={playbackFrame.activeStep.epistemicStatus === "inferred" ? "orange" : "neutral"}>
+                                {playbackFrame.activeStep.predicate.replaceAll("_", " ")}
+                                {playbackFrame.activeStep.epistemicStatus
+                                  ? ` · ${playbackFrame.activeStep.epistemicStatus}`
+                                  : ""}
+                              </ToneBadge>
+                            ) : null}
+                            {playbackFrame.activeStep.revision !== null ? (
+                              <span className="ml-auto text-muted-foreground tabular-nums">
+                                rev {playbackFrame.activeStep.revision}
+                              </span>
+                            ) : null}
+                          </>
+                        ) : (
+                          <>
+                            <ToneBadge tone="neutral">
+                              Visible nodes: {playbackFrame.visibleTicketCount} / {totalBranchTickets}
+                            </ToneBadge>
+                            <span className="font-mono font-semibold text-primary">
+                              SDD-{playbackFrame.activeEntry.ticketId}
+                            </span>
+                            <span className="min-w-0 truncate font-semibold">
+                              {playbackFrame.activeEntry.label}
+                            </span>
+                            {playbackFrame.activeEntry.versionNumber !== null ? (
+                              <ToneBadge tone={playbackFrame.activeEntry.versionNumber > 1 ? "amber" : "neutral"}>
+                                v{playbackFrame.activeEntry.versionNumber}
+                              </ToneBadge>
+                            ) : null}
+                            {playbackFrame.createdNow ? <ToneBadge tone="emerald">New node</ToneBadge> : null}
+                            <span className="ml-auto text-muted-foreground tabular-nums">
+                              {playbackFrame.activeEntry.actor} · {formatDate(playbackFrame.activeEntry.createdAt)}
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -623,42 +978,52 @@ export function KnowledgeGraphExplorer({
                         </Button>
                       </div>
 
-                      <p className="m-0 truncate text-xs text-muted-foreground">
-                        {playbackFrame.activeEntry.ticketTitle}
-                        {playbackFrame.activeEntry.summary ? ` — ${playbackFrame.activeEntry.summary}` : ""}
-                      </p>
+                      {"mode" in playbackFrame ? (
+                        playbackFrame.activeStep.description ? (
+                          <p className="m-0 line-clamp-2 text-xs text-muted-foreground">
+                            {playbackFrame.activeStep.description}
+                          </p>
+                        ) : null
+                      ) : (
+                        <>
+                          <p className="m-0 truncate text-xs text-muted-foreground">
+                            {playbackFrame.activeEntry.ticketTitle}
+                            {playbackFrame.activeEntry.summary ? ` — ${playbackFrame.activeEntry.summary}` : ""}
+                          </p>
 
-                      {playbackFrame.activeEntry.versionReasons.length ? (
-                        <div className="grid gap-1">
-                          {playbackFrame.activeEntry.versionReasons.map((reason, idx) => (
-                            <blockquote
-                              key={idx}
-                              className="m-0 flex flex-wrap items-baseline gap-1.5 rounded-r border-l-2 border-amber-400 bg-amber-500/10 px-2 py-1 text-xs"
-                            >
-                              <ToneBadge tone={reason.tone}>{reason.label}</ToneBadge>
-                              <span className="text-foreground/90">{reason.text}</span>
-                            </blockquote>
-                          ))}
-                        </div>
-                      ) : null}
+                          {playbackFrame.activeEntry.versionReasons.length ? (
+                            <div className="grid gap-1">
+                              {playbackFrame.activeEntry.versionReasons.map((reason, idx) => (
+                                <blockquote
+                                  key={idx}
+                                  className="m-0 flex flex-wrap items-baseline gap-1.5 rounded-r border-l-2 border-amber-400 bg-amber-500/10 px-2 py-1 text-xs"
+                                >
+                                  <ToneBadge tone={reason.tone}>{reason.label}</ToneBadge>
+                                  <span className="text-foreground/90">{reason.text}</span>
+                                </blockquote>
+                              ))}
+                            </div>
+                          ) : null}
 
-                      {playbackFrame.diff ? (
-                        <div className="grid max-h-24 gap-0.5 overflow-auto rounded border bg-background/90 p-1.5 font-mono text-[11px]">
-                          <div className="mb-0.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-muted-foreground">
-                            {playbackFrame.diffKind?.replaceAll("_", " ")} changes
-                          </div>
-                          {playbackFrame.diff.removed.map((line, idx) => (
-                            <div key={`r-${idx}`} className="truncate text-rose-600 dark:text-rose-400">
-                              - {line}
+                          {playbackFrame.diff ? (
+                            <div className="grid max-h-24 gap-0.5 overflow-auto rounded border bg-background/90 p-1.5 font-mono text-[11px]">
+                              <div className="mb-0.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-muted-foreground">
+                                {playbackFrame.diffKind?.replaceAll("_", " ")} changes
+                              </div>
+                              {playbackFrame.diff.removed.map((line, idx) => (
+                                <div key={`r-${idx}`} className="truncate text-rose-600 dark:text-rose-400">
+                                  - {line}
+                                </div>
+                              ))}
+                              {playbackFrame.diff.added.map((line, idx) => (
+                                <div key={`a-${idx}`} className="truncate text-emerald-600 dark:text-emerald-400">
+                                  + {line}
+                                </div>
+                              ))}
                             </div>
-                          ))}
-                          {playbackFrame.diff.added.map((line, idx) => (
-                            <div key={`a-${idx}`} className="truncate text-emerald-600 dark:text-emerald-400">
-                              + {line}
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
+                          ) : null}
+                        </>
+                      )}
                     </section>
                   ) : null
                 }
@@ -694,89 +1059,6 @@ export function KnowledgeGraphExplorer({
               <span>Dashed line · Inferred</span>
               <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
             </div>
-          </div>
-          <aside
-            className="grid min-w-0 content-start gap-3 rounded-lg border bg-background p-3"
-            aria-label="Selected knowledge and relationships"
-          >
-            {current ? (
-              <>
-                <div className="grid min-w-0 gap-1">
-                  <Badge variant="secondary" className="capitalize">
-                    {display(current.kind)}
-                  </Badge>
-                  <h3 className="break-words text-base font-semibold">{current.name}</h3>
-                  {current.ref ? (
-                    <Pin value={current.ref} />
-                  ) : (
-                    <div className="grid gap-1.5">
-                      <p className="text-xs text-muted-foreground">
-                        SDD-{current.ticketId}
-                        {current.status ? ` · ${formatStatus(current.status)}` : ""}
-                        {current.planVersion ? ` · v${current.planVersion}` : ""}
-                      </p>
-                      {current.pendingFeedbackCount ? (
-                        <div className="grid gap-1 rounded-md border border-orange-500/40 bg-orange-500/10 p-2 text-xs">
-                          <span className="font-semibold text-orange-700 dark:text-orange-300">
-                            Pending feedback · {current.pendingFeedbackCount}
-                          </span>
-                          {current.latestPendingFeedback ? (
-                            <p className="m-0 break-words text-foreground/90">{current.latestPendingFeedback}</p>
-                          ) : null}
-                        </div>
-                      ) : null}
-                      {current.latestRevisionReason ? (
-                        <div className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-                          <span className="font-semibold text-amber-700 dark:text-amber-300">
-                            Latest decision reason
-                          </span>
-                          <p className="m-0 break-words text-foreground/90">{current.latestRevisionReason}</p>
-                        </div>
-                      ) : null}
-                    </div>
-                  )}
-                </div>
-                {actions}
-                <h4 className="text-sm font-medium">Connected knowledge</h4>
-                <div className="grid max-h-[360px] gap-1.5 overflow-auto">
-                  {neighbors.map(({ key, edge, neighbor, incoming }) => (
-                    <div
-                      key={key}
-                      className={`grid gap-1 rounded-md border p-2 ${selectedEdge === key ? "border-primary" : ""}`}
-                    >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="h-auto min-w-0 justify-start px-1 text-left whitespace-normal"
-                        onClick={() => follow(key)}
-                      >
-                        {incoming ? (
-                          <ArrowDownLeftIcon className="size-4 shrink-0 text-muted-foreground" />
-                        ) : (
-                          <ArrowUpRightIcon className="size-4 shrink-0 text-muted-foreground" />
-                        )}
-                        <span className="min-w-0 break-words">{graph.nodes.get(neighbor)?.name}</span>
-                        <ChevronRightIcon className="ml-auto size-3 shrink-0" />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        className="h-auto justify-start px-1 text-left whitespace-normal capitalize text-muted-foreground"
-                        onClick={() => selectEdge(key)}
-                      >
-                        {incoming ? "Incoming" : "Outgoing"} · {display(edge.predicate)} · {edge.epistemicStatus}
-                      </Button>
-                    </div>
-                  ))}
-                  {!neighbors.length ? (
-                    <p className="text-sm text-muted-foreground">No visible relationships.</p>
-                  ) : null}
-                </div>
-              </>
-            ) : (
-              <p className="text-sm text-muted-foreground">Select a node to view its relationships.</p>
-            )}
-          </aside>
         </div>
       )}
       {scope && showBranchHistory ? (
@@ -981,7 +1263,7 @@ export function KnowledgeGraphExplorer({
                   }`}
                 >
                   {lifetime.entries.map((entry, index) => {
-                    const isActiveStep = playbackFrame
+                    const isActiveStep = playbackFrame && !("mode" in playbackFrame)
                       ? playbackFrame.activeEntry.id === entry.id
                       : activeStepIndex === index;
                     const isExpanded = expandedEventIds.has(entry.id);

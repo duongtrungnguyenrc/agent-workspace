@@ -767,7 +767,7 @@ export default function App() {
               onOpen={openTicket}
             />
           ) : page === "sddKnowledge" ? (
-            <section className="mx-auto grid w-full min-w-0 max-w-7xl gap-5">
+            <section className="grid w-full min-w-0 gap-5">
               <h1 className="text-xl font-semibold">Knowledge Graph</h1>
               <Suspense fallback={<DetailSkeleton />}>
                 <SddKnowledgeExplorer client={knowledgeClient} tickets={collection.tickets} />

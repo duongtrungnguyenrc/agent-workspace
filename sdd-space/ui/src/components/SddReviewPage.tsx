@@ -229,7 +229,7 @@ export function SddReviewPage({
     selected?.kind === "item" ? inbox?.unstarted.find(({ ref }) => ref.id === selected.id) : undefined;
 
   return (
-    <section className="mx-auto grid w-full min-w-0 max-w-7xl gap-5">
+    <section className="grid w-full min-w-0 gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-xl font-semibold">{titles[view]}</h1>

@@ -108,10 +108,22 @@ void main() {
 export type FocusProjection = { x: number; y: number; radius: number; width: number; height: number };
 
 export type CameraAction = "focus" | "fit" | "in" | "out";
+export type PlaybackVisualSignal = {
+  stepId: number;
+  activeKey: string;
+  label: string;
+  tone: string;
+  createdNow: boolean;
+  parentKey?: string | null;
+};
 export type GraphViewport = {
   backend: "WebGL2" | "WebGL" | "Canvas";
   lowPower: boolean;
-  update: (graph: KnowledgeGraph, selectedEdge: string | undefined) => void;
+  update: (
+    graph: KnowledgeGraph,
+    selectedEdge: string | undefined,
+    playback?: PlaybackVisualSignal,
+  ) => void;
   cameraAction: (action: CameraAction) => void;
   setPaused: (paused: boolean) => void;
   dispose: () => void;
@@ -155,6 +167,23 @@ type EdgeVisual = {
 };
 
 const revealDuration = 420;
+const pulseDuration = 750;
+const pulseToneHex: Record<string, string> = {
+  emerald: "#34d399",
+  orange: "#fb923c",
+  amber: "#fbbf24",
+  violet: "#c084fc",
+  rose: "#fb7185",
+  sky: "#38bdf8",
+};
+const playbackPillClasses: Record<string, string> = {
+  emerald: "border-emerald-400/70 bg-emerald-950/90 text-emerald-100",
+  orange: "border-orange-400/70 bg-orange-950/90 text-orange-100",
+  amber: "border-amber-400/70 bg-amber-950/90 text-amber-100",
+  violet: "border-purple-400/70 bg-purple-950/90 text-purple-100",
+  rose: "border-rose-400/70 bg-rose-950/90 text-rose-100",
+  sky: "border-sky-400/70 bg-sky-950/90 text-sky-100",
+};
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const smooth = (t: number) => t * t * (3 - 2 * t);
 const vector = ({ x, y, z }: { x: number; y: number; z: number }) => new Vec3(x, y, z);
@@ -304,6 +333,11 @@ export function createGraphViewport(
   let graph: KnowledgeGraph | undefined;
   let focusedKey: string | undefined;
   let selected: string | undefined;
+  let activePlayback: PlaybackVisualSignal | undefined;
+  let lastPlaybackStepId: number | undefined;
+  let pulseNodeKey: string | undefined;
+  let pulseStarted = 0;
+  let pulseTone = "sky";
   const nodes = new Map<string, NodeVisual>();
   let edges: EdgeVisual[] = [];
   let geometry: { nodes: Geometry; edges: Geometry; arrows: Geometry } | undefined;
@@ -322,7 +356,11 @@ export function createGraphViewport(
   const edgeLabel = document.createElement("span");
   edgeLabel.className = "absolute rounded border border-amber-500/40 bg-slate-950/90 px-2 py-1 text-xs text-amber-200";
   edgeLabel.style.visibility = "hidden";
-  labels.append(edgeLabel);
+  const playbackPill = document.createElement("span");
+  playbackPill.className =
+    "absolute z-10 max-w-64 truncate rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-lg backdrop-blur-sm";
+  playbackPill.style.visibility = "hidden";
+  labels.append(edgeLabel, playbackPill);
   const labelPool: HTMLSpanElement[] = Array.from({ length: baseMaxLabels }, () => {
     const el = document.createElement("span");
     el.style.visibility = "hidden";
@@ -401,11 +439,15 @@ export function createGraphViewport(
   function syncBatches(now: number, dt: number) {
     if (!graph) return;
     let index = 0;
+    const pulseT =
+      pulseNodeKey && !reduced.matches ? clamp((now - pulseStarted) / pulseDuration, 0, 1) : 1;
     for (const [key, node] of nodes) {
       const t = reduced.matches ? 1 : clamp((now - node.born) / revealDuration, 0, 1);
       node.position.copy(node.origin).lerp(node.destination, 1 - (1 - t) ** 3);
       const opacity = !focusedKey || node.focus || node.near || node.visited ? 1 : 0.65;
-      const radius = node.focus ? 0.38 : node.near ? 0.23 : 0.19;
+      const baseRadius = node.focus ? 0.38 : node.near ? 0.23 : 0.19;
+      const pulseBoost = pulseNodeKey === key && pulseT < 1 ? 0.14 * Math.sin(pulseT * Math.PI) : 0;
+      const radius = baseRadius + pulseBoost;
       const ease = reduced.matches ? 1 : 1 - Math.exp(-dt / 100);
       node.opacity += (opacity * smooth(t) - node.opacity) * ease;
       node.radius += (radius - node.radius) * ease;
@@ -532,10 +574,28 @@ export function createGraphViewport(
     }
   }
 
-  function update(next: KnowledgeGraph, selectedEdge: string | undefined) {
+  function update(
+    next: KnowledgeGraph,
+    selectedEdge: string | undefined,
+    playback?: PlaybackVisualSignal,
+  ) {
     const now = performance.now();
     const focused = activeNode(next);
     const previousFocus = focusedKey;
+    const isNewPlaybackStep = Boolean(playback && playback.stepId !== lastPlaybackStepId);
+    activePlayback = playback;
+    if (playback) {
+      if (isNewPlaybackStep) {
+        lastPlaybackStepId = playback.stepId;
+        pulseNodeKey = playback.activeKey;
+        pulseStarted = now;
+        pulseTone = playback.tone;
+      }
+    } else {
+      lastPlaybackStepId = undefined;
+      pulseNodeKey = undefined;
+      pulseStarted = 0;
+    }
     const nearby = new Set(adjacentEdges(next, focused).map(({ neighbor }) => neighbor));
     const visited = new Set(next.trail.map(({ node }) => node));
     const focusPosition = next.nodes.get(focused)?.position;
@@ -544,7 +604,27 @@ export function createGraphViewport(
     for (const [key, record] of next.nodes) {
       const destination = vector(record.position);
       if (!nodes.has(key)) {
-        const origin = nodes.size && key !== focused && focusPosition ? vector(focusPosition) : destination.clone();
+        let origin: Vec3 | undefined;
+        if (playback?.parentKey && key === playback.activeKey && nodes.has(playback.parentKey)) {
+          origin = nodes.get(playback.parentKey)!.position.clone();
+        }
+        if (!origin) {
+          for (const edge of next.edges.values()) {
+            const subject = graphKey(edge.subject);
+            const object = graphKey(edge.object);
+            if (subject === key && nodes.has(object)) {
+              origin = nodes.get(object)!.position.clone();
+              break;
+            }
+            if (object === key && nodes.has(subject)) {
+              origin = nodes.get(subject)!.position.clone();
+              break;
+            }
+          }
+        }
+        if (!origin) {
+          origin = nodes.size && key !== focused && focusPosition ? vector(focusPosition) : destination.clone();
+        }
         nodes.set(key, {
           origin,
           position: origin.clone(),
@@ -635,9 +715,31 @@ export function createGraphViewport(
     selected = selectedEdge;
     if (!geometry || nodes.size !== existingNodeCount || edges.length !== existingEdgeCount) buildBatches();
     syncGeometry = true;
-    geometryUntil = now + (added ? Math.min(added * 32, 220) + revealDuration + 280 : 380);
-    if (focused && focused !== previousFocus) cameraAction("focus");
-    wake(revealDuration + 700);
+    geometryUntil = Math.max(
+      now + (added ? Math.min(added * 32, 220) + revealDuration + 280 : 380),
+      isNewPlaybackStep ? now + pulseDuration + 120 : 0,
+    );
+    if (playback && isNewPlaybackStep && (playback.createdNow || (focused && focused !== previousFocus))) {
+      const positions = [...next.nodes.values()].map((item) => vector(item.position));
+      if (positions.length) {
+        const center = new Vec3();
+        for (const position of positions) center.add(position);
+        center.divide(positions.length);
+        const radius = Math.max(...positions.map((position) => position.distance(center)));
+        const activeRecord = next.nodes.get(playback.activeKey) ?? next.nodes.get(focused);
+        const blendedTarget = activeRecord
+          ? center.clone().lerp(vector(activeRecord.position), 0.35)
+          : center.clone();
+        // Shift target downward slightly so the growing branch frames above the bottom playback HUD.
+        blendedTarget.y -= Math.max(0.6, radius * 0.28);
+        const halfFov = (camera.fov * Math.PI) / 360;
+        const angle = Math.min(halfFov, Math.atan(Math.tan(halfFov) * camera.aspect));
+        fly(blendedTarget, Math.max(8.5, (radius + 1.4) / Math.sin(angle)), 0.12);
+      }
+    } else if (!playback && focused && focused !== previousFocus) {
+      cameraAction("focus");
+    }
+    wake(Math.max(revealDuration + 700, isNewPlaybackStep ? pulseDuration + 200 : 0));
   }
 
   function project(position: Vec3, screen: Vec3) {
@@ -729,6 +831,21 @@ export function createGraphViewport(
       edgeLabel.textContent = graph.edges.get(edge.key)!.predicate.replaceAll("_", " ");
       edgeLabel.style.transform = `translate3d(${Math.round(projected.x - edgeLabel.offsetWidth / 2)}px,${Math.round(projected.y - edgeLabel.offsetHeight)}px,0)`;
     } else edgeLabel.style.visibility = "hidden";
+
+    if (activePlayback && focus && visibleFocus) {
+      const toneClass = playbackPillClasses[activePlayback.tone] ?? playbackPillClasses.sky;
+      const nextClass = `absolute z-10 max-w-64 truncate rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-lg backdrop-blur-sm ${toneClass}`;
+      if (playbackPill.className !== nextClass) playbackPill.className = nextClass;
+      if (playbackPill.textContent !== activePlayback.label) playbackPill.textContent = activePlayback.label;
+      playbackPill.style.visibility = "visible";
+      const pillWidth = playbackPill.offsetWidth;
+      const pillHeight = playbackPill.offsetHeight;
+      const pillX = clamp(focus.screen.x - pillWidth / 2, 8, Math.max(8, width - pillWidth - 8));
+      const pillY = clamp(focus.screen.y - focus.screenRadius - pillHeight - 12, 8, Math.max(8, height - pillHeight - 8));
+      playbackPill.style.transform = `translate3d(${Math.round(pillX)}px,${Math.round(pillY)}px,0)`;
+    } else {
+      playbackPill.style.visibility = "hidden";
+    }
   }
 
   function drawCanvas(ctx: CanvasRenderingContext2D) {
@@ -805,6 +922,18 @@ export function createGraphViewport(
         ctx.beginPath();
         ctx.arc(x, y, radius + (node.alert > 0 ? 7 : 4), 0, 2 * Math.PI);
         ctx.stroke();
+      }
+      if (pulseNodeKey === key && !reduced.matches) {
+        const pulseT = (performance.now() - pulseStarted) / pulseDuration;
+        if (pulseT > 0 && pulseT < 1) {
+          ctx.globalAlpha = (1 - pulseT) * 0.85;
+          ctx.strokeStyle = pulseToneHex[pulseTone] ?? pulseToneHex.sky;
+          ctx.lineWidth = 2.5;
+          ctx.beginPath();
+          ctx.arc(x, y, radius + 4 + pulseT * 28, 0, 2 * Math.PI);
+          ctx.stroke();
+          ctx.globalAlpha = node.opacity;
+        }
       }
     }
     ctx.globalAlpha = 1;

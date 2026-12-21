@@ -11,7 +11,12 @@ import {
   sliceGraphNodes,
   type KnowledgeGraph,
 } from "./knowledge-graph-model";
-import { createGraphViewport, type FocusProjection, type GraphViewport } from "./knowledge-graph-renderer";
+import {
+  createGraphViewport,
+  type FocusProjection,
+  type GraphViewport,
+  type PlaybackVisualSignal,
+} from "./knowledge-graph-renderer";
 
 function positionPopup(element: HTMLDivElement | null, point?: FocusProjection) {
   if (!element) return false;
@@ -44,9 +49,11 @@ function positionPopup(element: HTMLDivElement | null, point?: FocusProjection) 
 export default function KnowledgeGraphViewport({
   graph,
   selectedEdge,
+  playback,
   fitScope,
   actions,
   overlay,
+  inspector,
   fullscreen = false,
   lowPower,
   onToggleLowPower,
@@ -57,9 +64,11 @@ export default function KnowledgeGraphViewport({
 }: {
   graph: KnowledgeGraph;
   selectedEdge?: string;
+  playback?: PlaybackVisualSignal;
   fitScope: KnowledgeGraph;
   actions?: ReactNode;
   overlay?: ReactNode;
+  inspector?: ReactNode;
   fullscreen?: boolean;
   lowPower?: boolean;
   onToggleLowPower?: () => void;
@@ -180,8 +189,8 @@ export default function KnowledgeGraphViewport({
   }, [hasEnteredView, software, effectiveLowPower]);
 
   useEffect(() => {
-    viewport.current?.update(streamedGraph, selectedEdge);
-  }, [streamedGraph, selectedEdge, ready, dismissed]);
+    viewport.current?.update(streamedGraph, selectedEdge, playback);
+  }, [streamedGraph, selectedEdge, playback, ready, dismissed]);
 
   useEffect(() => {
     viewport.current?.cameraAction("fit");
@@ -255,7 +264,7 @@ export default function KnowledgeGraphViewport({
       <div
         ref={host}
         className={`relative w-full overflow-hidden bg-[#060913] ${
-          fullscreen ? "h-[calc(100dvh-13rem)] min-h-[400px]" : "h-[min(62vh,560px)] min-h-[320px]"
+          fullscreen ? "h-[calc(100dvh-13rem)] min-h-[420px]" : "h-[min(68vh,640px)] min-h-[380px]"
         }`}
         aria-label="Interactive 3D knowledge graph"
       >
@@ -329,6 +338,7 @@ export default function KnowledgeGraphViewport({
             </Card>
           </div>
         ) : null}
+        {inspector}
         {overlay}
       </div>
     </div>

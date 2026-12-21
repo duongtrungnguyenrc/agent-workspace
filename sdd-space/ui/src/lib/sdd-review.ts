@@ -14,13 +14,6 @@ import type {
 } from "../../../sdd/contracts/local-api.ts";
 import type { inspectedSource } from "../../../sdd/contracts/sources.ts";
 import type {
-  sourceChangeAttention,
-  sourceChangeDecision,
-  sourceChangeFilter,
-  sourceChangePage,
-  sourceChangeReview,
-} from "../../../sdd/contracts/source-changes.ts";
-import type {
   knowledgeOverviewResult,
   knowledgeProposalItem,
   knowledgeProposalList,
@@ -54,11 +47,7 @@ export type KnowledgeOverview = z.output<typeof knowledgeOverviewResult>;
 export type KnowledgeProposalList = z.output<typeof knowledgeProposalList>;
 export type KnowledgeProposalItem = z.output<typeof knowledgeProposalItem>;
 export type ResolveKnowledgeProposal = z.input<typeof resolveKnowledgeProposal>;
-export type SourceChangePage = z.output<typeof sourceChangePage>;
-export type SourceChange = z.output<typeof sourceChangeReview>;
 export type HistoricalContext = z.output<typeof historicalContext>;
-export type ChangeDecision = z.input<typeof sourceChangeDecision>;
-export type ChangeFilter = z.output<typeof sourceChangeFilter>;
 
 export function workItemHref(ref: SddRef) {
   return (
@@ -100,12 +89,6 @@ export function reviewClient() {
       request<WorkflowNotification>("/notifications/acknowledge", undefined, key),
     workItem: (ref: SddRef, signal: AbortSignal) => request<WorkItemInspection>("/work-items/inspect", signal, ref),
     inbox: (signal: AbortSignal, offset = 0) => request<SddInbox>(`/reviews?offset=${offset}`, signal),
-    changes: (signal: AbortSignal, offset: number, filter: ChangeFilter) =>
-      request<SourceChangePage>(`/changes?offset=${offset}&filter=${filter}`, signal),
-    changeAttention: (signal: AbortSignal) =>
-      request<z.output<typeof sourceChangeAttention>>("/changes/attention", signal),
-    reviewChange: (id: string, decision: ChangeDecision) =>
-      request<SourceChange>(`/changes/${encodeURIComponent(id)}/resolve`, undefined, decision),
     replayContext: (runId: string, ref: SddRef) =>
       request<HistoricalContext>(`/runs/${encodeURIComponent(runId)}/context/replay`, undefined, ref),
     retrieve: (query: KnowledgeQuery, signal: AbortSignal) =>

@@ -11,11 +11,9 @@ const SPA_ROUTES = [
   "/sdd/reviews",
   "/sdd/runs",
   "/sdd/knowledge",
-  "/sdd/changes",
   "/instructions",
   "/workflows",
   "/skills",
-  "/settings",
 ];
 
 export function configureHttp(app: Express, dist: string) {

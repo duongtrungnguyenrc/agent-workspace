@@ -12,16 +12,8 @@ import {
 import { graphKey } from "./knowledge-graph-model";
 import { Pin, SddRunReview } from "./SddRunReview";
 import { SddWorkflowBoard } from "./SddWorkflowBoard";
-import { SddSourceChanges } from "./SddSourceChanges";
 import { SddNotifications } from "./SddNotifications";
 import { SddKnowledgeProposals } from "./SddKnowledgeProposals";
-
-type ReviewView = "board" | "changes";
-
-const titles: Record<ReviewView, string> = {
-  board: "Workflow Runs",
-  changes: "Source Changes",
-};
 
 type Selection = { kind: "item" | "run"; id: string };
 
@@ -87,17 +79,13 @@ function WorkItemDetail({ client, itemRef, onClose }: { client: ReviewClient; it
 }
 
 export function SddReviewPage({
-  view,
   runId,
   workItem,
   onOpenRun,
-  onSourceChangeAttention,
 }: {
-  view: ReviewView;
   runId: string | null;
   workItem: SddRef | null;
   onOpenRun: (id?: string) => void;
-  onSourceChangeAttention: (count: number) => void;
 }) {
   const [client] = useState<ReviewClient>(reviewClient);
   const [project, setProject] = useState<string>();
@@ -114,11 +102,8 @@ export function SddReviewPage({
   const [refresh, setRefresh] = useState(0);
   const [offset, setOffset] = useState(0);
   const [listing, setListing] = useState(false);
-  const [changeAttention, setChangeAttention] = useState(0);
-  const [changeRefresh, setChangeRefresh] = useState(0);
   const details = useRef<HTMLDivElement>(null);
   const reload = () => setRefresh((value) => value + 1);
-  const refreshChanges = () => setChangeRefresh((value) => value + 1);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -136,40 +121,6 @@ export function SddReviewPage({
 
   useEffect(() => {
     if (!project) return;
-    const controller = new AbortController();
-    const requestAttention = client.changeAttention;
-    let pending = false;
-    async function fetchAttention() {
-      if (pending || document.hidden || controller.signal.aborted) return;
-      pending = true;
-      try {
-        const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]);
-        const result = await requestAttention(signal);
-        if (!controller.signal.aborted) {
-          setChangeAttention(result.pending);
-          onSourceChangeAttention(result.pending);
-        }
-      } catch {
-        if (!controller.signal.aborted) {
-          setChangeAttention(0);
-          onSourceChangeAttention(0);
-        }
-      } finally {
-        pending = false;
-      }
-    }
-    void fetchAttention();
-    const timer = window.setInterval(fetchAttention, 15000);
-    document.addEventListener("visibilitychange", fetchAttention);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", fetchAttention);
-      controller.abort();
-    };
-  }, [client, project, changeRefresh, onSourceChangeAttention]);
-
-  useEffect(() => {
-    if (!project || view !== "board") return;
     const fetchInbox = client.inbox;
     const controller = new AbortController();
     let pending = false;
@@ -205,7 +156,7 @@ export function SddReviewPage({
       document.removeEventListener("visibilitychange", refreshVisibleBoard);
       controller.abort();
     };
-  }, [client, project, refresh, offset, view]);
+  }, [client, project, refresh, offset]);
 
   function choose(kind: Selection["kind"], id: string) {
     if (kind === "run") {
@@ -232,10 +183,10 @@ export function SddReviewPage({
     <section className="grid w-full min-w-0 gap-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold">{titles[view]}</h1>
+          <h1 className="text-xl font-semibold">Workflow Runs</h1>
           {project ? <p className="break-words text-sm text-muted-foreground">{project}</p> : null}
         </div>
-        {project && view === "board" ? (
+        {project ? (
           <Button variant="outline" size="sm" onClick={reload}>
             <RotateCwIcon /> Refresh
           </Button>
@@ -258,13 +209,6 @@ export function SddReviewPage({
             Loading workspace project…
           </p>
         )
-      ) : view === "changes" ? (
-        <SddSourceChanges
-          client={client}
-          initialFilter={changeAttention ? "reviewable" : "all"}
-          onQueueChange={refreshChanges}
-          onRun={(id) => choose("run", id)}
-        />
       ) : (
         <div className="grid min-w-0 gap-5">
           {workItem && !runId ? (

@@ -4,14 +4,12 @@ import {
   BlocksIcon,
   HistoryIcon,
   ClipboardCheckIcon,
-  FileDiffIcon,
   MenuIcon,
   NetworkIcon,
   KanbanSquareIcon,
   PlusIcon,
   RotateCwIcon,
   ScrollTextIcon,
-  SettingsIcon,
   WorkflowIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -46,11 +44,9 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { TicketComposer } from "./components/TicketComposer";
 import { TicketDetailPage } from "./components/TicketDetailPage";
 import { LoginPage } from "./components/LoginPage";
-import { SettingsPage } from "./components/SettingsPage";
 import { useSocketTickets } from "./hooks/useSocketTickets";
 import { eventLabel, eventSummary, eventTone } from "./lib/events";
 import { formatKind, formatType, ticketCode } from "./lib/format";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
@@ -84,12 +80,11 @@ function selectedIdFromPath() {
   return match ? Number(match[1]) : null;
 }
 
-type SddPage = "sddRuns" | "sddKnowledge" | "sddChanges";
-type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | "settings" | SddPage;
+type SddPage = "sddRuns" | "sddKnowledge";
+type Page = "board" | "activity" | "instructions" | "skills" | "workflow" | SddPage;
 const sddPaths: Record<SddPage, string> = {
   sddRuns: "/sdd/runs",
   sddKnowledge: "/sdd/knowledge",
-  sddChanges: "/sdd/changes",
 };
 function sddRunFromPath() {
   return new URLSearchParams(window.location.search).get("run");
@@ -109,16 +104,9 @@ function pageFromPath(): Page {
   if (path === "/instructions") return "instructions";
   if (path === "/workflows" || path.startsWith("/workflows/")) return "workflow";
   if (path === "/skills" || path.startsWith("/skills/")) return "skills";
-  if (path === "/settings") return "settings";
   if (path === "/sdd/reviews" || path === sddPaths.sddRuns) return "sddRuns";
   if (path === sddPaths.sddKnowledge) return "sddKnowledge";
-  if (path === sddPaths.sddChanges) return "sddChanges";
   return "board";
-}
-
-function settingsTabFromPath() {
-  const tab = new URLSearchParams(window.location.search).get("tab");
-  return tab && ["access", "credentials", "activity"].includes(tab) ? tab : "access";
 }
 
 function nameFromPath(section: string) {
@@ -192,8 +180,6 @@ export default function App() {
   const [sddRunId, setSddRunId] = useState(sddRunFromPath);
   const [sddWorkItem, setSddWorkItem] = useState(sddWorkItemFromPath);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [sourceChangeAttention, setSourceChangeAttention] = useState(0);
-  const [settingsTab, setSettingsTab] = useState<string>(settingsTabFromPath);
   const [skillName, setSkillName] = useState<string | null>(() => nameFromPath("skills"));
   const [workflowName, setWorkflowName] = useState<string | null>(() => nameFromPath("workflows"));
   // Bumped when skills or the workflow change (from the UI, an agent, an editor, or git) so those pages refetch.
@@ -287,14 +273,6 @@ export default function App() {
     setPage("workflow");
     setWorkflowName(name || null);
     window.history.pushState({}, "", name ? `/workflows/${name}` : "/workflows");
-  }, []);
-
-  const openSettings = useCallback((tab?: string) => {
-    setPage("settings");
-    setSettingsTab(tab || "access");
-    setSelectedId(null);
-    setDetail(null);
-    window.history.pushState({}, "", tab ? `/settings?tab=${tab}` : "/settings");
   }, []);
 
   const openSddPage = useCallback((next: SddPage, runId?: string) => {
@@ -485,7 +463,6 @@ export default function App() {
       setPage(pageFromPath());
       setSddRunId(sddRunFromPath());
       setSddWorkItem(sddWorkItemFromPath());
-      setSettingsTab(settingsTabFromPath());
       setSkillName(nameFromPath("skills"));
       setWorkflowName(nameFromPath("workflows"));
     };
@@ -631,8 +608,6 @@ export default function App() {
     { page: "workflow", label: "Workflow Editor", icon: WorkflowIcon, open: openWorkflow },
     { page: "sddRuns", label: "Workflow Runs", icon: ClipboardCheckIcon, open: () => openSddPage("sddRuns") },
     { page: "sddKnowledge", label: "Knowledge Graph", icon: NetworkIcon, open: () => openSddPage("sddKnowledge") },
-    { page: "sddChanges", label: "Source Changes", icon: FileDiffIcon, open: () => openSddPage("sddChanges") },
-    { page: "settings", label: "Settings", icon: SettingsIcon, open: () => openSettings() },
   ] as const;
   function navigationLinks() {
     return navigation.map(({ page: item, label, icon: Icon, open }) => {
@@ -650,11 +625,6 @@ export default function App() {
           }}
         >
           <Icon /> {label}
-          {item === "sddChanges" && sourceChangeAttention > 0 ? (
-            <Badge variant="secondary" className="ml-auto" aria-label={`${sourceChangeAttention} awaiting your review`}>
-              {sourceChangeAttention}
-            </Badge>
-          ) : null}
         </Button>
       );
     });
@@ -773,14 +743,12 @@ export default function App() {
                 <SddKnowledgeExplorer client={knowledgeClient} tickets={collection.tickets} />
               </Suspense>
             </section>
-          ) : page === "sddRuns" || page === "sddChanges" ? (
+          ) : page === "sddRuns" ? (
             <Suspense fallback={<DetailSkeleton />}>
               <SddReviewPage
-                view={page === "sddRuns" ? "board" : "changes"}
-                runId={page === "sddRuns" ? sddRunId : null}
-                workItem={page === "sddRuns" ? sddWorkItem : null}
+                runId={sddRunId}
+                workItem={sddWorkItem}
                 onOpenRun={(id) => openSddPage("sddRuns", id)}
-                onSourceChangeAttention={setSourceChangeAttention}
               />
             </Suspense>
           ) : page === "instructions" ? (
@@ -797,24 +765,6 @@ export default function App() {
             ) : (
               <SkillsPage refreshKey={workspaceVersion} onBack={backToBoard} onOpen={openSkill} onError={setError} />
             )
-          ) : page === "settings" ? (
-            <SettingsPage
-              tab={settingsTab}
-              onTabChange={setSettingsTab}
-              onBack={backToBoard}
-              onError={setError}
-              onLogout={() =>
-                setSecurityStatus((value) =>
-                  value
-                    ? {
-                        ...value,
-                        authenticated: false,
-                        authenticationRequired: true,
-                      }
-                    : value,
-                )
-              }
-            />
           ) : page === "workflow" ? (
             <WorkflowPage
               name={workflowName}

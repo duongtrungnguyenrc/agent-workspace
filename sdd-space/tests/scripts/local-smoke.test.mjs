@@ -769,7 +769,7 @@ steps:
     });
     assert.equal(missingContext.status, 404);
     assert.equal((await missingContext.json()).error.code, "not_found");
-    for (const page of ["/sdd/reviews", "/sdd/runs", "/sdd/knowledge", "/sdd/changes"]) {
+    for (const page of ["/sdd/reviews", "/sdd/runs", "/sdd/knowledge"]) {
       const shell = await request(new URL(page, url), { signal: t.signal });
       assert.equal(shell.status, 200, page);
       assert.match(await shell.text(), /<div id="root">/);

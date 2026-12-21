@@ -6,7 +6,6 @@ import type {
   TicketDetail,
 } from "../types/kanban";
 import type {
-  CredentialMetadata,
   InstructionCollection,
   InstructionDocument,
   InstructionName,
@@ -14,7 +13,6 @@ import type {
   MarketplaceInstall,
   MarketplaceListing,
   MarketplaceSource,
-  SecuritySettings,
   SecurityStatus,
   SkillAgent,
   SkillCollection,
@@ -49,24 +47,6 @@ export const api = {
   securityStatus: () => request<SecurityStatus>("/api/security/status"),
   login: (password: string) =>
     post<{ authenticated: boolean; expiresAt?: string }>("/api/security/login", { password }),
-  securitySettings: () => request<SecuritySettings>("/api/security/settings"),
-  saveSecuritySettings: (body: {
-    password?: string;
-    lanEnabled?: boolean;
-    bindHost?: string;
-    sessionTtlHours?: number;
-    allowedOrigins?: string[];
-  }) => post<{ saved: true; restartRequired: true }>("/api/security/settings", body),
-  logout: () => post<{ authenticated: false }>("/api/security/logout", {}),
-  revokeSession: (id: string) =>
-    post<{ revoked: boolean; id: string }>(`/api/security/sessions/${encodeURIComponent(id)}/revoke`, {}),
-  saveCredential: (body: { id?: string; label: string; secret: string }) =>
-    post<CredentialMetadata>("/api/credentials", body),
-  testCredential: (id: string) =>
-    post<{ ok: boolean; checkedAt: string }>(`/api/credentials/${encodeURIComponent(id)}/test`, {}),
-  deleteCredential: (id: string) =>
-    request<{ deleted: true; id: string }>(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  rotateCredentials: () => post<{ rotated: true; credentialCount: number }>("/api/credentials/rotate", {}),
   tickets: () => request<TicketCollection>("/api/tickets"),
   ticketHistory: (ids: readonly number[], signal?: AbortSignal) =>
     request<BranchHistoryResponse>(`/api/tickets/history?ids=${ids.join(",")}`, { signal }),

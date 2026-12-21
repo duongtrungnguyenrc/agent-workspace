@@ -40,7 +40,7 @@ Stop and ask the user when:
 
 For an external ticket, resolve `requirement-source` for its source type and project using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Read the selected provider, check readiness, fetch the referenced item, and capture its stable source identity and cited evidence. If retrieval fails, use explicitly supplied source material if available or ask for the missing source. Follow [Source Tickets](../skills/use-sdd-space/references/tickets.md#source-tickets) to store the result on the SDD work ticket.
 
-Read the requested ticket with `ticket_get`. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
+Read the requested ticket with `ticket_get`. Review `plan_history` and `pending_feedback` to catch up on previous plan versions and the comments, plan-change requests, answered questions, or review feedback driving decisions. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
 
 ## Explore the codebase
 
@@ -75,7 +75,7 @@ Give each observable acceptance criterion a stable ID and identify its native te
 
 For a `group`, `feature`, or source-ticket request, use `ticket_create` or `ticket_update` for the smallest independently reviewable tasks by matching existing child titles or source identifiers. Provide `kind` and `parent_id` where applicable. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
 
-New or changed plans stay `open` and unapproved. Stop and hand the tickets back for review.
+New or changed plans stay `open` and unapproved. Updating a specification or execution plan creates a new numbered version (`v2`, `v3`, ...) inside the same ticket and automatically links pending feedback events as its decision reason. When re-planning without pending feedback (or to explain the change explicitly), pass `revision_reason` to `ticket_update`; use `reason_event_ids` when narrowing linked feedback. Stop and hand the tickets back for review.
 
 ## Blocked on a decision only a human can make?
 
@@ -91,7 +91,7 @@ Decide with the stop list at the top of this workflow.
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
 > Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `plan`.
 
-Hand over the work ticket and the situation. Do not plan around an open question. When answers arrive, refresh the relevant evidence before updating the specification and plan. Changed plans return for approval.
+Hand over the work ticket and the situation. Do not plan around an open question. When answers arrive, refresh the relevant evidence before updating the specification and plan so the answered question is linked to the new version (and add `revision_reason` when extra context helps). Changed plans return for approval.
 
 ## Pending user review and approval
 
@@ -99,6 +99,8 @@ Hand over the work ticket and the situation. Do not plan around an open question
 >
 > - **Yes** → `handoff`
 > - **No** → `plan`
+
+When returning to `plan`, read `pending_feedback` and `plan_history` from `ticket_get` so the rejected review or comment is linked as the decision reason for the next version.
 
 ## Hand the approved task to implementation
 

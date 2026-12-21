@@ -288,6 +288,13 @@ export function KnowledgeGraphExplorer({
                 <span>
                   <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400" /> Board ticket
                 </span>
+                <span>
+                  <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-amber-400" /> Revised
+                </span>
+                <span>
+                  <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-orange-400" /> Pending
+                  feedback
+                </span>
                 <span>Dashed line · Inferred</span>
                 <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
               </div>
@@ -298,18 +305,35 @@ export function KnowledgeGraphExplorer({
               aria-label="Graph nodes"
               className="grid max-h-56 min-w-0 gap-1 overflow-auto rounded-lg border p-2"
             >
-              {[...graph.nodes].map(([key, node]) => (
-                <Button
-                  key={key}
-                  variant={key === active ? "secondary" : "ghost"}
-                  size="sm"
-                  className="h-auto justify-start text-left whitespace-normal"
-                  onClick={() => focus(key)}
-                >
-                  {node.ticketId !== undefined ? `SDD-${node.ticketId} · ` : ""}
-                  {node.name}
-                </Button>
-              ))}
+              {[...graph.nodes].map(([key, node]) => {
+                const hasHighlight =
+                  node.kind === "board_ticket" &&
+                  ((node.planVersion ?? 0) > 1 || (node.pendingFeedbackCount ?? 0) > 0);
+                return (
+                  <Button
+                    key={key}
+                    variant={key === active ? "secondary" : "ghost"}
+                    size="sm"
+                    className="h-auto justify-start text-left whitespace-normal"
+                    onClick={() => focus(key)}
+                  >
+                    {node.ticketId !== undefined ? `SDD-${node.ticketId} · ` : ""}
+                    {node.name}
+                    {hasHighlight ? (
+                      <Badge
+                        variant="outline"
+                        className={
+                          (node.pendingFeedbackCount ?? 0) > 0
+                            ? "ml-auto shrink-0 border-orange-400/70 text-orange-600 dark:text-orange-300"
+                            : "ml-auto shrink-0 border-amber-400/70 text-amber-600 dark:text-amber-300"
+                        }
+                      >
+                        {(node.pendingFeedbackCount ?? 0) > 0 ? "feedback" : `v${node.planVersion}`}
+                      </Badge>
+                    ) : null}
+                  </Button>
+                );
+              })}
             </section>
           ) : null}
           <aside
@@ -326,10 +350,31 @@ export function KnowledgeGraphExplorer({
                   {current.ref ? (
                     <Pin value={current.ref} />
                   ) : (
-                    <p className="text-xs text-muted-foreground">
-                      SDD-{current.ticketId}
-                      {current.status ? ` · ${formatStatus(current.status)}` : ""}
-                    </p>
+                    <div className="grid gap-1.5">
+                      <p className="text-xs text-muted-foreground">
+                        SDD-{current.ticketId}
+                        {current.status ? ` · ${formatStatus(current.status)}` : ""}
+                        {current.planVersion ? ` · v${current.planVersion}` : ""}
+                      </p>
+                      {current.pendingFeedbackCount ? (
+                        <div className="grid gap-1 rounded-md border border-orange-500/40 bg-orange-500/10 p-2 text-xs">
+                          <span className="font-semibold text-orange-700 dark:text-orange-300">
+                            Pending feedback · {current.pendingFeedbackCount}
+                          </span>
+                          {current.latestPendingFeedback ? (
+                            <p className="m-0 break-words text-foreground/90">{current.latestPendingFeedback}</p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {current.latestRevisionReason ? (
+                        <div className="grid gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+                          <span className="font-semibold text-amber-700 dark:text-amber-300">
+                            Latest decision reason
+                          </span>
+                          <p className="m-0 break-words text-foreground/90">{current.latestRevisionReason}</p>
+                        </div>
+                      ) : null}
+                    </div>
                   )}
                 </div>
                 {mode === "list" ? actions : null}

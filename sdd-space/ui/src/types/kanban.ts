@@ -45,6 +45,10 @@ export interface TicketListItem {
   open_questions: string;
   local_review: LocalReviewState;
   local_review_note: string;
+  plan_version?: number;
+  pending_feedback_count?: number;
+  latest_revision_reason?: string | null;
+  latest_pending_feedback?: string | null;
   branch: string | null;
   base_commit: string | null;
   head_commit: string | null;
@@ -66,8 +70,40 @@ export type TicketSummary = Pick<
 export interface TicketRevision {
   id: number;
   ticket_id: number;
+  version_id?: number | null;
+  version?: number | null;
   kind: string;
   content: string;
+  created_at: string;
+}
+
+export interface PlanVersionReason {
+  kind: "feedback" | "rationale";
+  event_id: number | null;
+  type: string;
+  actor: string;
+  text: string;
+  created_at: string;
+}
+
+export interface PlanVersionEntry {
+  id: number;
+  version: number;
+  actor: string;
+  created_at: string;
+  kinds: string[];
+  revision_ids: number[];
+  approved: boolean;
+  rationale: string | null;
+  reasons: PlanVersionReason[];
+  legacy_untracked: boolean;
+}
+
+export interface PendingFeedbackItem {
+  event_id: number;
+  type: string;
+  actor: string;
+  text: string;
   created_at: string;
 }
 
@@ -124,6 +160,8 @@ export interface TicketDetail extends TicketListItem {
   commits: TicketCommit[];
   plan_steps: PlanStep[];
   events: TicketEvent[];
+  plan_history?: PlanVersionEntry[];
+  pending_feedback?: PendingFeedbackItem[];
 }
 
 export interface TicketCollection {

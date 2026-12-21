@@ -44,7 +44,7 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 > key: `implement` · gate: `none` · next: `blocked` · skills: `analyze-evidence, extract-project-characteristics, delegate-parallel-tasks` · capabilities: `code-exploration`
 
-Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. If exploration proves the plan is materially wrong, update it through SDD Space, which invalidates approval, and let the task go back to `task-planning`.
+Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. Read `plan_history` and `pending_feedback` from `ticket_get` before executing so prior plan versions and decision reasons are understood. If exploration proves the plan is materially wrong, update it through SDD Space with `revision_reason` (which creates a new version and invalidates approval), and let the task go back to `task-planning`.
 
 Read both registered rule files for every affected source project before editing, including when resuming directly at this stage. Resolve ticket worktrees to their original project key. Create missing rule files with the extraction skill before editing. Verify the applicable structure and conventions against the actual checkout and use their rule IDs in implementation decisions. Use the approved plan's feature implementation or maintenance entry point. Open its concrete precedent, registration and native tests. For features, follow the documented component and wiring sequence; for maintenance, trace the changed behavior and preserve applicable invariants and consumer contracts. Refresh incomplete guidance during planning when needed. Route material conflicts through planning or clarification before editing affected code.
 
@@ -76,7 +76,7 @@ Treat every top-level checklist item as a monitorable step. The coordinating age
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `implement`
 > Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `implement`.
 
-Hand over this ticket id and the situation, and stop coding until it is answered. If the answer changes the execution plan, update it: that invalidates approval, and the task belongs back in `task-planning` before coding continues.
+Hand over this ticket id and the situation, and stop coding until it is answered. If the answer changes the execution plan, update it (which links the answered question as the reason for the new version; include `revision_reason` if needed): that invalidates approval, and the task belongs back in `task-planning` before coding continues.
 
 ## Focused verification
 
@@ -102,7 +102,7 @@ Run [Review Worktree](../skills/review-worktree/SKILL.md) on the verified, integ
 > - **A blocking finding needs a material decision or changed scope** → `clarify`
 > - **The verified candidate has no unresolved blocking findings** → `local_review`
 
-Hold in review with the reason if required coverage or evidence is unavailable, or the fix loop cannot make progress. Record non-blocking follow-ups for the user handoff. A material plan change returns to planning and approval.
+Hold in review with the reason if required coverage or evidence is unavailable, or the fix loop cannot make progress. Record non-blocking follow-ups for the user handoff. A material plan change returns to planning and approval with `revision_reason` explaining why the new version is needed.
 
 ## Fix agent review findings
 
@@ -125,6 +125,8 @@ The description lists the changed files, agent-review findings and dispositions,
 >
 > - **Confirmed** → `commit`
 > - **Changes requested** → `implement`
+
+When changes are requested, read `pending_feedback` and `plan_history` from `ticket_get`. If rework changes the specification or execution plan, update it via `ticket_update` so the local-review feedback is linked to the new version (adding `revision_reason` when needed).
 
 ## Commit
 

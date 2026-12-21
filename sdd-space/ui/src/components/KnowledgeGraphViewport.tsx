@@ -181,8 +181,31 @@ export default function KnowledgeGraphViewport({
               {node.description ? (
                 <p className="line-clamp-3 break-words text-xs text-muted-foreground">{node.description}</p>
               ) : null}
+              {node.kind === "board_ticket" && (node.latestPendingFeedback || node.latestRevisionReason) ? (
+                <div
+                  className={
+                    node.latestPendingFeedback
+                      ? "rounded border border-orange-500/40 bg-orange-500/10 p-1.5 text-[11px] leading-4"
+                      : "rounded border border-amber-500/40 bg-amber-500/10 p-1.5 text-[11px] leading-4"
+                  }
+                >
+                  <p
+                    className={
+                      node.latestPendingFeedback
+                        ? "m-0 font-semibold text-orange-700 dark:text-orange-300"
+                        : "m-0 font-semibold text-amber-700 dark:text-amber-300"
+                    }
+                  >
+                    {node.latestPendingFeedback ? "Pending feedback" : "Decision reason"}
+                  </p>
+                  <p className="m-0 line-clamp-2 break-words text-foreground/90">
+                    {node.latestPendingFeedback || node.latestRevisionReason}
+                  </p>
+                </div>
+              ) : null}
               <p className="text-xs text-muted-foreground">
-                {node.ref ? `Revision ${node.ref.revision}` : `SDD-${node.ticketId}`} ·{" "}
+                {node.ref ? `Revision ${node.ref.revision}` : `SDD-${node.ticketId}`}
+                {node.kind === "board_ticket" && node.planVersion ? ` · v${node.planVersion}` : ""} ·{" "}
                 {adjacentEdges(graph, focus).length} relationships
               </p>
               {actions}

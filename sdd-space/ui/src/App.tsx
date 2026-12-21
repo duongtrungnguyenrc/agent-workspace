@@ -596,12 +596,14 @@ export default function App() {
   );
 
   const saveTicket = useCallback(
-    async (id: number, data: Record<string, FormDataEntryValue | string>) => {
+    async (id: number, data: Record<string, FormDataEntryValue | string>): Promise<boolean> => {
       try {
         await api.updateTicket(id, data);
         await refreshAll();
+        return true;
       } catch (err) {
         setError(err instanceof Error ? err.message : "Save failed");
+        return false;
       }
     },
     [refreshAll],

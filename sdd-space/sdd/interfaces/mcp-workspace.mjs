@@ -50,6 +50,7 @@ const literalFields = new Set([
   "comment",
   "questions",
   "answer",
+  "revision_reason",
 ]);
 
 function serviceArgs(input) {
@@ -131,7 +132,7 @@ export function createWorkspaceMcp(db) {
   );
   register(
     "ticket_get",
-    "Read a ticket, its plan, related tickets, history and workflow guidance.",
+    "Read a ticket, its plan, plan_history with decision reasons, pending_feedback, related tickets, history and workflow guidance.",
     { id },
     (input) => readTicket(input.id),
     true,
@@ -169,8 +170,12 @@ export function createWorkspaceMcp(db) {
   );
   mutation(
     "ticket_update",
-    "Update ticket metadata, specification or execution plan; plan changes invalidate approval.",
-    fields,
+    "Update ticket metadata, specification or execution plan. Spec/plan edits create a new numbered version, auto-link pending feedback, invalidate approval, and require revision_reason for v2+ when no pending feedback exists.",
+    {
+      ...fields,
+      revision_reason: text.optional(),
+      reason_event_ids: z.array(id).optional(),
+    },
     (id, args) => tickets.updateTicket(db, id, args),
   );
   mutation(

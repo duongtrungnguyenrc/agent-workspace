@@ -81,6 +81,8 @@ test("the same planning workflow reads both provider declarations while a refres
       "Requirement v2: Show failed exports too.",
       "--specification",
       `Show successful and failed exports. Evidence: ${source.url}`,
+      "--revision-reason",
+      "Requirement v2: Show failed exports too.",
     );
     assert.equal(revised.source_id, source.id);
     assert.match(revised.source_snapshot, /v2/);

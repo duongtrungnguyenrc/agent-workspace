@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { MaximizeIcon, MinusIcon, PlusIcon, WaypointsIcon } from "lucide-react";
 import { projectTree, type TicketTreeNode } from "../lib/tree";
+import { formatVersionBadge } from "../lib/plan-history";
 import type { TicketListItem } from "../types/kanban";
 import { Badge } from "./Badge";
 
@@ -33,9 +34,9 @@ interface ViewportSize {
 }
 
 const xGap = 360;
-const yGap = 168;
+const yGap = 184;
 const nodeWidth = 272;
-const nodeHeight = 144;
+const nodeHeight = 160;
 const fitPadding = 24;
 const maxZoom = 5;
 const fallbackViewport: ViewportSize = { width: 1180, height: 560 };
@@ -118,6 +119,8 @@ function GraphCard({ graphNode, onOpen }: { graphNode: GraphNode; onOpen: (id: n
   const statusToneValue = node.status !== "project" ? statusTone[node.status] : "violet";
   const typeToneValue = node.ticket ? typeTone[node.ticket.type] : toneName;
   const ticketId = node.ticket?.id;
+  const versionBadge = formatVersionBadge(node.ticket?.plan_version, node.ticket?.pending_feedback_count);
+  const highlightReason = node.ticket?.latest_pending_feedback || node.ticket?.latest_revision_reason || null;
   const Container = ticketId === undefined ? "div" : "button";
 
   return (
@@ -130,21 +133,48 @@ function GraphCard({ graphNode, onOpen }: { graphNode: GraphNode; onOpen: (id: n
     >
       <Container
         className={cn(
-          "grid h-full w-full min-w-0 grid-rows-[auto_1fr_auto_auto] gap-1 rounded-xl border border-l-[3px] bg-card p-3 text-left text-card-foreground shadow-sm",
+          "grid h-full w-full min-w-0 grid-rows-[auto_1fr_auto_auto_auto] gap-1 rounded-xl border border-l-[3px] bg-card p-3 text-left text-card-foreground shadow-sm",
           node.ticket &&
             "cursor-pointer transition-shadow hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+          versionBadge.hasPending
+            ? "ring-2 ring-orange-500/60"
+            : versionBadge.isRevised
+              ? "ring-1 ring-amber-400/60"
+              : undefined,
           tone(toneName).accent,
         )}
         type={node.ticket ? "button" : undefined}
         title={node.title}
         onClick={ticketId === undefined ? undefined : () => onOpen(ticketId)}
       >
-        <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wide text-primary">
-          {node.code}
+        <span className="flex min-w-0 items-center justify-between gap-1">
+          <span className="truncate font-mono text-[11px] font-semibold uppercase tracking-wide text-primary">
+            {node.code}
+          </span>
+          {versionBadge.hasPending || versionBadge.isRevised ? (
+            <Badge tone={versionBadge.hasPending ? "orange" : "amber"} className="shrink-0 px-1.5 py-0 text-[10px]">
+              {versionBadge.hasPending ? versionBadge.pendingLabel : versionBadge.versionLabel}
+            </Badge>
+          ) : null}
         </span>
         <strong className="line-clamp-2 min-w-0 self-start break-words text-sm font-semibold leading-5">
           {node.title}
         </strong>
+        {highlightReason ? (
+          <span
+            className={cn(
+              "truncate rounded px-1.5 py-0.5 text-[10px] leading-4",
+              versionBadge.hasPending
+                ? "bg-orange-500/10 text-orange-700 dark:text-orange-300"
+                : "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+            )}
+            title={highlightReason}
+          >
+            {highlightReason}
+          </span>
+        ) : (
+          <span aria-hidden="true" />
+        )}
         <span className="flex min-w-0 gap-1">
           <Badge tone={typeToneValue}>{node.typeLabel}</Badge>
           <Badge tone={statusToneValue}>

@@ -59,7 +59,7 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   await assert.doesNotReject(client.connect(transport), "workspace MCP mode must accept stdio clients");
   const { tools } = await client.listTools();
   assert.ok(tools.some(({ name, annotations }) => name === "ticket_create" && !annotations.readOnlyHint));
-  assert.ok(!tools.some(({ name }) => /approve|confirm|delete/.test(name)));
+  assert.ok(!tools.some(({ name }) => /approve|confirm|delete|plan_changes|request_changes/.test(name)));
   const call = (name, args) => client.callTool({ name, arguments: args });
   const get = async (name, args) => {
     const result = await call(name, args);
@@ -114,6 +114,61 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   assert.match(answered.open_questions, /Answer \(Product Owner\):\*\* Show the current result\./);
   assert.equal(answered.events.at(-1).type, "ticket.question_answered");
   assert.equal(answered.events.at(-1).actor, "agent");
+
+  // PV-6: answered question surfaces as pending feedback in ticket_get & workflow.reason,
+  // and revising the plan via MCP links it into v2 in plan_history.
+  const beforeReplan = await get("ticket_get", { id: task.id });
+  assert.equal(beforeReplan.pending_feedback_count, 1);
+  assert.match(beforeReplan.workflow.reason, /pending feedback/i);
+  const replanned = await get("ticket_update", {
+    id: task.id,
+    execution_plan: "- [ ] Check the event stream\n- [ ] Show the current result",
+  });
+  assert.equal(replanned.plan_version, 2);
+  assert.equal(replanned.pending_feedback_count, 0);
+  assert.equal(replanned.plan_history.length, 2);
+  assert.equal(replanned.plan_history[1].reasons[0].type, "ticket.question_answered");
+  assert.match(replanned.plan_history[1].reasons[0].text, /Show the current result/);
+
+  // Re-plan v3 without feedback must fail unless revision_reason is supplied.
+  assert.equal(
+    (await call("ticket_update", { id: task.id, execution_plan: "- [ ] Unexplained change" })).isError,
+    true,
+  );
+  const withRationale = await get("ticket_update", {
+    id: task.id,
+    execution_plan: "- [ ] Check the event stream\n- [ ] Handle empty state",
+    revision_reason: "Empty state required by error path review",
+  });
+  assert.equal(withRationale.plan_version, 3);
+  assert.match(withRationale.latest_revision_reason, /Empty state required/);
+
+  // PV-5: CLI request-changes invalidates approval, records ticket.plan_changes_requested,
+  // and shows up as pending feedback for the next version.
+  run("approve", task.id);
+  assert.equal(run("get", task.id).user_reviewed, true);
+  const changesRequested = run(
+    "request-changes",
+    task.id,
+    "--comment",
+    "Add rollback step before shipping",
+  );
+  assert.equal(changesRequested.user_reviewed, false);
+  assert.equal(changesRequested.pending_feedback_count, 1);
+  assert.equal(changesRequested.events.at(-1).type, "ticket.plan_changes_requested");
+  const afterRequest = await get("ticket_get", { id: task.id });
+  assert.match(afterRequest.workflow.reason, /Add rollback step/);
+  const v4 = await get("ticket_update", {
+    id: task.id,
+    execution_plan: "- [ ] Check the event stream\n- [ ] Rollback guard",
+  });
+  assert.equal(v4.plan_version, 4);
+  assert.equal(v4.plan_history[3].reasons[0].type, "ticket.plan_changes_requested");
+  run("approve", task.id);
+  assert.equal(
+    (await get("ticket_move", move("in_progress", { workflow: "task-implementation" }))).status,
+    "in_progress",
+  );
   assert.equal(
     (await call("ticket_request_review", { id: task.id, status: "confirmed", description: "Checked" })).isError,
     true,
@@ -208,7 +263,40 @@ test(
       signal: t.signal,
     });
     assert.equal(tickets.status, 200);
-    assert.match(await tickets.text(), new RegExp(title));
+    const ticketsBody = await tickets.json();
+    assert.ok(ticketsBody.tickets.some((item) => item.title === title));
+
+    // PV-5/PV-7: HTTP /plan-changes works and GET /api/tickets exposes version summary fields.
+    const apiTask = JSON.parse(
+      run(
+        "ticket",
+        "create",
+        "--title",
+        "Versioned API task",
+        "--type",
+        "task",
+        "--execution-plan",
+        "- [ ] First step",
+        "--json",
+      ),
+    );
+    run("ticket", "approve", String(apiTask.id), "--json");
+    const planChangesRes = await request(new URL(`/api/tickets/${apiTask.id}/plan-changes`, url), {
+      method: "POST",
+      headers: { Origin: url, "Content-Type": "application/json" },
+      body: JSON.stringify({ comment: "Break step one into API and UI" }),
+      signal: t.signal,
+    });
+    assert.equal(planChangesRes.status, 200);
+    const changedTask = await planChangesRes.json();
+    assert.equal(changedTask.user_reviewed, false);
+    assert.equal(changedTask.pending_feedback_count, 1);
+    const refreshedList = await (await request(new URL("/api/tickets", url), { signal: t.signal })).json();
+    const listItem = refreshedList.tickets.find((item) => item.id === apiTask.id);
+    assert.equal(listItem.plan_version, 1);
+    assert.equal(listItem.pending_feedback_count, 1);
+    assert.match(listItem.latest_pending_feedback, /Break step one/);
+    assert.equal(listItem.latest_revision_reason, null);
 
     const socket = io(url, { autoConnect: false, reconnection: false });
     t.after(() => {

@@ -17,10 +17,17 @@ export function appendTicketEvent(
   );
 }
 
-export function appendTicketRevision(db: DatabaseSync, ticketId: number, kind: string, content: string) {
+export function appendTicketRevision(
+  db: DatabaseSync,
+  ticketId: number,
+  kind: string,
+  content: string,
+  versionId: number | null = null,
+  createdAt = new Date().toISOString(),
+) {
   const result = db
-    .prepare("INSERT INTO ticket_revisions(ticket_id, kind, content, created_at) VALUES (?, ?, ?, ?)")
-    .run(ticketId, kind, content, new Date().toISOString());
+    .prepare("INSERT INTO ticket_revisions(ticket_id, version_id, kind, content, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(ticketId, versionId, kind, content, createdAt);
   return Number(result.lastInsertRowid);
 }
 

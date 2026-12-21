@@ -11,6 +11,7 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
+import { buildPlanTimeline, formatVersionBadge } from "../lib/plan-history";
 import {
   formatDate,
   formatKind,
@@ -60,7 +61,7 @@ interface TicketDetailPageProps {
   onOpen: (id: number) => void;
   onMove: (id: number, status: TicketStatus) => Promise<void>;
   onAction: (id: number, action: string, body?: Record<string, unknown>) => Promise<void>;
-  onSave: (id: number, data: Record<string, FormDataEntryValue | string>) => Promise<void>;
+  onSave: (id: number, data: Record<string, FormDataEntryValue | string>) => Promise<boolean>;
   onDelete: (id: number) => Promise<void>;
 }
 
@@ -147,6 +148,9 @@ export function TicketDetailPage({
   const completedSteps = planSteps.filter((step) => step.status === "completed").length;
   const localReview = ticket.local_review || "pending";
   const reviewRequested = isTask && localReview === "requested";
+  const versionBadge = formatVersionBadge(ticket.plan_version, ticket.pending_feedback_count);
+  const timeline = buildPlanTimeline(ticket.plan_history, ticket.pending_feedback);
+  const canGivePlanFeedback = isTask && !["closed", "cancelled"].includes(ticket.status);
   const localReviewTone =
     localReview === "confirmed"
       ? "emerald"
@@ -203,6 +207,10 @@ export function TicketDetailPage({
             {isTask && localReview !== "pending" ? (
               <Badge tone={localReviewTone}>{formatLocalReview(localReview)}</Badge>
             ) : null}
+            {versionBadge.versionLabel ? (
+              <Badge tone={versionBadge.isRevised ? "amber" : "neutral"}>{versionBadge.versionLabel}</Badge>
+            ) : null}
+            {versionBadge.pendingLabel ? <Badge tone="orange">{versionBadge.pendingLabel}</Badge> : null}
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
@@ -525,10 +533,81 @@ export function TicketDetailPage({
                   {questionError}
                 </p>
               ) : null}
+              {timeline.pending.length ? (
+                <SectionCard
+                  title={
+                    <span className="text-orange-600 dark:text-orange-400">
+                      Pending feedback for next version · {timeline.pending.length}
+                    </span>
+                  }
+                  className="border-orange-500/40 bg-orange-500/5"
+                >
+                  <ul className="m-0 grid list-none gap-2 p-0">
+                    {timeline.pending.map((item) => (
+                      <li
+                        key={item.event_id}
+                        className="grid gap-1 rounded-lg border border-orange-500/30 bg-background/80 p-3"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <Badge tone={item.tone}>{item.label}</Badge>
+                          <span className="text-muted-foreground">
+                            {item.actor} · {formatDate(item.created_at)}
+                          </span>
+                        </div>
+                        <blockquote className="m-0 border-l-2 border-orange-400 pl-3 text-sm leading-6">
+                          {item.text}
+                        </blockquote>
+                      </li>
+                    ))}
+                  </ul>
+                </SectionCard>
+              ) : null}
               <SectionCard title="Specification">
                 <Markdown value={specification} />
               </SectionCard>
-              {needsApproval ? (
+              {timeline.versions.length > 1 ? (
+                <SectionCard title={`Plan versions & decision reasons · ${timeline.versions.length}`}>
+                  <ol className="m-0 grid list-none gap-2.5 p-0">
+                    {timeline.versions.map((entry) => (
+                      <li
+                        key={entry.id}
+                        className={cn(
+                          "grid gap-1.5 rounded-lg border p-3",
+                          entry.displayReasons.length
+                            ? "border-amber-500/30 bg-amber-500/5"
+                            : "bg-muted/30",
+                        )}
+                      >
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <Badge tone={entry.version > 1 ? "amber" : "neutral"}>v{entry.version}</Badge>
+                          {entry.approved ? <Badge tone="emerald">Approved</Badge> : null}
+                          <span className="text-muted-foreground">
+                            {entry.kinds.map((k) => k.replaceAll("_", " ")).join(", ")}
+                          </span>
+                          <span className="ml-auto text-muted-foreground tabular-nums">
+                            {entry.actor} · {formatDate(entry.created_at)}
+                          </span>
+                        </div>
+                        {entry.displayReasons.map((reason, index) => (
+                          <div key={`${entry.id}-${reason.event_id ?? index}`} className="grid gap-1">
+                            <span className="flex flex-wrap items-center gap-2 text-xs">
+                              <Badge tone={reason.tone}>{reason.label}</Badge>
+                              <span className="text-muted-foreground">{reason.actor}</span>
+                            </span>
+                            <blockquote className="m-0 border-l-2 border-amber-400 pl-3 text-sm leading-6">
+                              {reason.text}
+                            </blockquote>
+                          </div>
+                        ))}
+                        {entry.fallbackMessage ? (
+                          <p className="m-0 text-xs italic text-muted-foreground">{entry.fallbackMessage}</p>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                </SectionCard>
+              ) : null}
+              {canGivePlanFeedback ? (
                 <SectionCard title="Review feedback">
                   <form
                     className="grid gap-3"
@@ -546,10 +625,26 @@ export function TicketDetailPage({
                     <Textarea
                       value={comment}
                       rows={3}
-                      placeholder="Leave feedback for the agent before approving this task"
+                      placeholder="Leave feedback or explain what should change in the next plan version"
                       onChange={(event) => setComment(event.target.value)}
                     />
                     <div className="flex flex-wrap justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={!comment.trim()}
+                        onClick={async () => {
+                          const value = comment.trim();
+                          if (!value) return;
+                          await onAction(ticket.id, "plan-changes", {
+                            comment: value,
+                            actor: "user",
+                          });
+                          setComment("");
+                        }}
+                      >
+                        Request plan changes
+                      </Button>
                       <Button type="submit" variant="secondary" disabled={!comment.trim()}>
                         <MessageSquareTextIcon /> Add comment
                       </Button>
@@ -566,12 +661,83 @@ export function TicketDetailPage({
 
             {isTask ? (
               <TabsContent value="plan" className="grid gap-4">
+                {timeline.pending.length ? (
+                  <SectionCard
+                    title={
+                      <span className="text-orange-600 dark:text-orange-400">
+                        Pending feedback for next version · {timeline.pending.length}
+                      </span>
+                    }
+                    className="border-orange-500/40 bg-orange-500/5"
+                  >
+                    <ul className="m-0 grid list-none gap-2 p-0">
+                      {timeline.pending.map((item) => (
+                        <li
+                          key={item.event_id}
+                          className="grid gap-1 rounded-lg border border-orange-500/30 bg-background/80 p-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <Badge tone={item.tone}>{item.label}</Badge>
+                            <span className="text-muted-foreground">
+                              {item.actor} · {formatDate(item.created_at)}
+                            </span>
+                          </div>
+                          <blockquote className="m-0 border-l-2 border-orange-400 pl-3 text-sm leading-6">
+                            {item.text}
+                          </blockquote>
+                        </li>
+                      ))}
+                    </ul>
+                  </SectionCard>
+                ) : null}
                 <SectionCard title="Execution steps">
                   <PlanStepper steps={planSteps} />
                 </SectionCard>
                 <SectionCard title="Execution plan">
                   <Markdown value={executionPlan} />
                 </SectionCard>
+                {timeline.versions.length ? (
+                  <SectionCard title={`Plan versions & decision reasons · ${timeline.versions.length}`}>
+                    <ol className="m-0 grid list-none gap-2.5 p-0">
+                      {timeline.versions.map((entry) => (
+                        <li
+                          key={entry.id}
+                          className={cn(
+                            "grid gap-1.5 rounded-lg border p-3",
+                            entry.displayReasons.length
+                              ? "border-amber-500/30 bg-amber-500/5"
+                              : "bg-muted/30",
+                          )}
+                        >
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <Badge tone={entry.version > 1 ? "amber" : "neutral"}>v{entry.version}</Badge>
+                            {entry.approved ? <Badge tone="emerald">Approved</Badge> : null}
+                            <span className="text-muted-foreground">
+                              {entry.kinds.map((k) => k.replaceAll("_", " ")).join(", ")}
+                            </span>
+                            <span className="ml-auto text-muted-foreground tabular-nums">
+                              {entry.actor} · {formatDate(entry.created_at)}
+                            </span>
+                          </div>
+                          {entry.displayReasons.map((reason, index) => (
+                            <div key={`${entry.id}-${reason.event_id ?? index}`} className="grid gap-1">
+                              <span className="flex flex-wrap items-center gap-2 text-xs">
+                                <Badge tone={reason.tone}>{reason.label}</Badge>
+                                <span className="text-muted-foreground">{reason.actor}</span>
+                              </span>
+                              <blockquote className="m-0 border-l-2 border-amber-400 pl-3 text-sm leading-6">
+                                {reason.text}
+                              </blockquote>
+                            </div>
+                          ))}
+                          {entry.fallbackMessage ? (
+                            <p className="m-0 text-xs italic text-muted-foreground">{entry.fallbackMessage}</p>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ol>
+                  </SectionCard>
+                ) : null}
               </TabsContent>
             ) : null}
 
@@ -693,8 +859,7 @@ export function TicketDetailPage({
               data.kind = editKind === NONE ? "" : editKind;
               data.parent_id = editParent === NONE ? "" : editParent;
               if (data.progress_percent === "") delete data.progress_percent;
-              await onSave(ticket.id, data);
-              setEditOpen(false);
+              if (await onSave(ticket.id, data)) setEditOpen(false);
             }}
           >
             <Field label="Title">
@@ -769,6 +934,12 @@ export function TicketDetailPage({
                 <Textarea name="execution_plan" rows={10} defaultValue={executionPlan} className="font-mono text-xs" />
               </Field>
             ) : null}
+            <Field label="Revision reason">
+              <Input
+                name="revision_reason"
+                placeholder="Why did the spec or plan change? (required for v2+ without pending feedback)"
+              />
+            </Field>
             <div className="grid gap-3 sm:grid-cols-3">
               <Field label="Source type">
                 <Input name="source_type" defaultValue={ticket.source_type || ""} />

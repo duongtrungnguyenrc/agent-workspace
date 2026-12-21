@@ -55,6 +55,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     start,
     transition,
     commentTicket,
+    requestPlanChanges,
     setOpenQuestions,
     localReview,
     updateTicket,
@@ -245,12 +246,14 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     else if (action === "start") result = start(db, id, body);
     else if (action === "hold") result = transition(db, id, "hold", "ticket.status_changed", body);
     else if (action === "comment") result = commentTicket(db, id, body);
+    else if (action === "plan-changes")
+      result = requestPlanChanges(db, id, { ...body, actor: body.actor || "user" });
     else if (action === "questions") result = setOpenQuestions(db, id, body);
     else if (action === "local-review") result = localReview(db, id, body);
     else if (action === "review") result = transition(db, id, "in_review", "ticket.review_requested", body);
     else if (action === "close") result = transition(db, id, "closed", "ticket.closed", body);
     else if (action === "cancel") result = transition(db, id, "cancelled", "ticket.status_changed", body);
-    else if (action === "update") result = updateTicket(db, id, body);
+    else if (action === "update") result = updateTicket(db, id, { ...body, actor: body.actor || "user" });
     else if (action === "progress") result = updateProgress(db, id, body);
     else if (action === "progress-log") result = progressLog(db, id, body);
     else if (action === "move") result = moveTicket(db, id, body.status, body);

@@ -66,3 +66,19 @@ test("implementation loops through agent worktree review and verification before
     ["commit", "implement"],
   );
 });
+
+test("PV-10: planning and implementation workflows instruct agents to inspect plan history and record revision reasons", () => {
+  const planning = readFileSync(new URL("../../../.agents/workflows/task-planning.md", import.meta.url), "utf8");
+  const implementation = readFileSync(
+    new URL("../../../.agents/workflows/task-implementation.md", import.meta.url),
+    "utf8",
+  );
+  for (const [name, source] of [
+    ["task-planning", planning],
+    ["task-implementation", implementation],
+  ] as const) {
+    assert.match(source, /plan_history/, `${name} must mention plan_history`);
+    assert.match(source, /pending_feedback/, `${name} must mention pending_feedback`);
+    assert.match(source, /revision_reason/, `${name} must mention revision_reason`);
+  }
+});

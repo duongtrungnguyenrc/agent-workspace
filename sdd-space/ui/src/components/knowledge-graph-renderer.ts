@@ -18,32 +18,36 @@ const colors: Record<string, number> = {
 
 const nodeVertex = `
 attribute vec3 position, aColor;
-attribute float aRadius, aOpacity, aFocus;
+attribute float aRadius, aOpacity, aFocus, aAlert;
 uniform mat4 modelViewMatrix, projectionMatrix;
 uniform float uHeight, uMaxPoint, uTime, uMotion;
 varying vec3 vColor;
-varying float vOpacity, vFocus;
+varying float vOpacity, vFocus, vAlert;
 void main() {
   vec4 view = modelViewMatrix * vec4(position, 1.0);
   float pulse = 1.0 + uMotion * aFocus * 0.045 * sin(uTime * 5.0);
   gl_Position = projectionMatrix * view;
   gl_PointSize = clamp(1.8 * aRadius * pulse * uHeight * projectionMatrix[1][1] / max(0.05, -view.z), 3.0, uMaxPoint);
-  vColor = aColor; vOpacity = aOpacity; vFocus = aFocus;
+  vColor = aColor; vOpacity = aOpacity; vFocus = aFocus; vAlert = aAlert;
 }`;
 
 const nodeFragment = `
 precision mediump float;
 uniform float uHalo;
 varying vec3 vColor;
-varying float vOpacity, vFocus;
+varying float vOpacity, vFocus, vAlert;
 void main() {
   vec2 p = (gl_PointCoord - 0.5) * 2.0;
   float r = length(p);
   if (r > 1.0 || vOpacity < 0.01) discard;
   if (uHalo > 0.5) {
     float glow = max(0.0, 1.0 - r);
-    float ring = 1.0 - smoothstep(0.025, 0.075, abs(r - 0.72));
-    gl_FragColor = vec4(vColor, (pow(glow, 2.0) * 0.28 + vFocus * ring * 0.45) * vOpacity);
+    float ring = 1.0 - smoothstep(0.025, 0.08, abs(r - 0.72));
+    vec3 alertColor = vAlert > 1.5 ? vec3(0.98, 0.57, 0.24) : vec3(0.98, 0.75, 0.14);
+    vec3 haloColor = vAlert > 0.5 ? mix(vColor, alertColor, 0.85) : vColor;
+    float haloAlpha = pow(glow, 2.0) * 0.28 + vFocus * ring * 0.45;
+    float alertAlpha = vAlert > 0.5 ? ring * 0.82 : 0.0;
+    gl_FragColor = vec4(haloColor, max(haloAlpha, alertAlpha) * vOpacity);
   } else {
     if (r > 0.56) discard;
     vec2 xy = p / 0.56;
@@ -115,6 +119,7 @@ type NodeVisual = {
   focus: boolean;
   near: boolean;
   visited: boolean;
+  alert: number;
   label: HTMLSpanElement;
   screen: Vec3;
   screenRadius: number;
@@ -333,6 +338,7 @@ export function createGraphViewport(
         aRadius: attribute(nodeCount, 1),
         aOpacity: attribute(nodeCount, 1),
         aFocus: attribute(nodeCount, 1),
+        aAlert: attribute(nodeCount, 1),
       }),
       edges: new Geometry(gl, edgeAttributes(edges.length * segments * 2)),
       arrows: new Geometry(gl, edgeAttributes(edges.length * 6)),
@@ -370,6 +376,7 @@ export function createGraphViewport(
         write(geometry.nodes, "aRadius", index, [node.radius]);
         write(geometry.nodes, "aOpacity", index, [node.opacity]);
         write(geometry.nodes, "aFocus", index, [node.focus ? 1 : 0]);
+        write(geometry.nodes, "aAlert", index, [node.alert]);
         index++;
       }
     }
@@ -514,16 +521,38 @@ export function createGraphViewport(
           focus: false,
           near: false,
           visited: false,
+          alert: 0,
           label,
           screen: new Vec3(),
           screenRadius: 0,
         });
       }
       const node = nodes.get(key)!;
+      const alert =
+        record.kind === "board_ticket" && (record.pendingFeedbackCount ?? 0) > 0
+          ? 2
+          : record.kind === "board_ticket" && (record.planVersion ?? 0) > 1
+            ? 1
+            : 0;
       node.focus = key === focused;
       node.near = nearby.has(key);
       node.visited = visited.has(key);
-      node.label.className = `absolute max-w-44 truncate rounded border px-2 py-1 text-[11px] ${node.focus ? "border-sky-300 bg-sky-100 font-semibold text-slate-950" : "border-slate-700/60 bg-slate-950/85 text-slate-200"}`;
+      node.alert = alert;
+      node.label.textContent =
+        record.kind === "board_ticket" && alert === 2
+          ? `${record.name} · feedback`
+          : record.kind === "board_ticket" && alert === 1
+            ? `${record.name} · v${record.planVersion}`
+            : record.name;
+      node.label.className = `absolute max-w-44 truncate rounded border px-2 py-1 text-[11px] ${
+        node.focus
+          ? "border-sky-300 bg-sky-100 font-semibold text-slate-950"
+          : alert === 2
+            ? "border-orange-400/80 bg-slate-950/90 text-orange-200"
+            : alert === 1
+              ? "border-amber-400/70 bg-slate-950/90 text-amber-200"
+              : "border-slate-700/60 bg-slate-950/85 text-slate-200"
+      }`;
     }
     for (const [key, node] of nodes) {
       if (!next.nodes.has(key)) {
@@ -704,11 +733,18 @@ export function createGraphViewport(
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, 2 * Math.PI);
       ctx.fill();
+      if (node.alert > 0) {
+        ctx.strokeStyle = node.alert > 1 ? "#fb923c" : "#fbbf24";
+        ctx.lineWidth = node.alert > 1 ? 2.25 : 1.75;
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 3.5, 0, 2 * Math.PI);
+        ctx.stroke();
+      }
       if (node.focus) {
         ctx.strokeStyle = color;
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.arc(x, y, radius + 4, 0, 2 * Math.PI);
+        ctx.arc(x, y, radius + (node.alert > 0 ? 7 : 4), 0, 2 * Math.PI);
         ctx.stroke();
       }
     }

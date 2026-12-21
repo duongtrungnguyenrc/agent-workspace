@@ -5,7 +5,19 @@ export type KnowledgeNode = KnowledgeOverview["nodes"][number];
 export type KnowledgeEdge = KnowledgeOverview["relationships"][number];
 export type Position = { x: number; y: number; z: number };
 type BoardTicket = Pick<TicketListItem, "id" | "parent_id" | "title"> &
-  Partial<Pick<TicketListItem, "status" | "raw_requirement" | "specification" | "execution_plan">>;
+  Partial<
+    Pick<
+      TicketListItem,
+      | "status"
+      | "raw_requirement"
+      | "specification"
+      | "execution_plan"
+      | "plan_version"
+      | "pending_feedback_count"
+      | "latest_revision_reason"
+      | "latest_pending_feedback"
+    >
+  >;
 
 type TicketNode = {
   kind: "board_ticket";
@@ -13,6 +25,10 @@ type TicketNode = {
   name: string;
   description?: string;
   status?: TicketListItem["status"];
+  planVersion?: number;
+  pendingFeedbackCount?: number;
+  latestRevisionReason?: string;
+  latestPendingFeedback?: string;
   ref?: never;
   sources?: never;
 };
@@ -52,6 +68,8 @@ export function matchingTicketKeys(tickets: readonly BoardTicket[], query: strin
           ticket.raw_requirement,
           ticket.specification,
           ticket.execution_plan,
+          ticket.latest_revision_reason,
+          ticket.latest_pending_feedback,
         ].some((field) => field?.toLowerCase().includes(text)),
       )
       .map((ticket) => ticketKey(ticket.id)),
@@ -123,6 +141,11 @@ export function overviewGraph(overview: KnowledgeOverview, tickets: readonly Boa
       name: ticket.title,
       description: ticket.raw_requirement || ticket.specification || undefined,
       status: ticket.status,
+      planVersion: ticket.plan_version && ticket.plan_version > 0 ? ticket.plan_version : undefined,
+      pendingFeedbackCount:
+        ticket.pending_feedback_count && ticket.pending_feedback_count > 0 ? ticket.pending_feedback_count : undefined,
+      latestRevisionReason: ticket.latest_revision_reason || undefined,
+      latestPendingFeedback: ticket.latest_pending_feedback || undefined,
       position: { x: 0, y: 0, z: 0 },
     });
   }

@@ -14,6 +14,12 @@ import {
   appendTicketRevision as revision,
   persistTicketTransition,
 } from "../persistence/ticket-history.ts";
+import {
+  createTicketVersion,
+  excerptText,
+  readLatestTicketVersionNumber,
+  readPendingFeedback,
+} from "../persistence/ticket-versions.ts";
 import { replacePlanStepsAndRecalculateProgress, syncPlanSteps } from "../persistence/ticket-plan.ts";
 import { detectKind, KINDS } from "./ticket-kind.mjs";
 import {
@@ -180,18 +186,27 @@ function ticketGuidance(ticket) {
   const stageWithGate = gateStageInChain(workflow.name);
   let found = null;
   let reason = "";
+  const pending = Array.isArray(ticket.pending_feedback) ? ticket.pending_feedback : [];
+  const pendingNote =
+    pending.length && !["closed", "cancelled"].includes(ticket.status)
+      ? `${pending.length} pending feedback item(s) to address in v${(ticket.plan_version || 0) + 1}: "${excerptText(pending.at(-1).text, 100)}"`
+      : "";
   if (ticket.type === "task" && !["closed", "cancelled"].includes(ticket.status)) {
     if (!ticket.user_reviewed) {
       found = stageWithGate("approval") || {
         stage: workflow.nodes.find((node) => node.key === workflow.start) || null,
         workflow,
       };
-      reason = String(ticket.execution_plan || "").trim()
+      const baseReason = String(ticket.execution_plan || "").trim()
         ? "the execution plan is written but not approved"
         : "this task has no execution plan yet";
+      reason = pendingNote ? `${baseReason}; ${pendingNote}` : baseReason;
     } else if (!ticket.commits.length && !["confirmed", "skipped"].includes(ticket.local_review)) {
       found = stageWithGate("local_review");
-      reason = "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
+      const baseReason = "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
+      reason = pendingNote ? `${baseReason}; ${pendingNote}` : baseReason;
+    } else if (pendingNote) {
+      reason = pendingNote;
     }
   }
   const stage = found?.stage || null;
@@ -357,8 +372,17 @@ function createTicketRecord(db, args, stamp, git) {
       stamp,
     );
   const ticketId = Number(result.lastInsertRowid);
-  if (specification) revision(db, ticketId, "specification", specification);
-  if (executionPlan) revision(db, ticketId, "execution_plan", executionPlan);
+  if (specification || executionPlan) {
+    const version = createTicketVersion(db, {
+      ticketId,
+      actor: args.actor || "agent",
+      rationale: readValue(args.revision_reason || "").trim(),
+      createdAt: stamp,
+      feedbackEvents: [],
+    });
+    if (specification) revision(db, ticketId, "specification", specification, version.id, stamp);
+    if (executionPlan) revision(db, ticketId, "execution_plan", executionPlan, version.id, stamp);
+  }
   if (executionPlan) syncPlanSteps(db, ticketId, executionPlan);
   recordEvent(
     db,
@@ -404,6 +428,10 @@ function deleteTicket(db, id, args = {}) {
       },
       args.actor || "agent",
     );
+    db.prepare(
+      "DELETE FROM ticket_version_reasons WHERE version_id IN (SELECT id FROM ticket_versions WHERE ticket_id = ?)",
+    ).run(current.id);
+    db.prepare("DELETE FROM ticket_versions WHERE ticket_id = ?").run(current.id);
     db.prepare("DELETE FROM ticket_revisions WHERE ticket_id = ?").run(current.id);
     db.prepare("DELETE FROM ticket_commits WHERE ticket_id = ?").run(current.id);
     db.prepare("DELETE FROM ticket_plan_steps WHERE ticket_id = ?").run(current.id);
@@ -418,6 +446,29 @@ function deleteTicket(db, id, args = {}) {
     db.exec("PRAGMA foreign_keys = ON");
   }
   return { deleted: true, ticket_id: ticket.id, deleted_tickets: deleted };
+}
+
+function normalizeReasonEventIds(value) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const rawList = Array.isArray(value)
+    ? value
+    : String(value)
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean);
+  const seen = new Set();
+  const ids = [];
+  for (const item of rawList) {
+    const numeric = Number(item);
+    if (!Number.isInteger(numeric) || numeric <= 0) {
+      fail(`invalid reason event id: ${item}`);
+    }
+    if (!seen.has(numeric)) {
+      seen.add(numeric);
+      ids.push(numeric);
+    }
+  }
+  return ids;
 }
 
 function updateTicket(db, id, args) {
@@ -463,7 +514,42 @@ function updateTicketRecord(db, id, args) {
   if (args.specification !== undefined) fields.specification = readValue(args.specification);
   if (args.execution_plan !== undefined) fields.execution_plan = readValue(args.execution_plan);
 
+  const revisionReason = readValue(args.revision_reason || "").trim();
+  const reasonEventIds = normalizeReasonEventIds(args.reason_event_ids);
   const impact = reviewImpact(ticket, fields);
+  let linkedEvents = [];
+  if (impact.specChanged || impact.planChanged) {
+    const nextVersion = readLatestTicketVersionNumber(db, Number(id)) + 1;
+    if (reasonEventIds !== undefined) {
+      linkedEvents = reasonEventIds.map((eventId) => {
+        const row = db
+          .prepare("SELECT id, type, actor, payload, created_at FROM ticket_events WHERE ticket_id = ? AND id = ?")
+          .get(Number(id), eventId);
+        if (!row) fail(`reason event not found for ticket ${id}: ${eventId}`);
+        let payload = {};
+        try {
+          payload = JSON.parse(row.payload || "{}");
+        } catch {
+          payload = {};
+        }
+        return { ...row, payload };
+      });
+    } else {
+      linkedEvents = readPendingFeedback(db, Number(id)).map((item) => ({
+        id: item.event_id,
+        type: item.type,
+        actor: item.actor,
+        text: item.text,
+        created_at: item.created_at,
+      }));
+    }
+    if (nextVersion >= 2 && linkedEvents.length === 0 && !revisionReason) {
+      fail(
+        `creating plan version v${nextVersion} requires a reason: either address pending user feedback or pass revision_reason explaining why the specification or plan changed`,
+      );
+    }
+  }
+
   if (impact.invalidatesApproval) {
     fields.user_reviewed = 0;
     fields.approved_revision_id = null;
@@ -473,39 +559,61 @@ function updateTicketRecord(db, id, args) {
   }
   if (Object.keys(fields).length === 0) return ticket;
 
-  fields.updated_at = now();
+  const stamp = now();
+  const actor = args.actor || "agent";
+  fields.updated_at = stamp;
   const names = Object.keys(fields);
   db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
     ...names.map((name) => fields[name]),
     Number(id),
   );
   if (impact.auditInvalidation) {
-    recordEvent(db, Number(id), "ticket.approval_invalidated", {
-      reason: "spec_or_plan_changed",
-    });
-  }
-  if (impact.specChanged) {
-    revision(db, Number(id), "specification", fields.specification);
-    recordEvent(db, Number(id), "ticket.spec_updated");
-  }
-  if (impact.planChanged) {
-    revision(db, Number(id), "execution_plan", fields.execution_plan);
-    replacePlanStepsAndRecalculateProgress(db, Number(id), fields.execution_plan);
-    recordEvent(db, Number(id), "ticket.plan_updated");
-    reportPlanLint(
-      {
-        type: nextType,
-        specification: fields.specification ?? ticket.specification,
-      },
-      fields.execution_plan,
+    recordEvent(
+      db,
+      Number(id),
+      "ticket.approval_invalidated",
+      { reason: "spec_or_plan_changed" },
+      actor,
+      stamp,
     );
+  }
+  if (impact.specChanged || impact.planChanged) {
+    const version = createTicketVersion(db, {
+      ticketId: Number(id),
+      actor,
+      rationale: revisionReason,
+      createdAt: stamp,
+      feedbackEvents: linkedEvents,
+    });
+    const versionPayload = {
+      version: version.version,
+      version_id: version.id,
+      rationale: revisionReason || null,
+      reason_event_ids: linkedEvents.map((event) => event.id),
+    };
+    if (impact.specChanged) {
+      revision(db, Number(id), "specification", fields.specification, version.id, stamp);
+      recordEvent(db, Number(id), "ticket.spec_updated", versionPayload, actor, stamp);
+    }
+    if (impact.planChanged) {
+      revision(db, Number(id), "execution_plan", fields.execution_plan, version.id, stamp);
+      replacePlanStepsAndRecalculateProgress(db, Number(id), fields.execution_plan);
+      recordEvent(db, Number(id), "ticket.plan_updated", versionPayload, actor, stamp);
+      reportPlanLint(
+        {
+          type: nextType,
+          specification: fields.specification ?? ticket.specification,
+        },
+        fields.execution_plan,
+      );
+    }
   }
   const metadataChanged = names.filter(
     (name) =>
       !["updated_at", "user_reviewed", "approved_revision_id", "specification", "execution_plan"].includes(name),
   );
   if (metadataChanged.length) {
-    recordEvent(db, Number(id), "ticket.updated", { fields: metadataChanged });
+    recordEvent(db, Number(id), "ticket.updated", { fields: metadataChanged }, actor, stamp);
   }
   return requireTicket(db, id);
 }
@@ -524,6 +632,52 @@ function commentTicket(db, id, args) {
   db.prepare("UPDATE tickets SET user_comments = ?, updated_at = ? WHERE id = ?").run(userComments, now(), Number(id));
   recordEvent(db, Number(id), "ticket.user_commented", { comment }, actor);
   return requireTicket(db, id);
+}
+
+function requestPlanChanges(db, id, args = {}) {
+  return writeTransaction(db, () => {
+    const ticket = requireTicket(db, id);
+    const comment = readValue(args.comment || args.description || "").trim();
+    if (!comment) fail("request-changes requires --comment <text|@file>");
+    const actor = args.actor || "user";
+    const stamp = now();
+    const fields = {
+      user_reviewed: 0,
+      approved_revision_id: null,
+      updated_at: stamp,
+    };
+    if (!["closed", "cancelled"].includes(ticket.status) && ticket.local_review !== "pending") {
+      fields.local_review = "pending";
+    }
+    const names = Object.keys(fields);
+    db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
+      ...names.map((name) => fields[name]),
+      Number(id),
+    );
+    if (ticket.user_reviewed) {
+      recordEvent(
+        db,
+        Number(id),
+        "ticket.approval_invalidated",
+        { reason: "plan_changes_requested" },
+        actor,
+        stamp,
+      );
+    }
+    recordEvent(
+      db,
+      Number(id),
+      "ticket.plan_changes_requested",
+      {
+        comment,
+        description: comment,
+        previous_approved_revision_id: ticket.approved_revision_id ?? null,
+      },
+      actor,
+      stamp,
+    );
+    return requireTicket(db, id);
+  });
 }
 
 function answerQuestion(db, ticket, parsed, category, args, respondent) {
@@ -1305,6 +1459,7 @@ export {
   moveTicket,
   progressLog,
   reloadWorkspace,
+  requestPlanChanges,
   seedTickets,
   setOpenQuestions,
   smartSearch,

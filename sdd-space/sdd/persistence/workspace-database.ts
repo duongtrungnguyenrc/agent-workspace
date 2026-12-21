@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { backfillPlanSteps } from "../../tickets/persistence/ticket-plan.ts";
+import { backfillTicketVersions } from "../../tickets/persistence/ticket-versions.ts";
 import { applySddMigrations } from "./migrations.ts";
 import { writeTransaction } from "./transaction.ts";
 
@@ -83,9 +84,20 @@ function initializeSchema(db: DatabaseSync) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS ticket_versions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      actor TEXT NOT NULL DEFAULT 'agent',
+      rationale TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE(ticket_id, version)
+    );
+
     CREATE TABLE IF NOT EXISTS ticket_revisions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      version_id INTEGER REFERENCES ticket_versions(id) ON DELETE SET NULL,
       kind TEXT NOT NULL,
       content TEXT NOT NULL,
       created_at TEXT NOT NULL
@@ -122,6 +134,21 @@ function initializeSchema(db: DatabaseSync) {
       payload TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS ticket_version_reasons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      version_id INTEGER NOT NULL REFERENCES ticket_versions(id) ON DELETE CASCADE,
+      event_id INTEGER NOT NULL REFERENCES ticket_events(id) ON DELETE CASCADE,
+      reason_type TEXT NOT NULL,
+      actor TEXT NOT NULL,
+      excerpt TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      UNIQUE(version_id, event_id)
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_versions_ticket_idx ON ticket_versions(ticket_id, version);
+    CREATE INDEX IF NOT EXISTS ticket_version_reasons_version_idx ON ticket_version_reasons(version_id);
+    CREATE INDEX IF NOT EXISTS ticket_version_reasons_event_idx ON ticket_version_reasons(event_id);
 
     CREATE TABLE IF NOT EXISTS workspace_revisions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,8 +223,10 @@ function initializeSchema(db: DatabaseSync) {
   ensureColumn(db, "tickets", "workflow_version", "TEXT");
   ensureColumn(db, "tickets", "workspace_revision", "INTEGER");
   ensureColumn(db, "ticket_commits", "url", "TEXT");
+  ensureColumn(db, "ticket_revisions", "version_id", "INTEGER REFERENCES ticket_versions(id) ON DELETE SET NULL");
   migrateTicketTypeAliases(db);
   backfillPlanSteps(db);
+  backfillTicketVersions(db);
 }
 
 // Older databases used US / use_case / uat_feedback / qc_feedback ticket types.

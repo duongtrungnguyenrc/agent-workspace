@@ -15,6 +15,7 @@ Commands:
   delete <ticket-id> [--cascade] [--description <text|@file>] [--json] [--quiet]
   approve <ticket-id> [--actor <name>] [--description <text|@file>] [--quiet]
   comment <ticket-id> --comment <text|@file> [--actor <name>] [--quiet]
+  request-changes <ticket-id> --comment <text|@file> [--actor <name>] [--quiet]
   questions <ticket-id> --category <requirement|design|technical|operations> --questions <text|@file> [--description <text|@file>] [--dry-run] [--quiet]
   questions <ticket-id> --category <category> --question <number|exact text> --answer <text|@file> [--actor <name>] [--description <text|@file>] [--quiet]
   questions <ticket-id> --clear [--category <category>] [--description <text|@file>] [--quiet]
@@ -70,6 +71,8 @@ Options:
   --user-comments <text|@file>
   --open-questions <text|@file>
   --comment <text|@file>
+  --revision-reason <text|@file>
+  --reason-event-ids <id[,id...]>
   --questions <text|@file>
   --question <number|text>
   --answer <text|@file>

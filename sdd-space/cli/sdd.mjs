@@ -21,6 +21,7 @@ const ticketCommands = new Set([
   "delete",
   "activity",
   "comment",
+  "request-changes",
   "questions",
   "start",
   "progress",

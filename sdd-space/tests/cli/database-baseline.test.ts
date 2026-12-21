@@ -266,7 +266,8 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   assert.equal(event?.actor, "reviewer-1");
   assert.equal(JSON.parse(String(event?.payload)).approved_revision_id, recorded?.approved_revision_id);
 
-  const revise = () => run("update", id, "--execution-plan", "- [ ] Revised plan", "--json");
+  const revise = () =>
+    run("update", id, "--execution-plan", "- [ ] Revised plan", "--revision-reason", "Scope adjusted", "--json");
   const readPlan = () => ({
     ticket: db.prepare("SELECT execution_plan, progress_percent FROM tickets WHERE id = ?").get(id),
     steps: db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? ORDER BY position").all(id),
@@ -388,5 +389,227 @@ test("workspace upgrade retains security records and stops creating model execut
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
+  }
+});
+
+test("PV-1/PV-2/PV-3: plan versions group spec and plan, link feedback once, and require a reason from v2 onward", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-plan-versions-"));
+  let fixtureDatabase: DatabaseSync | undefined;
+  t.after(() => {
+    fixtureDatabase?.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const dbPath = join(directory, "versions.sqlite");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, SDD_DB: dbPath },
+    });
+
+  // PV-1: first create with spec + plan creates v1 shared by both revisions.
+  const created = run(
+    "create",
+    "--title",
+    "Versioned task",
+    "--type",
+    "task",
+    "--specification",
+    "Spec v1",
+    "--execution-plan",
+    "- [ ] Plan v1",
+    "--json",
+  );
+  assert.equal(created.status, 0, created.stderr);
+  const ticketId = String(JSON.parse(created.stdout).id);
+
+  const db = new DatabaseSync(dbPath);
+  fixtureDatabase = db;
+  const v1 = JSON.parse(created.stdout);
+  assert.equal(v1.plan_version, 1);
+  assert.equal(v1.plan_history.length, 1);
+  assert.equal(v1.plan_history[0].version, 1);
+  assert.deepEqual(v1.plan_history[0].kinds, ["specification", "execution_plan"]);
+  assert.equal(v1.pending_feedback_count, 0);
+
+  // PV-3: v2+ without pending feedback or --revision-reason is rejected and DB stays untouched.
+  const snapshotBeforeReject = {
+    ticket: db.prepare("SELECT specification, execution_plan, updated_at FROM tickets WHERE id = ?").get(ticketId),
+    revisions: db.prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(ticketId),
+    versions: db.prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version").all(ticketId),
+  };
+  const rejected = run("update", ticketId, "--execution-plan", "- [ ] Plan v2 unauthorized", "--json");
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /requires a reason/i);
+  assert.deepEqual(
+    {
+      ticket: db.prepare("SELECT specification, execution_plan, updated_at FROM tickets WHERE id = ?").get(ticketId),
+      revisions: db
+        .prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id")
+        .all(ticketId),
+      versions: db.prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version").all(ticketId),
+    },
+    snapshotBeforeReject,
+  );
+
+  // PV-2: user comment becomes pending feedback and is auto-linked to v2 (spec + plan share v2).
+  const commented = run(
+    "comment",
+    ticketId,
+    "--comment",
+    "Split validation into a separate step",
+    "--actor",
+    "user",
+    "--json",
+  );
+  assert.equal(commented.status, 0, commented.stderr);
+  const commentTicket = JSON.parse(commented.stdout);
+  assert.equal(commentTicket.pending_feedback_count, 1);
+  assert.equal(commentTicket.pending_feedback.length, 1);
+  assert.match(commentTicket.latest_pending_feedback, /Split validation/);
+
+  const v2Res = run(
+    "update",
+    ticketId,
+    "--specification",
+    "Spec v2",
+    "--execution-plan",
+    "- [ ] Validate inputs\n- [ ] Save record",
+    "--json",
+  );
+  assert.equal(v2Res.status, 0, v2Res.stderr);
+  const v2 = JSON.parse(v2Res.stdout);
+  assert.equal(v2.plan_version, 2);
+  assert.equal(v2.pending_feedback_count, 0);
+  assert.equal(v2.latest_pending_feedback, null);
+  assert.match(v2.latest_revision_reason, /Split validation/);
+  assert.equal(v2.plan_history.length, 2);
+  assert.deepEqual(v2.plan_history[1].kinds, ["specification", "execution_plan"]);
+  assert.equal(v2.plan_history[1].reasons.length, 1);
+  assert.equal(v2.plan_history[1].reasons[0].type, "ticket.user_commented");
+  assert.equal(v2.plan_history[1].reasons[0].text, "Split validation into a separate step");
+  // Both v2 revision rows share the exact same version_id.
+  const v2Revisions = db
+    .prepare("SELECT version_id FROM ticket_revisions WHERE ticket_id = ? AND version_id = ?")
+    .all(ticketId, v2.plan_history[1].id);
+  assert.equal(v2Revisions.length, 2);
+
+  // PV-2/PV-3: comment is consumed; v3 without reason is rejected, v3 with --revision-reason succeeds and does not re-link comment.
+  const v3Rejected = run("update", ticketId, "--execution-plan", "- [ ] Plan v3 no reason", "--json");
+  assert.notEqual(v3Rejected.status, 0);
+  assert.match(v3Rejected.stderr, /requires a reason/i);
+
+  const v3Res = run(
+    "update",
+    ticketId,
+    "--execution-plan",
+    "- [ ] Plan v3 with rationale",
+    "--revision-reason",
+    "Exploration showed cache invalidation is also needed",
+    "--json",
+  );
+  assert.equal(v3Res.status, 0, v3Res.stderr);
+  const v3 = JSON.parse(v3Res.stdout);
+  assert.equal(v3.plan_version, 3);
+  assert.equal(v3.plan_history[2].reasons.length, 1);
+  assert.equal(v3.plan_history[2].reasons[0].kind, "rationale");
+  assert.equal(v3.plan_history[2].reasons[0].type, "agent.rationale");
+  assert.match(v3.plan_history[2].reasons[0].text, /cache invalidation/);
+  assert.equal(v3.plan_history[2].legacy_untracked, false);
+
+  // Agent comment should NOT become pending feedback automatically.
+  const agentComment = run("comment", ticketId, "--comment", "Internal progress note", "--actor", "agent", "--json");
+  assert.equal(agentComment.status, 0, agentComment.stderr);
+  assert.equal(JSON.parse(agentComment.stdout).pending_feedback_count, 0);
+
+  // Deleting a versioned ticket leaves zero orphans and passes foreign_key_check.
+  const deleted = run("delete", ticketId, "--json");
+  assert.equal(deleted.status, 0, deleted.stderr);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM ticket_versions WHERE ticket_id = ?").get(ticketId)?.count,
+    0,
+  );
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM ticket_version_reasons").get()?.count, 0);
+  // ticket_events intentionally survive ticket deletion as an audit trail.
+  const nonEventFkIssues = db
+    .prepare("PRAGMA foreign_key_check")
+    .all()
+    .filter((row) => row.table !== "ticket_events");
+  assert.deepEqual(nonEventFkIssues, []);
+});
+
+test("PV-4: legacy database with unversioned revisions backfills into versions and continues numbering", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-legacy-versions-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, "legacy-versions.sqlite");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, SDD_DB: dbPath },
+    });
+
+  // Bootstrap schema, then strip version tables/column to simulate a pre-versioning DB.
+  assert.equal(run("list", "--json").status, 0);
+  const legacy = new DatabaseSync(dbPath);
+  try {
+    legacy.exec(`
+      PRAGMA foreign_keys = OFF;
+      DROP TABLE IF EXISTS ticket_version_reasons;
+      DROP TABLE IF EXISTS ticket_versions;
+      CREATE TABLE ticket_revisions_old (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      DROP TABLE ticket_revisions;
+      ALTER TABLE ticket_revisions_old RENAME TO ticket_revisions;
+      INSERT INTO tickets (id, title, type, status, specification, execution_plan, created_at, updated_at)
+      VALUES (10, 'Legacy versioned ticket', 'task', 'open', 'Spec 2', '- [ ] Plan 2', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+      INSERT INTO ticket_revisions (ticket_id, kind, content, created_at) VALUES
+        (10, 'specification', 'Spec 1', '2026-01-01T00:00:00.000Z'),
+        (10, 'execution_plan', '- [ ] Plan 1', '2026-01-01T00:00:00.200Z'),
+        (10, 'specification', 'Spec 2', '2026-01-02T00:00:00.000Z'),
+        (10, 'execution_plan', '- [ ] Plan 2', '2026-01-02T00:00:00.000Z');
+      PRAGMA foreign_keys = ON;
+    `);
+  } finally {
+    legacy.close();
+  }
+
+  const loaded = run("get", "10", "--json");
+  assert.equal(loaded.status, 0, loaded.stderr);
+  const ticket = JSON.parse(loaded.stdout);
+  assert.equal(ticket.plan_version, 2);
+  assert.equal(ticket.plan_history.length, 2);
+  assert.equal(ticket.plan_history[0].version, 1);
+  assert.deepEqual(ticket.plan_history[0].kinds, ["specification", "execution_plan"]);
+  assert.equal(ticket.plan_history[0].legacy_untracked, false);
+  assert.equal(ticket.plan_history[1].version, 2);
+  assert.deepEqual(ticket.plan_history[1].kinds, ["specification", "execution_plan"]);
+  assert.equal(ticket.plan_history[1].legacy_untracked, true);
+
+  const next = run(
+    "update",
+    "10",
+    "--execution-plan",
+    "- [ ] Plan 3",
+    "--revision-reason",
+    "Follow-up after backfill",
+    "--json",
+  );
+  assert.equal(next.status, 0, next.stderr);
+  const updated = JSON.parse(next.stdout);
+  assert.equal(updated.plan_version, 3);
+  assert.equal(updated.plan_history.length, 3);
+  assert.equal(updated.plan_history[2].version, 3);
+
+  const after = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    assert.deepEqual(after.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    after.close();
   }
 });

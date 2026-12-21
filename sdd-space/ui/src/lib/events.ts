@@ -18,6 +18,7 @@ const labels: Record<string, string> = {
   "ticket.pipeline_updated": "Pipeline updated",
   "ticket.action_logged": "Action logged",
   "ticket.user_commented": "User commented",
+  "ticket.plan_changes_requested": "Plan changes requested",
   "ticket.questions_opened": "Questions opened",
   "ticket.question_answered": "Question answered",
   "ticket.questions_cleared": "Questions cleared",
@@ -49,6 +50,7 @@ export function eventTone(type: string): string {
   )
     return "emerald";
   if (
+    type === "ticket.plan_changes_requested" ||
     type === "ticket.local_review_requested" ||
     type === "ticket.local_review_changes_requested" ||
     type === "ticket.local_review_skipped"
@@ -90,6 +92,9 @@ export function eventSummary(type: string, payload: Record<string, unknown>): st
     }
   }
   if (Array.isArray(payload.fields) && payload.fields.length) parts.push(`Fields: ${payload.fields.join(", ")}`);
+  if (typeof payload.version === "number") parts.push(`Version v${payload.version}`);
+  const rationale = text(payload.rationale);
+  if (rationale) parts.push(`Reason: ${rationale}`);
   const reason = text(payload.reason);
   if (reason) parts.push(`Reason: ${reason.replaceAll("_", " ")}`);
   if (typeof payload.approved_revision_id === "number") parts.push(`Plan revision #${payload.approved_revision_id}`);

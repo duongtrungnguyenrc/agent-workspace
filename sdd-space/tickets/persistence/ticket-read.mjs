@@ -1,3 +1,10 @@
+import {
+  excerptText,
+  readPendingFeedback,
+  readPlanHistory,
+  readTicketVersionSummaryMap,
+} from "./ticket-versions.ts";
+
 export function normalizeTicketRow(row) {
   if (!row) return row;
   let sourceEvidence = [];
@@ -43,7 +50,17 @@ export function findTicket(db, id) {
     )
     .all(full.id)
     .map(normalizeTicketRow);
-  full.revisions = db.prepare("SELECT * FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(full.id);
+  full.revisions = db
+    .prepare(
+      `
+      SELECT r.*, v.version
+      FROM ticket_revisions r
+      LEFT JOIN ticket_versions v ON v.id = r.version_id
+      WHERE r.ticket_id = ?
+      ORDER BY r.id
+    `,
+    )
+    .all(full.id);
   full.commits = db.prepare("SELECT * FROM ticket_commits WHERE ticket_id = ? ORDER BY id").all(full.id);
   full.plan_steps = db
     .prepare(
@@ -54,11 +71,34 @@ export function findTicket(db, id) {
     .prepare("SELECT * FROM ticket_events WHERE ticket_id = ? ORDER BY id")
     .all(full.id)
     .map((event) => ({ ...event, payload: JSON.parse(event.payload || "{}") }));
+  full.plan_history = readPlanHistory(db, full.id, full);
+  full.pending_feedback = readPendingFeedback(db, full.id);
+  const latestVersion = full.plan_history.at(-1);
+  const latestReason = latestVersion?.reasons.at(-1);
+  const latestPending = full.pending_feedback.at(-1);
+  full.plan_version = latestVersion?.version ?? 0;
+  full.pending_feedback_count = full.pending_feedback.length;
+  full.latest_revision_reason = excerptText(latestReason?.text);
+  full.latest_pending_feedback = excerptText(latestPending?.text);
   return full;
 }
 
 export function listTickets(db) {
-  return db.prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC").all().map(normalizeTicketRow);
+  const summaries = readTicketVersionSummaryMap(db);
+  return db
+    .prepare("SELECT * FROM tickets ORDER BY updated_at DESC, id DESC")
+    .all()
+    .map((row) => {
+      const normalized = normalizeTicketRow(row);
+      const summary = summaries.get(normalized.id);
+      return {
+        ...normalized,
+        plan_version: summary?.plan_version ?? 0,
+        pending_feedback_count: summary?.pending_feedback_count ?? 0,
+        latest_revision_reason: summary?.latest_revision_reason ?? null,
+        latest_pending_feedback: summary?.latest_pending_feedback ?? null,
+      };
+    });
 }
 
 export function summarizeTicket(row) {

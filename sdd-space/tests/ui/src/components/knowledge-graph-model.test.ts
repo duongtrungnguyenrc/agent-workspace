@@ -138,3 +138,33 @@ test("Board tickets appear in the graph using only their recorded parent links a
   assert.deepEqual([...scope.nodes.keys()], ["board-ticket/8"]);
   assert.deepEqual([...matchingTicketKeys(tickets, " PAYMENT FORM ")], ["board-ticket/8"]);
 });
+
+test("PV-8: board ticket nodes expose revision versions, pending feedback, and match revision reason searches", async () => {
+  const { overviewGraph, matchingTicketKeys } =
+    await import("../../../../ui/src/components/knowledge-graph-model.ts");
+  const tickets = [
+    {
+      id: 12,
+      parent_id: null,
+      title: "Billing webhook",
+      plan_version: 3,
+      pending_feedback_count: 2,
+      latest_revision_reason: "Switch to idempotency key header",
+      latest_pending_feedback: "Retry 502 responses with backoff",
+    },
+    { id: 13, parent_id: null, title: "Plain ticket" },
+  ];
+  const graph = overviewGraph({ nodes: [], relationships: [] }, tickets);
+  const revised = graph.nodes.get("board-ticket/12");
+  assert.equal(revised?.kind, "board_ticket");
+  assert.equal(revised.planVersion, 3);
+  assert.equal(revised.pendingFeedbackCount, 2);
+  assert.equal(revised.latestRevisionReason, "Switch to idempotency key header");
+  assert.equal(revised.latestPendingFeedback, "Retry 502 responses with backoff");
+  const plain = graph.nodes.get("board-ticket/13");
+  assert.equal(plain?.kind, "board_ticket");
+  assert.equal(plain.planVersion, undefined);
+  assert.equal(plain.pendingFeedbackCount, undefined);
+  assert.deepEqual([...matchingTicketKeys(tickets, "idempotency key")], ["board-ticket/12"]);
+  assert.deepEqual([...matchingTicketKeys(tickets, "502 responses")], ["board-ticket/12"]);
+});

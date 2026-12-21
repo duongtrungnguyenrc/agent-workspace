@@ -24,6 +24,7 @@ import {
   readSkill,
   readValue,
   reloadWorkspace,
+  requestPlanChanges,
   saveWorkflow,
   seedTickets,
   setOpenQuestions,
@@ -43,6 +44,7 @@ const QUIET_BY_DEFAULT = new Set(["progress-log", "local-review", "action-log"])
 const TICKET_MUTATIONS = new Set([
   "update",
   "comment",
+  "request-changes",
   "questions",
   "progress",
   "progress-log",
@@ -80,6 +82,8 @@ function runCommand(db, command, id, args) {
       return approve(db, id, args.actor || "user", args);
     case "comment":
       return commentTicket(db, id, args);
+    case "request-changes":
+      return requestPlanChanges(db, id, args);
     case "questions":
       return setOpenQuestions(db, id, args);
     case "start":

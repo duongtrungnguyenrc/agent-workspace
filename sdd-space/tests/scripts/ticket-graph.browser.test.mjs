@@ -101,9 +101,15 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
   ws = new WebSocket(page.webSocketDebuggerUrl);
   await once(ws, "open");
   const pending = new Map();
+  const browserErrors = [];
   let requestId = 0;
   ws.addEventListener("message", ({ data }) => {
     const message = JSON.parse(data);
+    if (message.method === "Runtime.exceptionThrown") {
+      browserErrors.push(
+        message.params.exceptionDetails.exception?.description ?? message.params.exceptionDetails.text,
+      );
+    }
     const item = pending.get(message.id);
     if (!item) return;
     pending.delete(message.id);
@@ -139,6 +145,7 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
     el.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
   await cdp("Page.enable");
+  await cdp("Runtime.enable");
   await cdp("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1160, deviceScaleFactor: 1, mobile: false });
   await cdp("Page.navigate", { url });
   const sidebar = '[aria-label="Workspace navigation"]';
@@ -251,6 +258,28 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
     "separate Knowledge Graph screen",
   );
   assert.equal(await evaluate(`Boolean(document.querySelector('[aria-label="Board views"]'))`), false);
+  await until(
+    () => evaluate('document.body.innerText.includes("Project overview · 2 nodes · 1 relationships")'),
+    "Board tickets appear in 3D explorer",
+  );
+  await clickButton("List");
+  const graphNodes = '[aria-label="Graph nodes"]';
+  await clickButton("SDD-" + child.id + " · " + child.title, graphNodes);
+  const ticketLink = `[aria-label="Selected knowledge and relationships"] a[href="/tickets/${child.id}"]`;
+  assert.equal(await evaluate(`Boolean(document.querySelector('${ticketLink}'))`), true);
+  await input("#sdd-knowledge-query", "SDD-" + child.id);
+  await clickButton("Search");
+  await until(
+    () => evaluate('document.body.innerText.includes("Filtered graph · 1 nodes · 0 relationships")'),
+    "search matches a Board ticket ID",
+  );
+  await clickButton("SDD-" + child.id + " · " + child.title, graphNodes);
+  await clickButton("Isolate branch", '[aria-label="Selected knowledge and relationships"]');
+  await until(
+    () => evaluate('document.body.innerText.includes("Isolated branch · 2 nodes · 1 relationships")'),
+    "ticket branch follows persisted parent",
+  );
+
   await cdp("Page.reload", { ignoreCache: true });
   await until(
     () =>
@@ -264,4 +293,12 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
     () => evaluate(`location.pathname === "/" && Boolean(document.querySelector('[aria-label="Board views"]'))`),
     "return to ticket board",
   );
+  await clickButton("Workflow Runs", sidebar);
+  await until(
+    () => evaluate('document.body.innerText.includes("No Work Items or workflow runs in this project.")'),
+    "runtime empty state",
+  );
+  assert.equal(await evaluate("location.pathname"), "/sdd/runs");
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('main [role="alert"]')].map(el=>el.innerText)`), []);
+  assert.deepEqual(browserErrors, []);
 });

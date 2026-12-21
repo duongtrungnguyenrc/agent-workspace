@@ -10,7 +10,14 @@ import type { KnowledgeOverview, KnowledgeQuery, KnowledgeResults, ReviewClient,
 import { Pin } from "./SddRunReview";
 import type { TicketListItem } from "@/types/kanban";
 import { KnowledgeGraphExplorer } from "./KnowledgeGraphExplorer";
-import { graphKey, matchedNodeIds, narrowGraph, overviewGraph, type KnowledgeNode } from "./knowledge-graph-model";
+import {
+  graphKey,
+  matchedNodeIds,
+  matchingTicketKeys,
+  narrowGraph,
+  overviewGraph,
+  type KnowledgeNode,
+} from "./knowledge-graph-model";
 
 type Match = KnowledgeResults["matches"][number];
 type Citation = { snapshot: SddRef; locator: string };
@@ -158,6 +165,7 @@ export function SddKnowledgeExplorer({
   const [overviewError, setOverviewError] = useState("");
   const [revision, setRevision] = useState(0);
   const [search, setSearch] = useState<KnowledgeResults["matches"]>();
+  const [ticketQuery, setTicketQuery] = useState<string>();
   const [resultLimit, setResultLimit] = useState(20);
   const [queryText, setQueryText] = useState("");
   const [recordType, setRecordType] = useState<NonNullable<KnowledgeQuery["recordType"]> | "all">("all");
@@ -183,11 +191,15 @@ export function SddKnowledgeExplorer({
   }, [client, revision]);
 
   useEffect(() => () => active.current?.abort(), [client]);
-  const full = useMemo(() => overview && overviewGraph(overview), [overview]);
+  const full = useMemo(() => overview && overviewGraph(overview, tickets), [overview, tickets]);
   const graph = useMemo(() => {
     if (!full || !search) return full;
-    return narrowGraph(full, matchedNodeIds(full, search), includeNeighbors);
-  }, [full, search, includeNeighbors]);
+    const matches = matchedNodeIds(full, search);
+    if (ticketQuery !== undefined) {
+      for (const key of matchingTicketKeys(tickets, ticketQuery)) matches.add(key);
+    }
+    return narrowGraph(full, matches, includeNeighbors);
+  }, [full, search, ticketQuery, tickets, includeNeighbors]);
 
   function reset() {
     active.current?.abort();
@@ -196,6 +208,7 @@ export function SddKnowledgeExplorer({
     setTruthDomain("all");
     setIncludeNeighbors(false);
     setSearch(undefined);
+    setTicketQuery(undefined);
     setFocusRequest(undefined);
     setBusy(false);
     setError("");
@@ -232,6 +245,7 @@ export function SddKnowledgeExplorer({
         offset = page.nextOffset;
       } while (offset !== null);
       setSearch(matches);
+      setTicketQuery(recordType === "all" && truthDomain === "all" ? text : undefined);
       setResultLimit(20);
       setFocusRequest(undefined);
     } catch (reason) {
@@ -249,7 +263,7 @@ export function SddKnowledgeExplorer({
           className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(8rem,auto)_minmax(10rem,auto)_auto] lg:items-end"
         >
           <div className="grid gap-2">
-            <Label htmlFor="sdd-knowledge-query">Search knowledge</Label>
+            <Label htmlFor="sdd-knowledge-query">Search knowledge and tickets</Label>
             <Input
               id="sdd-knowledge-query"
               value={queryText}
@@ -354,7 +368,7 @@ export function SddKnowledgeExplorer({
             </Button>
           ) : null}
         </section>
-      ) : search ? (
+      ) : search && !graph?.nodes.size ? (
         <p className="text-sm text-muted-foreground">No visible records match this search.</p>
       ) : null}
     </section>

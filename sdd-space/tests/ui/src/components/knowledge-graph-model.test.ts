@@ -64,7 +64,7 @@ test("project graph includes disconnected nodes and narrows to matching knowledg
     ["Payment", "Payment adapter"],
   );
   assert.deepEqual(
-    [...scope.edges.values()].map(({ ref }) => ref.id),
+    [...scope.edges.values()].map(({ ref }) => ref?.id),
     ["payments"],
   );
   assert.equal(scope.nodes.get(graphKey(pin("Payment")))?.position, full.nodes.get(graphKey(pin("Payment")))?.position);
@@ -113,4 +113,28 @@ test("related work items are connected through actual graph edges, nearest first
       ["far", 2],
     ],
   );
+});
+
+test("Board tickets appear in the graph using only their recorded parent links and open their ticket records", async () => {
+  const { overviewGraph, narrowGraph, relatedWorkItems, graphKey, matchingTicketKeys } =
+    await import("../../../../ui/src/components/knowledge-graph-model.ts");
+  const tickets = [
+    { id: 7, parent_id: null, title: "Checkout" },
+    { id: 8, parent_id: 7, title: "Add payment form" },
+    { id: 9, parent_id: 42, title: "Standalone tasks" },
+  ];
+  const graph = overviewGraph({ nodes: [node("requirement")], relationships: [] }, tickets);
+  assert.equal(graph.nodes.size, 4);
+  const checkout = graph.nodes.get("board-ticket/7");
+  assert.equal(checkout?.name, "Checkout");
+  assert.equal(checkout?.ticketId, 7);
+  assert.equal(graph.nodes.get(graphKey(pin("requirement")))?.name, "requirement");
+  assert.deepEqual(
+    [...graph.edges.values()].map(({ subject, object, predicate }) => [subject, object, predicate]),
+    [["board-ticket/8", "board-ticket/7", "child_of"]],
+  );
+  assert.deepEqual(relatedWorkItems(graph, "board-ticket/7"), []);
+  const scope = narrowGraph(graph, matchingTicketKeys(tickets, "SDD-8"));
+  assert.deepEqual([...scope.nodes.keys()], ["board-ticket/8"]);
+  assert.deepEqual([...matchingTicketKeys(tickets, " PAYMENT FORM ")], ["board-ticket/8"]);
 });

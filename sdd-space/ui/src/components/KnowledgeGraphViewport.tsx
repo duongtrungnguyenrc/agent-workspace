@@ -182,7 +182,8 @@ export default function KnowledgeGraphViewport({
                 <p className="line-clamp-3 break-words text-xs text-muted-foreground">{node.description}</p>
               ) : null}
               <p className="text-xs text-muted-foreground">
-                Revision {node.ref.revision} · {adjacentEdges(graph, focus).length} relationships
+                {node.ref ? `Revision ${node.ref.revision}` : `SDD-${node.ticketId}`} ·{" "}
+                {adjacentEdges(graph, focus).length} relationships
               </p>
               {actions}
             </Card>

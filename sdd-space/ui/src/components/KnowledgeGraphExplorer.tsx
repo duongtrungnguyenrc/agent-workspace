@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { workItemHref, type ReviewClient, type SddRef, type SourceView } from "@/lib/sdd-review";
 import type { TicketListItem } from "@/types/kanban";
+import { formatStatus } from "@/lib/format";
 import { Pin } from "./SddRunReview";
 import {
   activeNode,
@@ -107,32 +108,41 @@ export function KnowledgeGraphExplorer({
   }
   const actions = current ? (
     <div className="flex flex-wrap gap-1.5">
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="xs" disabled={!related.length && !sources.size}>
-            <ExternalLinkIcon /> Open related <ChevronDownIcon />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-w-[min(340px,90vw)]">
-          {related.length ? <DropdownMenuLabel>Work Items</DropdownMenuLabel> : null}
-          {related.map(({ node, distance }) => (
-            <DropdownMenuItem key={graphKey(node.ref)} asChild>
-              <a href={workItemHref(node.ref)} className="whitespace-normal">
-                <span className="min-w-0 break-words">{node.name}</span>
-                <span className="ml-auto shrink-0 text-xs text-muted-foreground">
-                  {distance ? `${distance} hop${distance === 1 ? "" : "s"}` : "Selected"}
-                </span>
-              </a>
-            </DropdownMenuItem>
-          ))}
-          {sources.size ? <DropdownMenuLabel>Source snapshots</DropdownMenuLabel> : null}
-          {[...sources.values()].map((ref, index) => (
-            <DropdownMenuItem key={graphKey(ref)} onSelect={() => setSourceRef(ref)}>
-              Source {index + 1} · Revision {ref.revision}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      {current.ticketId !== undefined ? (
+        <Button variant="outline" size="xs" asChild>
+          <a href={`/tickets/${current.ticketId}`}>
+            <ExternalLinkIcon /> Open SDD-{current.ticketId}
+          </a>
+        </Button>
+      ) : null}
+      {related.length || sources.size ? (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="xs">
+              <ExternalLinkIcon /> Open related <ChevronDownIcon />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="max-w-[min(340px,90vw)]">
+            {related.length ? <DropdownMenuLabel>Work Items</DropdownMenuLabel> : null}
+            {related.map(({ node, distance }) => (
+              <DropdownMenuItem key={graphKey(node.ref)} asChild>
+                <a href={workItemHref(node.ref)} className="whitespace-normal">
+                  <span className="min-w-0 break-words">{node.name}</span>
+                  <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+                    {distance ? `${distance} hop${distance === 1 ? "" : "s"}` : "Selected"}
+                  </span>
+                </a>
+              </DropdownMenuItem>
+            ))}
+            {sources.size ? <DropdownMenuLabel>Source snapshots</DropdownMenuLabel> : null}
+            {[...sources.values()].map((ref, index) => (
+              <DropdownMenuItem key={graphKey(ref)} onSelect={() => setSourceRef(ref)}>
+                Source {index + 1} · Revision {ref.revision}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
       <Button variant="outline" size="xs" onClick={() => isolate(active, 1)}>
         <UnfoldHorizontalIcon /> Isolate branch
       </Button>
@@ -174,6 +184,10 @@ export function KnowledgeGraphExplorer({
           <p className="break-words text-xs text-muted-foreground">
             {scope ? "Isolated branch" : filtered ? "Filtered graph" : "Project overview"} · {graph.nodes.size} nodes ·{" "}
             {graph.edges.size} relationships
+          </p>
+          <p className="text-xs text-muted-foreground">
+            {[...graph.nodes.values()].filter((node) => node.kind === "board_ticket").length} Board tickets ·{" "}
+            {[...graph.nodes.values()].filter((node) => node.kind !== "board_ticket").length} knowledge entities
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5">
@@ -271,6 +285,9 @@ export function KnowledgeGraphExplorer({
                   <i className="mr-1 inline-block size-2 rounded-full bg-amber-400" />
                   Invariant
                 </span>
+                <span>
+                  <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400" /> Board ticket
+                </span>
                 <span>Dashed line · Inferred</span>
                 <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
               </div>
@@ -289,6 +306,7 @@ export function KnowledgeGraphExplorer({
                   className="h-auto justify-start text-left whitespace-normal"
                   onClick={() => focus(key)}
                 >
+                  {node.ticketId !== undefined ? `SDD-${node.ticketId} · ` : ""}
                   {node.name}
                 </Button>
               ))}
@@ -305,7 +323,14 @@ export function KnowledgeGraphExplorer({
                     {display(current.kind)}
                   </Badge>
                   <h3 className="break-words text-base font-semibold">{current.name}</h3>
-                  <Pin value={current.ref} />
+                  {current.ref ? (
+                    <Pin value={current.ref} />
+                  ) : (
+                    <p className="text-xs text-muted-foreground">
+                      SDD-{current.ticketId}
+                      {current.status ? ` · ${formatStatus(current.status)}` : ""}
+                    </p>
+                  )}
                 </div>
                 {mode === "list" ? actions : null}
                 <h4 className="text-sm font-medium">Connected knowledge</h4>
@@ -400,11 +425,18 @@ export function KnowledgeGraphExplorer({
             {graph.nodes.get(graphKey(edge.subject))?.name} → {display(edge.predicate)} →{" "}
             {graph.nodes.get(graphKey(edge.object))?.name}
           </p>
-          <p className="capitalize text-muted-foreground">
-            {edge.truthDomain} · {edge.epistemicStatus} · {edge.lifecycle} · {edge.freshness} · {display(edge.origin)}
-          </p>
-          <Pin value={edge.ref} />
-          {edge.scope.length ? <p>Scope {edge.scope.join(", ")}</p> : null}
+          {edge.ref ? (
+            <>
+              <p className="capitalize text-muted-foreground">
+                {edge.truthDomain} · {edge.epistemicStatus} · {edge.lifecycle} · {edge.freshness} ·{" "}
+                {display(edge.origin)}
+              </p>
+              <Pin value={edge.ref} />
+              {edge.scope.length ? <p>Scope {edge.scope.join(", ")}</p> : null}
+            </>
+          ) : (
+            <p className="text-muted-foreground">Recorded parent relationship in the Ticket Board</p>
+          )}
           {edge.provenance.map(({ snapshot, locator }, index) => (
             <div key={index} className="grid gap-1 rounded border p-2">
               <p className="break-all text-muted-foreground">{locator}</p>

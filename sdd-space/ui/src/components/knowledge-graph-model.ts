@@ -1,18 +1,62 @@
 import type { KnowledgeOverview, KnowledgeResults, SddRef } from "../lib/sdd-review";
+import type { TicketListItem } from "../types/kanban";
 
 export type KnowledgeNode = KnowledgeOverview["nodes"][number];
 export type KnowledgeEdge = KnowledgeOverview["relationships"][number];
 export type Position = { x: number; y: number; z: number };
-type GraphNode = KnowledgeNode & { position: Position };
+type BoardTicket = Pick<TicketListItem, "id" | "parent_id" | "title"> &
+  Partial<Pick<TicketListItem, "status" | "raw_requirement" | "specification" | "execution_plan">>;
+
+type TicketNode = {
+  kind: "board_ticket";
+  ticketId: number;
+  name: string;
+  description?: string;
+  status?: TicketListItem["status"];
+  ref?: never;
+  sources?: never;
+};
+
+type TicketRelationship = {
+  subject: string;
+  object: string;
+  predicate: "child_of";
+  epistemicStatus: "recorded";
+  provenance: [];
+  ref?: never;
+};
+
+type GraphNode = ((KnowledgeNode & { ticketId?: never }) | TicketNode) & { position: Position };
+type GraphEdge = KnowledgeEdge | TicketRelationship;
 type TrailStep = { node: string; edge?: string };
 
 export type KnowledgeGraph = {
   nodes: Map<string, GraphNode>;
-  edges: Map<string, KnowledgeEdge>;
+  edges: Map<string, GraphEdge>;
   trail: TrailStep[];
 };
 
-export const graphKey = (ref: SddRef) => `${ref.id}:${ref.revision}:${ref.contentHash}`;
+export const graphKey = (ref: SddRef | string) =>
+  typeof ref === "string" ? ref : `${ref.id}:${ref.revision}:${ref.contentHash}`;
+const ticketKey = (id: number) => `board-ticket/${id}`;
+
+export function matchingTicketKeys(tickets: readonly BoardTicket[], query: string) {
+  const text = query.trim().toLowerCase();
+  return new Set(
+    tickets
+      .filter((ticket) =>
+        [
+          `SDD-${ticket.id}`,
+          ticket.title,
+          ticket.status,
+          ticket.raw_requirement,
+          ticket.specification,
+          ticket.execution_plan,
+        ].some((field) => field?.toLowerCase().includes(text)),
+      )
+      .map((ticket) => ticketKey(ticket.id)),
+  );
+}
 export const activeNode = (graph: KnowledgeGraph) => graph.trail.at(-1)?.node ?? "";
 
 export function adjacentEdges(graph: KnowledgeGraph, node: string) {
@@ -68,19 +112,40 @@ export function focusNode(graph: KnowledgeGraph, destination: string): Knowledge
   return { ...graph, trail: [{ node: destination }] };
 }
 
-export function overviewGraph(overview: KnowledgeOverview): KnowledgeGraph {
-  const nodes = new Map(
+export function overviewGraph(overview: KnowledgeOverview, tickets: readonly BoardTicket[] = []): KnowledgeGraph {
+  const nodes = new Map<string, GraphNode>(
     overview.nodes.map((node) => [graphKey(node.ref), { ...node, position: { x: 0, y: 0, z: 0 } }]),
   );
-  const edges = new Map<string, KnowledgeEdge>();
+  for (const ticket of tickets) {
+    nodes.set(ticketKey(ticket.id), {
+      kind: "board_ticket",
+      ticketId: ticket.id,
+      name: ticket.title,
+      description: ticket.raw_requirement || ticket.specification || undefined,
+      status: ticket.status,
+      position: { x: 0, y: 0, z: 0 },
+    });
+  }
+  const edges = new Map<string, GraphEdge>();
   const adjacency = new Map([...nodes.keys()].map((key) => [key, new Set<string>()]));
-  for (const edge of overview.relationships) {
+  function connect(key: string, edge: GraphEdge) {
     const subject = graphKey(edge.subject);
     const object = graphKey(edge.object);
-    if (!nodes.has(subject) || !nodes.has(object)) continue;
-    edges.set(graphKey(edge.ref), edge);
+    if (!nodes.has(subject) || !nodes.has(object)) return;
+    edges.set(key, edge);
     adjacency.get(subject)!.add(object);
     adjacency.get(object)!.add(subject);
+  }
+  for (const edge of overview.relationships) connect(graphKey(edge.ref), edge);
+  for (const ticket of tickets) {
+    if (ticket.parent_id === null || ticket.parent_id === ticket.id) continue;
+    connect(`board-parent/${ticket.id}`, {
+      subject: ticketKey(ticket.id),
+      object: ticketKey(ticket.parent_id),
+      predicate: "child_of",
+      epistemicStatus: "recorded",
+      provenance: [],
+    });
   }
 
   const remaining = new Set(nodes.keys());
@@ -133,7 +198,7 @@ export function overviewGraph(overview: KnowledgeOverview): KnowledgeGraph {
 }
 
 export function narrowGraph(graph: KnowledgeGraph, ids: Set<string>, includeNeighbors = false): KnowledgeGraph {
-  const keys = new Set([...graph.nodes].filter(([, node]) => ids.has(node.ref.id)).map(([key]) => key));
+  const keys = new Set([...graph.nodes].filter(([key, node]) => ids.has(node.ref?.id ?? key)).map(([key]) => key));
   if (includeNeighbors) {
     const matches = new Set(keys);
     for (const edge of graph.edges.values()) {
@@ -164,10 +229,10 @@ export function matchedNodeIds(graph: KnowledgeGraph, matches: KnowledgeResults[
   }
   if (sources.size) {
     for (const node of graph.nodes.values()) {
-      if (node.sources?.some((source) => sources.has(graphKey(source)))) ids.add(node.ref.id);
+      if (node.ref && node.sources?.some((source) => sources.has(graphKey(source)))) ids.add(node.ref.id);
     }
     for (const edge of graph.edges.values()) {
-      if (edge.provenance.some(({ snapshot }) => sources.has(graphKey(snapshot)))) {
+      if (edge.ref && edge.provenance.some(({ snapshot }) => sources.has(graphKey(snapshot)))) {
         ids.add(edge.subject.id);
         ids.add(edge.object.id);
       }

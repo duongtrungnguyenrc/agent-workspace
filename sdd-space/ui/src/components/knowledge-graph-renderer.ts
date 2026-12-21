@@ -7,6 +7,7 @@ const colors: Record<string, number> = {
   invariant: 0xfbbf24,
   specification: 0x818cf8,
   work_item: 0x38bdf8,
+  board_ticket: 0x34d399,
   module: 0x2dd4bf,
   component: 0x2dd4bf,
   api: 0x34d399,

@@ -131,3 +131,70 @@ export function readTicketSearchRelations(db, ticket) {
     children: children.map(summarizeTicket),
   };
 }
+
+export function readTicketsBranchHistory(db, ids) {
+  const uniqueIds = [...new Set(ids)].slice(0, 200);
+  if (!uniqueIds.length) return { tickets: [], events: [] };
+  const placeholders = uniqueIds.map(() => "?").join(", ");
+  const ticketRows = db
+    .prepare(`SELECT * FROM tickets WHERE id IN (${placeholders}) ORDER BY created_at ASC, id ASC`)
+    .all(...uniqueIds);
+  const ticketMap = new Map();
+  const tickets = ticketRows.map((row) => {
+    const normalized = normalizeTicketRow(row);
+    const planHistory = readPlanHistory(db, normalized.id, normalized);
+    const pendingFeedback = readPendingFeedback(db, normalized.id);
+    const revisions = db
+      .prepare(
+        "SELECT id, ticket_id, version_id, kind, content, created_at FROM ticket_revisions WHERE ticket_id = ? ORDER BY id ASC",
+      )
+      .all(normalized.id);
+    const latestVersion = planHistory.at(-1);
+    const entry = {
+      id: normalized.id,
+      parent_id: normalized.parent_id,
+      title: normalized.title,
+      type: normalized.type,
+      kind: normalized.kind,
+      status: normalized.status,
+      user_reviewed: normalized.user_reviewed,
+      plan_version: latestVersion?.version ?? 0,
+      pending_feedback_count: pendingFeedback.length,
+      created_at: normalized.created_at,
+      updated_at: normalized.updated_at,
+      plan_history: planHistory,
+      pending_feedback: pendingFeedback,
+      revisions,
+    };
+    ticketMap.set(entry.id, entry);
+    return entry;
+  });
+  if (!ticketMap.size) return { tickets: [], events: [] };
+  const foundIds = [...ticketMap.keys()];
+  const eventPlaceholders = foundIds.map(() => "?").join(", ");
+  const events = db
+    .prepare(
+      `SELECT * FROM ticket_events WHERE ticket_id IN (${eventPlaceholders}) ORDER BY created_at ASC, id ASC`,
+    )
+    .all(...foundIds)
+    .map((event) => {
+      const owner = ticketMap.get(event.ticket_id);
+      let payload = {};
+      try {
+        payload = JSON.parse(event.payload || "{}");
+      } catch {
+        payload = {};
+      }
+      return {
+        id: event.id,
+        ticket_id: event.ticket_id,
+        ticket_title: owner?.title ?? `SDD-${event.ticket_id}`,
+        ticket_type: owner?.type ?? "task",
+        type: event.type,
+        actor: event.actor,
+        payload,
+        created_at: event.created_at,
+      };
+    });
+  return { tickets, events };
+}

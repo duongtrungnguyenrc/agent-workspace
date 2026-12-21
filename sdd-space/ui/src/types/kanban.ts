@@ -170,3 +170,30 @@ export interface TicketCollection {
   kinds: TicketKind[];
   tickets: TicketListItem[];
 }
+
+export interface BranchHistoryTicket {
+  id: number;
+  parent_id: number | null;
+  title: string;
+  type: TicketType;
+  kind: TicketKind | null;
+  status: TicketStatus;
+  user_reviewed: boolean;
+  plan_version: number;
+  pending_feedback_count: number;
+  created_at: string;
+  updated_at: string;
+  plan_history: PlanVersionEntry[];
+  pending_feedback: PendingFeedbackItem[];
+  revisions?: TicketRevision[];
+}
+
+export interface BranchHistoryEvent extends TicketEvent {
+  ticket_title: string;
+  ticket_type: TicketType;
+}
+
+export interface BranchHistoryResponse {
+  tickets: BranchHistoryTicket[];
+  events: BranchHistoryEvent[];
+}

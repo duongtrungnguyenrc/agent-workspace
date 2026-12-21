@@ -46,6 +46,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     setDefaultWorkflow,
     deleteWorkflow,
     listTickets,
+    branchHistory,
     listActivity,
     smartSearch,
     createTicket,
@@ -226,6 +227,11 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     );
   });
   router.all("/search", methodNotAllowed);
+
+  router.get("/tickets/history", (req, res) =>
+    res.json(branchHistory(db, { ids: typeof req.query.ids === "string" ? req.query.ids : "" })),
+  );
+  router.all("/tickets/history", methodNotAllowed);
 
   router.get("/tickets/:id", (req, res) => res.json(ticketWithGuidance(db, Number(req.params.id))));
   router.delete("/tickets/:id", (req, res) => {

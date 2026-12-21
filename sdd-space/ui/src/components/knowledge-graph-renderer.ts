@@ -1,5 +1,11 @@
 import { Camera, Geometry, Mesh, Orbit, Program, Renderer, Transform, Vec3, type AttributeMap } from "ogl";
-import { activeNode, adjacentEdges, graphKey, type KnowledgeGraph } from "./knowledge-graph-model";
+import {
+  activeNode,
+  adjacentEdges,
+  detectLowPowerDevice,
+  graphKey,
+  type KnowledgeGraph,
+} from "./knowledge-graph-model";
 
 const colors: Record<string, number> = {
   requirement: 0x60a5fa,
@@ -104,8 +110,10 @@ export type FocusProjection = { x: number; y: number; radius: number; width: num
 export type CameraAction = "focus" | "fit" | "in" | "out";
 export type GraphViewport = {
   backend: "WebGL2" | "WebGL" | "Canvas";
+  lowPower: boolean;
   update: (graph: KnowledgeGraph, selectedEdge: string | undefined) => void;
   cameraAction: (action: CameraAction) => void;
+  setPaused: (paused: boolean) => void;
   dispose: () => void;
 };
 
@@ -120,7 +128,8 @@ type NodeVisual = {
   near: boolean;
   visited: boolean;
   alert: number;
-  label: HTMLSpanElement;
+  labelText: string;
+  labelClass: string;
   screen: Vec3;
   screenRadius: number;
 };
@@ -145,7 +154,6 @@ type EdgeVisual = {
   points: Vec3[];
 };
 
-const segments = 12;
 const revealDuration = 420;
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 const smooth = (t: number) => t * t * (3 - 2 * t);
@@ -166,9 +174,18 @@ export function createGraphViewport(
   onUnavailable: (reason: string) => void,
   onFocusProjection: (projection?: FocusProjection) => boolean,
   software = false,
+  lowPower = detectLowPowerDevice(),
 ): GraphViewport {
+  const segments = lowPower ? 6 : 12;
+  const starCount = lowPower ? 120 : 360;
+  const baseMaxLabels = lowPower ? 12 : 24;
+  let effectiveMaxLabels = baseMaxLabels;
+  let degraded = false;
+  let slowFrames = 0;
+  let paused = false;
+
   let canvas = document.createElement("canvas");
-  const dpr = Math.min(window.devicePixelRatio, 1.5);
+  const dpr = lowPower ? 1 : Math.min(window.devicePixelRatio || 1, 1.5);
   const options = { alpha: false, antialias: true } as const;
   let renderer: Renderer | undefined;
   if (!software) {
@@ -260,8 +277,8 @@ export function createGraphViewport(
     : undefined;
 
   // A faint background of distant points supplies parallax while orbiting.
-  const stars = new Float32Array(360 * 3);
-  const starSizes = new Float32Array(360);
+  const stars = new Float32Array(starCount * 3);
+  const starSizes = new Float32Array(starCount);
   const golden = Math.PI * (3 - Math.sqrt(5));
   for (let i = 0; i < starSizes.length; i++) {
     const y = 1 - ((i + 0.5) * 2) / starSizes.length;
@@ -304,11 +321,33 @@ export function createGraphViewport(
   const viewPosition = new Vec3();
   const edgeLabel = document.createElement("span");
   edgeLabel.className = "absolute rounded border border-amber-500/40 bg-slate-950/90 px-2 py-1 text-xs text-amber-200";
+  edgeLabel.style.visibility = "hidden";
   labels.append(edgeLabel);
+  const labelPool: HTMLSpanElement[] = Array.from({ length: baseMaxLabels }, () => {
+    const el = document.createElement("span");
+    el.style.visibility = "hidden";
+    el.className =
+      "absolute max-w-44 truncate rounded border border-slate-700/60 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200";
+    labels.append(el);
+    return el;
+  });
 
   function wake(duration = 0) {
-    if (!reduced.matches) activeUntil = Math.max(activeUntil, performance.now() + duration);
+    if (paused) return;
+    if (!reduced.matches && !degraded) activeUntil = Math.max(activeUntil, performance.now() + duration);
     if (!disposed && !document.hidden && !frame) frame = requestAnimationFrame(draw);
+  }
+  function setPaused(nextPaused: boolean) {
+    if (paused === nextPaused) return;
+    paused = nextPaused;
+    if (paused) {
+      if (frame) {
+        cancelAnimationFrame(frame);
+        frame = 0;
+      }
+    } else {
+      wake(300);
+    }
   }
   function destroyBatches() {
     for (const mesh of meshes) mesh.setParent(null);
@@ -506,11 +545,6 @@ export function createGraphViewport(
       const destination = vector(record.position);
       if (!nodes.has(key)) {
         const origin = nodes.size && key !== focused && focusPosition ? vector(focusPosition) : destination.clone();
-        const label = document.createElement("span");
-        label.className =
-          "absolute max-w-44 truncate rounded border border-slate-700/60 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200";
-        label.textContent = record.name;
-        labels.append(label);
         nodes.set(key, {
           origin,
           position: origin.clone(),
@@ -522,7 +556,9 @@ export function createGraphViewport(
           near: false,
           visited: false,
           alert: 0,
-          label,
+          labelText: record.name,
+          labelClass:
+            "absolute max-w-44 truncate rounded border border-slate-700/60 bg-slate-950/85 px-2 py-1 text-[11px] text-slate-200",
           screen: new Vec3(),
           screenRadius: 0,
         });
@@ -538,13 +574,13 @@ export function createGraphViewport(
       node.near = nearby.has(key);
       node.visited = visited.has(key);
       node.alert = alert;
-      node.label.textContent =
+      node.labelText =
         record.kind === "board_ticket" && alert === 2
           ? `${record.name} · feedback`
           : record.kind === "board_ticket" && alert === 1
             ? `${record.name} · v${record.planVersion}`
             : record.name;
-      node.label.className = `absolute max-w-44 truncate rounded border px-2 py-1 text-[11px] ${
+      node.labelClass = `absolute max-w-44 truncate rounded border px-2 py-1 text-[11px] ${
         node.focus
           ? "border-sky-300 bg-sky-100 font-semibold text-slate-950"
           : alert === 2
@@ -554,9 +590,8 @@ export function createGraphViewport(
               : "border-slate-700/60 bg-slate-950/85 text-slate-200"
       }`;
     }
-    for (const [key, node] of nodes) {
+    for (const [key] of nodes) {
       if (!next.nodes.has(key)) {
-        node.label.remove();
         nodes.delete(key);
       }
     }
@@ -618,48 +653,26 @@ export function createGraphViewport(
         Number(b.focus) - Number(a.focus) ||
         Number(b.near) - Number(a.near) ||
         Number(b.visited) - Number(a.visited) ||
+        Number(b.alert) - Number(a.alert) ||
         a.screen.z - b.screen.z,
     );
-    for (const node of sorted) {
-      const visible = project(node.position, node.screen);
-      viewPosition.copy(node.position).applyMatrix4(camera.viewMatrix);
-      node.screenRadius = Math.min(
-        (uniforms.uMaxPoint.value / dpr) * 0.28,
-        (node.radius * height * camera.projectionMatrix[5]) / Math.max(0.1, -2 * viewPosition.z),
-      );
-      const show =
-        visible &&
-        occupied.length < 24 &&
-        node.opacity > 0.1 &&
-        (!focusedKey || node.focus || node.near || node.visited);
-      node.label.style.visibility = show ? "visible" : "hidden";
-      if (!show) continue;
-      const labelWidth = node.label.offsetWidth;
-      const labelHeight = node.label.offsetHeight;
-      const x = node.screen.x - labelWidth / 2;
-      const y = node.screen.y + node.screenRadius + 6;
-      const bounds = { l: x, r: x + labelWidth, t: y, b: y + labelHeight };
-      if (
-        !node.focus &&
-        occupied.some((other) => bounds.l < other.r && bounds.r > other.l && bounds.t < other.b && bounds.b > other.t)
-      ) {
-        node.label.style.visibility = "hidden";
-        continue;
-      }
-      occupied.push(bounds);
-      node.label.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
-    }
-    const focus = focusedKey && nodes.get(focusedKey);
+    const focus = focusedKey ? nodes.get(focusedKey) : undefined;
     const visibleFocus =
       focus &&
-      focus.screen.z >= -1 &&
-      focus.screen.z <= 1 &&
+      project(focus.position, focus.screen) &&
       focus.screen.x >= 0 &&
       focus.screen.x <= width &&
       focus.screen.y >= 0 &&
       focus.screen.y <= height;
+    if (focus) {
+      viewPosition.copy(focus.position).applyMatrix4(camera.viewMatrix);
+      focus.screenRadius = Math.min(
+        (uniforms.uMaxPoint.value / dpr) * 0.28,
+        (focus.radius * height * camera.projectionMatrix[5]) / Math.max(0.1, -2 * viewPosition.z),
+      );
+    }
     const popupVisible = onFocusProjection(
-      visibleFocus
+      visibleFocus && focus
         ? {
             x: focus.screen.x,
             y: focus.screen.y,
@@ -669,7 +682,47 @@ export function createGraphViewport(
           }
         : undefined,
     );
-    if (focus && popupVisible) focus.label.style.visibility = "hidden";
+
+    let poolIndex = 0;
+    for (const node of sorted) {
+      const visible = node === focus ? Boolean(visibleFocus) : project(node.position, node.screen);
+      if (node !== focus) {
+        viewPosition.copy(node.position).applyMatrix4(camera.viewMatrix);
+        node.screenRadius = Math.min(
+          (uniforms.uMaxPoint.value / dpr) * 0.28,
+          (node.radius * height * camera.projectionMatrix[5]) / Math.max(0.1, -2 * viewPosition.z),
+        );
+      }
+      if (!visible || poolIndex >= effectiveMaxLabels || node.opacity <= 0.1) continue;
+      if (node === focus && popupVisible) continue;
+      if (focusedKey && !node.focus && !node.near && !node.visited && node.alert === 0) continue;
+      if (node.screen.x < -48 || node.screen.x > width + 48 || node.screen.y < -48 || node.screen.y > height + 48) {
+        continue;
+      }
+      const el = labelPool[poolIndex];
+      if (!el) continue;
+      if (el.textContent !== node.labelText) el.textContent = node.labelText;
+      if (el.className !== node.labelClass) el.className = node.labelClass;
+      el.style.visibility = "visible";
+      const labelWidth = el.offsetWidth;
+      const labelHeight = el.offsetHeight;
+      const x = node.screen.x - labelWidth / 2;
+      const y = node.screen.y + node.screenRadius + 6;
+      const bounds = { l: x, r: x + labelWidth, t: y, b: y + labelHeight };
+      if (
+        !node.focus &&
+        occupied.some((other) => bounds.l < other.r && bounds.r > other.l && bounds.t < other.b && bounds.b > other.t)
+      ) {
+        el.style.visibility = "hidden";
+        continue;
+      }
+      occupied.push(bounds);
+      el.style.transform = `translate3d(${Math.round(x)}px,${Math.round(y)}px,0)`;
+      poolIndex += 1;
+    }
+    for (let i = poolIndex; i < labelPool.length; i += 1) {
+      labelPool[i].style.visibility = "hidden";
+    }
     const edge = edges.find((edge) => edge.key === selected);
     if (edge && graph && project(edge.points[Math.floor(segments / 2)], projected)) {
       edgeLabel.style.visibility = "visible";
@@ -719,17 +772,23 @@ export function createGraphViewport(
         ctx.fill();
       }
     }
+    const flatNodes = lowPower || nodes.size > 120;
     for (const [key, node] of [...nodes].sort(([, a], [, b]) => b.screen.z - a.screen.z)) {
       const { x, y, z } = node.screen;
       if (z < -1 || z > 1 || !Number.isFinite(x + y)) continue;
+      if (x < -48 || x > width + 48 || y < -48 || y > height + 48) continue;
       const radius = Math.max(2, node.screenRadius);
       const color = hex(colors[graph!.nodes.get(key)!.kind] ?? 0x94a3b8);
       ctx.globalAlpha = node.opacity;
-      const gradient = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.35, 0, x, y, radius);
-      gradient.addColorStop(0, "#e2e8f0");
-      gradient.addColorStop(0.3, color);
-      gradient.addColorStop(1, "#101827");
-      ctx.fillStyle = gradient;
+      if (flatNodes) {
+        ctx.fillStyle = color;
+      } else {
+        const gradient = ctx.createRadialGradient(x - radius * 0.3, y - radius * 0.35, 0, x, y, radius);
+        gradient.addColorStop(0, "#e2e8f0");
+        gradient.addColorStop(0.3, color);
+        gradient.addColorStop(1, "#101827");
+        ctx.fillStyle = gradient;
+      }
       ctx.beginPath();
       ctx.arc(x, y, radius, 0, 2 * Math.PI);
       ctx.fill();
@@ -753,7 +812,8 @@ export function createGraphViewport(
 
   function draw(now: number) {
     frame = 0;
-    if (disposed || document.hidden) return;
+    if (disposed || document.hidden || paused) return;
+    const frameStarted = performance.now();
     const dt = clamp(now - lastFrame, 16, 100);
     lastFrame = now;
     if (flight) {
@@ -772,7 +832,7 @@ export function createGraphViewport(
       }
     } else controls.update();
     uniforms.uTime.value = now / 1000;
-    uniforms.uMotion.value = reduced.matches ? 0 : 1;
+    uniforms.uMotion.value = reduced.matches || degraded ? 0 : 1;
     if (syncGeometry) {
       const settled = reduced.matches || now >= geometryUntil;
       syncBatches(now, settled ? Infinity : dt);
@@ -782,7 +842,19 @@ export function createGraphViewport(
     else camera.updateMatrixWorld();
     drawLabels();
     if (context) drawCanvas(context);
-    if (flight || (!reduced.matches && now < activeUntil)) wake();
+    if (!degraded) {
+      const frameCost = performance.now() - frameStarted;
+      if (frameCost > 50) {
+        slowFrames += 1;
+        if (slowFrames >= 4) {
+          degraded = true;
+          effectiveMaxLabels = Math.max(6, Math.floor(baseMaxLabels / 2));
+        }
+      } else {
+        slowFrames = 0;
+      }
+    }
+    if (flight || (!reduced.matches && !degraded && now < activeUntil)) wake();
   }
 
   function resize() {
@@ -889,8 +961,10 @@ export function createGraphViewport(
 
   return {
     backend,
+    lowPower,
     update,
     cameraAction,
+    setPaused,
     dispose() {
       disposed = true;
       cancelAnimationFrame(frame);

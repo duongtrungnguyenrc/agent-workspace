@@ -1,14 +1,23 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   ArrowDownLeftIcon,
   ArrowUpRightIcon,
   ChevronDownIcon,
+  ChevronLeftIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
+  HistoryIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   NetworkIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
   UnfoldHorizontalIcon,
+  XIcon,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Badge as ToneBadge } from "./Badge";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,13 +29,19 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { api } from "@/lib/api";
+import { buildBranchLifetime, type BranchLifetimeFilter } from "@/lib/branch-history";
+import { projectBranchAtStep } from "@/lib/branch-playback";
+import { eventLabel, eventSummary, eventTone } from "@/lib/events";
 import { workItemHref, type ReviewClient, type SddRef, type SourceView } from "@/lib/sdd-review";
-import type { TicketListItem } from "@/types/kanban";
-import { formatStatus } from "@/lib/format";
+import { tone } from "@/lib/styles";
+import type { BranchHistoryResponse, TicketListItem } from "@/types/kanban";
+import { formatDate, formatStatus } from "@/lib/format";
 import { Pin } from "./SddRunReview";
 import {
   activeNode,
   adjacentEdges,
+  detectLowPowerDevice,
   focusNode,
   followEdge,
   graphKey,
@@ -79,25 +94,218 @@ export function KnowledgeGraphExplorer({
       });
     return () => controller.abort();
   }, [client, sourceRef]);
-  const [mode, setMode] = useState<"3d" | "list">("3d");
   const [unavailable, setUnavailable] = useState<string>();
+  const [lowPower, setLowPower] = useState(() => detectLowPowerDevice());
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [showBranchHistory, setShowBranchHistory] = useState(false);
+  const [branchHistory, setBranchHistory] = useState<BranchHistoryResponse>();
+  const [branchHistoryLoading, setBranchHistoryLoading] = useState(false);
+  const [branchHistoryError, setBranchHistoryError] = useState("");
+  const [historyFilter, setHistoryFilter] = useState<BranchLifetimeFilter>("all");
+  const [historyTicketId, setHistoryTicketId] = useState<number | null>(null);
+  const [historyOrder, setHistoryOrder] = useState<"asc" | "desc">("asc");
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [expandedEventIds, setExpandedEventIds] = useState<Set<number>>(() => new Set());
+  const [activeStepIndex, setActiveStepIndex] = useState<number | null>(null);
+  const [playbackStep, setPlaybackStep] = useState<number | null>(null);
+  const [playbackPlaying, setPlaybackPlaying] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<0.75 | 1 | 1.5 | 2>(1);
+  const [pendingAutoPlay, setPendingAutoPlay] = useState(false);
   const currentNavigation =
     navigation?.initial === initial && navigation.focusRequest === focusRequest ? navigation : undefined;
-  const graph = currentNavigation?.graph ?? (focusRequest ? focusNode(initial, focusRequest.key) : initial);
+  const baseGraph =
+    currentNavigation?.graph ??
+    (focusRequest
+      ? focusNode(initial, focusRequest.key)
+      : initial.nodes.size === 1
+        ? focusNode(initial, [...initial.nodes.keys()][0])
+        : initial);
   const scope = currentNavigation?.scope;
   const selectedEdge = currentNavigation?.edge;
+
+  const branchTicketIdsKey = useMemo(() => {
+    if (!scope) return "";
+    return [...scope.graph.nodes.values()]
+      .flatMap((node) => (node.ticketId !== undefined ? [node.ticketId] : []))
+      .sort((a, b) => a - b)
+      .join(",");
+  }, [scope]);
+
+  const branchTicketIds = useMemo(
+    () => (branchTicketIdsKey ? branchTicketIdsKey.split(",").map(Number) : []),
+    [branchTicketIdsKey],
+  );
+
+  const branchKnowledgeEntities = useMemo(() => {
+    if (!scope) return [];
+    return [...scope.graph.nodes.values()].filter((node) => node.ref !== undefined);
+  }, [scope]);
+
+  useEffect(() => {
+    function handleFullscreenChange() {
+      if (!document.fullscreenElement) setIsFullscreen(false);
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && isFullscreen && !event.defaultPrevented && !sourceRef) {
+        setIsFullscreen(false);
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        }
+      }
+    }
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFullscreen, sourceRef]);
+
+  function toggleFullscreen() {
+    if (isFullscreen) {
+      setIsFullscreen(false);
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      }
+    } else {
+      setIsFullscreen(true);
+      document.documentElement.requestFullscreen?.().catch(() => {});
+    }
+  }
+
+  useEffect(() => {
+    if (!scope || !showBranchHistory || !branchTicketIdsKey) {
+      setBranchHistory(undefined);
+      setBranchHistoryError("");
+      setBranchHistoryLoading(false);
+      return;
+    }
+    const controller = new AbortController();
+    setBranchHistoryLoading(true);
+    setBranchHistoryError("");
+    const ids = branchTicketIdsKey.split(",").map(Number);
+    api
+      .ticketHistory(ids, controller.signal)
+      .then((result) => {
+        if (!controller.signal.aborted) {
+          setBranchHistory(result);
+          setActiveStepIndex(null);
+        }
+      })
+      .catch((reason: unknown) => {
+        if (!controller.signal.aborted) {
+          setBranchHistoryError(reason instanceof Error ? reason.message : String(reason));
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setBranchHistoryLoading(false);
+      });
+    return () => controller.abort();
+  }, [scope, showBranchHistory, branchTicketIdsKey]);
+
+  const lifetime = useMemo(() => {
+    if (!branchHistory) return null;
+    return buildBranchLifetime(branchHistory, {
+      filter: historyFilter,
+      ticketId: historyTicketId,
+      order: historyOrder,
+      formatLabel: eventLabel,
+      formatTone: eventTone,
+      formatSummary: eventSummary,
+    });
+  }, [branchHistory, historyFilter, historyTicketId, historyOrder]);
+
+  const chronologicalEntries = useMemo(() => {
+    if (!branchHistory) return [];
+    return buildBranchLifetime(branchHistory, {
+      filter: "all",
+      ticketId: null,
+      order: "asc",
+      formatLabel: eventLabel,
+      formatTone: eventTone,
+      formatSummary: eventSummary,
+    }).entries;
+  }, [branchHistory]);
+
+  const playbackFrame = useMemo(() => {
+    if (!scope || playbackStep === null || !chronologicalEntries.length) return null;
+    return projectBranchAtStep(scope.graph, chronologicalEntries, playbackStep);
+  }, [scope, playbackStep, chronologicalEntries]);
+
+  const graph = playbackFrame ? playbackFrame.graph : baseGraph;
   const active = activeNode(graph);
   const current = graph.nodes.get(active);
   const neighbors = adjacentEdges(graph, active);
   const edge = selectedEdge ? graph.edges.get(selectedEdge) : undefined;
 
-  function navigate(graph: KnowledgeGraph, edge?: string) {
-    setNavigation({ initial, focusRequest, graph, edge, scope });
+  useEffect(() => {
+    if (pendingAutoPlay && scope && !branchHistoryLoading && chronologicalEntries.length > 0) {
+      setPendingAutoPlay(false);
+      setPlaybackStep(0);
+      setPlaybackPlaying(true);
+    }
+  }, [pendingAutoPlay, scope, branchHistoryLoading, chronologicalEntries.length]);
+
+  useEffect(() => {
+    if (!playbackPlaying || playbackStep === null || !chronologicalEntries.length) return;
+    if (playbackStep >= chronologicalEntries.length - 1) {
+      setPlaybackPlaying(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPlaybackStep((step) => {
+        if (step === null) return null;
+        return Math.min(chronologicalEntries.length - 1, step + 1);
+      });
+    }, Math.round(2200 / playbackSpeed));
+    return () => window.clearTimeout(timer);
+  }, [playbackPlaying, playbackStep, playbackSpeed, chronologicalEntries.length]);
+
+  function startPlayback() {
+    if (!scope || !branchTicketIds.length) return;
+    if (!showBranchHistory) setShowBranchHistory(true);
+    if (!chronologicalEntries.length) {
+      setPendingAutoPlay(true);
+      return;
+    }
+    setPlaybackStep(0);
+    setPlaybackPlaying(true);
+  }
+
+  function exitPlayback() {
+    setPendingAutoPlay(false);
+    setPlaybackPlaying(false);
+    setPlaybackStep(null);
+  }
+
+  function navigate(nextGraph: KnowledgeGraph, nextEdge?: string) {
+    setNavigation({ initial, focusRequest, graph: nextGraph, edge: nextEdge, scope });
   }
 
   function isolate(root: string, depth: number) {
     const branch = isolateBranch(full, root, depth);
+    exitPlayback();
+    setHistoryTicketId(null);
+    setExpandedEventIds(new Set());
+    setActiveStepIndex(null);
     setNavigation({ initial, focusRequest, graph: branch, scope: { root, depth, graph: branch } });
+  }
+
+  function toggleEventExpanded(eventId: number) {
+    setExpandedEventIds((current) => {
+      const next = new Set(current);
+      if (next.has(eventId)) next.delete(eventId);
+      else next.add(eventId);
+      return next;
+    });
+  }
+
+  function stepHistory(nextIndex: number) {
+    if (!lifetime || nextIndex < 0 || nextIndex >= lifetime.entries.length) return;
+    setActiveStepIndex(nextIndex);
+    const entry = lifetime.entries[nextIndex];
+    const key = `board-ticket/${entry.ticketId}`;
+    if (graph.nodes.has(key)) focus(key);
   }
 
   const related = current ? relatedWorkItems(full, active) : [];
@@ -175,7 +383,14 @@ export function KnowledgeGraphExplorer({
   }
 
   return (
-    <Card className="grid min-w-0 gap-3 p-4">
+    <Card
+      data-fullscreen={isFullscreen ? "true" : "false"}
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 grid h-dvh w-dvw min-w-0 content-start gap-3 overflow-auto rounded-none border-0 bg-background p-4"
+          : "grid min-w-0 gap-3 p-4"
+      }
+    >
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 font-semibold">
@@ -190,25 +405,39 @@ export function KnowledgeGraphExplorer({
             {[...graph.nodes.values()].filter((node) => node.kind !== "board_ticket").length} knowledge entities
           </p>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <Button
-            size="sm"
-            variant={mode === "3d" ? "default" : "outline"}
-            onClick={() => {
-              setUnavailable(undefined);
-              setMode("3d");
-            }}
-            aria-pressed={mode === "3d"}
-          >
-            {unavailable ? "Retry 3D" : "3D"}
-          </Button>
-          <Button
-            size="sm"
-            variant={mode === "list" ? "default" : "outline"}
-            onClick={() => setMode("list")}
-            aria-pressed={mode === "list"}
-          >
-            List
+        <div className="flex flex-wrap items-center gap-1.5">
+          {baseGraph.nodes.size > 0 ? (
+            <select
+              aria-label="Jump to node"
+              className="h-8 max-w-56 rounded-md border bg-background px-2 text-xs text-foreground"
+              value={active && baseGraph.nodes.has(active) ? active : ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (value) focus(value);
+              }}
+            >
+              <option value="">Jump to node…</option>
+              {[...baseGraph.nodes].map(([key, node]) => (
+                <option key={key} value={key}>
+                  {node.ticketId !== undefined ? `SDD-${node.ticketId} · ` : ""}
+                  {node.name}
+                  {node.kind === "board_ticket" && node.pendingFeedbackCount
+                    ? ` (${node.pendingFeedbackCount} feedback)`
+                    : node.kind === "board_ticket" && node.planVersion && node.planVersion > 1
+                      ? ` (v${node.planVersion})`
+                      : ""}
+                </option>
+              ))}
+            </select>
+          ) : null}
+          {unavailable ? (
+            <Button size="sm" variant="default" onClick={() => setUnavailable(undefined)}>
+              Retry 3D
+            </Button>
+          ) : null}
+          <Button size="sm" variant="outline" onClick={toggleFullscreen} aria-pressed={isFullscreen}>
+            {isFullscreen ? <Minimize2Icon /> : <Maximize2Icon />}
+            {isFullscreen ? "Exit full screen" : "Full screen"}
           </Button>
         </div>
       </header>
@@ -226,116 +455,246 @@ export function KnowledgeGraphExplorer({
               <SelectItem value="Infinity">All connected</SelectItem>
             </SelectContent>
           </Select>
-          <Button variant="outline" size="sm" onClick={() => setNavigation(undefined)}>
+          {branchTicketIds.length ? (
+            <Button
+              variant={playbackStep !== null ? "default" : "outline"}
+              size="sm"
+              onClick={playbackStep !== null ? exitPlayback : startPlayback}
+            >
+              {playbackStep !== null ? <XIcon /> : <PlayIcon />}
+              {playbackStep !== null ? "Exit playback" : "Play lifecycle"}
+            </Button>
+          ) : null}
+          <Button
+            variant={showBranchHistory ? "default" : "outline"}
+            size="sm"
+            aria-pressed={showBranchHistory}
+            onClick={() => setShowBranchHistory((open) => !open)}
+          >
+            <HistoryIcon /> Branch history
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              exitPlayback();
+              setShowBranchHistory(false);
+              setHistoryExpanded(false);
+              setExpandedEventIds(new Set());
+              setHistoryTicketId(null);
+              setActiveStepIndex(null);
+              setNavigation(undefined);
+            }}
+          >
             Restore graph
           </Button>
         </div>
       ) : null}
       {unavailable ? (
         <p role="status" className="text-sm text-muted-foreground">
-          {unavailable} You can still explore the graph in list view.
+          {unavailable}
         </p>
       ) : null}
-      {graph.nodes.size === 0 ? (
+      {graph.nodes.size === 0 && !playbackFrame ? (
         <p className="rounded-lg border bg-muted/30 p-6 text-sm text-muted-foreground">
           {filtered ? "No graph nodes match these filters." : "This project has no visible knowledge yet."}
         </p>
       ) : (
-        <div
-          className={
-            mode === "3d" ? "grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(250px,310px)]" : "grid min-w-0 gap-3"
-          }
-        >
-          {mode === "3d" ? (
-            <div className="grid min-w-0 content-start gap-2">
-              <Suspense
-                fallback={
-                  <div className="grid min-h-[320px] place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
-                    Loading 3D view…
-                  </div>
-                }
-              >
-                <Viewport
-                  graph={graph}
-                  selectedEdge={selectedEdge}
-                  fitScope={scope?.graph ?? initial}
-                  actions={actions}
-                  onNode={focus}
-                  onEdge={selectEdge}
-                  onUnavailable={(reason) => {
-                    setUnavailable(reason);
-                    setMode("list");
-                  }}
-                />
-              </Suspense>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-blue-400" />
-                  Requirement
-                </span>
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-purple-400" />
-                  Decision
-                </span>
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-teal-400" />
-                  Module / Component
-                </span>
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-amber-400" />
-                  Invariant
-                </span>
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400" /> Board ticket
-                </span>
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-amber-400" /> Revised
-                </span>
-                <span>
-                  <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-orange-400" /> Pending
-                  feedback
-                </span>
-                <span>Dashed line · Inferred</span>
-                <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
-              </div>
-            </div>
-          ) : null}
-          {mode === "list" ? (
-            <section
-              aria-label="Graph nodes"
-              className="grid max-h-56 min-w-0 gap-1 overflow-auto rounded-lg border p-2"
+        <div className="grid min-w-0 gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(250px,310px)]">
+          <div className="grid min-w-0 content-start gap-2">
+            <Suspense
+              fallback={
+                <div className="grid min-h-[320px] place-items-center rounded-lg bg-muted text-sm text-muted-foreground">
+                  Loading 3D view…
+                </div>
+              }
             >
-              {[...graph.nodes].map(([key, node]) => {
-                const hasHighlight =
-                  node.kind === "board_ticket" &&
-                  ((node.planVersion ?? 0) > 1 || (node.pendingFeedbackCount ?? 0) > 0);
-                return (
-                  <Button
-                    key={key}
-                    variant={key === active ? "secondary" : "ghost"}
-                    size="sm"
-                    className="h-auto justify-start text-left whitespace-normal"
-                    onClick={() => focus(key)}
-                  >
-                    {node.ticketId !== undefined ? `SDD-${node.ticketId} · ` : ""}
-                    {node.name}
-                    {hasHighlight ? (
-                      <Badge
-                        variant="outline"
-                        className={
-                          (node.pendingFeedbackCount ?? 0) > 0
-                            ? "ml-auto shrink-0 border-orange-400/70 text-orange-600 dark:text-orange-300"
-                            : "ml-auto shrink-0 border-amber-400/70 text-amber-600 dark:text-amber-300"
-                        }
-                      >
-                        {(node.pendingFeedbackCount ?? 0) > 0 ? "feedback" : `v${node.planVersion}`}
-                      </Badge>
-                    ) : null}
-                  </Button>
-                );
-              })}
-            </section>
-          ) : null}
+              <Viewport
+                graph={graph}
+                selectedEdge={selectedEdge}
+                fitScope={scope?.graph ?? initial}
+                actions={actions}
+                fullscreen={isFullscreen}
+                lowPower={lowPower}
+                onToggleLowPower={() => setLowPower((value) => !value)}
+                onToggleFullscreen={toggleFullscreen}
+                onNode={focus}
+                onEdge={selectEdge}
+                onUnavailable={(reason) => setUnavailable(reason)}
+                overlay={
+                  playbackFrame ? (
+                    <section
+                      aria-label="Cinematic playback"
+                      className="absolute inset-x-3 bottom-3 z-20 grid gap-2 rounded-lg border border-border/80 bg-popover/95 p-3 text-popover-foreground shadow-xl backdrop-blur-md"
+                    >
+                      <div className="flex flex-wrap items-center gap-2 text-xs">
+                        <ToneBadge tone="sky">
+                          Step {playbackFrame.stepIndex + 1} / {playbackFrame.totalSteps}
+                        </ToneBadge>
+                        <span className="font-mono font-semibold text-primary">
+                          SDD-{playbackFrame.activeEntry.ticketId}
+                        </span>
+                        <span className="min-w-0 truncate font-semibold">
+                          {playbackFrame.activeEntry.label}
+                        </span>
+                        {playbackFrame.activeEntry.versionNumber !== null ? (
+                          <ToneBadge tone={playbackFrame.activeEntry.versionNumber > 1 ? "amber" : "neutral"}>
+                            v{playbackFrame.activeEntry.versionNumber}
+                          </ToneBadge>
+                        ) : null}
+                        {playbackFrame.createdNow ? <ToneBadge tone="emerald">New node</ToneBadge> : null}
+                        <span className="ml-auto text-muted-foreground tabular-nums">
+                          {playbackFrame.activeEntry.actor} · {formatDate(playbackFrame.activeEntry.createdAt)}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={playbackFrame.stepIndex <= 0}
+                          onClick={() => {
+                            setPlaybackPlaying(false);
+                            setPlaybackStep(Math.max(0, playbackFrame.stepIndex - 1));
+                          }}
+                        >
+                          <ChevronLeftIcon /> Prev
+                        </Button>
+                        {playbackFrame.stepIndex >= playbackFrame.totalSteps - 1 && !playbackPlaying ? (
+                          <Button
+                            size="xs"
+                            variant="default"
+                            onClick={() => {
+                              setPlaybackStep(0);
+                              setPlaybackPlaying(true);
+                            }}
+                          >
+                            <RotateCcwIcon /> Replay
+                          </Button>
+                        ) : (
+                          <Button
+                            size="xs"
+                            variant="default"
+                            onClick={() => setPlaybackPlaying((playing) => !playing)}
+                          >
+                            {playbackPlaying ? <PauseIcon /> : <PlayIcon />}
+                            {playbackPlaying ? "Pause" : "Play"}
+                          </Button>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="outline"
+                          disabled={playbackFrame.stepIndex >= playbackFrame.totalSteps - 1}
+                          onClick={() => {
+                            setPlaybackPlaying(false);
+                            setPlaybackStep(
+                              Math.min(playbackFrame.totalSteps - 1, playbackFrame.stepIndex + 1),
+                            );
+                          }}
+                        >
+                          Next <ChevronRightIcon />
+                        </Button>
+                        <input
+                          type="range"
+                          aria-label="Playback timeline"
+                          className="mx-1 min-w-24 flex-1 accent-primary"
+                          min={0}
+                          max={Math.max(0, playbackFrame.totalSteps - 1)}
+                          value={playbackFrame.stepIndex}
+                          onChange={(event) => {
+                            setPlaybackPlaying(false);
+                            setPlaybackStep(Number(event.target.value));
+                          }}
+                        />
+                        <div className="flex items-center gap-1">
+                          {([0.75, 1, 1.5, 2] as const).map((speed) => (
+                            <Button
+                              key={speed}
+                              size="xs"
+                              variant={playbackSpeed === speed ? "secondary" : "ghost"}
+                              onClick={() => setPlaybackSpeed(speed)}
+                            >
+                              {speed}x
+                            </Button>
+                          ))}
+                        </div>
+                        <Button size="xs" variant="outline" onClick={exitPlayback}>
+                          Exit playback
+                        </Button>
+                      </div>
+
+                      <p className="m-0 truncate text-xs text-muted-foreground">
+                        {playbackFrame.activeEntry.ticketTitle}
+                        {playbackFrame.activeEntry.summary ? ` — ${playbackFrame.activeEntry.summary}` : ""}
+                      </p>
+
+                      {playbackFrame.activeEntry.versionReasons.length ? (
+                        <div className="grid gap-1">
+                          {playbackFrame.activeEntry.versionReasons.map((reason, idx) => (
+                            <blockquote
+                              key={idx}
+                              className="m-0 flex flex-wrap items-baseline gap-1.5 rounded-r border-l-2 border-amber-400 bg-amber-500/10 px-2 py-1 text-xs"
+                            >
+                              <ToneBadge tone={reason.tone}>{reason.label}</ToneBadge>
+                              <span className="text-foreground/90">{reason.text}</span>
+                            </blockquote>
+                          ))}
+                        </div>
+                      ) : null}
+
+                      {playbackFrame.diff ? (
+                        <div className="grid max-h-24 gap-0.5 overflow-auto rounded border bg-background/90 p-1.5 font-mono text-[11px]">
+                          <div className="mb-0.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-muted-foreground">
+                            {playbackFrame.diffKind?.replaceAll("_", " ")} changes
+                          </div>
+                          {playbackFrame.diff.removed.map((line, idx) => (
+                            <div key={`r-${idx}`} className="truncate text-rose-600 dark:text-rose-400">
+                              - {line}
+                            </div>
+                          ))}
+                          {playbackFrame.diff.added.map((line, idx) => (
+                            <div key={`a-${idx}`} className="truncate text-emerald-600 dark:text-emerald-400">
+                              + {line}
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </section>
+                  ) : null
+                }
+              />
+            </Suspense>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-blue-400" />
+                Requirement
+              </span>
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-purple-400" />
+                Decision
+              </span>
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-teal-400" />
+                Module / Component
+              </span>
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-amber-400" />
+                Invariant
+              </span>
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400" /> Board ticket
+              </span>
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-amber-400" /> Revised
+              </span>
+              <span>
+                <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-orange-400" /> Pending
+                feedback
+              </span>
+              <span>Dashed line · Inferred</span>
+              <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
+            </div>
+          </div>
           <aside
             className="grid min-w-0 content-start gap-3 rounded-lg border bg-background p-3"
             aria-label="Selected knowledge and relationships"
@@ -377,7 +736,7 @@ export function KnowledgeGraphExplorer({
                     </div>
                   )}
                 </div>
-                {mode === "list" ? actions : null}
+                {actions}
                 <h4 className="text-sm font-medium">Connected knowledge</h4>
                 <div className="grid max-h-[360px] gap-1.5 overflow-auto">
                   {neighbors.map(({ key, edge, neighbor, incoming }) => (
@@ -420,6 +779,345 @@ export function KnowledgeGraphExplorer({
           </aside>
         </div>
       )}
+      {scope && showBranchHistory ? (
+        <section
+          aria-label="Branch lifetime history"
+          data-expanded={historyExpanded ? "true" : "false"}
+          className="grid min-w-0 gap-3 rounded-lg border bg-background p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="flex items-center gap-2 text-sm font-semibold">
+                <HistoryIcon className="size-4" /> Branch lifetime history
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Chronological arrangement lifetime for {branchTicketIds.length} ticket
+                {branchTicketIds.length === 1 ? "" : "s"} in the isolated branch
+                {lifetime?.summary.startAt && lifetime.summary.endAt
+                  ? ` · ${formatDate(lifetime.summary.startAt)} → ${formatDate(lifetime.summary.endAt)}`
+                  : ""}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Button
+                variant="outline"
+                size="xs"
+                aria-expanded={historyExpanded}
+                onClick={() => setHistoryExpanded((expanded) => !expanded)}
+              >
+                {historyExpanded ? <Minimize2Icon /> : <Maximize2Icon />}
+                {historyExpanded ? "Compact history" : "Expand history"}
+              </Button>
+              <Button variant="ghost" size="xs" onClick={() => setShowBranchHistory(false)}>
+                Close
+              </Button>
+            </div>
+          </div>
+
+          {!branchTicketIds.length ? (
+            <div className="grid gap-2 text-sm text-muted-foreground">
+              <p className="m-0">No Board tickets are in this isolated branch.</p>
+              {branchKnowledgeEntities.length ? (
+                <ul className="m-0 grid list-none gap-1 p-0 text-xs">
+                  {branchKnowledgeEntities.map((entity) => (
+                    <li key={graphKey(entity.ref!)} className="flex flex-wrap items-center gap-2 rounded border p-2">
+                      <span className="font-medium text-foreground">{entity.name}</span>
+                      <Badge variant="outline" className="capitalize">
+                        {display(entity.kind)}
+                      </Badge>
+                      <span className="ml-auto font-mono">rev {entity.ref!.revision}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : branchHistoryLoading ? (
+            <p role="status" className="m-0 text-sm text-muted-foreground">
+              Loading branch history…
+            </p>
+          ) : branchHistoryError ? (
+            <p role="alert" className="m-0 text-sm text-destructive">
+              {branchHistoryError}
+            </p>
+          ) : lifetime ? (
+            <>
+              <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-md border bg-muted/30 p-2">
+                  <div className="text-muted-foreground">Tickets</div>
+                  <div className="text-base font-semibold tabular-nums">{lifetime.summary.ticketCount}</div>
+                </div>
+                <div className="rounded-md border bg-muted/30 p-2">
+                  <div className="text-muted-foreground">Events</div>
+                  <div className="text-base font-semibold tabular-nums">{lifetime.summary.totalEvents}</div>
+                </div>
+                <div className="rounded-md border bg-muted/30 p-2">
+                  <div className="text-muted-foreground">Plan versions</div>
+                  <div className="text-base font-semibold tabular-nums">{lifetime.summary.versionCount}</div>
+                </div>
+                <div className="rounded-md border bg-muted/30 p-2">
+                  <div className="text-muted-foreground">Decision reasons</div>
+                  <div className="text-base font-semibold tabular-nums">{lifetime.summary.decisionReasonsCount}</div>
+                </div>
+                <div className="rounded-md border bg-muted/30 p-2">
+                  <div className="text-muted-foreground">Approvals / Rework</div>
+                  <div className="text-base font-semibold tabular-nums">
+                    {lifetime.summary.approvalCount} / {lifetime.summary.reworkCount}
+                  </div>
+                </div>
+                <div className="rounded-md border bg-orange-500/10 p-2">
+                  <div className="text-orange-700 dark:text-orange-300">Pending feedback</div>
+                  <div className="text-base font-semibold tabular-nums text-orange-700 dark:text-orange-300">
+                    {lifetime.summary.pendingFeedbackCount}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div role="group" aria-label="Filter history events" className="flex flex-wrap gap-1">
+                  {(
+                    [
+                      ["all", "All"],
+                      ["decisions", "Decisions"],
+                      ["versions", "Versions"],
+                      ["feedback", "Feedback"],
+                      ["delivery", "Delivery"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <Button
+                      key={value}
+                      size="xs"
+                      variant={historyFilter === value ? "default" : "outline"}
+                      aria-pressed={historyFilter === value}
+                      onClick={() => {
+                        setHistoryFilter(value);
+                        setActiveStepIndex(null);
+                      }}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    setHistoryOrder((order) => (order === "asc" ? "desc" : "asc"));
+                    setActiveStepIndex(null);
+                  }}
+                >
+                  {historyOrder === "asc" ? "Oldest first" : "Newest first"}
+                </Button>
+                {lifetime.entries.length ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    onClick={() => {
+                      const allExpanded = lifetime.entries.every((entry) => expandedEventIds.has(entry.id));
+                      setExpandedEventIds(
+                        allExpanded ? new Set() : new Set(lifetime.entries.map((entry) => entry.id)),
+                      );
+                    }}
+                  >
+                    {lifetime.entries.every((entry) => expandedEventIds.has(entry.id)) ? "Collapse all" : "Expand all"}
+                  </Button>
+                ) : null}
+                {lifetime.entries.length ? (
+                  <div role="group" aria-label="Step through history" className="ml-auto flex items-center gap-1">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={activeStepIndex === null || activeStepIndex <= 0}
+                      onClick={() => stepHistory((activeStepIndex ?? 1) - 1)}
+                    >
+                      <ChevronLeftIcon /> Prev
+                    </Button>
+                    <span className="px-1.5 text-xs text-muted-foreground tabular-nums">
+                      {activeStepIndex === null ? `0 / ${lifetime.entries.length}` : `${activeStepIndex + 1} / ${lifetime.entries.length}`}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={activeStepIndex !== null && activeStepIndex >= lifetime.entries.length - 1}
+                      onClick={() => stepHistory(activeStepIndex === null ? 0 : activeStepIndex + 1)}
+                    >
+                      Next <ChevronRightIcon />
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+
+              {lifetime.tickets.length > 1 ? (
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    size="xs"
+                    variant={historyTicketId === null ? "secondary" : "ghost"}
+                    onClick={() => {
+                      setHistoryTicketId(null);
+                      setActiveStepIndex(null);
+                    }}
+                  >
+                    All tickets
+                  </Button>
+                  {lifetime.tickets.map((ticket) => (
+                    <Button
+                      key={ticket.id}
+                      size="xs"
+                      variant={historyTicketId === ticket.id ? "secondary" : "ghost"}
+                      onClick={() => {
+                        setHistoryTicketId(ticket.id);
+                        setActiveStepIndex(null);
+                      }}
+                    >
+                      SDD-{ticket.id}
+                    </Button>
+                  ))}
+                </div>
+              ) : null}
+
+              {lifetime.entries.length ? (
+                <ol
+                  className={`m-0 grid list-none gap-2 p-0 pr-1 ${
+                    historyExpanded ? "" : "max-h-[360px] overflow-auto"
+                  }`}
+                >
+                  {lifetime.entries.map((entry, index) => {
+                    const isActiveStep = playbackFrame
+                      ? playbackFrame.activeEntry.id === entry.id
+                      : activeStepIndex === index;
+                    const isExpanded = expandedEventIds.has(entry.id);
+                    const detailEntries = Object.entries(entry.payload).filter(
+                      ([, value]) => value !== null && value !== undefined && value !== "",
+                    );
+                    return (
+                      <li
+                        key={entry.id}
+                        className={`relative grid grid-cols-[12px_minmax(0,1fr)] gap-3 rounded-lg border p-2.5 text-xs ${
+                          isActiveStep ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "bg-card"
+                        }`}
+                      >
+                        <span
+                          className={`mt-1 size-2.5 rounded-full ${tone(entry.tone).fill}`}
+                          aria-hidden="true"
+                        />
+                        <div className="grid min-w-0 gap-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-muted-foreground tabular-nums">#{index + 1}</span>
+                            <button
+                              type="button"
+                              className="rounded border px-1.5 py-0.5 font-mono font-semibold text-primary hover:bg-accent"
+                              onClick={() => stepHistory(index)}
+                              title={entry.ticketTitle}
+                            >
+                              SDD-{entry.ticketId}
+                            </button>
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              aria-label={isExpanded ? "Collapse event details" : "Expand event details"}
+                              className="flex min-w-0 items-center gap-1 text-left font-semibold text-foreground hover:underline"
+                              onClick={() => toggleEventExpanded(entry.id)}
+                            >
+                              {isExpanded ? (
+                                <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                              ) : (
+                                <ChevronRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                              )}
+                              <span className="break-words">{entry.label}</span>
+                            </button>
+                            {entry.versionNumber !== null ? (
+                              <ToneBadge tone={entry.versionNumber > 1 ? "amber" : "neutral"}>
+                                v{entry.versionNumber}
+                              </ToneBadge>
+                            ) : null}
+                            {entry.isPendingFeedback ? <ToneBadge tone="orange">Pending</ToneBadge> : null}
+                            {entry.addressedInVersion !== null ? (
+                              <ToneBadge tone="emerald">Addressed in v{entry.addressedInVersion}</ToneBadge>
+                            ) : null}
+                            <span className="ml-auto text-muted-foreground tabular-nums">
+                              {entry.actor} · {formatDate(entry.createdAt)}
+                            </span>
+                          </div>
+                          <p className="m-0 break-words text-muted-foreground">{entry.ticketTitle}</p>
+                          {entry.summary ? (
+                            <p className="m-0 break-words text-foreground/90">{entry.summary}</p>
+                          ) : null}
+                          {entry.versionReasons.length ? (
+                            <div className="mt-1 grid gap-1">
+                              {entry.versionReasons.map((reason, reasonIndex) => (
+                                <blockquote
+                                  key={`${entry.id}-${reasonIndex}`}
+                                  className="m-0 flex flex-wrap items-baseline gap-1.5 rounded-r border-l-2 border-amber-400 bg-amber-500/10 px-2 py-1"
+                                >
+                                  <ToneBadge tone={reason.tone}>{reason.label}</ToneBadge>
+                                  <span className="text-foreground/90">{reason.text}</span>
+                                </blockquote>
+                              ))}
+                            </div>
+                          ) : null}
+                          {isExpanded ? (
+                            <div
+                              aria-label="Event details"
+                              className="mt-2 grid gap-2 rounded-md border bg-muted/30 p-2.5"
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                <span className="font-mono">
+                                  event #{entry.id} · {entry.type}
+                                </span>
+                                <a
+                                  href={`/tickets/${entry.ticketId}`}
+                                  className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                                >
+                                  Open SDD-{entry.ticketId} <ExternalLinkIcon className="size-3" />
+                                </a>
+                              </div>
+                              {entry.versionSnapshots.length ? (
+                                <div className="grid gap-1.5">
+                                  {entry.versionSnapshots.map((snapshot) => (
+                                    <div key={snapshot.id} className="grid gap-1 rounded border bg-background p-2">
+                                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                                        <span className="font-semibold capitalize text-foreground">
+                                          {snapshot.kind.replaceAll("_", " ")} (v{entry.versionNumber})
+                                        </span>
+                                        <span className="font-mono">revision #{snapshot.id}</span>
+                                      </div>
+                                      <pre className="m-0 max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-foreground/90">
+                                        {snapshot.content}
+                                      </pre>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+                              {detailEntries.length ? (
+                                <dl className="m-0 grid gap-1 rounded border bg-background p-2">
+                                  {detailEntries.map(([key, value]) => (
+                                    <div
+                                      key={key}
+                                      className="grid grid-cols-[120px_minmax(0,1fr)] gap-2 text-[11px] max-sm:grid-cols-1 max-sm:gap-0.5"
+                                    >
+                                      <dt className="font-mono text-muted-foreground">{key}</dt>
+                                      <dd className="m-0 whitespace-pre-wrap break-words text-foreground/90">
+                                        {typeof value === "string" ? value : JSON.stringify(value)}
+                                      </dd>
+                                    </div>
+                                  ))}
+                                </dl>
+                              ) : (
+                                <p className="m-0 text-[11px] text-muted-foreground">No extra event payload.</p>
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : (
+                <p className="m-0 text-sm text-muted-foreground">No history events match these filters.</p>
+              )}
+            </>
+          ) : null}
+        </section>
+      ) : null}
       {graph.trail.length ? (
         <section aria-label="Exploration trail" className="grid min-w-0 gap-2 rounded-lg border p-3">
           <h3 className="text-sm font-semibold">Exploration trail</h3>

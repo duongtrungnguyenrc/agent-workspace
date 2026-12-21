@@ -1,9 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MinusIcon, PlusIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Maximize2Icon, Minimize2Icon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { activeNode, adjacentEdges, type KnowledgeGraph } from "./knowledge-graph-model";
+import {
+  activeNode,
+  adjacentEdges,
+  detectLowPowerDevice,
+  prioritizeGraphNodes,
+  sliceGraphNodes,
+  type KnowledgeGraph,
+} from "./knowledge-graph-model";
 import { createGraphViewport, type FocusProjection, type GraphViewport } from "./knowledge-graph-renderer";
 
 function positionPopup(element: HTMLDivElement | null, point?: FocusProjection) {
@@ -39,6 +46,11 @@ export default function KnowledgeGraphViewport({
   selectedEdge,
   fitScope,
   actions,
+  overlay,
+  fullscreen = false,
+  lowPower,
+  onToggleLowPower,
+  onToggleFullscreen,
   onNode,
   onEdge,
   onUnavailable,
@@ -47,24 +59,96 @@ export default function KnowledgeGraphViewport({
   selectedEdge?: string;
   fitScope: KnowledgeGraph;
   actions?: ReactNode;
+  overlay?: ReactNode;
+  fullscreen?: boolean;
+  lowPower?: boolean;
+  onToggleLowPower?: () => void;
+  onToggleFullscreen?: () => void;
   onNode: (key: string) => void;
   onEdge: (key: string) => void;
   onUnavailable: (reason: string) => void;
 }) {
+  const container = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const focus = activeNode(graph);
   const node = graph.nodes.get(focus);
   const [dismissed, setDismissed] = useState<string>();
-  const showPopup = node && dismissed !== focus;
+  const showPopup = node && !overlay && dismissed !== focus;
   const viewport = useRef<GraphViewport | null>(null);
   const callbacks = useRef({ onNode, onEdge, onUnavailable });
   callbacks.current = { onNode, onEdge, onUnavailable };
   const [ready, setReady] = useState(0);
   const [software, setSoftware] = useState(false);
+  const [autoLowPower] = useState(() => detectLowPowerDevice());
+  const effectiveLowPower = lowPower ?? autoLowPower;
+  const [hasEnteredView, setHasEnteredView] = useState(() => typeof IntersectionObserver === "undefined");
+  const [inView, setInView] = useState(true);
   const [backend, setBackend] = useState<GraphViewport["backend"]>();
+
+  // Progressive chunked node streaming so large graphs stay responsive on old devices.
+  const chunkSize = effectiveLowPower ? 24 : 64;
+  const totalNodes = graph.nodes.size;
+  const [loadedCount, setLoadedCount] = useState(chunkSize);
+  const prioritizedKeys = useMemo(
+    () => (totalNodes > chunkSize ? prioritizeGraphNodes(graph) : []),
+    [graph, totalNodes, chunkSize],
+  );
+  const effectiveLoadedCount = totalNodes <= chunkSize ? totalNodes : Math.min(totalNodes, loadedCount);
+  const streamedGraph = useMemo(() => {
+    if (totalNodes <= chunkSize || effectiveLoadedCount >= totalNodes) return graph;
+    return sliceGraphNodes(graph, new Set(prioritizedKeys.slice(0, effectiveLoadedCount)));
+  }, [graph, totalNodes, chunkSize, prioritizedKeys, effectiveLoadedCount]);
+
   useEffect(() => {
-    if (!host.current) return;
+    if (totalNodes <= chunkSize) {
+      setLoadedCount(totalNodes);
+      return;
+    }
+    setLoadedCount((current) => Math.max(chunkSize, Math.min(current, totalNodes)));
+  }, [totalNodes, chunkSize]);
+
+  useEffect(() => {
+    if (!hasEnteredView || effectiveLoadedCount >= totalNodes) return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    const advance = () => setLoadedCount((current) => Math.min(totalNodes, current + chunkSize));
+    if (win.requestIdleCallback) {
+      const id = win.requestIdleCallback(advance, { timeout: 120 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(advance, 16);
+    return () => window.clearTimeout(timer);
+  }, [hasEnteredView, effectiveLoadedCount, totalNodes, chunkSize]);
+
+  // Lazy-mount the 3D renderer when scrolled near the viewport, and pause when off-screen.
+  useEffect(() => {
+    const element = container.current;
+    if (!element || typeof IntersectionObserver === "undefined") {
+      setHasEnteredView(true);
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        const visible = Boolean(entry?.isIntersecting);
+        setInView(visible);
+        if (visible) setHasEnteredView(true);
+      },
+      { rootMargin: "120px" },
+    );
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    viewport.current?.setPaused(!inView);
+  }, [inView, ready]);
+
+  useEffect(() => {
+    if (!hasEnteredView || !host.current) return;
     try {
       viewport.current = createGraphViewport(
         host.current,
@@ -79,7 +163,9 @@ export default function KnowledgeGraphViewport({
         },
         (point) => positionPopup(popup.current, point),
         software,
+        effectiveLowPower,
       );
+      viewport.current.setPaused(!inView);
       setBackend(viewport.current.backend);
       setReady((value) => value + 1);
     } catch (error) {
@@ -91,15 +177,18 @@ export default function KnowledgeGraphViewport({
       viewport.current?.dispose();
       viewport.current = null;
     };
-  }, [software]);
+  }, [hasEnteredView, software, effectiveLowPower]);
+
   useEffect(() => {
-    viewport.current?.update(graph, selectedEdge);
-  }, [graph, selectedEdge, ready, dismissed]);
+    viewport.current?.update(streamedGraph, selectedEdge);
+  }, [streamedGraph, selectedEdge, ready, dismissed]);
+
   useEffect(() => {
     viewport.current?.cameraAction("fit");
   }, [fitScope, ready]);
+
   return (
-    <div className="min-w-0 overflow-hidden rounded-lg border bg-card">
+    <div ref={container} className="min-w-0 overflow-hidden rounded-lg border bg-card">
       <div role="group" aria-label="Camera controls" className="flex flex-wrap items-center gap-1.5 border-b p-2">
         <Button
           size="icon-sm"
@@ -132,6 +221,32 @@ export default function KnowledgeGraphViewport({
         <Button size="sm" variant="ghost" aria-label="Fit graph" onClick={() => viewport.current?.cameraAction("fit")}>
           Fit view
         </Button>
+        {onToggleLowPower ? (
+          <Button
+            size="sm"
+            variant={effectiveLowPower ? "secondary" : "ghost"}
+            aria-pressed={effectiveLowPower}
+            onClick={onToggleLowPower}
+          >
+            Lite 3D
+          </Button>
+        ) : null}
+        {onToggleFullscreen ? (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+            onClick={onToggleFullscreen}
+          >
+            {fullscreen ? <Minimize2Icon /> : <Maximize2Icon />}
+            {fullscreen ? "Exit" : "Full screen"}
+          </Button>
+        ) : null}
+        {effectiveLoadedCount < totalNodes ? (
+          <span role="status" className="text-xs text-muted-foreground tabular-nums">
+            Loading {effectiveLoadedCount}/{totalNodes} nodes…
+          </span>
+        ) : null}
         {backend === "Canvas" ? <span className="text-xs text-muted-foreground">Software 3D</span> : null}
         <p className="ml-auto hidden px-1 text-xs text-muted-foreground lg:block">
           Drag to orbit · Right-drag to pan · Scroll to zoom
@@ -139,7 +254,9 @@ export default function KnowledgeGraphViewport({
       </div>
       <div
         ref={host}
-        className="relative h-[min(62vh,560px)] min-h-[320px] w-full overflow-hidden bg-[#060913]"
+        className={`relative w-full overflow-hidden bg-[#060913] ${
+          fullscreen ? "h-[calc(100dvh-13rem)] min-h-[400px]" : "h-[min(62vh,560px)] min-h-[320px]"
+        }`}
         aria-label="Interactive 3D knowledge graph"
       >
         {showPopup ? (
@@ -212,6 +329,7 @@ export default function KnowledgeGraphViewport({
             </Card>
           </div>
         ) : null}
+        {overlay}
       </div>
     </div>
   );

@@ -262,22 +262,95 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
     () => evaluate('document.body.innerText.includes("Project overview · 2 nodes · 1 relationships")'),
     "Board tickets appear in 3D explorer",
   );
-  await clickButton("List");
-  const graphNodes = '[aria-label="Graph nodes"]';
-  await clickButton("SDD-" + child.id + " · " + child.title, graphNodes);
-  const ticketLink = `[aria-label="Selected knowledge and relationships"] a[href="/tickets/${child.id}"]`;
-  assert.equal(await evaluate(`Boolean(document.querySelector('${ticketLink}'))`), true);
+  // List view has been removed; verify only 3D view + Jump to node exist.
+  assert.equal(
+    await evaluate(`[...document.querySelectorAll('button')].some(b => b.textContent.trim() === "List")`),
+    false,
+    "Knowledge Graph List view button should be removed",
+  );
+  // Search narrows to 1 Board ticket and auto-focuses it in the inspector.
   await input("#sdd-knowledge-query", "SDD-" + child.id);
   await clickButton("Search");
   await until(
     () => evaluate('document.body.innerText.includes("Filtered graph · 1 nodes · 0 relationships")'),
     "search matches a Board ticket ID",
   );
-  await clickButton("SDD-" + child.id + " · " + child.title, graphNodes);
+  const ticketLink = `[aria-label="Selected knowledge and relationships"] a[href="/tickets/${child.id}"]`;
+  await until(() => evaluate(`Boolean(document.querySelector('${ticketLink}'))`), "auto-focused ticket link");
+  // Lite 3D toggle works in the 3D toolbar.
+  await clickButton("Lite 3D");
   await clickButton("Isolate branch", '[aria-label="Selected knowledge and relationships"]');
   await until(
     () => evaluate('document.body.innerText.includes("Isolated branch · 2 nodes · 1 relationships")'),
     "ticket branch follows persisted parent",
+  );
+
+  // Cinematic playback replays the isolated branch inside the 3D viewport.
+  await clickButton("Play lifecycle");
+  await until(
+    () => evaluate('Boolean(document.querySelector(\'[aria-label="Cinematic playback"]\'))'),
+    "cinematic playback HUD renders",
+  );
+  await clickButton("Exit playback", '[aria-label="Cinematic playback"]');
+  await until(
+    () => evaluate('!document.querySelector(\'[aria-label="Cinematic playback"]\')'),
+    "cinematic playback exits",
+  );
+
+  // Branch lifetime history drawer for isolated branch.
+  await until(
+    () => evaluate('Boolean(document.querySelector(\'[aria-label="Branch lifetime history"]\'))'),
+    "branch lifetime history panel renders",
+  );
+  await until(
+    () =>
+      evaluate(
+        'document.querySelector(\'[aria-label="Branch lifetime history"]\').innerText.includes("Graph smoke parent")',
+      ),
+    "branch lifetime history loads parent ticket events",
+  );
+  await clickButton("Decisions", '[aria-label="Branch lifetime history"]');
+  await clickButton("All", '[aria-label="Branch lifetime history"]');
+  await clickButton("Next", '[aria-label="Branch lifetime history"]');
+
+  // Panel-level expand/collapse and entry-level expand all/collapse all.
+  await clickButton("Expand history", '[aria-label="Branch lifetime history"]');
+  await until(
+    () => evaluate('document.querySelector(\'[aria-label="Branch lifetime history"]\')?.dataset.expanded === "true"'),
+    "branch history panel expands",
+  );
+  await clickButton("Compact history", '[aria-label="Branch lifetime history"]');
+  await until(
+    () => evaluate('document.querySelector(\'[aria-label="Branch lifetime history"]\')?.dataset.expanded === "false"'),
+    "branch history panel collapses",
+  );
+  await clickButton("Expand all", '[aria-label="Branch lifetime history"]');
+  await until(
+    () =>
+      evaluate(
+        'document.querySelectorAll(\'[aria-label="Branch lifetime history"] [aria-label="Event details"]\').length > 0',
+      ),
+    "event details expand",
+  );
+  await clickButton("Collapse all", '[aria-label="Branch lifetime history"]');
+  await until(
+    () =>
+      evaluate(
+        'document.querySelectorAll(\'[aria-label="Branch lifetime history"] [aria-label="Event details"]\').length === 0',
+      ),
+    "event details collapse",
+  );
+
+  // Full screen toggle on Knowledge Graph explorer.
+  await clickButton("Full screen");
+  await until(
+    () => evaluate('Boolean(document.querySelector(\'[data-fullscreen="true"]\'))'),
+    "knowledge graph enters full screen",
+  );
+  await clickButton("Exit full screen");
+  await until(
+    () => evaluate('Boolean(document.querySelector(\'[data-fullscreen="false"]\'))'),
+    "knowledge graph exits full screen",
   );
 
   await cdp("Page.reload", { ignoreCache: true });

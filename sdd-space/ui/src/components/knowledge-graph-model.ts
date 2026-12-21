@@ -315,3 +315,50 @@ export function relatedWorkItems(graph: KnowledgeGraph, root: string) {
     })
     .sort((a, b) => a.distance - b.distance || a.node.name.localeCompare(b.node.name));
 }
+
+export function prioritizeGraphNodes(graph: KnowledgeGraph): string[] {
+  const active = activeNode(graph);
+  const neighbors = active ? new Set(adjacentEdges(graph, active).map(({ neighbor }) => neighbor)) : new Set<string>();
+  const degree = new Map<string, number>();
+  for (const edge of graph.edges.values()) {
+    const subject = graphKey(edge.subject);
+    const object = graphKey(edge.object);
+    degree.set(subject, (degree.get(subject) ?? 0) + 1);
+    degree.set(object, (degree.get(object) ?? 0) + 1);
+  }
+  const rank = (key: string) => {
+    if (key === active) return 0;
+    if (neighbors.has(key)) return 1;
+    const node = graph.nodes.get(key);
+    if (node?.kind === "board_ticket" && (node.pendingFeedbackCount ?? 0) > 0) return 2;
+    if (node?.kind === "board_ticket" && (node.planVersion ?? 0) > 1) return 3;
+    return 4;
+  };
+  return [...graph.nodes.keys()].sort(
+    (a, b) => rank(a) - rank(b) || (degree.get(b) ?? 0) - (degree.get(a) ?? 0) || a.localeCompare(b),
+  );
+}
+
+export function detectLowPowerDevice(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return true;
+  } catch {
+    /* Ignore matchMedia failures. */
+  }
+  const cores = typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8;
+  const memory =
+    typeof navigator !== "undefined" ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) : 8;
+  return cores <= 4 || memory <= 4;
+}
+
+export function sliceGraphNodes(graph: KnowledgeGraph, visibleKeys: ReadonlySet<string>): KnowledgeGraph {
+  const nodes = new Map([...graph.nodes].filter(([key]) => visibleKeys.has(key)));
+  const edges = new Map(
+    [...graph.edges].filter(
+      ([, edge]) => visibleKeys.has(graphKey(edge.subject)) && visibleKeys.has(graphKey(edge.object)),
+    ),
+  );
+  const trail = graph.trail.filter((step) => visibleKeys.has(step.node));
+  return { nodes, edges, trail };
+}

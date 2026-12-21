@@ -1,4 +1,10 @@
-import type { ActivityCollection, DeleteResult, TicketCollection, TicketDetail } from "../types/kanban";
+import type {
+  ActivityCollection,
+  BranchHistoryResponse,
+  DeleteResult,
+  TicketCollection,
+  TicketDetail,
+} from "../types/kanban";
 import type {
   CredentialMetadata,
   InstructionCollection,
@@ -62,6 +68,8 @@ export const api = {
     request<{ deleted: true; id: string }>(`/api/credentials/${encodeURIComponent(id)}`, { method: "DELETE" }),
   rotateCredentials: () => post<{ rotated: true; credentialCount: number }>("/api/credentials/rotate", {}),
   tickets: () => request<TicketCollection>("/api/tickets"),
+  ticketHistory: (ids: readonly number[], signal?: AbortSignal) =>
+    request<BranchHistoryResponse>(`/api/tickets/history?ids=${ids.join(",")}`, { signal }),
   activity: (params: { limit?: number; before?: number | null } = {}) => {
     const search = new URLSearchParams();
     if (params.limit) search.set("limit", String(params.limit));

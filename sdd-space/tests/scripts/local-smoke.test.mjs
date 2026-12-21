@@ -298,6 +298,26 @@ test(
     assert.match(listItem.latest_pending_feedback, /Break step one/);
     assert.equal(listItem.latest_revision_reason, null);
 
+    // Branch history endpoint returns chronological events + plan_history scoped to requested IDs.
+    const historyRes = await request(new URL(`/api/tickets/history?ids=${ticket.id},${apiTask.id}`, url), {
+      signal: t.signal,
+    });
+    assert.equal(historyRes.status, 200);
+    const historyBody = await historyRes.json();
+    assert.deepEqual(
+      historyBody.tickets.map((item) => item.id).sort((a, b) => a - b),
+      [ticket.id, apiTask.id].sort((a, b) => a - b),
+    );
+    assert.ok(historyBody.events.length >= 3);
+    assert.ok(
+      historyBody.events.some((event) => event.ticket_id === apiTask.id && event.type === "ticket.plan_changes_requested"),
+    );
+    const apiHistoryTicket = historyBody.tickets.find((item) => item.id === apiTask.id);
+    assert.equal(apiHistoryTicket.pending_feedback.length, 1);
+    assert.equal(apiHistoryTicket.plan_history.length, 1);
+    const badHistoryRes = await request(new URL("/api/tickets/history?ids=abc", url), { signal: t.signal });
+    assert.equal(badHistoryRes.status, 400);
+
     const socket = io(url, { autoConnect: false, reconnection: false });
     t.after(() => {
       socket.disconnect();

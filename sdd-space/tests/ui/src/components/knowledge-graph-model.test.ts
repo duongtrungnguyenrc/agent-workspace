@@ -168,3 +168,27 @@ test("PV-8: board ticket nodes expose revision versions, pending feedback, and m
   assert.deepEqual([...matchingTicketKeys(tickets, "idempotency key")], ["board-ticket/12"]);
   assert.deepEqual([...matchingTicketKeys(tickets, "502 responses")], ["board-ticket/12"]);
 });
+
+test("prioritizeGraphNodes and sliceGraphNodes stream focused, neighbor, and highlighted nodes without moving positions", async () => {
+  const { overviewGraph, focusNode, prioritizeGraphNodes, sliceGraphNodes } =
+    await import("../../../../ui/src/components/knowledge-graph-model.ts");
+  const tickets = [
+    { id: 1, parent_id: null, title: "Plain root" },
+    { id: 2, parent_id: 1, title: "Plain sibling" },
+    { id: 3, parent_id: 1, title: "Revised node", plan_version: 2 },
+    { id: 4, parent_id: null, title: "Pending node", pending_feedback_count: 1 },
+  ];
+  const full = focusNode(overviewGraph({ nodes: [], relationships: [] }, tickets), "board-ticket/2");
+  const order = prioritizeGraphNodes(full);
+  // Focused node first, then its neighbor (board-ticket/1), then highlighted nodes (pending/revised).
+  assert.equal(order[0], "board-ticket/2");
+  assert.equal(order[1], "board-ticket/1");
+  assert.equal(order[2], "board-ticket/4");
+  assert.equal(order[3], "board-ticket/3");
+
+  const sliced = sliceGraphNodes(full, new Set(["board-ticket/2", "board-ticket/1"]));
+  assert.equal(sliced.nodes.size, 2);
+  assert.equal(sliced.edges.size, 1);
+  assert.equal(sliced.nodes.get("board-ticket/2")?.position, full.nodes.get("board-ticket/2")?.position);
+  assert.deepEqual(sliced.trail, [{ node: "board-ticket/2" }]);
+});

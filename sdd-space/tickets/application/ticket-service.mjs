@@ -6,6 +6,7 @@ import {
   findTicket,
   listTickets,
   normalizeTicketRow as boolRow,
+  readTicketsBranchHistory,
   readTicketSearchRelations,
   summarizeTicket,
 } from "../persistence/ticket-read.mjs";
@@ -1440,12 +1441,27 @@ function repairSampleHierarchy(db) {
   }
 }
 
+function branchHistory(db, args = {}) {
+  const raw = args.ids;
+  if (raw === undefined || raw === null || raw === "") return { tickets: [], events: [] };
+  const tokens = (Array.isArray(raw) ? raw : String(raw).split(","))
+    .map((item) => String(item).trim())
+    .filter(Boolean);
+  const ids = tokens.map((token) => {
+    const value = Number(token);
+    if (!Number.isInteger(value) || value <= 0) fail(`invalid ticket id in history query: ${token}`);
+    return value;
+  });
+  return readTicketsBranchHistory(db, ids);
+}
+
 export {
   STATUSES,
   TICKET_TYPES,
   KINDS,
   detectKind,
   listTickets,
+  branchHistory,
   actionLog,
   addCommit,
   approve,

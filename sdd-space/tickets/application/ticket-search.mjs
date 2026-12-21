@@ -19,8 +19,10 @@ const SEARCH_FIELDS = [
   ["source_snapshot", 3],
   ["source_evidence", 3],
   ["open_questions", 3],
+  ["revision_reasons", 4],
   ["user_comments", 2],
   ["execution_plan", 2],
+  ["commits", 2],
   ["action_items", 1],
   ["branch", 1],
 ];

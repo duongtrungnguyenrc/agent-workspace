@@ -47,6 +47,11 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     deleteWorkflow,
     listTickets,
     branchHistory,
+    ticketBrief,
+    ticketBranchHistory,
+    linkKnowledge,
+    unlinkKnowledge,
+    listKnowledgeLinks,
     listActivity,
     smartSearch,
     createTicket,
@@ -232,6 +237,30 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     res.json(branchHistory(db, { ids: typeof req.query.ids === "string" ? req.query.ids : "" })),
   );
   router.all("/tickets/history", methodNotAllowed);
+
+  router.get("/tickets/:id/brief", (req, res) =>
+    res.json(
+      ticketBrief(db, Number(req.params.id), {
+        max_bytes: req.query.max_bytes !== undefined ? Number(req.query.max_bytes) : undefined,
+        include_siblings: req.query.include_siblings !== "false",
+        include_kg: req.query.include_kg !== "false",
+      }),
+    ),
+  );
+  router.all("/tickets/:id/brief", methodNotAllowed);
+
+  router.get("/tickets/:id/knowledge-links", (req, res) =>
+    res.json({ links: listKnowledgeLinks(db, Number(req.params.id)) }),
+  );
+  router.post("/tickets/:id/knowledge-links", (req, res) => {
+    const result = linkKnowledge(db, Number(req.params.id), { ...req.body, actor: req.body?.actor || "user" });
+    res.status(201).json(result);
+  });
+  router.delete("/tickets/:id/knowledge-links", (req, res) => {
+    const result = unlinkKnowledge(db, Number(req.params.id), req.body || req.query);
+    res.json(result);
+  });
+  router.all("/tickets/:id/knowledge-links", methodNotAllowed);
 
   router.get("/tickets/:id", (req, res) => res.json(ticketWithGuidance(db, Number(req.params.id))));
   router.delete("/tickets/:id", (req, res) => {

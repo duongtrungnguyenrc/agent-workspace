@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { redactSensitiveValue } from "../../server/security/redaction.ts";
 import { localRoutes } from "../contracts/local-api.ts";
 import { knowledgeSearchInput } from "../contracts/knowledge.ts";
 import { id } from "../contracts/v0.ts";
 import { createLocalHttpClient, LocalClientError } from "./local-http-client.ts";
+import { fitMcpPayload } from "./mcp-payload.ts";
 
 const empty = z.strictObject({});
 const page = z.strictObject({ offset: z.int().min(0).max(10_000).optional() });
@@ -36,6 +36,8 @@ export function createProjectMcp(url: string, session: { projectId: string; toke
       "startRun",
       "cancelRun",
       "acknowledgeWorkflowNotification",
+      "proposeClaim",
+      "proposeLink",
     ].includes(route);
 
     server.registerTool<z.ZodObject<{}>, z.ZodObject<S>>(
@@ -64,8 +66,7 @@ export function createProjectMcp(url: string, session: { projectId: string; toke
           const result = definition.output.parse(
             await call(definition.method === "get" ? "GET" : "POST", query ? `${path}?${query}` : path, body),
           );
-          const text = JSON.stringify(redactSensitiveValue(result));
-          if (Buffer.byteLength(text) > 64 * 1024) throw new Error("MCP result exceeds its byte limit");
+          const text = fitMcpPayload(result, 64 * 1024);
           return { _meta: { correlationId }, content: [{ type: "text" as const, text }] };
         } catch (error) {
           const failure =
@@ -102,7 +103,7 @@ export function createProjectMcp(url: string, session: { projectId: string; toke
   register(
     "space_search",
     "Retrieve ranked knowledge and exact citations for the bound project.",
-    localRoutes.retrieveKnowledge.body,
+    localRoutes.retrieveKnowledge.body.extend({ matchMode: z.enum(["all", "any", "auto"]).default("auto") }),
     "retrieveKnowledge",
   );
   register(
@@ -110,6 +111,24 @@ export function createProjectMcp(url: string, session: { projectId: string; toke
     "Traverse typed relationships visible in the bound project.",
     localRoutes.traverseKnowledge.body,
     "traverseKnowledge",
+  );
+  register(
+    "space_get",
+    "Read an exact visible knowledge revision (entity, claim, source, or evidence) in the bound project.",
+    localRoutes.lookupKnowledge.body,
+    "lookupKnowledge",
+  );
+  register(
+    "space_propose_claim",
+    "Propose an inferred claim grounded in verified project provenance for human review. Agents cannot write confirmed claims.",
+    localRoutes.proposeClaim.body,
+    "proposeClaim",
+  );
+  register(
+    "space_propose_link",
+    "Propose an inferred relationship between two visible entities grounded in verified project provenance for human review.",
+    localRoutes.proposeLink.body,
+    "proposeLink",
   );
   register(
     "work_item_create",

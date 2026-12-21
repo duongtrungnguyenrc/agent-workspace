@@ -87,7 +87,7 @@ export const knowledgeLookupInput = z.strictObject({
 
 export const knowledgeRetrievalInput = knowledgeSearchInput.extend({
   recordType: knowledgeRecordType.optional(),
-  matchMode: z.enum(["all", "any"]).default("all"),
+  matchMode: z.enum(["all", "any", "auto"]).default("all"),
   truthDomain: claim.shape.truthDomain.optional(),
   offset: z.int().nonnegative().max(10_000).default(0),
   graph: localGraphInput.omit({ asOf: true, direction: true, includeNodes: true }).optional(),
@@ -95,6 +95,20 @@ export const knowledgeRetrievalInput = knowledgeSearchInput.extend({
 
 export const knowledgeRetrievalResult = z.strictObject({
   nextOffset: z.int().nonnegative().nullable(),
+  relaxedMatch: z.boolean().optional(),
+  truncated: z.boolean().optional(),
+  staleWarnings: z
+    .array(
+      z.strictObject({
+        ref: revisionRef,
+        kind: z.string().min(1).max(64),
+        name: z.string().optional(),
+        reason: z.string(),
+        freshness: z.literal("stale"),
+      }),
+    )
+    .max(25)
+    .optional(),
   graph: knowledgeGraphResult.optional(),
   blockingConflicts: contextBundle.shape.potentialConflicts.max(50).optional(),
   conflictsTruncated: z.boolean().optional(),
@@ -159,3 +173,45 @@ export const confirmDecisionLink = z.discriminatedUnion("operation", [
     reviewed: revisionRef,
   }),
 ]);
+
+export const proposeKnowledgeClaim = z.strictObject({
+  id: id.optional(),
+  subject: revisionRef,
+  statement: z.string().trim().min(1).max(4_000),
+  truthDomain: claim.shape.truthDomain,
+  comparison: claim.shape.comparison,
+  provenance: claim.shape.provenance.max(30),
+  ticketId: z.int().positive().optional(),
+  commitHash: z.string().trim().min(7).max(64).optional(),
+});
+
+export const proposeKnowledgeLink = z.strictObject({
+  id: id.optional(),
+  subject: revisionRef,
+  object: revisionRef,
+  predicate: knowledgePredicate,
+  truthDomain: relationship.shape.truthDomain,
+  provenance: knowledgeRelationship.shape.provenance.max(30),
+  ticketId: z.int().positive().optional(),
+  commitHash: z.string().trim().min(7).max(64).optional(),
+});
+
+export const knowledgeProposalItem = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("claim"),
+    claim,
+  }),
+  z.strictObject({
+    kind: z.literal("relationship"),
+    relationship: knowledgeRelationship,
+  }),
+]);
+
+export const knowledgeProposalList = z.strictObject({
+  proposals: z.array(knowledgeProposalItem).max(200),
+});
+
+export const resolveKnowledgeProposal = z.strictObject({
+  reviewed: revisionRef,
+  decision: z.enum(["confirm", "reject"]),
+});

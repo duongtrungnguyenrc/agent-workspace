@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { redactSensitiveValue } from "../../server/security/redaction.ts";
+import { fitMcpPayload } from "./mcp-payload.ts";
 import { knowledgeLookupInput, knowledgeRetrievalInput, localGraphInput } from "../contracts/knowledge.ts";
 import type { createKnowledgeRetrieval } from "../persistence/knowledge-retrieval.ts";
 import type { createKnowledgeGraph } from "../persistence/knowledge-graph.ts";
@@ -34,8 +34,7 @@ export function bindWorkflowMcp(
       const correlationId = randomUUID();
       try {
         audit(tool, "requested", correlationId);
-        const result = JSON.stringify(redactSensitiveValue(action()));
-        if (Buffer.byteLength(result) > 64 * 1024) throw new Error("MCP result exceeds its byte limit");
+        const result = fitMcpPayload(action(), 64 * 1024);
         audit(tool, "succeeded", correlationId);
         return {
           _meta: { correlationId },

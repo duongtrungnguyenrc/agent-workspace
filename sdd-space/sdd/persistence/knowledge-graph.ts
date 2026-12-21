@@ -12,6 +12,17 @@ import { entitySourcesAreVisible, sourceIsVisible } from "./knowledge-visibility
 import { readTransaction } from "./transaction.ts";
 
 type Link = z.infer<typeof knowledgeRelationship>;
+type Predicate = z.infer<typeof knowledgePredicate>;
+
+export interface TraversalPolicy {
+  outgoingPredicates: Predicate[];
+  incomingPredicates: Predicate[];
+  maxDepth: number;
+  maxNodes: number;
+  includeInferred: boolean;
+  scopes?: string[];
+  asOf?: string;
+}
 
 export function createKnowledgeGraph(db: DatabaseSync) {
   const root = db.prepare(
@@ -171,7 +182,71 @@ export function createKnowledgeGraph(db: DatabaseSync) {
     });
   }
 
+  function traversePolicy(projectId: string, start: string, policy: TraversalPolicy) {
+    const project = id.parse(projectId);
+    const scopes = JSON.stringify(policy.scopes ?? []);
+    const time = policy.asOf ?? new Date().toISOString();
+    const outPreds = JSON.stringify(policy.outgoingPredicates);
+    const inPreds = JSON.stringify(policy.incomingPredicates);
+    const maxNodes = Math.max(1, Math.min(500, policy.maxNodes));
+    const maxDepth = Math.max(1, Math.min(10, policy.maxDepth));
+
+    const matches: Array<{ relationship: Link; path: Link["ref"][]; direction: "outgoing" | "incoming" }> = [];
+    if (!root.get({ $project: project, $start: start, $scopes: scopes })) {
+      return { matches, truncated: false };
+    }
+    const seen = new Set<string>();
+    const visited = new Set<string>([start]);
+    const queue: Array<{ entityId: string; path: Link["ref"][] }> = [{ entityId: start, path: [] }];
+    let truncated = false;
+
+    const visitDirection = (
+      entityId: string,
+      path: Link["ref"][],
+      dir: "outgoing" | "incoming",
+      predicatesJson: string,
+    ) => {
+      if (dir === "outgoing" && !policy.outgoingPredicates.length) return;
+      if (dir === "incoming" && !policy.incomingPredicates.length) return;
+      const limit = Math.max(1, maxNodes - matches.length + 1);
+      const candidates = edges[dir].iterate({
+        $project: project,
+        $node: entityId,
+        $seen: JSON.stringify([...seen]),
+        $predicates: predicatesJson,
+        $includeInferred: Number(policy.includeInferred),
+        $time: time,
+        $scopes: scopes,
+        $limit: limit,
+      });
+      for (const { document } of candidates) {
+        if (matches.length >= maxNodes) {
+          truncated = true;
+          return;
+        }
+        const relationship = knowledgeRelationship.parse(JSON.parse(String(document)));
+        if (seen.has(relationship.ref.id)) continue;
+        seen.add(relationship.ref.id);
+        const next = [...path, relationship.ref];
+        matches.push({ relationship, path: next, direction: dir });
+        const neighbor = relationship.subject.id === entityId ? relationship.object.id : relationship.subject.id;
+        if (!visited.has(neighbor)) {
+          visited.add(neighbor);
+          queue.push({ entityId: neighbor, path: next });
+        }
+      }
+    };
+
+    for (const { entityId, path } of queue) {
+      if (path.length >= maxDepth || truncated) continue;
+      visitDirection(entityId, path, "outgoing", outPreds);
+      if (!truncated) visitDirection(entityId, path, "incoming", inPreds);
+    }
+    return { matches, truncated };
+  }
+
   return {
+    traversePolicy,
     overview(projectId: string) {
       const project = id.parse(projectId);
       return readTransaction(db, () => ({

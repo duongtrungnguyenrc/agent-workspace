@@ -7,9 +7,18 @@ import {
   listTickets,
   normalizeTicketRow as boolRow,
   readTicketsBranchHistory,
+  readTicketSearchExtras,
   readTicketSearchRelations,
   summarizeTicket,
 } from "../persistence/ticket-read.mjs";
+import { buildTicketBrief } from "./ticket-brief.ts";
+import { collectKnowledgeContext } from "./context/knowledge-collector.ts";
+import {
+  deleteTicketKnowledgeLinks,
+  linkTicketKnowledge,
+  listTicketKnowledgeLinks,
+  unlinkTicketKnowledge,
+} from "../persistence/ticket-knowledge-links.ts";
 import {
   appendTicketEvent as recordEvent,
   appendTicketRevision as revision,
@@ -268,7 +277,12 @@ function smartSearch(db, args) {
   }
   const kindFilter = normalizeKind(args.kind);
 
-  const scored = rankTickets(listTickets(db), {
+  const searchExtras = readTicketSearchExtras(db);
+  const enriched = listTickets(db).map((ticket) => {
+    const extra = searchExtras.get(ticket.id);
+    return extra ? { ...ticket, ...extra } : ticket;
+  });
+  const scored = rankTickets(enriched, {
     query,
     limit,
     parentFor,
@@ -429,6 +443,7 @@ function deleteTicket(db, id, args = {}) {
       },
       args.actor || "agent",
     );
+    deleteTicketKnowledgeLinks(db, current.id);
     db.prepare(
       "DELETE FROM ticket_version_reasons WHERE version_id IN (SELECT id FROM ticket_versions WHERE ticket_id = ?)",
     ).run(current.id);
@@ -1441,6 +1456,132 @@ function repairSampleHierarchy(db) {
   }
 }
 
+function ticketBrief(db, id, args = {}) {
+  const ticket = ticketWithGuidance(db, id);
+  const drift = ticketDrift(db, ticket);
+  return buildTicketBrief(
+    db,
+    { ...ticket, workspace_drift: drift },
+    {
+      max_bytes: args.max_bytes !== undefined ? Number(args.max_bytes) : undefined,
+      include_siblings: args.include_siblings !== undefined ? Boolean(args.include_siblings) : true,
+      include_kg: args.include_kg !== undefined ? Boolean(args.include_kg) : true,
+      knowledgeCollector: collectKnowledgeContext,
+    },
+  );
+}
+
+function collectBranchTicketIds(db, rootId, depth = 3) {
+  const maxDepth = Math.max(1, Math.min(6, Number(depth) || 3));
+  const root = db.prepare("SELECT id FROM tickets WHERE id = ?").get(Number(rootId));
+  if (!root) fail(`ticket not found: ${rootId}`);
+  const visited = new Set([Number(rootId)]);
+  const queue = [{ id: Number(rootId), dist: 0 }];
+  while (queue.length) {
+    const current = queue.shift();
+    if (current.dist >= maxDepth) continue;
+    const row = db.prepare("SELECT parent_id FROM tickets WHERE id = ?").get(current.id);
+    if (row?.parent_id && !visited.has(row.parent_id)) {
+      visited.add(row.parent_id);
+      queue.push({ id: row.parent_id, dist: current.dist + 1 });
+    }
+    for (const child of db.prepare("SELECT id FROM tickets WHERE parent_id = ?").all(current.id)) {
+      if (!visited.has(child.id)) {
+        visited.add(child.id);
+        queue.push({ id: child.id, dist: current.dist + 1 });
+      }
+    }
+  }
+  return [...visited].sort((a, b) => a - b);
+}
+
+function ticketBranchHistory(db, id, args = {}) {
+  const branchIds = collectBranchTicketIds(db, id, args.depth);
+  const data = readTicketsBranchHistory(db, branchIds);
+  const filter = String(args.filter || "all");
+  const limit = Math.max(1, Math.min(200, Number(args.limit) || 50));
+  const includeSnapshots = Boolean(args.include_snapshots);
+  const matchesFilter = (event) => {
+    if (filter === "all") return true;
+    if (filter === "versions") {
+      return ["ticket.spec_updated", "ticket.plan_updated", "ticket.plan_created"].includes(event.type);
+    }
+    if (filter === "feedback") {
+      return [
+        "ticket.user_commented",
+        "ticket.plan_changes_requested",
+        "ticket.question_answered",
+        "ticket.questions_opened",
+        "ticket.local_review_changes_requested",
+      ].includes(event.type);
+    }
+    if (filter === "decisions") {
+      return [
+        "ticket.approved",
+        "ticket.approval_invalidated",
+        "ticket.plan_changes_requested",
+        "ticket.local_review_changes_requested",
+        "ticket.local_review_confirmed",
+        "ticket.spec_updated",
+        "ticket.plan_updated",
+        "ticket.question_answered",
+        "ticket.user_commented",
+      ].includes(event.type);
+    }
+    if (filter === "delivery") {
+      return ["ticket.commit_added", "ticket.pr_updated", "ticket.pipeline_updated"].includes(event.type);
+    }
+    return true;
+  };
+  const filteredEvents = data.events.filter(matchesFilter);
+  const eventsTruncated = filteredEvents.length > limit;
+  const tickets = includeSnapshots
+    ? data.tickets
+    : data.tickets.map(({ revisions: _revisions, ...rest }) => rest);
+  return {
+    root_ticket_id: Number(id),
+    branch_ticket_ids: branchIds,
+    filter,
+    total_events: filteredEvents.length,
+    events_truncated: eventsTruncated,
+    tickets,
+    events: eventsTruncated ? filteredEvents.slice(-limit) : filteredEvents,
+  };
+}
+
+function linkKnowledge(db, id, args = {}) {
+  return writeTransaction(db, () => {
+    try {
+      return linkTicketKnowledge(db, {
+        ticketId: Number(id),
+        projectId: String(args.project_id || "").trim(),
+        entityId: String(args.entity_id || "").trim(),
+        linkType: args.link_type || "relates_to",
+        linkStatus: args.link_status || "explicit",
+        actor: args.actor || "agent",
+      });
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error));
+    }
+  });
+}
+
+function unlinkKnowledge(db, id, args = {}) {
+  return writeTransaction(db, () =>
+    unlinkTicketKnowledge(db, {
+      ticketId: Number(id),
+      projectId: String(args.project_id || "").trim(),
+      entityId: String(args.entity_id || "").trim(),
+      linkType: args.link_type || undefined,
+    }),
+  );
+}
+
+function listKnowledgeLinks(db, id) {
+  requireTicket(db, id);
+  return listTicketKnowledgeLinks(db, Number(id));
+}
+
 function branchHistory(db, args = {}) {
   const raw = args.ids;
   if (raw === undefined || raw === null || raw === "") return { tickets: [], events: [] };
@@ -1462,6 +1603,11 @@ export {
   detectKind,
   listTickets,
   branchHistory,
+  ticketBrief,
+  ticketBranchHistory,
+  linkKnowledge,
+  unlinkKnowledge,
+  listKnowledgeLinks,
   actionLog,
   addCommit,
   approve,

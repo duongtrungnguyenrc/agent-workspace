@@ -101,6 +101,44 @@ export function listTickets(db) {
     });
 }
 
+export function readTicketSearchExtras(db) {
+  const extras = new Map();
+  const ensure = (ticketId) => {
+    let entry = extras.get(ticketId);
+    if (!entry) {
+      entry = { revision_reasons: [], commits: [] };
+      extras.set(ticketId, entry);
+    }
+    return entry;
+  };
+  const reasons = db
+    .prepare(
+      `SELECT v.ticket_id, r.excerpt, v.rationale
+       FROM ticket_versions v
+       LEFT JOIN ticket_version_reasons r ON r.version_id = v.id
+       ORDER BY v.ticket_id, v.version, r.id`,
+    )
+    .all();
+  for (const row of reasons) {
+    const entry = ensure(row.ticket_id);
+    if (row.excerpt) entry.revision_reasons.push(row.excerpt);
+    if (row.rationale) entry.revision_reasons.push(row.rationale);
+  }
+  const commits = db.prepare("SELECT ticket_id, commit_hash, branch, message FROM ticket_commits ORDER BY id").all();
+  for (const row of commits) {
+    const entry = ensure(row.ticket_id);
+    entry.commits.push([row.commit_hash, row.branch, row.message].filter(Boolean).join(" "));
+  }
+  const result = new Map();
+  for (const [ticketId, entry] of extras) {
+    result.set(ticketId, {
+      revision_reasons: [...new Set(entry.revision_reasons)].join("\n"),
+      commits: entry.commits.join("\n"),
+    });
+  }
+  return result;
+}
+
 export function summarizeTicket(row) {
   if (!row) return null;
   return normalizeTicketRow({

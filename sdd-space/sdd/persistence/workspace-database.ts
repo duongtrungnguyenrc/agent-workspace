@@ -3,6 +3,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { backfillPlanSteps } from "../../tickets/persistence/ticket-plan.ts";
 import { backfillTicketVersions } from "../../tickets/persistence/ticket-versions.ts";
+import { ensureSourceTextFtsIndex } from "./knowledge-index-schema.ts";
 import { applySddMigrations } from "./migrations.ts";
 import { writeTransaction } from "./transaction.ts";
 
@@ -20,6 +21,7 @@ export function openWorkspaceDatabase(path: string) {
       migrateWorkspaceSecurity(db);
       initializeSchema(db);
       applySddMigrations(db);
+      ensureSourceTextFtsIndex(db);
     });
     return db;
   } catch (error) {
@@ -149,6 +151,22 @@ function initializeSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS ticket_versions_ticket_idx ON ticket_versions(ticket_id, version);
     CREATE INDEX IF NOT EXISTS ticket_version_reasons_version_idx ON ticket_version_reasons(version_id);
     CREATE INDEX IF NOT EXISTS ticket_version_reasons_event_idx ON ticket_version_reasons(event_id);
+
+    CREATE TABLE IF NOT EXISTS ticket_knowledge_links (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      project_id TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      entity_kind TEXT NOT NULL DEFAULT '',
+      link_type TEXT NOT NULL DEFAULT 'relates_to',
+      link_status TEXT NOT NULL DEFAULT 'explicit',
+      actor TEXT NOT NULL DEFAULT 'user',
+      created_at TEXT NOT NULL,
+      UNIQUE(ticket_id, project_id, entity_id, link_type)
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_knowledge_links_ticket_idx ON ticket_knowledge_links(ticket_id);
+    CREATE INDEX IF NOT EXISTS ticket_knowledge_links_entity_idx ON ticket_knowledge_links(project_id, entity_id);
 
     CREATE TABLE IF NOT EXISTS workspace_revisions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

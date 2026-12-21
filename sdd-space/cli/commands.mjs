@@ -15,6 +15,11 @@ import {
   installMarketplaceSkill,
   updateMarketplaceSkill,
   listTickets,
+  ticketBrief,
+  ticketBranchHistory,
+  linkKnowledge,
+  unlinkKnowledge,
+  listKnowledgeLinks,
   listWorkflows,
   loadWorkflow,
   localReview,
@@ -45,6 +50,8 @@ const TICKET_MUTATIONS = new Set([
   "update",
   "comment",
   "request-changes",
+  "link-knowledge",
+  "unlink-knowledge",
   "questions",
   "progress",
   "progress-log",
@@ -70,6 +77,16 @@ function runCommand(db, command, id, args) {
       return detectKind({ title: readValue(args.query || id || "") });
     case "get":
       return ticketWithGuidance(db, id);
+    case "brief":
+      return ticketBrief(db, id, args);
+    case "branch-history":
+      return ticketBranchHistory(db, id, args);
+    case "link-knowledge":
+      return linkKnowledge(db, id, args);
+    case "unlink-knowledge":
+      return unlinkKnowledge(db, id, args);
+    case "knowledge-links":
+      return listKnowledgeLinks(db, id);
     case "create":
       return createTicket(db, args);
     case "update":

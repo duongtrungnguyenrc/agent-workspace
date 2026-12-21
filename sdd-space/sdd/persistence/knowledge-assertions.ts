@@ -3,7 +3,13 @@ import { z } from "zod";
 import { hashJson } from "../application/content-hash.ts";
 import { assertionProblem, knowledgeRelationship, relationshipProblem } from "../application/knowledge-rules.ts";
 import { claim, id, revisionRef } from "../contracts/v0.ts";
-import { confirmDecisionLink, confirmKnowledgeClaim } from "../contracts/knowledge.ts";
+import {
+  confirmDecisionLink,
+  confirmKnowledgeClaim,
+  proposeKnowledgeClaim,
+  proposeKnowledgeLink,
+  resolveKnowledgeProposal,
+} from "../contracts/knowledge.ts";
 import { createKnowledgeProvenanceStore } from "./knowledge-provenance.ts";
 import { createKnowledgeEntityStore } from "./knowledge-entities.ts";
 import { createLocalProjectAuthority } from "./local-project-authority.ts";
@@ -334,6 +340,214 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
       return writeTransaction(db, () => saveRelationshipInSnapshot(projectId, actor, assertionId, input, expected));
     },
     saveRelationshipInSnapshot,
+    proposeVisibleClaim(project: string, actor: Principal, input: z.input<typeof proposeKnowledgeClaim>) {
+      const request = proposeKnowledgeClaim.parse(input);
+      return writeTransaction(db, () => {
+        const subject = entities.get(project, request.subject.id);
+        if (
+          !subject ||
+          hashJson(subject.ref) !== hashJson(request.subject) ||
+          subject.sources?.some((ref) => !provenance.isCurrentVisible(project, ref)) ||
+          request.provenance.some(({ snapshot }) => !provenance.isCurrentVisible(project, snapshot))
+        ) {
+          throw new Error("The proposal subject or provenance snapshot is unavailable");
+        }
+        if (request.ticketId !== undefined) {
+          const ticket = db.prepare("SELECT id FROM tickets WHERE id = ?").get(request.ticketId);
+          if (!ticket) throw new Error(`Referenced workspace ticket not found: SDD-${request.ticketId}`);
+          if (request.commitHash !== undefined) {
+            const commit = db
+              .prepare("SELECT 1 FROM ticket_commits WHERE ticket_id = ? AND commit_hash LIKE ?")
+              .get(request.ticketId, `${request.commitHash}%`);
+            if (!commit) {
+              throw new Error(
+                `Referenced commit ${request.commitHash} was not recorded on SDD-${request.ticketId}`,
+              );
+            }
+          }
+        }
+        const normalizedStatement = request.statement.trim().replace(/\s+/g, " ").toLowerCase();
+        const dedupKey = hashJson({
+          subject: request.subject.id,
+          statement: normalizedStatement,
+          comparison: request.comparison?.key ?? "",
+          basis: request.comparison?.basis ?? "",
+        }).slice(0, 16);
+        const assertionId = request.id ?? `proposal-claim-${dedupKey}`;
+        const existing = latest.get(project, assertionId);
+        if (existing && existing.kind === "claim") {
+          const parsed = claim.parse(JSON.parse(String(existing.document)));
+          if (
+            parsed.lifecycle === "active" &&
+            (parsed.epistemicStatus === "inferred" || parsed.epistemicStatus === "confirmed") &&
+            parsed.statement.trim().replace(/\s+/g, " ").toLowerCase() === normalizedStatement
+          ) {
+            return parsed;
+          }
+        }
+        return saveClaimInSnapshot(
+          project,
+          actor,
+          assertionId,
+          {
+            schemaVersion: 0,
+            subject: request.subject,
+            statement: request.statement,
+            truthDomain: request.truthDomain,
+            ...(request.comparison && { comparison: request.comparison }),
+            epistemicStatus: "inferred",
+            lifecycle: "active",
+            freshness: "current",
+            scope: [],
+            provenance: request.provenance,
+          },
+          existing ? claim.parse(JSON.parse(String(existing.document))).ref : undefined,
+        );
+      });
+    },
+    proposeVisibleLink(project: string, actor: Principal, input: z.input<typeof proposeKnowledgeLink>) {
+      const request = proposeKnowledgeLink.parse(input);
+      return writeTransaction(db, () => {
+        const subject = entities.get(project, request.subject.id);
+        const object = entities.get(project, request.object.id);
+        if (
+          !subject ||
+          !object ||
+          hashJson(subject.ref) !== hashJson(request.subject) ||
+          hashJson(object.ref) !== hashJson(request.object) ||
+          subject.sources?.some((ref) => !provenance.isCurrentVisible(project, ref)) ||
+          object.sources?.some((ref) => !provenance.isCurrentVisible(project, ref)) ||
+          request.provenance.some(({ snapshot }) => !provenance.isCurrentVisible(project, snapshot))
+        ) {
+          throw new Error("The proposal link endpoints or provenance snapshot are unavailable");
+        }
+        if (request.ticketId !== undefined) {
+          const ticket = db.prepare("SELECT id FROM tickets WHERE id = ?").get(request.ticketId);
+          if (!ticket) throw new Error(`Referenced workspace ticket not found: SDD-${request.ticketId}`);
+          if (request.commitHash !== undefined) {
+            const commit = db
+              .prepare("SELECT 1 FROM ticket_commits WHERE ticket_id = ? AND commit_hash LIKE ?")
+              .get(request.ticketId, `${request.commitHash}%`);
+            if (!commit) {
+              throw new Error(
+                `Referenced commit ${request.commitHash} was not recorded on SDD-${request.ticketId}`,
+              );
+            }
+          }
+        }
+        const dedupKey = hashJson({
+          subject: request.subject.id,
+          predicate: request.predicate,
+          object: request.object.id,
+        }).slice(0, 16);
+        const assertionId = request.id ?? `proposal-link-${dedupKey}`;
+        const existing = latest.get(project, assertionId);
+        if (existing && existing.kind === "relationship") {
+          const parsed = knowledgeRelationship.parse(JSON.parse(String(existing.document)));
+          if (
+            parsed.lifecycle === "active" &&
+            (parsed.epistemicStatus === "inferred" || parsed.epistemicStatus === "confirmed") &&
+            parsed.predicate === request.predicate &&
+            parsed.object.id === request.object.id
+          ) {
+            return parsed;
+          }
+        }
+        return saveRelationshipInSnapshot(
+          project,
+          actor,
+          assertionId,
+          {
+            schemaVersion: 0,
+            subject: request.subject,
+            object: request.object,
+            predicate: request.predicate,
+            truthDomain: request.truthDomain,
+            epistemicStatus: "inferred",
+            lifecycle: "active",
+            freshness: "current",
+            origin: "ai_inferred",
+            scope: [],
+            provenance: request.provenance,
+          },
+          existing ? knowledgeRelationship.parse(JSON.parse(String(existing.document))).ref : undefined,
+        );
+      });
+    },
+    listInferredProposals(project: string) {
+      const rows = db
+        .prepare(
+          `SELECT a.kind, a.document
+           FROM sdd_knowledge_assertions a
+           WHERE a.project_id = ?
+             AND a.lifecycle = 'active'
+             AND json_extract(a.document, '$.epistemicStatus') = 'inferred'
+             AND a.revision = (
+               SELECT MAX(other.revision) FROM sdd_knowledge_assertions other
+               WHERE other.project_id = a.project_id AND other.assertion_id = a.assertion_id
+             )
+           ORDER BY a.created_at DESC, a.assertion_id ASC
+           LIMIT 200`,
+        )
+        .all(project) as Array<{ kind: string; document: string }>;
+      return {
+        proposals: rows.map((row) =>
+          row.kind === "claim"
+            ? { kind: "claim" as const, claim: claim.parse(JSON.parse(row.document)) }
+            : { kind: "relationship" as const, relationship: knowledgeRelationship.parse(JSON.parse(row.document)) },
+        ),
+      };
+    },
+    resolveInferredProposal(project: string, actorId: string, input: z.input<typeof resolveKnowledgeProposal>) {
+      const request = resolveKnowledgeProposal.parse(input);
+      return writeTransaction(db, () => {
+        if (!authority.authorize(actorId, project, "knowledge.confirm")) {
+          throw new Error("Actor is not authorized to confirm or reject knowledge proposals");
+        }
+        const current = latest.get(project, request.reviewed.id);
+        if (!current) throw new Error("Knowledge proposal not found");
+        const actor = { id: actorId, kind: "human" } as const;
+        if (current.kind === "claim") {
+          const parsed = claim.parse(JSON.parse(String(current.document)));
+          if (hashJson(parsed.ref) !== hashJson(request.reviewed)) {
+            throw new Error("Knowledge proposal revision is stale");
+          }
+          const { ref: _ref, supersedes: _supersedes, ...fields } = parsed;
+          const updated = saveClaimInSnapshot(
+            project,
+            actor,
+            parsed.ref.id,
+            {
+              ...fields,
+              epistemicStatus: request.decision === "confirm" ? "confirmed" : "rejected",
+              lifecycle: request.decision === "confirm" ? "active" : "archived",
+              freshness: "current",
+            },
+            request.reviewed,
+          );
+          return { kind: "claim" as const, claim: updated };
+        }
+        const parsed = knowledgeRelationship.parse(JSON.parse(String(current.document)));
+        if (hashJson(parsed.ref) !== hashJson(request.reviewed)) {
+          throw new Error("Knowledge proposal revision is stale");
+        }
+        const { ref: _ref, supersedes: _supersedes, ...fields } = parsed;
+        const updated = saveRelationshipInSnapshot(
+          project,
+          actor,
+          parsed.ref.id,
+          {
+            ...fields,
+            epistemicStatus: request.decision === "confirm" ? "confirmed" : "rejected",
+            lifecycle: request.decision === "confirm" ? "active" : "archived",
+            freshness: "current",
+            origin: request.decision === "confirm" ? "explicit" : parsed.origin,
+          },
+          request.reviewed,
+        );
+        return { kind: "relationship" as const, relationship: updated };
+      });
+    },
     getCurrent(projectId: string, assertionId: string) {
       const row = latest.get(projectId, assertionId);
       return row && parseRow({ kind: row.kind, document: row.document });

@@ -103,6 +103,9 @@ const workspaceOperations = new Set<keyof typeof localRoutes>([
   "resolveSourceChange",
   "inspectSource",
   "retrieveKnowledge",
+  "lookupKnowledge",
+  "listKnowledgeProposals",
+  "resolveKnowledgeProposal",
   "traverseKnowledge",
   "knowledgeOverview",
   "inspectRunReview",
@@ -249,6 +252,13 @@ export function createLocalSddRouters(db: DatabaseSync, artifactDirectory: strin
   register("confirmDecisionLink", (actor, project, req) => service.confirmDecisionLink(actor, project, req.body));
   register("searchKnowledge", (actor, project, req) => service.searchKnowledge(actor, project, req.query));
   register("retrieveKnowledge", (actor, project, req) => service.retrieveKnowledge(actor, project, req.body));
+  register("lookupKnowledge", (actor, project, req) => service.lookupKnowledge(actor, project, req.body));
+  register("proposeClaim", (actor, project, req) => service.proposeClaim(actor, project, req.body));
+  register("proposeLink", (actor, project, req) => service.proposeLink(actor, project, req.body));
+  register("listKnowledgeProposals", (actor, project) => service.listKnowledgeProposals(actor, project));
+  register("resolveKnowledgeProposal", (actor, project, req) =>
+    service.resolveKnowledgeProposal(actor, project, req.body),
+  );
   register("knowledgeOverview", (actor, project) => service.knowledgeOverview(actor, project));
   register("traverseKnowledge", (actor, project, req) => service.traverseKnowledge(actor, project, req.body));
   register("status", (actor, project) => service.status(actor, project));

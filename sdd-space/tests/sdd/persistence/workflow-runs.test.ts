@@ -243,6 +243,13 @@ test("revising a pinned decision queues review and blocks the old execution cont
       citations: provenance,
       relationshipPath: [link.ref],
       selectionReason: "decision",
+      summary: {
+        kind: "decision",
+        name: "Approved Settlement Policy",
+        statement: "Approve same-day settlement",
+        epistemicStatus: "confirmed",
+        freshness: "current",
+      },
     },
   );
   f.runtime.answer(review, f.gate(waiting, "approve", f.ticket()));

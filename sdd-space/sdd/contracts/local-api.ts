@@ -21,11 +21,17 @@ import {
   confirmDecisionLink,
   knowledgeRelationship,
   knowledgeGraphResult,
+  knowledgeLookupInput,
   knowledgeOverviewResult,
+  knowledgeProposalItem,
+  knowledgeProposalList,
   knowledgeRetrievalInput,
   knowledgeRetrievalResult,
   knowledgeSearchResult,
   localGraphInput,
+  proposeKnowledgeClaim,
+  proposeKnowledgeLink,
+  resolveKnowledgeProposal,
 } from "./knowledge.ts";
 import { projectConfigBundle } from "./project-config.ts";
 import { conflictCandidateReview } from "./conflict-candidates.ts";
@@ -304,6 +310,35 @@ export const localRoutes = {
     path: "/:projectId/knowledge/retrieve",
     body: knowledgeRetrievalInput,
     output: knowledgeRetrievalResult,
+  },
+  lookupKnowledge: {
+    method: "post",
+    path: "/:projectId/knowledge/lookup",
+    body: knowledgeLookupInput,
+    output: knowledgeRetrievalResult.shape.matches.element.nullable(),
+  },
+  proposeClaim: {
+    method: "post",
+    path: "/:projectId/knowledge/claims/propose",
+    body: proposeKnowledgeClaim,
+    output: claim,
+  },
+  proposeLink: {
+    method: "post",
+    path: "/:projectId/knowledge/links/propose",
+    body: proposeKnowledgeLink,
+    output: knowledgeRelationship,
+  },
+  listKnowledgeProposals: {
+    method: "get",
+    path: "/:projectId/knowledge/proposals",
+    output: knowledgeProposalList,
+  },
+  resolveKnowledgeProposal: {
+    method: "post",
+    path: "/:projectId/knowledge/proposals/resolve",
+    body: resolveKnowledgeProposal,
+    output: knowledgeProposalItem,
   },
   knowledgeOverview: {
     method: "get",

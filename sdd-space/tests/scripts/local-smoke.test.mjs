@@ -77,6 +77,19 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   assert.equal(ticket.parent.id, parent.id);
   assert.equal((await get("workspace_workflow_get", { name: ticket.workflow.name })).name, ticket.workflow.name);
 
+  // Slim ticket_list drops heavy blobs while keeping metadata; ticket_brief returns 5-layer budgeted pack.
+  const listed = await get("ticket_list", { type: "task" });
+  const listedTask = listed.find((item) => item.id === task.id);
+  assert.equal(listedTask.specification, undefined);
+  assert.equal(listedTask.execution_plan, undefined);
+  const brief = await get("ticket_brief", { id: task.id, max_bytes: 16 * 1024 });
+  assert.equal(brief.gates.workflow_stage !== undefined, true);
+  assert.equal(brief.current_task.id, task.id);
+  assert.ok(brief.manifest.used_bytes <= 16 * 1024);
+  const bh = await get("ticket_branch_history", { id: task.id, depth: 2 });
+  assert.ok(bh.branch_ticket_ids.includes(parent.id));
+  assert.ok(bh.branch_ticket_ids.includes(task.id));
+
   const move = (status, extra) => ({ id: task.id, status, description: `Move to ${status}`, ...extra });
   assert.equal((await call("ticket_move", move("in_progress"))).isError, true);
   assert.equal((await call("ticket_move", move("in_progress", { workflow: "clarification" }))).isError, true);
@@ -547,6 +560,9 @@ steps:
     for (const tool of [
       "space_search",
       "space_neighbors",
+      "space_get",
+      "space_propose_claim",
+      "space_propose_link",
       "source_import",
       "work_item_create",
       "proposal_stage",
@@ -554,7 +570,8 @@ steps:
       "workflow_status",
     ])
       assert.ok(tools.has(tool), tool);
-    for (const tool of ["workflow_submit", "proposal_approve", "workflow_answer"]) assert.ok(!tools.has(tool), tool);
+    for (const tool of ["workflow_submit", "proposal_approve", "workflow_answer", "confirm_claim", "confirm_decision_link"])
+      assert.ok(!tools.has(tool), tool);
     function decodeTool(result) {
       return JSON.parse(result.content[0].text);
     }

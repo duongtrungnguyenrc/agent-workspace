@@ -185,7 +185,16 @@ const contextEntry = z.strictObject({
   ref: revisionRef,
   citations: z.array(citation).min(1),
   relationshipPath: z.array(revisionRef),
-  selectionReason: z.enum(["constraint", "dependency", "relationship", "decision"]).optional(),
+  selectionReason: z.enum(["constraint", "dependency", "relationship", "decision", "claim", "historical"]).optional(),
+  summary: z
+    .strictObject({
+      kind: z.string().min(1).max(64),
+      name: text.optional(),
+      statement: text.optional(),
+      epistemicStatus: epistemicStatus.optional(),
+      freshness: freshness.optional(),
+    })
+    .optional(),
 });
 
 export const invariantComplianceEntry = z.strictObject({
@@ -213,6 +222,17 @@ export const contextBundle = z.strictObject({
   suggestions: z.array(contextEntry).optional(),
   potentialConflicts: z.array(contextEntry.extend({ conflict: knowledgeConflict.optional() })),
   missing: z.array(text),
+  staleWarnings: z
+    .array(
+      z.strictObject({
+        ref: revisionRef,
+        kind: z.string().min(1).max(64),
+        reason: text,
+        freshness: z.literal("stale"),
+      }),
+    )
+    .max(50)
+    .optional(),
   invariantMatrix: z.array(invariantComplianceEntry).max(100).optional(),
   reanalysisInputs: z
     .discriminatedUnion("state", [

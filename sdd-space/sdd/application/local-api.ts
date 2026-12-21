@@ -27,9 +27,13 @@ import {
 import {
   confirmKnowledgeClaim,
   confirmDecisionLink,
+  knowledgeLookupInput,
   knowledgeSearchQuery,
   knowledgeRetrievalInput,
   localGraphInput,
+  proposeKnowledgeClaim,
+  proposeKnowledgeLink,
+  resolveKnowledgeProposal,
 } from "../contracts/knowledge.ts";
 import type { createKnowledgeRetrieval } from "../persistence/knowledge-retrieval.ts";
 import type { createKnowledgeGraph } from "../persistence/knowledge-graph.ts";
@@ -216,6 +220,34 @@ export function createLocalApi(deps: Dependencies) {
     retrieveKnowledge(actor: Principal, project: string, input: unknown) {
       access(actor, project, "project.read");
       return deps.retrieve(project, knowledgeRetrievalInput.parse(input));
+    },
+    lookupKnowledge(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "project.read");
+      return deps.retrieve.lookup(project, knowledgeLookupInput.parse(input)) ?? null;
+    },
+    proposeClaim(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "proposal.prepare");
+      return deps.assertions.proposeVisibleClaim(
+        project,
+        { id: actor.id, kind: "human" },
+        proposeKnowledgeClaim.parse(input),
+      );
+    },
+    proposeLink(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "proposal.prepare");
+      return deps.assertions.proposeVisibleLink(
+        project,
+        { id: actor.id, kind: "human" },
+        proposeKnowledgeLink.parse(input),
+      );
+    },
+    listKnowledgeProposals(actor: Principal, project: string) {
+      access(actor, project, "project.read");
+      return deps.assertions.listInferredProposals(project);
+    },
+    resolveKnowledgeProposal(actor: Principal, project: string, input: unknown) {
+      access(actor, project, "knowledge.confirm");
+      return deps.assertions.resolveInferredProposal(project, actor.id, resolveKnowledgeProposal.parse(input));
     },
     knowledgeOverview(actor: Principal, project: string) {
       access(actor, project, "project.read");

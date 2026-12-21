@@ -22,8 +22,11 @@ import type {
 } from "../../../sdd/contracts/source-changes.ts";
 import type {
   knowledgeOverviewResult,
+  knowledgeProposalItem,
+  knowledgeProposalList,
   knowledgeRetrievalInput,
   knowledgeRetrievalResult,
+  resolveKnowledgeProposal,
 } from "../../../sdd/contracts/knowledge.ts";
 import type { revisionRef } from "../../../sdd/contracts/v0.ts";
 import type {
@@ -48,6 +51,9 @@ export type ConflictFeedback = z.input<typeof workflowConflictFeedback>;
 export type KnowledgeQuery = z.input<typeof knowledgeRetrievalInput>;
 export type KnowledgeResults = z.output<typeof knowledgeRetrievalResult>;
 export type KnowledgeOverview = z.output<typeof knowledgeOverviewResult>;
+export type KnowledgeProposalList = z.output<typeof knowledgeProposalList>;
+export type KnowledgeProposalItem = z.output<typeof knowledgeProposalItem>;
+export type ResolveKnowledgeProposal = z.input<typeof resolveKnowledgeProposal>;
 export type SourceChangePage = z.output<typeof sourceChangePage>;
 export type SourceChange = z.output<typeof sourceChangeReview>;
 export type HistoricalContext = z.output<typeof historicalContext>;
@@ -105,6 +111,9 @@ export function reviewClient() {
     retrieve: (query: KnowledgeQuery, signal: AbortSignal) =>
       request<KnowledgeResults>("/knowledge/retrieve", signal, query),
     knowledgeOverview: (signal: AbortSignal) => request<KnowledgeOverview>("/knowledge/overview", signal),
+    knowledgeProposals: (signal: AbortSignal) => request<KnowledgeProposalList>("/knowledge/proposals", signal),
+    resolveKnowledgeProposal: (body: ResolveKnowledgeProposal) =>
+      request<KnowledgeProposalItem>("/knowledge/proposals/resolve", undefined, body),
     review: (id: string, signal: AbortSignal) => request<SddReview>(`/runs/${encodeURIComponent(id)}/review`, signal),
     timeline: (id: string, signal: AbortSignal, after = 0) =>
       request<SddTimeline>(`/runs/${encodeURIComponent(id)}?after=${after}`, signal),

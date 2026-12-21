@@ -38,6 +38,8 @@ The run-scoped MCP remains a separate mode with `--db`, `--project`, `--run`, an
 | status, diagnostics                    | project_status, project_diagnostics              |
 | source-import, source-inspect, changes | source_import, source_inspect, source_changes    |
 | search, retrieve, traverse             | space_entities, space_search, space_neighbors    |
+| lookup                                 | space_get                                        |
+| propose claim / link (inferred only)   | space_propose_claim, space_propose_link          |
 | work-item, draft, run                  | work_item_create, proposal_stage, workflow_start |
 | status --run, context, review          | workflow_status, space_brief, workflow_review    |
 | replay-context                         | context_replay                                   |
@@ -64,7 +66,7 @@ The API schema describes the exact input and response structures. Prefer JSON fi
 - `source-import --input FILE` imports source material with a stable key and provenance. Reuse the key to refresh a source. The source JSON accepts `key`, `title`, `text`; alternatively pass `--source-file FILE` with metadata excluding text. Use `source-inspect --input FILE` to inspect the returned snapshot reference.
 - `search --query TEXT` searches visible entity names. Use `retrieve --input FILE` for ranked retrieval and `traverse --input FILE` for typed relationship traversal with explicit graph bounds. Use `api-schema` to build the actual payloads. Retain references including ID, revision and content hash.
 - `changes --filter reviewable`, `review-change --change ID --input FILE`, `notifications` expose source changes and work requiring review.
-- `confirm-claim --input FILE` and `confirm-decision-link --input FILE` are authorized human confirmation operations. Prepare evidence for the reviewer when acting as an agent.
+- `confirm-claim --input FILE` and `confirm-decision-link --input FILE` are authorized human confirmation operations. Agents use `space_propose_claim` and `space_propose_link` on `sdd-project` MCP to propose **inferred** assertions grounded in verified visible provenance (and optional verified `ticketId`/`commitHash`), which deduplicate idempotently and wait for human review in SDD Review before becoming `confirmed`.
 - External source integrations use the project's configured `requirement-source` provider under its read scope.
 
 An Entity identifies a knowledge object across revisions. A Claim states something about it. Relationships connect exact revisions, and Evidence supports or refutes claims with provenance. Use current valid references for decisions and historical references for replay. Prefer explicit confirmation for mandatory rules and decisions; inferred relationships may guide exploration.

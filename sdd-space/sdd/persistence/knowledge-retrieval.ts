@@ -71,6 +71,7 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
           SELECT count(*) FROM json_each($terms) term
           WHERE instr(lower(coalesce(title, '') || ' ' || document_id || ' ' || coalesce(body, '')), term.value) > 0
         ) ELSE 0 END AS coverage,
+        bm25(sdd_knowledge_fts) AS bm25_score,
         CASE WHEN instr(highlight(sdd_knowledge_fts, 3, char(1), char(2)), char(1)) > 0
           OR body IS NULL THEN snippet(sdd_knowledge_fts, 3, '', '', ' … ', 24)
           ELSE snippet(sdd_knowledge_fts, 4, '', '', ' … ', 24)
@@ -109,7 +110,7 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
           WHERE newer.project_id = a.project_id AND newer.assertion_id = a.assertion_id
         )
       UNION ALL
-      SELECT 'entity', entity.entity_id, entity.revision, 4, 0,
+      SELECT 'entity', entity.entity_id, entity.revision, 4, 0, 0,
         substr(coalesce(json_extract(entity.document, '$.description'), json_extract(entity.document, '$.name')), 1, 240),
         entity.document, entity.entity_id
       FROM targets
@@ -124,10 +125,22 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
     SELECT visible.kind, rank, snippet, document, subject FROM visible
     LEFT JOIN targets ON targets.id = visible.subject
     ORDER BY CASE WHEN visible.kind = 'entity' AND targets.required = 1 THEN 0 ELSE 1 END,
-      rank, coverage DESC,
+      rank, coverage DESC, bm25_score ASC,
       CASE targets.trust WHEN 'confirmed' THEN 0 WHEN 'derived' THEN 1 WHEN 'inferred' THEN 2 ELSE 3 END,
       targets.depth, visible.kind, document_id
     LIMIT $limit OFFSET $offset
+  `);
+  const staleClaimsQuery = db.prepare(`
+    SELECT a.document FROM sdd_knowledge_assertions a
+    WHERE a.project_id = $project AND a.kind = 'claim'
+      AND a.lifecycle = 'active'
+      AND a.revision = (
+        SELECT max(other.revision) FROM sdd_knowledge_assertions other
+        WHERE other.project_id = a.project_id AND other.assertion_id = a.assertion_id
+      )
+      AND NOT (${visibleClaim})
+      AND json_extract(a.document, '$.freshness') = 'stale'
+    ORDER BY a.assertion_id LIMIT 25
   `);
   const claimEvidence = db.prepare(`
     SELECT evidence.document FROM sdd_knowledge_evidence_refs evidence
@@ -207,7 +220,27 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
       allowedScopes,
       exactId,
     );
-    const rows = hasCandidates ? search.all(parameters) : [];
+    let rows = hasCandidates ? search.all(parameters) : [];
+    let relaxedMatch = false;
+    const rawTerms =
+      request.query
+        .normalize("NFC")
+        .toLowerCase()
+        .match(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu) ?? [];
+    if (
+      !exactId &&
+      rows.length === 0 &&
+      request.matchMode === "auto" &&
+      request.offset === 0 &&
+      /\s/.test(request.query.trim()) &&
+      new Set(rawTerms).size > 1
+    ) {
+      const relaxed = plan(projectId, { ...input, matchMode: "any" }, allowedScopes, exactId);
+      if (relaxed.hasCandidates) {
+        rows = search.all(relaxed.parameters);
+        if (rows.length > 0) relaxedMatch = true;
+      }
+    }
     const matches: Result["matches"] = rows.slice(0, request.limit).map((row) => {
       const value: unknown = JSON.parse(String(row.document));
       const rank = ranks[Number(row.rank)];
@@ -284,9 +317,33 @@ export function createKnowledgeRetrieval(db: DatabaseSync) {
         conflictsTruncated: conflicts.length > 50,
       };
     }
+    let staleWarnings: Result["staleWarnings"];
+    if (!exactId && rawTerms.length > 0) {
+      const termList = [...new Set(rawTerms)].slice(0, 8);
+      const staleRows = staleClaimsQuery.all({
+        $project: project,
+        $scopes: scopes,
+        $now: now,
+        $truthDomain: request.truthDomain ?? null,
+      }) as Array<{ document: string }>;
+      const matchedStale = staleRows
+        .map((row) => claim.parse(JSON.parse(String(row.document))))
+        .filter((item) => termList.some((term) => item.statement.toLowerCase().includes(term)))
+        .slice(0, 10)
+        .map((item) => ({
+          ref: item.ref,
+          kind: "claim",
+          name: item.subject.id,
+          reason: `Stale claim excluded from primary results: ${item.statement.slice(0, 160)}`,
+          freshness: "stale" as const,
+        }));
+      if (matchedStale.length) staleWarnings = matchedStale;
+    }
     const next = request.offset + request.limit;
     return {
       nextOffset: rows.length > request.limit && next <= 10_000 ? next : null,
+      ...(relaxedMatch && { relaxedMatch: true }),
+      ...(staleWarnings && { staleWarnings }),
       matches,
       ...(graphResult && { graph: graphResult, ...conflictFields }),
     };

@@ -40,7 +40,7 @@ Stop and ask the user when:
 
 For an external ticket, resolve `requirement-source` for its source type and project using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Read the selected provider, check readiness, fetch the referenced item, and capture its stable source identity and cited evidence. If retrieval fails, use explicitly supplied source material if available or ask for the missing source. Follow [Source Tickets](../skills/use-sdd-space/references/tickets.md#source-tickets) to store the result on the SDD work ticket.
 
-Read the requested ticket with `ticket_get`. Review `plan_history` and `pending_feedback` to catch up on previous plan versions and the comments, plan-change requests, answered questions, or review feedback driving decisions. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
+Read the requested ticket with `ticket_brief` first (falls back to `ticket_get` for full raw revisions/events). Review `gates.pending_feedback`, `current_task.plan_history_deltas`, `branch_context` (ancestors and siblings), and `knowledge.confirmed` (linked Engine KG decisions and invariants) before exploring or planning. Use `ticket_branch_history` when deeper lineage or rework history is needed. For a `group`, read its `feature` children; for a `feature`, read its parent `group`. Use their specifications and source snapshots as product context.
 
 ## Explore the codebase
 

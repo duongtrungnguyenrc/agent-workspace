@@ -114,7 +114,7 @@ export function createWorkspaceMcp(db) {
 
   register(
     "ticket_list",
-    "List workspace tickets, optionally filtered by type or status.",
+    "List workspace tickets (summary metadata, versions, and feedback counts), optionally filtered by type or status.",
     {
       type: type.optional(),
       status: status.optional(),
@@ -127,15 +127,99 @@ export function createWorkspaceMcp(db) {
         .filter(
           (ticket) => (!input.type || ticket.type === input.type) && (!input.status || ticket.status === input.status),
         )
-        .slice(input.offset, input.offset + input.limit),
+        .slice(input.offset, input.offset + input.limit)
+        .map(
+          ({
+            raw_requirement: _raw,
+            specification: _spec,
+            execution_plan: _plan,
+            source_snapshot: _snap,
+            user_comments: _comments,
+            open_questions: _questions,
+            ...summary
+          }) => summary,
+        ),
+    true,
+  );
+  register(
+    "ticket_brief",
+    "Primary entry point before planning or executing a task: returns a budgeted 5-layer brief with gates/pending feedback, current task & version diffs, ancestor/sibling context, linked confirmed Engine KG knowledge, and an omission manifest.",
+    {
+      id,
+      max_bytes: z.int().min(4096).max(65536).optional(),
+      include_siblings: z.boolean().optional(),
+      include_kg: z.boolean().optional(),
+    },
+    (input) => tickets.ticketBrief(db, input.id, input),
+    true,
+  );
+  register(
+    "ticket_branch_history",
+    "Read chronological lifetime history across a ticket's connected ancestor/descendant branch.",
+    {
+      id,
+      depth: z.int().min(1).max(6).optional(),
+      filter: z.enum(["all", "decisions", "versions", "feedback", "delivery"]).optional(),
+      limit: z.int().min(1).max(200).optional(),
+      include_snapshots: z.boolean().optional(),
+    },
+    (input) => tickets.ticketBranchHistory(db, input.id, input),
     true,
   );
   register(
     "ticket_get",
-    "Read a ticket, its plan, plan_history with decision reasons, pending_feedback, related tickets, history and workflow guidance.",
-    { id },
-    (input) => readTicket(input.id),
+    "Read a ticket, its plan, plan_history with decision reasons, pending_feedback, related tickets, and workflow guidance. Defaults to compact revisions and recent events; pass include_full_revisions=true for full historical blobs.",
+    {
+      id,
+      include_full_revisions: z.boolean().default(false),
+      events_limit: z.int().min(1).max(200).default(30),
+    },
+    (input) => {
+      const full = readTicket(input.id);
+      const totalEvents = full.events.length;
+      const eventsTruncated = totalEvents > input.events_limit;
+      const latestByKind = new Set();
+      const compactRevisions = input.include_full_revisions
+        ? full.revisions
+        : [...full.revisions]
+            .reverse()
+            .map((rev) => {
+              const keep = !latestByKind.has(rev.kind);
+              latestByKind.add(rev.kind);
+              if (keep) return rev;
+              const { content, ...rest } = rev;
+              return { ...rest, content_omitted: true, content_bytes: Buffer.byteLength(String(content || ""), "utf8") };
+            })
+            .reverse();
+      return {
+        ...full,
+        revisions: compactRevisions,
+        events: eventsTruncated ? full.events.slice(-input.events_limit) : full.events,
+        total_events: totalEvents,
+        events_truncated: eventsTruncated,
+      };
+    },
     true,
+  );
+  mutation(
+    "ticket_link_knowledge",
+    "Explicitly link a workspace ticket to an Engine Knowledge Graph entity (work_item, decision, invariant, requirement, module, etc.).",
+    {
+      project_id: requiredText,
+      entity_id: requiredText,
+      link_type: z.enum(["work_item", "constrained_by", "implements", "relates_to"]).default("relates_to"),
+    },
+    (id, args) => tickets.linkKnowledge(db, id, { ...args, link_status: "explicit" }),
+  );
+  mutation(
+    "ticket_unlink_knowledge",
+    "Remove an explicit link between a workspace ticket and an Engine Knowledge Graph entity.",
+    {
+      project_id: requiredText,
+      entity_id: requiredText,
+      link_type: z.enum(["work_item", "constrained_by", "implements", "relates_to"]).optional(),
+    },
+    (id, args) => tickets.unlinkKnowledge(db, id, args),
   );
   register(
     "ticket_search",

@@ -14,6 +14,7 @@ import { Pin, SddRunReview } from "./SddRunReview";
 import { SddWorkflowBoard } from "./SddWorkflowBoard";
 import { SddSourceChanges } from "./SddSourceChanges";
 import { SddNotifications } from "./SddNotifications";
+import { SddKnowledgeProposals } from "./SddKnowledgeProposals";
 
 type ReviewView = "board" | "changes";
 
@@ -313,6 +314,7 @@ export function SddReviewPage({
                 </Button>
               </nav>
             ) : null}
+            <SddKnowledgeProposals client={client} refreshKey={refresh} />
           </section>
           <div ref={details} tabIndex={-1} className="min-w-0 scroll-mt-4">
             {selected?.kind === "run" && !error ? (

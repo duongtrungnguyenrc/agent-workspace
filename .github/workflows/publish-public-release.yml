@@ -33,15 +33,15 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build distributable
-        run: pnpm --filter vibe-kanban run build:release
+        run: pnpm --filter sdd-space run build:release
 
       - name: Generate production lockfile
-        working-directory: vibe-kanban/release
+        working-directory: sdd-space/release
         run: pnpm install --lockfile-only --prod --ignore-workspace
 
       - name: Verify release contains no source files
         run: |
-          if find vibe-kanban/release -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.map' \) -print -quit | grep -q .; then
+          if find sdd-space/release -type f \( -name '*.ts' -o -name '*.tsx' -o -name '*.map' \) -print -quit | grep -q .; then
             echo "Release contains TypeScript, TSX, or source-map files."
             exit 1
           fi
@@ -91,7 +91,7 @@ jobs:
 
       - name: Replace public repository contents
         run: |
-          rsync -a --delete --exclude .git/ vibe-kanban/release/ public-release/
+          rsync -a --delete --exclude .git/ sdd-space/release/ public-release/
 
       - name: Publish changed distribution
         working-directory: public-release

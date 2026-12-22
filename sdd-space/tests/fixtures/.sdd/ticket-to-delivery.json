@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 0,
+  "id": "ticket-to-delivery",
+  "revision": 1,
+  "start": "analyze",
+  "steps": [
+    {
+      "id": "analyze",
+      "action": "compile-context",
+      "outputs": ["agentTicket"],
+      "transitions": [{ "to": "review" }]
+    },
+    {
+      "id": "review",
+      "action": "human-approval",
+      "transitions": [
+        { "to": "execute", "condition": "approval.accepted" },
+        { "to": "analyze", "condition": "approval.changesRequested" }
+      ]
+    },
+    {
+      "id": "execute",
+      "action": "execute-approved-revision",
+      "transitions": [{ "to": "verify" }]
+    },
+    { "id": "verify", "action": "verify-workspace" }
+  ]
+}

@@ -1,6 +1,6 @@
 ---
 name: codebase-bootstrap
-description: Scan an existing codebase with CodeGraph and create the Vibe Kanban group and feature tickets that describe the product it already implements.
+description: Explore an existing codebase and create the SDD Space group and feature tickets that describe the product it already implements.
 default: false
 start: confirm_index
 ---
@@ -14,28 +14,32 @@ Run this workflow only when the user explicitly asks to auto-generate, infer, sc
 Holds for every stage:
 
 - The output is a product map inferred from code: `group -> feature[]` and never `task` tickets. This is documentation discovery, not implementation planning.
-- Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields such as `source_type=codegraph`.
-- See [the vibe-kanban skill](../skills/vibe-kanban/SKILL.md) for the ticket model and [ticket-templates.md](../skills/documenter/references/ticket-templates.md) for specification shapes and the use case writing standard.
+- Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields using the actual exploration source type.
+- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard.
 
 ## Confirm the index
 
-> key: `confirm_index` · gate: `none` · next: `scan`
+> key: `confirm_index` · gate: `none` · next: `scan` · capabilities: `code-exploration`
 
-Confirm that setup has run and the repository has a `.codegraph/` index, or that another code-exploration plugin the project prefers is available. If neither exists, stop and tell the user to run `./scripts/setup.sh` or `codegraph init`. Do not infer a whole feature map from ad hoc file search.
+Resolve `code-exploration` using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Confirm the selected provider has a usable project index or a supported structural scan. If neither is available, report the provider-specific setup needed before scanning. Whole-project mapping requires this coverage.
 
 ## Scan the product surface
 
-> key: `scan` · gate: `none` · next: `cluster`
+> key: `scan` · gate: `none` · next: `cluster` · skills: `delegate-parallel-tasks`
 
-Explore with CodeGraph first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
+Explore with the selected provider first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
 
-Use text search only for literal labels, menu text, route strings, or after CodeGraph has identified a file.
+When several product domains can be scanned independently, use [Delegate Parallel Tasks](../skills/delegate-parallel-tasks/SKILL.md) for read-only exploration with the selected provider. Return source-linked feature evidence; the coordinating agent reconciles overlapping domains and owns ticket creation.
+
+Use text search only for literal labels, menu text, route strings, or after the selected provider has identified a file.
 
 ## Cluster into features
 
-> key: `cluster` · gate: `none` · next: `ambiguous`
+> key: `cluster` · gate: `none` · next: `ambiguous` · skills: `analyze-evidence`
 
 Group the findings into coherent product capabilities, each with the code evidence behind it. Before creating anything, list existing tickets with `list --json` and prefer updating an inferred `group` or `feature` whose title or source evidence clearly matches.
+
+Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare discovered capabilities with matching tickets and source evidence through 5W1H. Carry material unresolved actor, scope, or ownership decisions to `ambiguous`.
 
 ## Is the product map ambiguous?
 
@@ -49,7 +53,7 @@ Uncertainty only about labels or minor grouping is not a blocker: record the ass
 ## Ask before deciding the map
 
 > key: `ask` · type: `workflow` · workflow: `clarification` · next: `cluster`
-> Run the `clarification` workflow (`pnpm vk workflow clarification`) with this ticket, then come back and continue at `cluster`.
+> Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `cluster`.
 
 Ask one concise question naming the discovered options. When the question belongs to an existing ticket and needs a product owner or designer rather than the developer in the chat, the clarification flow records and routes it; clustering resumes with the answer.
 
@@ -59,10 +63,7 @@ Ask one concise question naming the discovered options. When the question belong
 
 Create a `group` per capability and `feature` children for distinct actor goals, scenarios, or acceptance areas. Record the evidence and the assumptions in `specification`, and mark the origin with source fields:
 
-```bash
-pnpm vk create --type group --title "<feature>" --specification "<markdown>" --source-type codegraph --source-snapshot "<evidence>"
-pnpm vk create --type feature --parent-id <group-id> --title "<Verb Noun>" --specification "<markdown>" --source-type codegraph --source-snapshot "<evidence>"
-```
+Call `ticket_create` with `type: "group"`, `title`, `specification`, `source_type`, and `source_snapshot`. For each feature call it with `type: "feature"` and add `parent_id` from the group result.
 
 Do not create `task` tickets here. If an inferred area is not story-shaped, ask before representing it as a top-level task.
 

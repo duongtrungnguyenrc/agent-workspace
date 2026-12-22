@@ -5,7 +5,7 @@ set -e
 echo "==> Setting up agent skills and rules"
 
 if ! command -v pnpm >/dev/null 2>&1; then
-  echo "==> pnpm is required to install Vibe Kanban dependencies"
+  echo "==> pnpm is required to install SDD Space dependencies"
   echo "    Install pnpm and rerun this script"
   exit 1
 fi
@@ -15,22 +15,10 @@ mkdir -p .claude/rules
 mkdir -p .codex/skills
 mkdir -p .codex/rules
 mkdir -p .agents/workflows
-mkdir -p .vibe-kanban
-
-# The database holds tickets, plans, approvals, and the workspace history. Keep an existing one; a partial delete
-# (main file only, leaving -wal and -shm behind) is also how a SQLite database gets corrupted.
-if [ -s ".vibe-kanban/vibe-kanban.sqlite" ]; then
-  echo "==> Keeping the existing Vibe Kanban database"
-  echo "    Delete .vibe-kanban/vibe-kanban.sqlite* yourself if you want to start over"
-else
-  rm -f .vibe-kanban/vibe-kanban.sqlite .vibe-kanban/vibe-kanban.sqlite-wal .vibe-kanban/vibe-kanban.sqlite-shm
-  touch .vibe-kanban/vibe-kanban.sqlite
-fi
-
 echo "==> Installing dependencies"
 pnpm install --frozen-lockfile
 
-pnpm --filter vibe-kanban run build
+pnpm --filter sdd-space run build
 
 echo "==> Validating CodeGraph"
 
@@ -116,6 +104,6 @@ else
   echo "    None yet; the built-in default applies until you save one from the Workflows page"
 fi
 
-echo "    Read one with: pnpm vk workflow <name>"
+echo "    Read one with: pnpm sdd workflow <name>"
 
 echo "==> Agent setup completed, please reload VS Code to ensure the agents are properly initialized."

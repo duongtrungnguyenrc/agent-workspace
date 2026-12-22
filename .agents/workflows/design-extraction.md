@@ -12,7 +12,7 @@ start: read_existing
 
 Run this workflow when the user asks to infer, collect, extract, refresh, or document a project's visual design system in `DESIGN.md`. The output is a contract for future UI implementation describing what the project already does, not a redesign proposal. Capture a new direction only when the user explicitly asks for one.
 
-The document shape, the token rules, and the collection guidance are in [design-md-format.md](../skills/design-collector/references/design-md-format.md). Read it before creating or substantially rewriting `DESIGN.md`.
+The document shape, the token rules, and the collection guidance are in [design-md-format.md](../skills/extract-design-system/references/design-md-format.md). Read it before creating or substantially rewriting `DESIGN.md`.
 
 ## Read the existing contract
 
@@ -22,11 +22,15 @@ Start from the nearest existing `DESIGN.md` and preserve its schema unless the u
 
 ## Inspect the real visual behavior
 
-> key: `inspect` · gate: `none` · next: `conflicting`
+> key: `inspect` · gate: `none` · next: `conflicting` · skills: `analyze-evidence, delegate-parallel-tasks` · capabilities: `code-exploration`
 
-Inspect the sources that define how the UI actually looks: theme files, CSS variables, Tailwind config, component libraries, route and page composition, shared primitives, icons, typography imports, image assets, and screenshots when available. Use CodeGraph for structural exploration and text search for literal class names, CSS variables, asset names, and copied color values.
+Inspect the sources that define how the UI actually looks: theme files, CSS variables, Tailwind config, component libraries, route and page composition, shared primitives, icons, typography imports, image assets, and screenshots when available. Use the project's `code-exploration` capability for structural exploration and text search for literal class names, CSS variables, asset names, and copied color values. See [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md).
+
+When separate UI areas or evidence sources can be inspected independently, use [Delegate Parallel Tasks](../skills/delegate-parallel-tasks/SKILL.md) for read-only collection. Return source paths, exact versus approximate values and scope. Reconcile common tokens and component variants in the coordinating agent before writing the design contract.
 
 Prefer exact values from source over visual approximation, and label anything approximated from an image. Where there is no evidence for a token or behavior, mark it an assumption or leave it out rather than inventing it.
+
+Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the existing design contract, inspected UI, and supplied visual references. Carry material unresolved differences to `conflicting`.
 
 ## Does the evidence point in several directions?
 
@@ -38,7 +42,7 @@ Prefer exact values from source over visual approximation, and label anything ap
 ## Ask before choosing a direction
 
 > key: `ask` · type: `workflow` · workflow: `clarification` · next: `inspect`
-> Run the `clarification` workflow (`pnpm vk workflow clarification`) with this ticket, then come back and continue at `inspect`.
+> Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `inspect`.
 
 Name the directions the evidence supports and what each would mean for future UI work. Documenting existing design is in scope; choosing new product behavior is not.
 
@@ -46,6 +50,6 @@ Name the directions the evidence supports and what each would mean for future UI
 
 > key: `write` · gate: `none` · next: `end`
 
-Apply the collection guidance in [design-md-format.md](../skills/design-collector/references/design-md-format.md), including which tokens to preserve, when to consolidate values, which components to include, and recording the source coverage that backs the document.
+Apply the collection guidance in [design-md-format.md](../skills/extract-design-system/references/design-md-format.md), including which tokens to preserve, when to consolidate values, which components to include, and recording the source coverage that backs the document.
 
 If the user asked only for findings, return the summary and the proposed changes without editing the file.

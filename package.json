@@ -1,15 +1,25 @@
 {
-  "name": "ai-pack",
+  "name": "sdd-space-workspace",
   "private": true,
   "packageManager": "pnpm@11.0.9",
   "scripts": {
-    "vk": "node --no-warnings=ExperimentalWarning vibe-kanban/cli/index.mjs",
-    "vk:serve": "node --no-warnings=ExperimentalWarning vibe-kanban/cli/index.mjs serve",
-    "vk:dev": "pnpm --filter vibe-kanban run dev",
-    "vk:build": "pnpm --filter vibe-kanban run build",
-    "vk:check": "pnpm --filter vibe-kanban run check",
+    "sdd:serve": "node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs serve",
+    "sdd:dev": "pnpm --filter sdd-space run dev",
+    "sdd:build": "pnpm --filter sdd-space run build",
+    "sdd:check": "pnpm --filter sdd-space run check",
     "workspace:update": "node scripts/update-workspace.mjs",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "sdd:backup": "node scripts/backup-workspace.mjs",
+    "sdd:restore": "node scripts/restore-workspace.mjs",
+    "sdd:worktree": "node scripts/create-ticket-worktrees.mjs",
+    "sdd:test:contracts": "node --experimental-strip-types --test sdd-space/tests/sdd/contracts/*.test.ts sdd-space/tests/sdd/persistence/*.test.ts sdd-space/tests/sdd/filesystem/*.test.ts",
+    "sdd:test:local": "node --test sdd-space/tests/scripts/local-smoke.test.mjs",
+    "sdd:test:evaluation": "node --experimental-strip-types --test sdd-space/tests/sdd/evaluation/*.test.ts",
+    "sdd:benchmark-advisory-conflicts": "node sdd-space/sdd/evaluation/run-advisory-conflicts.mjs",
+    "sdd:benchmark-conflicts": "node sdd-space/sdd/evaluation/run-conflicts.mjs",
+    "sdd:benchmark-retrieval": "node sdd-space/sdd/evaluation/run-retrieval.mjs",
+    "sdd:evaluate": "node sdd-space/sdd/evaluation/report.mjs",
+    "sdd": "node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs"
   },
   "devDependencies": {
     "prettier": "3.9.8"

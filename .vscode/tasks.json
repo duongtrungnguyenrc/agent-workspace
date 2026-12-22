@@ -12,10 +12,10 @@
       "problemMatcher": []
     },
     {
-      "label": "Start Vibe Kanban UI",
+      "label": "Start SDD Space UI",
       "type": "shell",
       "command": "pnpm",
-      "args": ["vk:serve"],
+      "args": ["sdd:serve"],
       "isBackground": true,
       "runOptions": {
         "runOn": "folderOpen"

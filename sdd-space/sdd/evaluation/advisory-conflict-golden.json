@@ -1,0 +1,302 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "id": "development-batch",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["batch-policy", "batch-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "development-rotation",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["rotation-policy", "rotation-observation"],
+          "class": "intent_intent",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "development-stub",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["consent-policy", "consent-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "unit-test stub"
+        }
+      ]
+    },
+    {
+      "id": "development-guesses",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["timeout-policy", "timeout-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "unverified placeholders"
+        }
+      ]
+    },
+    {
+      "id": "development-refutation",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["replay", "repeat-delivery"],
+          "class": "claim_evidence",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "development-unit-mapping",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["interval-policy", "interval-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "equivalent values in different units"
+        }
+      ]
+    },
+    {
+      "id": "development-weak-refutation",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["preview", "preview-test"],
+          "class": "claim_evidence",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "development-blocking",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["expiry-policy", "expiry-observation"],
+          "class": "intent_implementation",
+          "label": "blocking"
+        }
+      ]
+    },
+    {
+      "id": "development-scopes",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["timeout-policy", "timeout-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "different applicability scopes"
+        }
+      ]
+    },
+    {
+      "id": "development-mixed",
+      "split": "development",
+      "pairs": [
+        {
+          "pair": ["encryption-policy", "encryption-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        },
+        {
+          "pair": ["rate-policy", "rate-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "mock load generator"
+        },
+        {
+          "pair": ["isolation-policy", "isolation-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-api-retry",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["retry-policy", "retry-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-currency",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["rounding-policy", "rounding-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-example",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["quota-policy", "quota-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "tutorial example"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-refuted-export",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["export", "export-regression"],
+          "class": "claim_evidence",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-weak-refutation",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["rollback", "restore-test"],
+          "class": "claim_evidence",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-disagreeing-observations",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["ordering-policy", "ordering-observation"],
+          "class": "implementation_implementation",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-stale",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["sequence-policy", "sequence-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "stale claim"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-restricted",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["private-policy", "private-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "restricted source"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-basis",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["retry-policy", "retry-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "different comparison basis"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-blocking",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["archive-policy", "archive-observation"],
+          "class": "intent_implementation",
+          "label": "blocking"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-unit-mapping",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["storage-policy", "storage-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "equivalent values in different units"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-mixed",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["retention-policy", "retention-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        },
+        {
+          "pair": ["headers-policy", "headers-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "different endpoint"
+        },
+        {
+          "pair": ["replay-policy", "replay-observation"],
+          "class": "intent_implementation",
+          "label": "review"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-withdrawn-refutation",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["router", "routing-test"],
+          "class": "claim_evidence",
+          "label": "none",
+          "reason": "superseded source"
+        }
+      ]
+    },
+    {
+      "id": "evaluation-unrelated",
+      "split": "evaluation",
+      "pairs": [
+        {
+          "pair": ["delivery-policy", "delivery-observation"],
+          "class": "intent_implementation",
+          "label": "none",
+          "reason": "unrelated subject"
+        }
+      ]
+    }
+  ]
+}

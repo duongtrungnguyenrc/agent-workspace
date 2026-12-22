@@ -1,0 +1,615 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+// @ts-expect-error the workspace backup scripts are JavaScript
+import { backupWorkspace, restoreWorkspace } from "../../../scripts/workspace-backup.mjs";
+import { createArtifactBlobs } from "../../sdd/filesystem/artifact-blobs.ts";
+
+const cli = fileURLToPath(new URL("../../cli/index.mjs", import.meta.url));
+const backupScript = fileURLToPath(new URL("../../../scripts/backup-workspace.mjs", import.meta.url));
+
+test("a workspace bundle restores referenced artifact bytes and rejects corrupted blobs", async (t) => {
+  const root = mkdtempSync(join(tmpdir(), "sdd-workspace-recovery-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, "live.sqlite");
+  const bundle = join(root, "bundle");
+  const artifactDirectory = "sdd-artifacts";
+  const bytes = Buffer.from("synthetic verification evidence");
+  const hash = createArtifactBlobs(join(root, artifactDirectory)).put(bytes);
+
+  const live = new DatabaseSync(source);
+  try {
+    live.exec("PRAGMA journal_mode = WAL; CREATE TABLE sdd_artifacts (hash TEXT NOT NULL, size INTEGER NOT NULL)");
+    live.prepare("INSERT INTO sdd_artifacts VALUES (?, ?)").run(hash, bytes.length);
+    await backupWorkspace(source, bundle);
+  } finally {
+    live.close();
+  }
+
+  const destination = join(root, "restored");
+  await restoreWorkspace(bundle, destination);
+  const restored = new DatabaseSync(join(destination, "workspace.sqlite"), {
+    readOnly: true,
+  });
+  try {
+    const metadata = restored.prepare("SELECT hash, size FROM sdd_artifacts").get();
+    assert.equal(metadata?.hash, hash);
+    assert.equal(metadata?.size, bytes.length);
+    assert.deepEqual(createArtifactBlobs(join(destination, artifactDirectory)).read(hash), bytes);
+  } finally {
+    restored.close();
+  }
+
+  writeFileSync(join(bundle, artifactDirectory, hash), "corrupted blob");
+  const rejected = join(root, "rejected");
+  await assert.rejects(restoreWorkspace(bundle, rejected), /content hash does not match/);
+  assert.equal(existsSync(rejected), false);
+});
+
+test("a legacy WAL database can be backed up and migrated through the CLI", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-baseline-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const livePath = join(directory, "legacy.sqlite");
+  const backupPath = join(directory, "backup.sqlite");
+
+  function run(dbPath: string, script: string, ...args: string[]) {
+    return spawnSync(process.execPath, [script, ...args], {
+      encoding: "utf8",
+      env: { ...process.env, SDD_DB: dbPath },
+    });
+  }
+
+  const initialized = run(livePath, cli, "list", "--json");
+  assert.equal(initialized.status, 0, initialized.stderr);
+
+  const live = new DatabaseSync(livePath);
+  try {
+    // Keep the writer open and disable automatic checkpointing so the backup
+    // has to pick up the legacy change from the WAL.
+    live.exec(`
+      PRAGMA wal_autocheckpoint = 0;
+      DROP TABLE sdd_context_replay_graphs;
+      DROP TABLE sdd_workflow_notification_receipts;
+      DROP TABLE sdd_git_commit_approvals;
+      DROP TABLE sdd_git_commit_candidates;
+      DROP TABLE sdd_execution_worktrees;
+      DROP TABLE sdd_source_change_reviews;
+      DROP TABLE sdd_decision_link_change_reviews;
+      DROP TABLE sdd_decision_link_changes;
+      DROP TABLE sdd_decision_change_reviews;
+      DROP TABLE sdd_decision_changes;
+      DROP TABLE sdd_source_changes;
+      DROP TABLE sdd_invariant_waivers;
+      DROP TABLE sdd_evidence;
+      DROP TABLE sdd_artifacts;
+      DROP TABLE sdd_local_human_credentials;
+      DROP TABLE sdd_workflow_effect_approvals;
+      DROP TABLE sdd_workflow_context_sessions;
+      DROP TABLE sdd_workflow_commands;
+      DROP TABLE sdd_workflow_events;
+      DROP TABLE sdd_workflow_steps;
+      DROP TABLE sdd_workflow_runs;
+      DROP TABLE sdd_config_activations;
+      DROP TABLE sdd_workflow_definitions;
+      DROP TABLE sdd_config_revisions;
+      DROP TABLE sdd_policy_decisions;
+      DROP TABLE sdd_knowledge_fts;
+      DROP TABLE sdd_source_imports;
+      DROP TABLE sdd_source_refreshes;
+      DROP TABLE sdd_knowledge_evidence_refs;
+      DROP TABLE sdd_knowledge_citations;
+      DROP TABLE sdd_knowledge_assertions;
+      DROP TABLE sdd_source_snapshots;
+      DROP TABLE sdd_knowledge_entity_revisions;
+      DROP TABLE sdd_knowledge_entities;
+      DROP TABLE sdd_machine_credentials;
+      DROP TABLE sdd_project_memberships;
+      DROP TABLE sdd_local_actors;
+      DROP TABLE sdd_projects;
+      DROP TABLE sdd_executable_tickets;
+      DROP TABLE sdd_agent_ticket_reviews;
+      DROP TABLE sdd_schema_migrations;
+      ALTER TABLE tickets DROP COLUMN workspace_revision;
+      INSERT INTO tickets (id, title, type, created_at, updated_at)
+      VALUES (42, 'Legacy ticket', 'US', '2026-01-01', '2026-01-01');
+    `);
+
+    const captured = run(livePath, backupScript, backupPath);
+    assert.equal(captured.status, 0, captured.stderr);
+    assert.match(run(livePath, backupScript, backupPath).stderr, /EEXIST/);
+  } finally {
+    live.close();
+  }
+
+  const before = new DatabaseSync(backupPath, { readOnly: true });
+  try {
+    assert.equal(before.prepare("SELECT type FROM tickets WHERE id = 42").get()?.type, "US");
+  } finally {
+    before.close();
+  }
+
+  const interrupted = new DatabaseSync(backupPath);
+  try {
+    interrupted.exec(`
+      CREATE TRIGGER reject_legacy_migration
+      BEFORE UPDATE OF type ON tickets
+      BEGIN
+        SELECT RAISE(ABORT, 'fixture migration interrupted');
+      END;
+    `);
+    const failed = run(backupPath, cli, "get", "42", "--json");
+    assert.notEqual(failed.status, 0);
+    assert.match(failed.stderr, /fixture migration interrupted/);
+    assert.equal(
+      interrupted
+        .prepare("PRAGMA table_info(tickets)")
+        .all()
+        .some(({ name }) => name === "workspace_revision"),
+      false,
+    );
+    interrupted.exec("DROP TRIGGER reject_legacy_migration");
+  } finally {
+    interrupted.close();
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const migrated = run(backupPath, cli, "get", "42", "--json");
+    assert.equal(migrated.status, 0, migrated.stderr);
+    assert.equal(JSON.parse(migrated.stdout).title, "Legacy ticket");
+  }
+
+  const after = new DatabaseSync(backupPath, { readOnly: true });
+  try {
+    const ticket = after.prepare("SELECT type, workspace_revision FROM tickets WHERE id = 42").get();
+    assert.equal(ticket?.type, "group");
+    assert.equal(ticket?.workspace_revision, null);
+    assert.deepEqual(
+      after
+        .prepare("SELECT name FROM sdd_schema_migrations ORDER BY version")
+        .all()
+        .map(({ name }) => name),
+      [
+        "agent_ticket_reviews",
+        "local_project_authority",
+        "local_machine_credentials",
+        "knowledge_entity_revisions",
+        "knowledge_assertions_and_provenance",
+        "project_config_revisions",
+        "durable_workflow_runs",
+        "workflow_context_and_effect_approvals",
+        "local_human_credentials",
+        "artifact_and_evidence_storage",
+        "knowledge_full_text_index",
+        "source_import_history",
+        "managed_policy_decisions",
+        "source_refresh_availability",
+        "invariant_waiver_history",
+        "source_change_reviews",
+        "decision_change_reviews",
+        "decision_link_change_reviews",
+        "context_replay_graphs",
+        "execution_worktrees",
+        "git_commit_approvals",
+        "workflow_notification_receipts",
+      ],
+    );
+    assert.deepEqual(after.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    after.close();
+  }
+});
+
+test("legacy CLI approval and audit commit together, and editing the plan invalidates approval", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-legacy-approval-"));
+  let fixtureDatabase: DatabaseSync | undefined;
+  t.after(() => {
+    fixtureDatabase?.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const dbPath = join(directory, "legacy-approval.sqlite");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, SDD_DB: dbPath },
+    });
+
+  const create = run(
+    "create",
+    "--title",
+    "Review transaction",
+    "--type",
+    "task",
+    "--specification",
+    "Approval must be recorded",
+    "--execution-plan",
+    "- [ ] First plan",
+    "--json",
+  );
+  assert.equal(create.status, 0, create.stderr);
+  const id = String(JSON.parse(create.stdout).id);
+  const search = run("smart-search", `sdd-${id}`, "--json");
+  assert.equal(search.status, 0, search.stderr);
+  const [match] = JSON.parse(search.stdout).results;
+  assert.equal(String(match.ticket.id), id);
+  assert.ok(match.matched_fields.includes("id"));
+  const db = new DatabaseSync(dbPath);
+  fixtureDatabase = db;
+  db.exec(`
+    CREATE TRIGGER interrupt_approval_event BEFORE INSERT ON ticket_events
+    WHEN NEW.type = 'ticket.approved'
+    BEGIN
+      SELECT RAISE(FAIL, 'audit write interrupted');
+    END;
+  `);
+  const interrupted = run("approve", id, "--json");
+  assert.notEqual(interrupted.status, 0);
+  assert.match(interrupted.stderr, /audit write interrupted/);
+
+  const state = db.prepare("SELECT user_reviewed, approved_revision_id FROM tickets WHERE id = ?");
+  assert.equal(state.get(id)?.user_reviewed, 0);
+  assert.equal(state.get(id)?.approved_revision_id, null);
+  db.exec("DROP TRIGGER interrupt_approval_event");
+
+  const approved = run("approve", id, "--actor", "reviewer-1", "--json");
+  assert.equal(approved.status, 0, approved.stderr);
+  const recorded = state.get(id);
+  assert.equal(recorded?.user_reviewed, 1);
+  const event = db
+    .prepare("SELECT actor, payload FROM ticket_events WHERE ticket_id = ? AND type = 'ticket.approved'")
+    .get(id);
+  assert.equal(event?.actor, "reviewer-1");
+  assert.equal(JSON.parse(String(event?.payload)).approved_revision_id, recorded?.approved_revision_id);
+
+  const revise = () =>
+    run("update", id, "--execution-plan", "- [ ] Revised plan", "--revision-reason", "Scope adjusted", "--json");
+  const readPlan = () => ({
+    ticket: db.prepare("SELECT execution_plan, progress_percent FROM tickets WHERE id = ?").get(id),
+    steps: db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? ORDER BY position").all(id),
+    revisions: db.prepare("SELECT * FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(id),
+    events: db.prepare("SELECT * FROM ticket_events WHERE ticket_id = ? ORDER BY id").all(id),
+  });
+  const originalPlan = readPlan();
+  db.exec(`
+    CREATE TRIGGER interrupt_plan_step BEFORE INSERT ON ticket_plan_steps
+    BEGIN
+      SELECT RAISE(FAIL, 'plan step write interrupted');
+    END;
+  `);
+  const failedRevision = revise();
+  assert.notEqual(failedRevision.status, 0);
+  assert.match(failedRevision.stderr, /plan step write interrupted/);
+  assert.deepEqual(state.get(id), recorded);
+  assert.deepEqual(readPlan(), originalPlan);
+  db.exec("DROP TRIGGER interrupt_plan_step");
+
+  const revised = revise();
+  assert.equal(revised.status, 0, revised.stderr);
+  assert.equal(state.get(id)?.user_reviewed, 0);
+  assert.equal(state.get(id)?.approved_revision_id, null);
+
+  const status = db.prepare("SELECT status, updated_at FROM tickets WHERE id = ?");
+  const beforeHold = status.get(id);
+  db.exec(`
+    CREATE TRIGGER interrupt_status_event BEFORE INSERT ON ticket_events
+    WHEN NEW.type = 'ticket.status_changed'
+    BEGIN
+      SELECT RAISE(FAIL, 'status audit interrupted');
+    END;
+  `);
+  const failedHold = run("hold", id, "--json");
+  assert.notEqual(failedHold.status, 0);
+  assert.match(failedHold.stderr, /status audit interrupted/);
+  assert.deepEqual(status.get(id), beforeHold);
+  db.exec("DROP TRIGGER interrupt_status_event");
+  const held = run("hold", id, "--json");
+  assert.equal(held.status, 0, held.stderr);
+  assert.equal(status.get(id)?.status, "hold");
+
+  const rowCounts = () =>
+    db
+      .prepare(
+        `
+      SELECT (SELECT COUNT(*) FROM tickets) AS tickets,
+             (SELECT COUNT(*) FROM ticket_revisions) AS revisions,
+             (SELECT COUNT(*) FROM ticket_plan_steps) AS steps,
+             (SELECT COUNT(*) FROM ticket_events) AS events
+    `,
+      )
+      .get();
+  const beforeCreate = rowCounts();
+  db.exec(`
+    CREATE TRIGGER interrupt_create_event BEFORE INSERT ON ticket_events
+    WHEN NEW.type = 'ticket.created'
+    BEGIN
+      SELECT RAISE(FAIL, 'create audit interrupted');
+    END;
+  `);
+  const failedCreate = run(
+    "create",
+    "--title",
+    "Interrupted creation",
+    "--type",
+    "task",
+    "--specification",
+    "Write the audit record",
+    "--execution-plan",
+    "- [ ] Create",
+    "--json",
+  );
+  assert.notEqual(failedCreate.status, 0);
+  assert.match(failedCreate.stderr, /create audit interrupted/);
+  assert.deepEqual(rowCounts(), beforeCreate);
+});
+
+test("workspace upgrade retains security records and stops creating model execution tables", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "sdd-workspace-security-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, "workspace.sqlite");
+  const run = () =>
+    spawnSync(process.execPath, [cli, "list", "--json"], {
+      env: { ...process.env, SDD_DB: path },
+      encoding: "utf8",
+    });
+  assert.equal(run().status, 0);
+  const original = new DatabaseSync(path);
+  assert.equal(
+    original.prepare("SELECT count(*) AS count FROM sqlite_schema WHERE name LIKE 'gateway_%'").get()!.count,
+    0,
+  );
+  original.exec(`
+    ALTER TABLE workspace_credentials RENAME TO gateway_credentials;
+    ALTER TABLE workspace_auth_sessions RENAME TO gateway_auth_sessions;
+    ALTER TABLE workspace_audit_events RENAME TO gateway_audit_events;
+    INSERT INTO gateway_audit_events(action,status,actor,created_at) VALUES ('sdd.test','succeeded','test','2026-01-01');
+    INSERT INTO workspace_settings(key,value,updated_at) VALUES ('gateway_lan_enabled','true','2026-01-01');
+    CREATE TABLE gateway_runs(id TEXT PRIMARY KEY);
+    INSERT INTO gateway_runs VALUES ('historical-run');
+  `);
+  original.close();
+  const upgraded = run();
+  assert.equal(upgraded.status, 0, upgraded.stderr);
+  const db = new DatabaseSync(path);
+  try {
+    assert.equal(db.prepare("SELECT action FROM workspace_audit_events").get()!.action, "sdd.test");
+    assert.equal(
+      db.prepare("SELECT value FROM workspace_settings WHERE key = 'workspace_lan_enabled'").get()!.value,
+      "true",
+    );
+    assert.equal(db.prepare("SELECT id FROM gateway_runs").get()!.id, "historical-run");
+    assert.equal(
+      db.prepare("SELECT count(*) AS count FROM sqlite_schema WHERE name = 'gateway_providers'").get()!.count,
+      0,
+    );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("PV-1/PV-2/PV-3: plan versions group spec and plan, link feedback once, and require a reason from v2 onward", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-plan-versions-"));
+  let fixtureDatabase: DatabaseSync | undefined;
+  t.after(() => {
+    fixtureDatabase?.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const dbPath = join(directory, "versions.sqlite");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, SDD_DB: dbPath },
+    });
+
+  // PV-1: first create with spec + plan creates v1 shared by both revisions.
+  const created = run(
+    "create",
+    "--title",
+    "Versioned task",
+    "--type",
+    "task",
+    "--specification",
+    "Spec v1",
+    "--execution-plan",
+    "- [ ] Plan v1",
+    "--json",
+  );
+  assert.equal(created.status, 0, created.stderr);
+  const ticketId = String(JSON.parse(created.stdout).id);
+
+  const db = new DatabaseSync(dbPath);
+  fixtureDatabase = db;
+  const v1 = JSON.parse(created.stdout);
+  assert.equal(v1.plan_version, 1);
+  assert.equal(v1.plan_history.length, 1);
+  assert.equal(v1.plan_history[0].version, 1);
+  assert.deepEqual(v1.plan_history[0].kinds, ["specification", "execution_plan"]);
+  assert.equal(v1.pending_feedback_count, 0);
+
+  // PV-3: v2+ without pending feedback or --revision-reason is rejected and DB stays untouched.
+  const snapshotBeforeReject = {
+    ticket: db.prepare("SELECT specification, execution_plan, updated_at FROM tickets WHERE id = ?").get(ticketId),
+    revisions: db.prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(ticketId),
+    versions: db.prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version").all(ticketId),
+  };
+  const rejected = run("update", ticketId, "--execution-plan", "- [ ] Plan v2 unauthorized", "--json");
+  assert.notEqual(rejected.status, 0);
+  assert.match(rejected.stderr, /requires a reason/i);
+  assert.deepEqual(
+    {
+      ticket: db.prepare("SELECT specification, execution_plan, updated_at FROM tickets WHERE id = ?").get(ticketId),
+      revisions: db
+        .prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id")
+        .all(ticketId),
+      versions: db.prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version").all(ticketId),
+    },
+    snapshotBeforeReject,
+  );
+
+  // PV-2: user comment becomes pending feedback and is auto-linked to v2 (spec + plan share v2).
+  const commented = run(
+    "comment",
+    ticketId,
+    "--comment",
+    "Split validation into a separate step",
+    "--actor",
+    "user",
+    "--json",
+  );
+  assert.equal(commented.status, 0, commented.stderr);
+  const commentTicket = JSON.parse(commented.stdout);
+  assert.equal(commentTicket.pending_feedback_count, 1);
+  assert.equal(commentTicket.pending_feedback.length, 1);
+  assert.match(commentTicket.latest_pending_feedback, /Split validation/);
+
+  const v2Res = run(
+    "update",
+    ticketId,
+    "--specification",
+    "Spec v2",
+    "--execution-plan",
+    "- [ ] Validate inputs\n- [ ] Save record",
+    "--json",
+  );
+  assert.equal(v2Res.status, 0, v2Res.stderr);
+  const v2 = JSON.parse(v2Res.stdout);
+  assert.equal(v2.plan_version, 2);
+  assert.equal(v2.pending_feedback_count, 0);
+  assert.equal(v2.latest_pending_feedback, null);
+  assert.match(v2.latest_revision_reason, /Split validation/);
+  assert.equal(v2.plan_history.length, 2);
+  assert.deepEqual(v2.plan_history[1].kinds, ["specification", "execution_plan"]);
+  assert.equal(v2.plan_history[1].reasons.length, 1);
+  assert.equal(v2.plan_history[1].reasons[0].type, "ticket.user_commented");
+  assert.equal(v2.plan_history[1].reasons[0].text, "Split validation into a separate step");
+  // Both v2 revision rows share the exact same version_id.
+  const v2Revisions = db
+    .prepare("SELECT version_id FROM ticket_revisions WHERE ticket_id = ? AND version_id = ?")
+    .all(ticketId, v2.plan_history[1].id);
+  assert.equal(v2Revisions.length, 2);
+
+  // PV-2/PV-3: comment is consumed; v3 without reason is rejected, v3 with --revision-reason succeeds and does not re-link comment.
+  const v3Rejected = run("update", ticketId, "--execution-plan", "- [ ] Plan v3 no reason", "--json");
+  assert.notEqual(v3Rejected.status, 0);
+  assert.match(v3Rejected.stderr, /requires a reason/i);
+
+  const v3Res = run(
+    "update",
+    ticketId,
+    "--execution-plan",
+    "- [ ] Plan v3 with rationale",
+    "--revision-reason",
+    "Exploration showed cache invalidation is also needed",
+    "--json",
+  );
+  assert.equal(v3Res.status, 0, v3Res.stderr);
+  const v3 = JSON.parse(v3Res.stdout);
+  assert.equal(v3.plan_version, 3);
+  assert.equal(v3.plan_history[2].reasons.length, 1);
+  assert.equal(v3.plan_history[2].reasons[0].kind, "rationale");
+  assert.equal(v3.plan_history[2].reasons[0].type, "agent.rationale");
+  assert.match(v3.plan_history[2].reasons[0].text, /cache invalidation/);
+  assert.equal(v3.plan_history[2].legacy_untracked, false);
+
+  // Agent comment should NOT become pending feedback automatically.
+  const agentComment = run("comment", ticketId, "--comment", "Internal progress note", "--actor", "agent", "--json");
+  assert.equal(agentComment.status, 0, agentComment.stderr);
+  assert.equal(JSON.parse(agentComment.stdout).pending_feedback_count, 0);
+
+  // Deleting a versioned ticket leaves zero orphans and passes foreign_key_check.
+  const deleted = run("delete", ticketId, "--json");
+  assert.equal(deleted.status, 0, deleted.stderr);
+  assert.equal(
+    db.prepare("SELECT COUNT(*) AS count FROM ticket_versions WHERE ticket_id = ?").get(ticketId)?.count,
+    0,
+  );
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM ticket_version_reasons").get()?.count, 0);
+  // ticket_events intentionally survive ticket deletion as an audit trail.
+  const nonEventFkIssues = db
+    .prepare("PRAGMA foreign_key_check")
+    .all()
+    .filter((row) => row.table !== "ticket_events");
+  assert.deepEqual(nonEventFkIssues, []);
+});
+
+test("PV-4: legacy database with unversioned revisions backfills into versions and continues numbering", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-legacy-versions-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const dbPath = join(directory, "legacy-versions.sqlite");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, SDD_DB: dbPath },
+    });
+
+  // Bootstrap schema, then strip version tables/column to simulate a pre-versioning DB.
+  assert.equal(run("list", "--json").status, 0);
+  const legacy = new DatabaseSync(dbPath);
+  try {
+    legacy.exec(`
+      PRAGMA foreign_keys = OFF;
+      DROP TABLE IF EXISTS ticket_version_reasons;
+      DROP TABLE IF EXISTS ticket_versions;
+      CREATE TABLE ticket_revisions_old (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      DROP TABLE ticket_revisions;
+      ALTER TABLE ticket_revisions_old RENAME TO ticket_revisions;
+      INSERT INTO tickets (id, title, type, status, specification, execution_plan, created_at, updated_at)
+      VALUES (10, 'Legacy versioned ticket', 'task', 'open', 'Spec 2', '- [ ] Plan 2', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z');
+      INSERT INTO ticket_revisions (ticket_id, kind, content, created_at) VALUES
+        (10, 'specification', 'Spec 1', '2026-01-01T00:00:00.000Z'),
+        (10, 'execution_plan', '- [ ] Plan 1', '2026-01-01T00:00:00.200Z'),
+        (10, 'specification', 'Spec 2', '2026-01-02T00:00:00.000Z'),
+        (10, 'execution_plan', '- [ ] Plan 2', '2026-01-02T00:00:00.000Z');
+      PRAGMA foreign_keys = ON;
+    `);
+  } finally {
+    legacy.close();
+  }
+
+  const loaded = run("get", "10", "--json");
+  assert.equal(loaded.status, 0, loaded.stderr);
+  const ticket = JSON.parse(loaded.stdout);
+  assert.equal(ticket.plan_version, 2);
+  assert.equal(ticket.plan_history.length, 2);
+  assert.equal(ticket.plan_history[0].version, 1);
+  assert.deepEqual(ticket.plan_history[0].kinds, ["specification", "execution_plan"]);
+  assert.equal(ticket.plan_history[0].legacy_untracked, false);
+  assert.equal(ticket.plan_history[1].version, 2);
+  assert.deepEqual(ticket.plan_history[1].kinds, ["specification", "execution_plan"]);
+  assert.equal(ticket.plan_history[1].legacy_untracked, true);
+
+  const next = run(
+    "update",
+    "10",
+    "--execution-plan",
+    "- [ ] Plan 3",
+    "--revision-reason",
+    "Follow-up after backfill",
+    "--json",
+  );
+  assert.equal(next.status, 0, next.stderr);
+  const updated = JSON.parse(next.stdout);
+  assert.equal(updated.plan_version, 3);
+  assert.equal(updated.plan_history.length, 3);
+  assert.equal(updated.plan_history[2].version, 3);
+
+  const after = new DatabaseSync(dbPath, { readOnly: true });
+  try {
+    assert.deepEqual(after.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    after.close();
+  }
+});

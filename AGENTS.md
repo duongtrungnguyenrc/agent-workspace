@@ -1,55 +1,89 @@
-# AGENTS.md
+# SDD Space contributor instructions
 
-## Project Control Plane
+## Before changing the repository
 
-Vibe Kanban is the source of truth for product documentation, implementation plans, approval, progress, questions, Git/PR/pipeline trace, and activity history. Its CLI, local server, and UI live at `vibe-kanban/`, its data at `.vibe-kanban/vibe-kanban.sqlite`. Read [the vibe-kanban skill](.agents/skills/vibe-kanban/SKILL.md) for the ticket model, the source-ticket contract, and the CLI contract.
+SDD Space is a local-first specification-driven development workspace. Read this file, applicable project instructions, the relevant skill, and the current tracker before editing code.
 
-What the agent does, in what order, comes from the **workflows** in `.agents/workflows/`. They are Markdown documents the team edits on the Vibe Kanban Workflows page, and they beat anything implied elsewhere:
+- For each affected source project, read its required `structure.md` and `conventions.md` from the project rule index at `.agents/project-rules/README.md` before planning, setup, implementation or review. If the index or project files are missing, use [extract-project-characteristics](.agents/skills/extract-project-characteristics/SKILL.md) to create them. Follow their scoped mandatory rules and cite applicable rule IDs in the plan and final verification. Use the documented feature implementation or maintenance entry points to locate the actual precedent, affected boundaries and native tests before editing.
+- Preserve unrelated working-tree changes. Inspect `git status --short` before selecting files.
+- Use the existing skills and workflows in `.agents/`. Ticket work follows `task-planning` and `task-implementation`. When delegation is authorized and available, follow [delegate-parallel-tasks](.agents/skills/delegate-parallel-tasks/SKILL.md) for independent exploration, implementation and verification. Preserve shared contracts and assign clear ownership; the coordinating agent owns integration, progress and review gates.
+- Create or update a tracker item before each refactoring slice. Use `sdd-space/docs/workspace-restructure.md` for workspace restructuring. Update the relevant Notion item for other SDD work unless the user directs another tracker.
+- Work on the current branch when requested. Keep each slice independently reviewable and reference its tracker item in the commit.
+- Record scope, status, verification evidence, open acceptance criteria, and meaningful limitations.
+
+## Scope discipline
+
+Start from a concrete behavior, failure, acceptance criterion, or approved decision. Check existing tickets, code, tests, and project knowledge before creating duplicate work. Keep one problem in each slice.
+
+Preserve public interfaces, persisted data, migration compatibility, and existing callers unless the approved requirement changes them. Name code by responsibility. Do not use `legacy` or `new` as feature, file, interface, or command names.
+
+Use these conventions throughout the repository.
+
+- Product: `SDD Space`
+- Source package: `sdd-space`
+- Environment variables: `SDD_*`
+- Root CLI: `pnpm sdd`
+- Ticket lifecycle: `sdd ticket ...`
+- Workspace scripts: `sdd:<script>` where applicable
+- Displayed ticket identifier: `SDD-<id>`
+
+## Test-driven development
+
+Apply Red–Green–Refactor to every feature, bug fix, behavior change, and refactor.
+
+1. Define one observable behavior and the production break the test should catch.
+2. Write the smallest real test using the native framework. For SDD Space, place tests in the module-mirrored source set under `sdd-space/tests/` and extend the existing suite when possible. For source projects, follow their native test layout. Keep executable tests in the target project alongside the implementation in Git. Use hand-derived expected values and real components at their public boundary. Mock only a slow or external dependency whose side effects are understood.
+3. Run the test before production code changes. Confirm it fails because the intended behavior is missing or wrong. Fix setup or assertion errors until the failure is meaningful.
+4. Implement the smallest production change that makes the test pass. Run the same test and relevant regression tests.
+5. Refactor only while tests are green. Run the focused test after each refactoring change.
+6. Run the complete documented regression suite before local review. Report every failure by name, including pre-existing failures.
+
+For managed verification, use the thin test contract and project-owned polyglot adapter. `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` must execute native test code on Red, Green, and final Git snapshots. Test inputs, fixtures, configuration, adapter, expected Red assertion, and selected cases must be traceable. A fabricated report, changed assertion, missing case, skipped case, empty suite, runner failure, or inconsistent exit status cannot satisfy verification.
+
+Test documents and workflows by executing their consumer behavior. Do not prove behavior by grepping source text. Add a regression test for every bug fixed. Keep test-only helpers and cleanup in test code.
+
+## SDD workflow
+
+### Planning
+
+- Read source requirements, parent context, project knowledge, decisions, constraints, current implementation, and existing tests.
+- Assign stable IDs to acceptance criteria. Identify the target project's native test path, fixtures, expected Red assertion, regression command, and final evidence.
+- Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
+- Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
+
+### Implementation
+
+- Establish the base commit and a passing characterization baseline where behavior is being preserved.
+- Use the approved scope and current checkpoint. Record progress for each plan item.
+- Keep test and production changes in the same reviewable slice. Do not write production code before the intended failing test.
+- If implementation and approved plan conflict materially, return to planning or clarification.
+
+### Verification and delivery
+
+- Run focused tests, type checking, linting, build, complete regression suites, and applicable smoke checks.
+- Bind evidence to the exact source snapshot, Git commit/diff, configuration revision, test inputs, and trusted executor.
+- Run [review-worktree](.agents/skills/review-worktree/SKILL.md) on the verified candidate. Review the complete diff for unrelated changes, tautological assertions, accidental mocks, missing cleanup, and fabricated evidence. Fix confirmed findings within the approved scope, then verify and review the candidate again before requesting local user review.
+- Request local review with changed files, exact commands, results, limitations, and a reproducible inspection path.
+- Keep delivery-branch commits, pushes, and pull requests behind the confirmed local-review gate. Authorized disposable Git snapshots used by managed TDD are verification evidence. Do not claim approval, review, test execution, or delivery that did not occur.
+
+## Repository checks
+
+Run checks relevant to the slice. The standard root sequence is:
 
 ```bash
-pnpm vk workflows          # what exists
-pnpm vk workflow <name>    # the document to follow
+pnpm install --frozen-lockfile
+pnpm sdd:check
+pnpm --filter sdd-space test:workspace
+pnpm sdd:test:contracts
+pnpm sdd:test:evaluation
+pnpm sdd:build
+pnpm sdd:test:local
 ```
 
-Before any project analysis or implementation, read `PROJECTS.md` when it exists in the repository or the applicable project directory, and follow it as mandatory project-specific instruction.
+Use `pnpm sdd:build` for the production UI build and `pnpm --filter sdd-space run build:release` for release packaging. Use the project-owned native runner for polyglot tests and retain its real output in verification evidence.
 
-## Request Routing
+## Tracker and reporting
 
-Each skill in `.agents/skills/` is a few lines naming the workflow it runs. Use the skill to recognize the request, then read that workflow and follow it stage by stage: start at its `start` stage, follow each stage's `next`, and at a branch pick the condition that matches. A stage's gate decides where you stop.
+Keep tracker status truthful. Record exact commands, scope, results, commit or working-tree snapshot, known failures, and remaining acceptance criteria. Close an item only after its acceptance criteria and review gate pass. If an external service, permission, or environment prevents a check, record the limitation and do not convert it into a successful result.
 
-| The user asks for                                                                                  | Skill              | Workflow                                                                |
-| -------------------------------------------------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------- |
-| Implementing a `group`, `feature`, `task`, or an external source ticket                            | `task-implementer` | `task-planning`, which hands the approved task to `task-implementation` |
-| Product documentation from notes, requirements, scenarios, or acceptance criteria they provide     | `documenter`       | `documentation`                                                         |
-| Inferring stories from the existing codebase, explicitly asked for ("scan", "bootstrap", "infer")  | `doc-collector`    | `codebase-bootstrap`                                                    |
-| Capturing or refreshing the project's visual design system in `DESIGN.md`                          | `design-collector` | `design-extraction`                                                     |
-| An answer only a BA, designer, tech lead, or ops owner can give, while another workflow is blocked | `clarifier`        | `clarification`                                                         |
-| Reading a GitHub issue onto a ticket, or posting blocking questions back to it                     | `github-source`    | `github-issue-source`                                                   |
-
-Direct Vibe Kanban operation (CLI, API, UI) needs no workflow: use the `vibe-kanban` skill, which is the contract itself. Changing the tool itself (schema, CLI, server, UI) starts with `vibe-kanban/docs/implementation-guide.md`; the tool is workspace infrastructure, so changes there are not gated by a task ticket unless the user asks for one.
-
-A workflow can run another one: a stage of type `workflow` either calls it and continues afterwards, or hands the ticket over and ends. Gates apply across that chain, so splitting a flow never drops one.
-
-A skill never restates the steps. When a skill and its workflow disagree, the workflow is right.
-
-Longer reference material lives next to the skill that owns it and is read only when a stage points at it: Git and PR mechanics and the React guidance under `task-implementer`, the ticket specification templates and use case writing standard under `documenter`, the `DESIGN.md` schema under `design-collector`.
-
-## Mandatory Invariants
-
-- Ticket hierarchy is `group -> feature[] -> task[]`. Story work stops at `group -> feature[]`; implementation creates or updates task tickets from the current source state.
-- A Vibe Kanban task is the implementation and approval unit. Do not modify implementation code until its current checklist execution plan is explicitly approved. A plan change invalidates approval.
-- Implementation stays inside the `implementation_scope` of the workflow the task runs, and branches from its `base_branch` with a conventional prefix taken from the task `kind`.
-- Preserve external source context and evidence on the work ticket, including fetched images and supporting URLs. Do not mirror source tickets as separate Vibe Kanban tickets.
-- Stop before changing tickets when a decision changes intent, scope, UX, data contracts, integration ownership, risk, or hierarchy. Record the questions on the ticket, move it to `hold`, and run the `clarification` workflow.
-- For structural source questions, use CodeGraph first. Use text search for literals or after identifying a file. Record the fallback when CodeGraph is unavailable.
-- Keep execution plans, checklist-step state, progress, decisions, verification, branch, commits, PR, pipeline, and external actions in Vibe Kanban. Do not create local process or progress Markdown files.
-- Keep unrelated user changes intact and commit only files belonging to the approved work.
-- Reload only on the user's UI changes. When a ticket command prints `[vibe-kanban] the user changed the workspace since VK-<id> started`, stop, run `pnpm vk reload <id>`, read what it prints, then continue from the current stage. Changes you or a `git pull` make to the same files do not interrupt a running task, so never invent a reload from your own edits.
-
-## Plugins
-
-`.agents/skills/` holds plugins: connectors to systems this workspace does not talk to itself, such as GitHub, Jira, Teams, Slack, or Linear. There is no registry or schema; a plugin's `SKILL.md` frontmatter `name` and `description` are the whole contract, and a plugin that has a procedure of its own names its workflow with a `workflow` key.
-
-At a decision point (external source tickets, blocking questions for humans, notifications, code exploration, design context, review, delivery) read the installed plugins, pick the ones that fit the situation and `PROJECTS.md`, and confirm with the user in one question before triggering any that reaches a human channel or external system. Read-only fetches with an unambiguous match may run directly, saying what ran. Record what ran on the ticket with `action-log --action-type plugin:<name> --status <triggered|skipped|failed>`. When nothing fits or the user declines, fall back to the current chat and continue; never let a plugin block the ticket.
-
-A channel plugin is any whose description says it can deliver a message to people. A good one states the system, the audiences it reaches, and what it needs (`gh`, a Teams webhook, an MCP server), reads the text to send from the caller, returns a message or thread URL, and can read replies back. `github-source` is the reference implementation, and `.agents/templates/plugin-skill/` is the starting point for a new one.
+Before declaring work complete, check the diff, tests, documentation links, generated artifacts, and tracker status. Mention meaningful assumptions, unverified checks, and existing failures in the final report.

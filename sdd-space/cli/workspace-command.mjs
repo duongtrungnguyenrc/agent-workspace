@@ -1,0 +1,51 @@
+#!/usr/bin/env node
+import { readFileSync } from "node:fs";
+import { parseArgs, usage } from "./args.mjs";
+import { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand } from "./commands.mjs";
+import { openDb, serve, warnWorkspaceDrift } from "./domain.mjs";
+import { SddError } from "./errors.mjs";
+import { print } from "./output.mjs";
+import { validateWorkflowJson } from "../sdd/application/validate-workflow.ts";
+import { workflowValidationInterfaces } from "../sdd/interfaces/workflow-validation.ts";
+
+function main(argv) {
+  const args = parseArgs(argv);
+  if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
+  const [command, id] = args._;
+  if (command === "serve") return serve(args);
+  if (command === "sdd-workflow-schema") {
+    print(workflowValidationInterfaces(), true);
+    return;
+  }
+  if (command === "sdd-validate-workflow") {
+    if (!id || args._.length !== 2) usage(2);
+    const result = validateWorkflowJson(readFileSync(id, "utf8"));
+    print(result, true);
+    if (!result.valid) process.exitCode = 2;
+    return;
+  }
+
+  const db = openDb();
+  const result = runCommand(db, command, id, args);
+  if (result === undefined) usage(2);
+  print(result, args.json, args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false));
+  if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
+}
+
+export function runWorkspaceCli(argv) {
+  try {
+    main(argv);
+  } catch (error) {
+    if (error instanceof SddError) {
+      console.error(error.message);
+      process.exit(error.code);
+    }
+    if (error && error.code === "ERR_SQLITE_ERROR" && /locked|busy/i.test(String(error.message))) {
+      console.error(
+        `database is busy (${error.message}); another process held the lock for more than 5s. Retry the command.`,
+      );
+      process.exit(3);
+    }
+    throw error;
+  }
+}

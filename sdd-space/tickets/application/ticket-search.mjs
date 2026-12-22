@@ -1,9 +1,14 @@
-function textTokens(value) {
+function normalize(value) {
   return String(value || "")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .toLowerCase()
-    .split(/[^a-z0-9_]+/u)
-    .filter((token) => token.length >= 2);
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/đ/g, "d");
 }
+
+const textTokens = (value) =>
+  normalize(value).split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 2);
 
 function uniqueTokens(value) {
   return [...new Set(textTokens(value))];

@@ -12,18 +12,18 @@ Workspace MCP is the only agent integration. It reads and writes ticket revision
 
 ## Local application architecture
 
-| Area                                                 | Responsibility                                                                                                                                                                                                                                                                       |
-| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and runs standalone native TDD checks.                                                                                                                                      |
-| [Tickets](../tickets/application/ticket-service.mjs) | Shares ticket operations between the CLI and HTTP API. Ticket persistence lives under `tickets/persistence/`.                                                                                                                                                                        |
-| [Workspace](../workspace/)                           | Resolves workspace paths, settings, skills, capabilities, and workflow documents.                                                                                                                                                                                                    |
-| [SDD engine](../sdd/)                                | Owns versioned contracts, workflow execution, knowledge, evidence, and managed Git operations.                                                                                                                                                                                       |
+| Area                                                 | Responsibility                                                                                                                                                                                                  |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and runs standalone native TDD checks.                                                                                                                    |
+| [Tickets](../tickets/application/ticket-service.mjs) | Shares ticket operations between the CLI and HTTP API. Ticket persistence lives under `tickets/persistence/`.                                                                                                   |
+| [Workspace](../workspace/)                           | Resolves workspace paths, settings, skills, capabilities, and workflow documents.                                                                                                                               |
+| [SDD engine](../sdd/)                                | Owns versioned contracts, workflow execution, knowledge, evidence, and managed Git operations.                                                                                                                  |
 | [Server](../server/index.ts)                         | Composes the HTTP and Socket.IO runtime. [API](../server/api.ts) owns workspace routes, [HTTP](../server/http.ts) serves the SPA and handles errors, and [watchers](../server/watchers.ts) handle file changes. |
-| [UI](../ui/src/)                                     | Provides Kanban, ticket detail, SDD review, and workspace editors.                                                                                                                                                                                                                   |
+| [UI](../ui/src/)                                     | Provides Kanban, ticket detail, SDD review, and workspace editors.                                                                                                                                              |
 
 The engine stores project-scoped entities, immutable revisions, claims, relationships, and evidence. Source imports retain provenance. Context discovery pins the applicable configuration, Work Item, source and rule revisions before proposal and approval. Knowledge retrieval and conflict feedback are advisory until an authorized actor confirms a decision.
 
-A workflow run pins its definition and policy. Automatic checkpoints use registered executors, expiring leases, and retry policies. An uncertain side effect is held for review. Managed verification and delivery recheck the current authorization and candidate repository, commit, diff, context and evidence before allowing the effect. The workspace ticket approval flow and engine proposal approval have separate contracts.
+Ticket approval identifies the approved knowledge revision. Verification and local review identify the candidate Git commit. Workflow documents guide the coding agent through ticket operations.
 
 ## Ticket Types
 
@@ -105,7 +105,6 @@ Treat that flow as a convention, not a hard transition graph. The CLI, API, and 
 Use [task planning](../../.agents/workflows/task-planning.md) to read the source and parent context, inspect the current code and native tests, and write the specification before the execution plan. Resolve material product, design, data, and integration questions through the clarification workflow. Record approval for the current task plan before starting. Material plan changes require approval again.
 
 [Task implementation](../../.agents/workflows/task-implementation.md) establishes the checkout and test baseline, records progress per plan step, verifies the candidate, and requests local review. Wait for confirmed local review before committing, pushing, or opening a pull request. Follow the current repository rules for worktree scope and delivery. [Contributor instructions](../../AGENTS.md)
-
 
 For task candidates covered by the revision gate, run a native check on a clean Git checkout and request review of that exact commit. The check runs only from the local CLI and records its command, exit result, approval event, ticket revision, and Git commit. A failed or stale check blocks delivery, and the confirmation identifies the verification event shown on the review request. Existing tasks enter this gate when approved again.
 
@@ -395,7 +394,7 @@ pnpm sdd init --root /path/to/workspace --project my-project
 pnpm sdd validate-config --root /path/to/workspace --json
 ```
 
-The local workspace MCP mode (`sdd-mcp --workspace`) exposes typed ticket, workflow and skill tools over stdio using the same ticket service and database as the CLI and UI. It is intended for trusted local clients, and does not expose approval, review confirmation or deletion. Agents use the [workspace ticket tools](../../.agents/skills/use-sdd-space/references/tickets.md); CLI commands remain available to developers. The project and run MCP modes serve external agents through different authenticated authority scopes. See [Knowledge and workflow tools](../../.agents/skills/use-sdd-space/references/knowledge-and-workflow.md).
+The local workspace MCP mode (`sdd-mcp --workspace`) exposes typed ticket and skill tools over stdio using the same ticket service and database as the CLI and UI. Agents use the workspace ticket tools. Approval, review confirmation and deletion remain human operations.
 
 ## Local UI
 
@@ -461,6 +460,63 @@ Expose a global activity endpoint and page from server-managed ticket events. Ag
 - Markdown fields (specification, execution plan, open questions, comments, action items, review notes, source snapshot) render through `react-markdown` with `remark-gfm` (tables, task lists, strikethrough, autolinks) and `remark-breaks` (single newlines become line breaks, matching how agents write). Element styling lives in `ui/src/lib/markdown.tsx` as a `components` map over theme tokens; raw HTML is never rendered.
 - Notifications use `sonner`; create and edit forms open in `Sheet` side panels; destructive confirmation uses `AlertDialog`; ticket detail groups content in `Tabs` (Overview, Plan, Delivery, Activity).
 
+## Current ticket-first flow and skill map
+
+Ticket tools own persisted execution and knowledge history. Skills guide agent actions, and Markdown workflow documents describe stages and gates. Skills shown on edges support the destination node. The human performs approval and local review confirmation.
+
+```mermaid
+flowchart TD
+  A["User prompt, source issue, document, Q&A, change request"] -->|use-sdd-space| B["Find feature or task with ticket_search"]
+  B -->|write-product-specs| C["Create or update ticket and preserve provenance"]
+  C -->|use-sdd-space| D["ticket_get and ticket_brief"]
+  D -->|use-sdd-space| E["Traverse feature descendants, revisions and typed links"]
+  E -->|use-sdd-space| F["Read current and cited historical revisions"]
+  F -->|clarify-decisions| G{"Contradiction or missing decision?"}
+  G -->|yes| H["Ask scoped Q&A and create evidence ticket"]
+  H -->|write-product-specs| I["Record decision revision and link responds_to/supported_by"]
+  I --> D
+  G -->|no| J["Read AGENTS.md, project rules, code and native tests"]
+  J -->|task-understanding| K["Write task specification and acceptance criteria"]
+  K -->|task-implement| L["Write execution plan on task ticket"]
+  L -->|task-implement| M{"Approved exact task revision?"}
+  M -->|changes requested| K
+  M -->|approved| N["prepare-git-worktrees creates ticket worktree"]
+  N -->|task-implement| O["Implement one plan step"]
+  O -->|task-implement| P["ticket_progress_log and focused native test"]
+  P -->|task-implement| Q{"Focused test passes?"}
+  Q -->|no| O
+  Q -->|yes| R{"Scope still matches approved revision?"}
+  R -->|no| S["clarify-decisions creates change-request evidence"]
+  S --> K
+  R -->|yes| T["Run regression, typecheck, lint, build and smoke"]
+  T -->|task-implement| U["Create verification evidence with ticket revision and Git snapshot"]
+  U -->|review-worktree| V["Review complete diff and evidence"]
+  V -->|changes| O
+  V -->|scope change| K
+  V -->|pass| W["Local review exact revision and candidate commit"]
+  W -->|review-worktree| X{"Review confirmed?"}
+  X -->|no| O
+  X -->|yes| Y["Record commit, PR, pipeline and delivery evidence"]
+  Y -->|use-sdd-space| Z["Future agent retrieves the same ticket graph and history"]
+  Z --> D
+```
+
+### Retrieval and budget behavior
+
+Search is feature-scoped lexical ranking shared by workspace MCP, HTTP API, CLI, and graph search. The current graph route selects its first feature. Search has no embeddings or semantic retrieval. Branch expansion currently considers only lexical matches. Its byte counter covers result items and permits one oversized first result. The continuation hint repeats the request. Use exact ticket reads for omitted context. The separate ticket brief packs context with its own omission manifest.
+
+```mermaid
+flowchart LR
+  Query["Agent or graph UI query"] --> Search["ticket_knowledge_search"]
+  Search --> Rank["Rank exact ticket ID, phrase, field tokens, current revision and ticket type"]
+  Rank --> Expand["Inspect incident revision links and report linked endpoint IDs"]
+  Expand --> Flags["Return contradiction flag, current or historical status and source snapshot"]
+  Flags --> Budget["Apply result limit and partial byte accounting"]
+  Budget --> Result["Return results, revision IDs, expanded_revision_ids, truncated and next_call"]
+  Result -->|more context needed| Next["ticket_get or ticket_branch_history with exact IDs"]
+  Next --> Result
+```
+
 ## Workspace: Instructions, Skills, And Workflows
 
 SDD Space also manages the workspace-level files an agent follows: root instructions, installed skills, and task workflows. They stay as versioned files in the workspace; the tool reads them on demand and never copies their content into SQLite.
@@ -521,7 +577,7 @@ The ordered steps used to live inside skill files. They now live in `.agents/wor
 
 | Workflow              | Skill                   | What it covers                                                                        |
 | --------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
-| `task-planning`       | `task-implement`     | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-planning`       | `task-implement`        | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
 | `task-implementation` | (handed off to)         | Branch, implement, verify, local review, commit, PR, close                            |
 | `documentation`       | `write-product-specs`   | Product notes to a `group` with its `feature` children                                |
 | `codebase-bootstrap`  | `map-product-features`  | Repository exploration to an inferred `group -> feature[]` tree                       |

@@ -68,7 +68,7 @@ Everything under `.agents/` is yours to change. That is the point: behaviour liv
 
 **Optional, but this is most of the value**
 
-- **A coding agent CLI** on your `PATH` — [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://developers.openai.com/codex/cli) (`codex`). Without one you still get the board, the tickets, and the workflows; with one you can connect the external agent to the project MCP.
+- **A coding agent CLI** on your `PATH` — [Claude Code](https://claude.com/claude-code) (`claude`) or [Codex](https://developers.openai.com/codex/cli) (`codex`). Without one you still get the board, the tickets, and the workflows; with one you can connect the external agent to workspace MCP.
 - **GitHub CLI** (`gh`), if you want the agent to open pull requests.
 
 SDD Space runs on macOS, Linux, and Windows (WSL recommended on Windows).
@@ -191,7 +191,7 @@ SDD_DB=/path/to/your-project/.sdd-space/workspace.sqlite \
 
 ## Connect a coding agent
 
-Connect a coding agent to workspace MCP for local tickets to workspace MCP for ticket data.
+Connect a coding agent to workspace MCP for ticket data.
 
 1. **Install one.** `claude` or `codex` must be on your `PATH`. Check with `which claude` or `which codex`.
 2. **Create the folder it reads.** A skill becomes visible to an agent through a symlink from that agent's own skills directory. Create the folder once in your workspace root and the link toggles turn on:
@@ -204,14 +204,6 @@ Connect a coding agent to workspace MCP for local tickets to workspace MCP for t
 3. **Link the skills.** Open the **Skills** page and switch on _Claude Code_ or _Codex_ for each skill you want that agent to see. The symlink points into `.agents/skills/`, so editing a skill changes it everywhere at once.
 
 4. **Connect workspace MCP.** Configure a trusted local stdio server in the agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --workspace`. Set `SDD_WORKSPACE` to your absolute workspace path and use the same `SDD_DB` override as the CLI and board, if any. The agent uses tools such as `ticket_create` and `ticket_move`; approval, local review confirmation, and deletion remain human operations.
-
-5. **Connect project MCP (optional).** Start the SDD server and provision a dedicated developer session for the configured project using an administrator credential:
-
-   ```bash
-   pnpm sdd member-session --member coding-agent --role developer --output /private/path/agent.json
-   ```
-
-   Configure a stdio server in your agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --credential-file /private/path/agent.json`. The `.agents/skills/use-sdd-space/SKILL.md` skill documents project and run tools. Launch and configure your coding agent in its own environment.
 
 ---
 
@@ -269,12 +261,12 @@ flowchart TD
   Approve -->|approved| Handoff["Pass approved revision and base commit to implementation"]
 ```
 
-| Agent needs | Where it reads | What it carries forward |
-| --- | --- | --- |
-| Task state and user feedback | Board or workspace MCP `ticket_get` using the known task ID | Spec, plan, pending questions, review state, and feature anchor |
-| Current product knowledge | `ticket_brief` follows the feature hierarchy and exact revision links | Current requirements and decisions, contradiction alerts, and evidence citations |
-| Prior work and omitted context | `ticket_branch_history` with snapshots, followed by `ticket_get` with full revisions for cited tickets | Earlier task feedback, superseded decisions, and original source snapshots |
-| Repository constraints | Project instructions, affected code, and tests in each repository at the selected base | Entry points, scope boundaries, native check commands, and acceptance criteria |
+| Agent needs                    | Where it reads                                                                                         | What it carries forward                                                          |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| Task state and user feedback   | Board or workspace MCP `ticket_get` using the known task ID                                            | Spec, plan, pending questions, review state, and feature anchor                  |
+| Current product knowledge      | `ticket_brief` follows the feature hierarchy and exact revision links                                  | Current requirements and decisions, contradiction alerts, and evidence citations |
+| Prior work and omitted context | `ticket_branch_history` with snapshots, followed by `ticket_get` with full revisions for cited tickets | Earlier task feedback, superseded decisions, and original source snapshots       |
+| Repository constraints         | Project instructions, affected code, and tests in each repository at the selected base                 | Entry points, scope boundaries, native check commands, and acceptance criteria   |
 
 For a full-suite failure or review request after the checklist is complete, the agent reopens the affected step or adds a scoped corrective step before returning to focused checks. A change to the approved plan returns to approval.
 
@@ -375,6 +367,63 @@ flowchart LR
 - **Keep delivery tied to what was reviewed.** Approval binds to the task revision. Verification and local review bind to that revision and the exact Git candidate. A revised spec returns to approval. Code changes under the same approved scope return to verification and local review. Record the commit and pull request on the task after delivery.
 
 ---
+
+## Current ticket-first flow and skill map
+
+Ticket tools own persisted execution and knowledge history. Skills guide agent actions, and Markdown workflow documents describe stages and gates. Skills shown on edges support the destination node. The human performs approval and local review confirmation.
+
+```mermaid
+flowchart TD
+  A["User prompt, source issue, document, Q&A, change request"] -->|use-sdd-space| B["Find feature or task with ticket_search"]
+  B -->|write-product-specs| C["Create or update ticket and preserve provenance"]
+  C -->|use-sdd-space| D["ticket_get and ticket_brief"]
+  D -->|use-sdd-space| E["Traverse feature descendants, revisions and typed links"]
+  E -->|use-sdd-space| F["Read current and cited historical revisions"]
+  F -->|clarify-decisions| G{"Contradiction or missing decision?"}
+  G -->|yes| H["Ask scoped Q&A and create evidence ticket"]
+  H -->|write-product-specs| I["Record decision revision and link responds_to/supported_by"]
+  I --> D
+  G -->|no| J["Read AGENTS.md, project rules, code and native tests"]
+  J -->|task-understanding| K["Write task specification and acceptance criteria"]
+  K -->|task-implement| L["Write execution plan on task ticket"]
+  L -->|task-implement| M{"Approved exact task revision?"}
+  M -->|changes requested| K
+  M -->|approved| N["prepare-git-worktrees creates ticket worktree"]
+  N -->|task-implement| O["Implement one plan step"]
+  O -->|task-implement| P["ticket_progress_log and focused native test"]
+  P -->|task-implement| Q{"Focused test passes?"}
+  Q -->|no| O
+  Q -->|yes| R{"Scope still matches approved revision?"}
+  R -->|no| S["clarify-decisions creates change-request evidence"]
+  S --> K
+  R -->|yes| T["Run regression, typecheck, lint, build and smoke"]
+  T -->|task-implement| U["Create verification evidence with ticket revision and Git snapshot"]
+  U -->|review-worktree| V["Review complete diff and evidence"]
+  V -->|changes| O
+  V -->|scope change| K
+  V -->|pass| W["Local review exact revision and candidate commit"]
+  W -->|review-worktree| X{"Review confirmed?"}
+  X -->|no| O
+  X -->|yes| Y["Record commit, PR, pipeline and delivery evidence"]
+  Y -->|use-sdd-space| Z["Future agent retrieves the same ticket graph and history"]
+  Z --> D
+```
+
+### Retrieval and budget behavior
+
+Search is feature-scoped lexical ranking shared by workspace MCP, HTTP API, CLI, and graph search. The current graph route selects its first feature. Search has no embeddings or semantic retrieval. Branch expansion currently considers only lexical matches. Its byte counter covers result items and permits one oversized first result. The continuation hint repeats the request. Use exact ticket reads for omitted context. The separate ticket brief packs context with its own omission manifest.
+
+```mermaid
+flowchart LR
+  Query["Agent or graph UI query"] --> Search["ticket_knowledge_search"]
+  Search --> Rank["Rank exact ticket ID, phrase, field tokens, current revision and ticket type"]
+  Rank --> Expand["Inspect incident revision links and report linked endpoint IDs"]
+  Expand --> Flags["Return contradiction flag, current or historical status and source snapshot"]
+  Flags --> Budget["Apply result limit and partial byte accounting"]
+  Budget --> Result["Return results, revision IDs, expanded_revision_ids, truncated and next_call"]
+  Result -->|more context needed| Next["ticket_get or ticket_branch_history with exact IDs"]
+  Next --> Result
+```
 
 ## The working loop
 

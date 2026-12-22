@@ -1,3 +1,4 @@
+import { readKnowledgeRevisions, readRevisionLinks } from "./ticket-knowledge.ts";
 import { excerptText, readPendingFeedback, readPlanHistory, readTicketVersionSummaryMap } from "./ticket-versions.ts";
 
 export function normalizeTicketRow(row) {
@@ -56,6 +57,8 @@ export function findTicket(db, id) {
     `,
     )
     .all(full.id);
+  full.knowledge_revisions = readKnowledgeRevisions(db, full.id);
+  full.revision_links = readRevisionLinks(db, full.id);
   full.commits = db.prepare("SELECT * FROM ticket_commits WHERE ticket_id = ? ORDER BY id").all(full.id);
   full.plan_steps = db
     .prepare(

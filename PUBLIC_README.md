@@ -27,6 +27,7 @@ It runs entirely on your machine. The local Engine and MCP operate on project da
 - [Install from scratch](#install-from-scratch)
 - [Where your work lives](#where-your-work-lives)
 - [Connect a coding agent](#connect-a-coding-agent)
+- [Ticket-first project walkthrough](#ticket-first-project-walkthrough)
 - [The working loop](#the-working-loop)
 - [Workflows](#workflows)
 - [Skills](#skills)
@@ -190,7 +191,7 @@ SDD_DB=/path/to/your-project/.sdd-space/workspace.sqlite \
 
 ## Connect a coding agent
 
-Connect a coding agent to workspace MCP for local tickets and, if needed, to authenticated project MCP for Engine data.
+Connect a coding agent to workspace MCP for local tickets to workspace MCP for ticket data.
 
 1. **Install one.** `claude` or `codex` must be on your `PATH`. Check with `which claude` or `which codex`.
 2. **Create the folder it reads.** A skill becomes visible to an agent through a symlink from that agent's own skills directory. Create the folder once in your workspace root and the link toggles turn on:
@@ -211,6 +212,167 @@ Connect a coding agent to workspace MCP for local tickets and, if needed, to aut
    ```
 
    Configure a stdio server in your agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --credential-file /private/path/agent.json`. The `.agents/skills/use-sdd-space/SKILL.md` skill documents project and run tools. Launch and configure your coding agent in its own environment.
+
+---
+
+## Ticket-first project walkthrough
+
+This walkthrough describes the target architecture for the ticket-first redesign. The setup and command reference below describe the current distribution. The redesign removes Workflow Runs, including their runtime and storage. It has no compatibility or migration path for existing data.
+
+Imagine a billing team asks its coding agent to make invoice exports retryable. The team works in its existing Git repository. The agent reads project instructions and uses workspace MCP to retrieve tickets. The team uses the board to inspect context, answer questions, approve a plan, and review the implementation.
+
+### 1. Intake, retrieval, and approval
+
+```mermaid
+flowchart TD
+  subgraph Input["1. Intake"]
+    U["User prompt / issue / document / Q&A / change request"]
+    S["workspace MCP or CLI"]
+    Find["Known ticket ID or ticket_search by feature, issue ID, or keyword"]
+    Create["ticket_create or ticket_update"]
+  end
+  subgraph Read["2. Context retrieval"]
+    Get["ticket_get(task)"]
+    Brief["ticket_brief(task, max_bytes)"]
+    Branch["ticket_branch_history(feature, include_snapshots)"]
+    Graph["ticket graph traversal"]
+    Rev["Exact ticket revisions"]
+    Prov["Original provenance and source snapshot"]
+    Omit["Byte-budget omission manifest"]
+  end
+  subgraph Decide["3. Clarification and planning"]
+    Conflict{"Contradiction or missing context?"}
+    Q["Q&A evidence ticket"]
+    D["Decision ticket revision"]
+    Inspect["Read AGENTS.md, project rules, code and native tests"]
+    Spec["Task specification with citations"]
+    Plan["Execution plan and acceptance criteria"]
+    Approve["Approval on exact task revision"]
+  end
+  U --> S --> Find --> Create
+  Find -->|Existing ticket needs no update| Get
+  Create --> Get
+  Get --> Brief
+  Brief --> Branch
+  Brief --> Graph
+  Graph --> Rev
+  Graph --> Prov
+  Brief --> Omit
+  Omit -->|Relevant records omitted| Fetch["Fetch cited tickets with full revisions or request the next history page"]
+  Fetch --> Conflict
+  Branch --> Conflict
+  Rev --> Conflict
+  Prov --> Conflict
+  Conflict -->|yes| Q --> D --> Brief
+  Conflict -->|no| Inspect --> Spec --> Plan --> Approve
+  Approve -->|changes requested| Spec
+  Approve -->|approved| Handoff["Pass approved revision and base commit to implementation"]
+```
+
+| Agent needs | Where it reads | What it carries forward |
+| --- | --- | --- |
+| Task state and user feedback | Board or workspace MCP `ticket_get` using the known task ID | Spec, plan, pending questions, review state, and feature anchor |
+| Current product knowledge | `ticket_brief` follows the feature hierarchy and exact revision links | Current requirements and decisions, contradiction alerts, and evidence citations |
+| Prior work and omitted context | `ticket_branch_history` with snapshots, followed by `ticket_get` with full revisions for cited tickets | Earlier task feedback, superseded decisions, and original source snapshots |
+| Repository constraints | Project instructions, affected code, and tests in each repository at the selected base | Entry points, scope boundaries, native check commands, and acceptance criteria |
+
+For a full-suite failure or review request after the checklist is complete, the agent reopens the affected step or adds a scoped corrective step before returning to focused checks. A change to the approved plan returns to approval.
+
+### 2. Implementation, review, and delivery
+
+```mermaid
+flowchart TD
+  Approved["Approved task revision + base commit"]
+  Prepare["sdd:worktree --ticket ... for each affected repository"]
+  ReadRules["Read project structure, conventions, AGENTS.md and task brief"]
+  Step{"Any pending plan steps?"}
+  Code["Read step and acceptance criteria, then edit affected code"]
+  Progress["Log the step in progress with ticket_progress_log"]
+  Done["Record focused test evidence and mark step complete"]
+  Unit["Run focused native test"]
+  Green{"Focused test green?"}
+  Fix["Record focused-test failure on the active step"]
+  Reopen["Reopen the affected step with failure evidence or review feedback"]
+  Scope{"Does the next change alter approved behavior or scope?"}
+  Change["Create change-request evidence and new task revision"]
+  Reapprove["Approval gate for new revision"]
+  Snapshot["Record candidate Git commit/tree"]
+  Full["Run native regression, typecheck, lint, build, smoke"]
+  Pass{"Required checks passed?"}
+  Verify["Record passing checks, exact ticket revision, and candidate commit"]
+  Failure["Record failed commands and results against the candidate"]
+  ReviewRequest["ticket_request_review with verified evidence"]
+  Review["User inspects diff, UI and evidence"]
+  ReviewChange["Create review-feedback evidence"]
+  Confirm["ticket local-review confirmed for verification event"]
+  Match{"Does delivery match the approved revision and reviewed commit?"}
+  Drift{"Did the ticket revision change?"}
+  Deliver["Push the reviewed commit and record PR and pipeline evidence"]
+  Next["Feature graph now contains implementation history for future retrieval"]
+
+  Approved --> Prepare --> ReadRules --> Step
+  Step -->|Yes| Scope
+  Scope -->|Yes| Change --> Reapprove --> Approved
+  Scope -->|No| Progress --> Code --> Unit --> Green
+  Green -->|No| Fix --> Scope
+  Green -->|Yes| Done --> Step
+  Step -->|No| Snapshot --> Full --> Pass
+  Pass -->|No| Failure --> Reopen --> Scope
+  Pass -->|Yes| Verify --> ReviewRequest --> Review
+  Review -->|Code changes| ReviewChange --> Reopen
+  Review -->|Scope changes| Change
+  Review -->|Confirmed| Confirm --> Match
+  Match -->|Yes| Deliver --> Next
+  Match -->|No| Drift
+  Drift -->|Yes| Change
+  Drift -->|Git candidate only| Snapshot
+```
+
+### What the next agent sees
+
+The team first agreed that every retry creates a fresh export. A later change request asks retries to deduplicate by request key. The accepted decision is a new revision on the same decision ticket. The original answer and decision remain citable for tasks that shipped under the earlier rule.
+
+```mermaid
+flowchart LR
+  subgraph Current["Current feature context"]
+    F["SDD-20 r2 · Feature · Invoice exports"]
+    R["SDD-21 r2 · Requirement · Retry contract"]
+    D2["SDD-23 r2 · Decision · Deduplicate by request key"]
+    T["SDD-31 r3 · Task · Deduplicate retries"]
+  end
+
+  subgraph History["Earlier rule and its evidence"]
+    OldTask["SDD-25 r2 · Task · Initial retry support"]
+    D1["SDD-23 r1 · Decision · Start a fresh export"]
+    Q["SDD-24 r1 · Q&A · Original product answer"]
+  end
+
+  subgraph Evidence["Why the rule changed and what shipped"]
+    C["SDD-30 r1 · Change request"]
+    V["SDD-32 r1 · Verification · Commit abc123"]
+    U["SDD-33 r1 · Local review · Commit abc123"]
+    PR["PR and pipeline recorded on SDD-31"]
+  end
+
+  F -->|contains| R
+  F -->|contains| D2
+  F -->|contains| T
+  F -->|earlier task| OldTask
+  OldTask -->|cites| D1
+  D1 -->|supported_by| Q
+  T -->|implements| R
+  R -->|supported_by| D2
+  D2 -->|supersedes| D1
+  D2 -->|responds_to| C
+  T -->|verified_by| V
+  T -->|reviewed_by| U
+  T -->|delivered as| PR
+```
+
+- **Capture on the ticket first.** Keep prompts, source excerpts, Q&A, change requests, and review notes on the relevant ticket. Give an input its own ticket when it needs independent revision history, citations, or reuse across tasks. Preserve the original source, author, and capture date when available.
+- **Version consequential changes.** Changes to agreed behavior, approved scope, or the execution plan create an immutable revision with an actor, timestamp, and rationale. Progress updates and check results have their own activity history. A Q&A answer provides evidence for a decision.
+- **Retrieve before drafting.** The next agent follows the feature and cross-ticket links, reads current requirements and decisions, and retrieves the exact historical revisions cited by earlier work. The brief identifies unresolved contradictions and gaps caused by its byte limit. The agent retrieves omitted records or asks for a decision before writing the affected part of the spec.
+- **Keep delivery tied to what was reviewed.** Approval binds to the task revision. Verification and local review bind to that revision and the exact Git candidate. A revised spec returns to approval. Code changes under the same approved scope return to verification and local review. Record the commit and pull request on the task after delivery.
 
 ---
 
@@ -466,7 +628,7 @@ Harmless, and from Codex itself rather than SDD Space. It is a leftover temp dir
 An agent role in your Codex configuration is missing its `description` key. Fix it in `~/.codex/config.toml`; Codex continues without that role in the meantime.
 
 **A run is stuck in progress after the process died**
-Inspect the run in SDD Review or with the workflow status tools. Expired automatic steps follow the configured retry policy, while interrupted effects can require review.
+Inspect the ticket in the ticket detail view or with the ticket history and ticket brief. Expired automatic steps follow the configured retry policy, while interrupted effects can require review.
 
 ---
 

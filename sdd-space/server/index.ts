@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import express, { type ErrorRequestHandler } from "express";
 import { Server as SocketServer } from "socket.io";
 import { createApiRouter } from "./api.ts";
@@ -9,8 +9,6 @@ import { readNetworkConfig, resolveServerHost } from "./security/config.ts";
 import { createSecurity } from "./security/index.ts";
 import { logger } from "./logging.ts";
 import { invalidWorkflow } from "../sdd/application/validate-workflow.ts";
-import { createLocalSddRouters } from "./local-sdd.ts";
-import { localProjectApi, localWorkspaceApi } from "../sdd/contracts/local-api.ts";
 import { workflowValidationPath } from "../sdd/interfaces/workflow-validation.ts";
 
 const workflowBodyError: ErrorRequestHandler = (error, req, res, next) => {
@@ -70,10 +68,7 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   };
 
   const app = express();
-  const localSdd = createLocalSddRouters(db, join(dirname(databasePath), "sdd-artifacts"), deps.workspaceRoot);
-  app.use(localProjectApi, localSdd.projectRouter);
   const security = createSecurity({ db, setting: deps.setting });
-  app.use(localWorkspaceApi, (req, res, next) => security.auth.middleware(req, res, next), localSdd.workspaceRouter);
   // The previous HTTP layer parsed every request body as JSON regardless of Content-Type.
   app.use(express.json({ limit: "1mb", type: "*/*" }));
   app.use(workflowBodyError);

@@ -1,3 +1,4 @@
+import { TICKET_PARENT_TYPES, EVIDENCE_KINDS } from "../../../tickets/application/ticket-types";
 import { useState } from "react";
 import { PlusIcon } from "lucide-react";
 import type { TicketKind, TicketListItem, TicketType } from "../types/kanban";
@@ -21,10 +22,7 @@ interface TicketComposerProps {
 const NONE = "__none__";
 
 export function eligibleParents(type: TicketType, tickets: TicketListItem[], excludeId?: number) {
-  if (type === "feature") return tickets.filter((ticket) => ticket.type === "group" && ticket.id !== excludeId);
-  if (type === "task")
-    return tickets.filter((ticket) => ["group", "feature"].includes(ticket.type) && ticket.id !== excludeId);
-  return [];
+  return tickets.filter((ticket) => TICKET_PARENT_TYPES[type].includes(ticket.type) && ticket.id !== excludeId);
 }
 
 export function Field({
@@ -47,6 +45,7 @@ export function Field({
 export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCreate }: TicketComposerProps) {
   const [type, setType] = useState<TicketType>("group");
   const [parentId, setParentId] = useState(NONE);
+  const [evidenceKind, setEvidenceKind] = useState(NONE);
   const [kind, setKind] = useState(NONE);
   const [busy, setBusy] = useState(false);
   const [fields, setFields] = useState({
@@ -80,6 +79,7 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
             const formElement = event.currentTarget;
             const data = Object.fromEntries(new FormData(formElement).entries());
             data.type = type;
+            if (type === "evidence" && evidenceKind !== NONE) data.evidence_kind = evidenceKind;
             if (parentId !== NONE) data.parent_id = parentId;
             else delete data.parent_id;
             if (kind !== NONE) data.kind = kind;
@@ -158,6 +158,23 @@ export function TicketComposer({ open, onOpenChange, types, kinds, tickets, onCr
             </Field>
           </div>
 
+          {type === "evidence" && (
+            <Field label="Evidence kind">
+              <Select value={evidenceKind} onValueChange={setEvidenceKind}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>None</SelectItem>
+                  {EVIDENCE_KINDS.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {item}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          )}
           <Field label="Raw requirement">
             <Textarea
               name="raw_requirement"

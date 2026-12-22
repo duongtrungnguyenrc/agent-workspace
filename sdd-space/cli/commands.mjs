@@ -1,6 +1,7 @@
 import {
   actionLog,
   addCommit,
+  verifyTicket,
   approve,
   commentTicket,
   createTicket,
@@ -16,10 +17,9 @@ import {
   updateMarketplaceSkill,
   listTickets,
   ticketBrief,
+  ticketGraph,
   ticketBranchHistory,
-  linkKnowledge,
-  unlinkKnowledge,
-  listKnowledgeLinks,
+  linkRevision,
   listWorkflows,
   loadWorkflow,
   localReview,
@@ -50,8 +50,6 @@ const TICKET_MUTATIONS = new Set([
   "update",
   "comment",
   "request-changes",
-  "link-knowledge",
-  "unlink-knowledge",
   "questions",
   "progress",
   "progress-log",
@@ -61,6 +59,7 @@ const TICKET_MUTATIONS = new Set([
   "close",
   "cancel",
   "move",
+  "verify",
   "add-commit",
   "pr",
   "pipeline",
@@ -77,16 +76,14 @@ function runCommand(db, command, id, args) {
       return detectKind({ title: readValue(args.query || id || "") });
     case "get":
       return ticketWithGuidance(db, id);
+    case "graph":
+      return ticketGraph(db, id);
     case "brief":
       return ticketBrief(db, id, args);
     case "branch-history":
       return ticketBranchHistory(db, id, args);
-    case "link-knowledge":
-      return linkKnowledge(db, id, args);
-    case "unlink-knowledge":
-      return unlinkKnowledge(db, id, args);
-    case "knowledge-links":
-      return listKnowledgeLinks(db, id);
+    case "link-revision":
+      return linkRevision(db, id, args);
     case "create":
       return createTicket(db, args);
     case "update":
@@ -121,6 +118,8 @@ function runCommand(db, command, id, args) {
       return transition(db, id, "cancelled", "ticket.status_changed", args);
     case "move":
       return moveTicket(db, id, args.status, args);
+    case "verify":
+      return verifyTicket(db, id, args);
     case "add-commit":
       return addCommit(db, id, args);
     case "pr":

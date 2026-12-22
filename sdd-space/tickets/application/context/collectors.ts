@@ -1,3 +1,4 @@
+import { collectFeatureKnowledge } from "./feature-knowledge.ts";
 import type { DatabaseSync } from "node:sqlite";
 // @ts-expect-error workspace helper modules are JavaScript
 import { parseQuestionSections, questionItems } from "../ticket-questions.mjs";
@@ -127,12 +128,12 @@ export function collectCurrentTask(ticket: TicketForBrief) {
 
   return {
     id: ticket.id,
-    title: ticket.title,
+    title: clampText(ticket.title, 240),
     type: ticket.type,
     kind: ticket.kind,
-    branch: ticket.branch,
-    base_commit: ticket.base_commit,
-    head_commit: ticket.head_commit,
+    branch: excerptText(ticket.branch, 140),
+    base_commit: excerptText(ticket.base_commit, 64),
+    head_commit: excerptText(ticket.head_commit, 64),
     plan_version: ticket.plan_version ?? history.at(-1)?.version ?? 0,
     specification: ticket.specification || "",
     execution_plan: ticket.execution_plan || "",
@@ -330,6 +331,7 @@ export function collectBranchContext(
   }
 
   return {
+    feature_knowledge: collectFeatureKnowledge(db, ticket),
     ancestors,
     children,
     siblings,

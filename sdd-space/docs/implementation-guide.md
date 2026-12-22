@@ -8,17 +8,17 @@ SDD Space is a local-first workspace for specification-driven development. Use i
 
 The application uses SQLite, Express, Socket.IO, React, Vite, TypeScript, and Tailwind CSS. The server binds to loopback by default. LAN mode requires explicit configuration and authentication. Connector credentials are encrypted in the workspace vault.
 
-Project MCP uses a project-scoped session. Run MCP uses a machine credential and checks the assigned run, lease, checkpoint, and tool policy. The managed engine binds Git operations and verification evidence to approved revisions. The agent host owns model access and process, filesystem, and network isolation for actions outside those managed operations. Host containment needs separate verification for each deployed harness.
+Workspace MCP is the only agent integration. It reads and writes ticket revisions, evidence, graph links, verification records, and delivery history. The managed engine binds Git operations and verification evidence to approved revisions. The agent host owns model access and process, filesystem, and network isolation for actions outside those managed operations. Host containment needs separate verification for each deployed harness.
 
 ## Local application architecture
 
 | Area                                                 | Responsibility                                                                                                                                                                                                                                                                       |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and dispatches project and run commands to the [SDD command handler](../sdd/command.mjs).                                                                                                                                      |
+| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and runs standalone native TDD checks.                                                                                                                                      |
 | [Tickets](../tickets/application/ticket-service.mjs) | Shares ticket operations between the CLI and HTTP API. Ticket persistence lives under `tickets/persistence/`.                                                                                                                                                                        |
 | [Workspace](../workspace/)                           | Resolves workspace paths, settings, skills, capabilities, and workflow documents.                                                                                                                                                                                                    |
 | [SDD engine](../sdd/)                                | Owns versioned contracts, workflow execution, knowledge, evidence, and managed Git operations.                                                                                                                                                                                       |
-| [Server](../server/index.ts)                         | Composes the HTTP and Socket.IO runtime. [API](../server/api.ts) owns workspace routes, [HTTP](../server/http.ts) serves the SPA and handles errors, and [watchers](../server/watchers.ts) handle file changes. [Local SDD routes](../server/local-sdd.ts) expose engine operations. |
+| [Server](../server/index.ts)                         | Composes the HTTP and Socket.IO runtime. [API](../server/api.ts) owns workspace routes, [HTTP](../server/http.ts) serves the SPA and handles errors, and [watchers](../server/watchers.ts) handle file changes. |
 | [UI](../ui/src/)                                     | Provides Kanban, ticket detail, SDD review, and workspace editors.                                                                                                                                                                                                                   |
 
 The engine stores project-scoped entities, immutable revisions, claims, relationships, and evidence. Source imports retain provenance. Context discovery pins the applicable configuration, Work Item, source and rule revisions before proposal and approval. Knowledge retrieval and conflict feedback are advisory until an authorized actor confirms a decision.
@@ -33,7 +33,12 @@ Every ticket has a `type`. Keep the type set small and useful for agent planning
 group
 feature
 task
+requirement
+decision
+evidence
 ```
+
+`requirement`, `decision`, and `evidence` are versioned knowledge tickets linked to a feature or task. Evidence kinds are document, qa, review, and verification. Every ticket keeps immutable knowledge snapshots and exact revision links.
 
 `group` is the user-story level: a coherent product capability, or a UAT/QC feedback or maintenance theme that needs related tasks. `feature` is one use case: scenario or workflow coverage under a group. `task` is for implementation or maintenance work. Databases created before this type set are migrated on open (`US -> group`, `use_case -> feature`, top-level feedback groups `-> group`, nested ones `-> feature`).
 
@@ -64,9 +69,13 @@ group ticket
     task ticket[]  # created/upserted when implementation is requested
 ```
 
-The `task` ticket is the approval and implementation unit. Store the execution plan that needs user approval on the `task` ticket. Parent `group` and `feature` tickets provide product context and should link to their child tickets.
+The `task` ticket is the approval and implementation unit. Approval, verification, local review, and delivery records reference the current ticket knowledge revision and candidate Git commit. A changed revision or commit re-arms the gate. Store the execution plan that needs user approval on the `task` ticket. Parent `group` and `feature` tickets provide product context and should link to their child tickets.
 
-Hierarchy is required only for product-doc tickets: `group` tickets are top-level and `feature` tickets must have a `group` parent. `task` tickets may be top-level when standalone or source-ticket driven, or may be linked under a `group` or `feature` when that helps review. Feedback or maintenance themes are ordinary `group` tickets (or `feature` tickets under an existing group) with tasks beneath them.
+A `group` is a root and a `feature` belongs to a group. A `task` can stand alone or belong to a group or feature. A `requirement` belongs to a feature, a `decision` belongs to a feature or requirement, and `evidence` belongs to a feature, task, requirement, or decision. Record source material and feedback on the existing ticket unless it needs its own revision history or identity.
+
+The feature is the anchor for enhancement context. Use `ticket_brief` or `pnpm sdd ticket brief <id> --json` to retrieve current knowledge and cited historical revisions, original source fields, revision links, and unresolved contradictions. Q&A and review feedback remain evidence. Check `branch_context.feature_knowledge.unresolved_contradiction_count` and the byte-budget manifest before drafting a specification. Retrieve full revision content via `ticket_get` with `include_full_revisions` or `ticket_branch_history` with `include_snapshots`.
+
+Older workspace databases receive an initial snapshot for each existing ticket from its persisted content and timestamps. Earlier plan revisions retain their original history. The migration identifies the initial snapshot actor as `unknown` where the database provides no revision author.
 
 Story-definition workflows should stop at `group -> feature[]`. Do not generate task tickets or execution plans while turning an idea, feature map, or product note into product documentation. Codebases drift quickly, so task tickets should be created or updated only when the user asks to implement a `group` or `feature`; at that time the agent must scan the current codebase and create the smallest reviewable tasks with fresh execution plans.
 
@@ -96,6 +105,18 @@ Treat that flow as a convention, not a hard transition graph. The CLI, API, and 
 Use [task planning](../../.agents/workflows/task-planning.md) to read the source and parent context, inspect the current code and native tests, and write the specification before the execution plan. Resolve material product, design, data, and integration questions through the clarification workflow. Record approval for the current task plan before starting. Material plan changes require approval again.
 
 [Task implementation](../../.agents/workflows/task-implementation.md) establishes the checkout and test baseline, records progress per plan step, verifies the candidate, and requests local review. Wait for confirmed local review before committing, pushing, or opening a pull request. Follow the current repository rules for worktree scope and delivery. [Contributor instructions](../../AGENTS.md)
+
+
+For task candidates covered by the revision gate, run a native check on a clean Git checkout and request review of that exact commit. The check runs only from the local CLI and records its command, exit result, approval event, ticket revision, and Git commit. A failed or stale check blocks delivery, and the confirmation identifies the verification event shown on the review request. Existing tasks enter this gate when approved again.
+
+```bash
+pnpm sdd ticket verify <id> --command '["pnpm","test"]' --json
+pnpm sdd ticket local-review <id> --status requested --description "Inspect the verified candidate"
+pnpm sdd ticket local-review <id> --status confirmed --verification-event-id <event-id>
+pnpm sdd ticket add-commit <id> --commit-hash <verified-commit>
+```
+
+Workspace entry points use ticket revisions, evidence tickets, worktrees, verification, local review, and delivery history. Fresh workspace databases initialize the ticket schema.
 
 ## Ticket Content
 
@@ -566,7 +587,6 @@ pnpm install --frozen-lockfile
 pnpm sdd:check
 pnpm --filter sdd-space test:workspace
 pnpm sdd:test:contracts
-pnpm sdd:test:evaluation
 pnpm sdd:build
 pnpm sdd:test:local
 ```
@@ -574,7 +594,6 @@ pnpm sdd:test:local
 Tests live under `sdd-space/tests/`, organized by the source modules they exercise. Test-only fixtures live in `tests/fixtures/`. The production build and release consume runtime entry points and assets.
 
 - Workspace coverage includes ticket approval and invalidation, SQLite migration, snapshot recovery, workflow round-tripping, and LAN authentication. [Workspace migration regression](../tests/cli/database-baseline.test.ts)
-- Contract coverage includes checkpoint and lease scope, project authority, revision pins, managed policy, Git delivery, and exact test evidence. [Workflow runtime regression](../tests/sdd/persistence/workflow-runs.test.ts) · [Native TDD execution regression](../tests/sdd/filesystem/tdd-execution.test.ts)
 - Evaluation checks use a synthetic corpus to exercise retrieval and advisory conflict scoring. [Evaluation suites](../sdd/evaluation/)
 - The local smoke test starts the built application with private temporary SQLite state and exercises CLI, HTTP, MCP, and the Kanban shell. [Local smoke test](../tests/scripts/local-smoke.test.mjs)
 

@@ -1,3 +1,4 @@
+import { EVIDENCE_KINDS } from "../../../tickets/application/ticket-types";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowLeftIcon,
@@ -131,6 +132,7 @@ export function TicketDetailPage({
   const [reviewNote, setReviewNote] = useState("");
   const [questionError, setQuestionError] = useState("");
   const [tab, setTab] = useState("overview");
+  const [editEvidenceKind, setEditEvidenceKind] = useState(ticket.evidence_kind || NONE);
   const parents = eligibleParents(editType, tickets, ticket.id);
   const progress = progressFor(ticket);
   const isTask = ticket.type === "task";
@@ -248,6 +250,7 @@ export function TicketDetailPage({
               onClick={() =>
                 onAction(ticket.id, "local-review", {
                   status: "confirmed",
+                  verification_event_id: ticket.review_verification_event_id,
                   actor: "user",
                 })
               }
@@ -473,6 +476,7 @@ export function TicketDetailPage({
                         event.preventDefault();
                         await onAction(ticket.id, "local-review", {
                           status: "changes_requested",
+                          verification_event_id: ticket.review_verification_event_id,
                           actor: "user",
                           description: reviewNote.trim() || "Changes requested during local review",
                         });
@@ -498,6 +502,7 @@ export function TicketDetailPage({
                           onClick={() =>
                             onAction(ticket.id, "local-review", {
                               status: "confirmed",
+                              verification_event_id: ticket.review_verification_event_id,
                               actor: "user",
                             })
                           }
@@ -557,6 +562,29 @@ export function TicketDetailPage({
                         <blockquote className="m-0 border-l-2 border-orange-400 pl-3 text-sm leading-6">
                           {item.text}
                         </blockquote>
+                      </li>
+                    ))}
+                  </ul>
+                </SectionCard>
+              ) : null}
+              {ticket.knowledge_revisions?.length ? (
+                <SectionCard title="Knowledge revisions">
+                  <ul className="grid gap-2 text-sm">
+                    {ticket.knowledge_revisions.map((revision) => (
+                      <li key={revision.revision_id}>
+                        Revision {revision.revision} · ID {revision.revision_id} · {revision.actor}
+                        {revision.current ? " · Current" : ""}
+                      </li>
+                    ))}
+                    {ticket.revision_links?.map((link) => (
+                      <li key={link.id}>
+                        SDD-{link.from.ticket_id} r{link.from.revision}
+                        {link.from.stale ? " (historical)" : ""}
+                        {" → "}
+                        {link.link_type.replaceAll("_", " ")}
+                        {" → "}
+                        SDD-{link.to.ticket_id} r{link.to.revision}
+                        {link.to.stale ? " (historical)" : ""}
                       </li>
                     ))}
                   </ul>
@@ -852,6 +880,7 @@ export function TicketDetailPage({
                 FormDataEntryValue | string
               >;
               data.type = editType;
+              if (editType === "evidence") data.evidence_kind = editEvidenceKind === NONE ? "" : editEvidenceKind;
               data.kind = editKind === NONE ? "" : editKind;
               data.parent_id = editParent === NONE ? "" : editParent;
               if (data.progress_percent === "") delete data.progress_percent;
@@ -922,6 +951,23 @@ export function TicketDetailPage({
                 />
               </Field>
             </div>
+            {editType === "evidence" && (
+              <Field label="Evidence kind">
+                <Select value={editEvidenceKind} onValueChange={setEditEvidenceKind}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>None</SelectItem>
+                    {EVIDENCE_KINDS.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {item}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
             <Field label="Specification">
               <Textarea name="specification" rows={10} defaultValue={specification} />
             </Field>

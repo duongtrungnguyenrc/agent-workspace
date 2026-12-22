@@ -1,3 +1,5 @@
+import { EVIDENCE_KINDS } from "../../tickets/application/ticket-types.ts";
+import { REVISION_LINK_TYPES } from "../../tickets/persistence/ticket-knowledge.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { SddError } from "../../cli/errors.mjs";
@@ -26,6 +28,7 @@ const sourceEvidence = z.array(
 );
 const fields = {
   title: requiredText.optional(),
+  evidence_kind: z.enum(EVIDENCE_KINDS).nullable().optional(),
   kind: kind.nullable().optional(),
   parent_id: id.nullable().optional(),
   raw_requirement: text.optional(),
@@ -142,13 +145,19 @@ export function createWorkspaceMcp(db) {
     true,
   );
   register(
+    "ticket_graph",
+    "Read linked feature tickets, exact revisions, evidence, and unresolved contradictions.",
+    { id },
+    (input) => tickets.ticketGraph(db, input.id),
+    true,
+  );
+  register(
     "ticket_brief",
-    "Primary entry point before planning or executing a task: returns a budgeted 5-layer brief with gates/pending feedback, current task & version diffs, ancestor/sibling context, linked confirmed Engine KG knowledge, and an omission manifest.",
+    "Read budgeted planning context with gates, task revisions, feature evidence, contradictions, and an omission manifest.",
     {
       id,
       max_bytes: z.int().min(4096).max(65536).optional(),
       include_siblings: z.boolean().optional(),
-      include_kg: z.boolean().optional(),
     },
     (input) => tickets.ticketBrief(db, input.id, input),
     true,
@@ -198,32 +207,19 @@ export function createWorkspaceMcp(db) {
       return {
         ...full,
         revisions: compactRevisions,
+        knowledge_revisions: input.include_full_revisions
+          ? full.knowledge_revisions
+          : full.knowledge_revisions.map((revision) => {
+              if (revision.current) return revision;
+              const { snapshot: _snapshot, ...citation } = revision;
+              return { ...citation, snapshot_omitted: true };
+            }),
         events: eventsTruncated ? full.events.slice(-input.events_limit) : full.events,
         total_events: totalEvents,
         events_truncated: eventsTruncated,
       };
     },
     true,
-  );
-  mutation(
-    "ticket_link_knowledge",
-    "Explicitly link a workspace ticket to an Engine Knowledge Graph entity (work_item, decision, invariant, requirement, module, etc.).",
-    {
-      project_id: requiredText,
-      entity_id: requiredText,
-      link_type: z.enum(["work_item", "constrained_by", "implements", "relates_to"]).default("relates_to"),
-    },
-    (id, args) => tickets.linkKnowledge(db, id, { ...args, link_status: "explicit" }),
-  );
-  mutation(
-    "ticket_unlink_knowledge",
-    "Remove an explicit link between a workspace ticket and an Engine Knowledge Graph entity.",
-    {
-      project_id: requiredText,
-      entity_id: requiredText,
-      link_type: z.enum(["work_item", "constrained_by", "implements", "relates_to"]).optional(),
-    },
-    (id, args) => tickets.unlinkKnowledge(db, id, args),
   );
   register(
     "ticket_search",
@@ -248,7 +244,7 @@ export function createWorkspaceMcp(db) {
   );
   register(
     "ticket_create",
-    "Create a group, feature or task. Text fields contain literal text, not paths.",
+    "Create a group, feature, task, requirement, decision or evidence ticket. Text fields contain literal text, not paths.",
     {
       ...fields,
       title: requiredText,
@@ -257,10 +253,17 @@ export function createWorkspaceMcp(db) {
     (input) => tickets.createTicket(db, serviceArgs(input)),
   );
   mutation(
+    "ticket_link_revision",
+    "Create a typed relationship between two exact ticket knowledge revisions.",
+    { from_revision_id: id, to_revision_id: id, link_type: z.enum(REVISION_LINK_TYPES) },
+    (id, args) => tickets.linkRevision(db, id, args),
+  );
+  mutation(
     "ticket_update",
     "Update ticket metadata, specification or execution plan. Spec/plan edits create a new numbered version, auto-link pending feedback, invalidate approval, and require revision_reason for v2+ when no pending feedback exists.",
     {
       ...fields,
+      type: type.optional(),
       revision_reason: text.optional(),
       reason_event_ids: z.array(id).optional(),
     },
@@ -341,6 +344,7 @@ export function createWorkspaceMcp(db) {
     "ticket_pr",
     "Record pull request details after the required human local review.",
     {
+      head_commit: text.optional(),
       pr_url: text.optional(),
       pr_number: id.optional(),
       pr_status: text.optional(),

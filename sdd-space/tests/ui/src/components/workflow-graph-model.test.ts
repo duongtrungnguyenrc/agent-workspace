@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import * as workflowGraphModel from "../../../../ui/src/components/workflow-graph-model.ts";
 import {
   NEXT_HANDLE,
   autoLayout,
@@ -119,6 +120,36 @@ test("dragging a node records where it was put, rounded", () => {
   const flow = workflow([stage("read")]);
   const moved = moveNode(flow, "read", { x: 12.4, y: -7.6 });
   assert.deepEqual(moved.nodes[0].position, { x: 12, y: -8 });
+});
+
+test("drag positions stay local and leave workflow edges stable until the drop is saved", () => {
+  const updateDragPositions = Reflect.get(workflowGraphModel, "updateDragPositions");
+  const workflowEdgeSignature = Reflect.get(workflowGraphModel, "workflowEdgeSignature");
+  assert.equal(typeof updateDragPositions, "function");
+  assert.equal(typeof workflowEdgeSignature, "function");
+
+  const flow = workflow([
+    stage("read", "plan"),
+    branch("plan", [
+      ["ready", "build"],
+      ["needs work", "read"],
+    ]),
+    stage("build"),
+  ]);
+  const edgesBefore = Reflect.apply(workflowEdgeSignature, undefined, [flow]);
+  const dragPositions = Reflect.apply(updateDragPositions, undefined, [
+    {},
+    [{ id: "read", position: { x: 240, y: 480 } }],
+  ]);
+
+  assert.deepEqual(dragPositions, { read: { x: 240, y: 480 } });
+  assert.equal(Reflect.apply(workflowEdgeSignature, undefined, [flow]), edgesBefore);
+  const dropped = moveNode(flow, "read", { x: 240, y: 480 });
+  assert.equal(Reflect.apply(workflowEdgeSignature, undefined, [dropped]), edgesBefore);
+  assert.deepEqual(
+    workflowEdges(flow).map((edge) => edge.id),
+    ["read:next", "plan:branch:0", "plan:branch:1", "build:next"],
+  );
 });
 
 test("a node the file has no position for is laid out, and a saved one is left alone", () => {

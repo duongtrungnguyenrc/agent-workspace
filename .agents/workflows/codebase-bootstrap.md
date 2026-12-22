@@ -25,21 +25,21 @@ Resolve `code-exploration` using [Context capabilities](../skills/use-sdd-space/
 
 ## Scan the product surface
 
-> key: `scan` · gate: `none` · next: `cluster` · skills: `delegate-parallel-tasks`
+> key: `scan` · gate: `none` · next: `cluster` · skills: `parallel-execution`
 
 Explore with the selected provider first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
 
-When several product domains can be scanned independently, use [Delegate Parallel Tasks](../skills/delegate-parallel-tasks/SKILL.md) for read-only exploration with the selected provider. Return source-linked feature evidence; the coordinating agent reconciles overlapping domains and owns ticket creation.
+When several product domains can be scanned independently, use [Parallel Execution](../skills/parallel-execution/SKILL.md) for read-only exploration with the selected provider. Return source-linked feature evidence; the coordinating agent reconciles overlapping domains and owns ticket creation.
 
 Use text search only for literal labels, menu text, route strings, or after the selected provider has identified a file.
 
 ## Cluster into features
 
-> key: `cluster` · gate: `none` · next: `ambiguous` · skills: `analyze-evidence`
+> key: `cluster` · gate: `none` · next: `ambiguous` · skills: `task-understanding`
 
 Group the findings into coherent product capabilities, each with the code evidence behind it. Before creating anything, list existing tickets with `list --json` and prefer updating an inferred `group` or `feature` whose title or source evidence clearly matches.
 
-Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare discovered capabilities with matching tickets and source evidence through 5W1H. Carry material unresolved actor, scope, or ownership decisions to `ambiguous`.
+Use [Task Understanding](../skills/task-understanding/SKILL.md) to compare discovered capabilities with matching tickets and source evidence through 5W1H. Carry material unresolved actor, scope, or ownership decisions to `ambiguous`.
 
 ## Is the product map ambiguous?
 

@@ -1,11 +1,11 @@
 ---
-name: delegate-parallel-tasks
-description: Coordinate independent project exploration, implementation and verification tasks using parallel agents when their dependencies and state permit concurrent work.
+name: parallel-execution
+description: Coordinate independent project research, planning, implementation and review using isolated, narrowly scoped parallel agents when their dependencies and state permit concurrent work. Use whenever spawning or delegating to a research, planning, coding or review agent, or splitting a task across subagents.
 metadata:
   capabilities: parallel-execution
 ---
 
-# Delegate Parallel Tasks
+# Parallel Execution
 
 ## Overview
 
@@ -14,6 +14,21 @@ A coordinating agent plans and integrates work across focused agents using isola
 ## When to Use
 
 Use when delegation is authorized, agent tools are available, and two or more substantial work packages can proceed independently. In SDD workflows this includes separate repository or module exploration, feature or maintenance slices with stable contracts, and independent test or review investigations. For small tasks, closely coupled changes, unavailable agents or shared mutable resources, execute the affected work sequentially and continue other eligible work.
+
+## Agent Roles
+
+Each sub-agent has one role, one objective and an explicit boundary. It works only from what its assignment gives it or allows it to read.
+
+Read [Isolation and dispatch](references/dispatch-protocol.md) before the first spawn, then only the reference for each role you dispatch.
+
+| Role | Sole focus | May change | Returns | Reference |
+| --- | --- | --- | --- | --- |
+| Research | What is true | Nothing | Cited answers | [research-agent.md](references/research-agent.md) |
+| Planning | How to divide and order the work | Nothing | Proposed plan | [planning-agent.md](references/planning-agent.md) |
+| Coding | Making one package meet its acceptance criteria | Assigned write scope | Diff and Red/Green evidence | [coding-agent.md](references/coding-agent.md) |
+| Review | Where the candidate fails | Nothing | Findings and verdict | [review-agent.md](references/review-agent.md) |
+
+A sub-agent never switches roles. Work belonging to another role is reported to the coordinator. The usual order is research → planning → coding → review; skip roles the task does not need.
 
 ## How to Use
 
@@ -27,15 +42,7 @@ In planning, map exploration findings and independent implementation packages to
 
 ### 2. Dispatch focused agents
 
-Give each agent a self-contained assignment. Use isolated context when supported by the host. Include:
-
-- Objective, task or checklist ID, acceptance criterion and operation type (exploration, implementation, verification).
-- Relevant requirements, approved decisions, exact checkout and base revision, applicable structure/convention files and rule IDs, working example and test paths.
-- Inputs, dependencies and stable contracts; allowed write paths, read scope and resource ownership. Identify the coordinator-owned shared files and decisions.
-- Native verification commands, expected Red assertion or characterization baseline for code changes, and observable completion conditions.
-- Expected response with evidence, changed files, commands/results, checkpoint identifiers where applicable, limitations and blockers.
-
-Read-only agents return findings and proposed changes. For coding agents, use the actual approved checkout and the project's native TDD guidance. Agents follow the same rules and gates as the parent. Report a dependency or conflict promptly and wait for the affected assignment while independent work continues.
+Give each agent a self-contained assignment built from the [assignment template](references/dispatch-protocol.md#assignment-template) plus the role reference. Use isolated context when supported by the host. Agents follow the same rules and gates as the parent. Report a dependency or conflict promptly and wait for the affected assignment while independent work continues.
 
 Use the host's available agent dispatch mechanism to start independent packages before waiting for their results, respecting available concurrency. Dispatch dependent packages after their prerequisites are integrated and verified. Keep the coordinating agent's own work scoped to non-overlapping domains.
 
@@ -43,7 +50,7 @@ Use the host's available agent dispatch mechanism to start independent packages 
 
 The coordinator owns ticket specification/plan updates, approval and review transitions, progress records, shared registration, integration and delivery. Agents return evidence for the coordinator, unless assigned a distinct already-approved ticket with its own workflow.
 
-Review returned diffs and source citations; verify ownership and compatibility with the pinned inputs. Reconcile discoveries or necessary shared changes before subsequent packages start. Integrate only verified changes. Re-run focused checks on the integrated candidate, then execute complete project regression and cross-boundary acceptance checks. Preserve each package's Red/Green evidence for final managed verification. For concurrent same-repository TDD cycles, use isolated disposable verification worktrees with separate indexes and a clean common base. The coordinator integrates their histories into an authorized, clean verification candidate descending from each Green checkpoint, then replays each cycle against that candidate. Follow [Test-driven Implementation](../implement-tickets/references/test-driven-implementation.md) for test fingerprints and evidence binding. Review gates apply to delivery commits and publication.
+Review returned diffs and source citations; verify ownership and compatibility with the pinned inputs. Reconcile discoveries or necessary shared changes before subsequent packages start. Integrate only verified changes. Re-run focused checks on the integrated candidate, then execute complete project regression and cross-boundary acceptance checks. Preserve each package's Red/Green evidence for final managed verification. For concurrent same-repository TDD cycles, use isolated disposable verification worktrees with separate indexes and a clean common base. The coordinator integrates their histories into an authorized, clean verification candidate descending from each Green checkpoint, then replays each cycle against that candidate. Follow [Test-driven Implementation](../task-implement/references/test-driven-implementation.md) for test fingerprints and evidence binding. Review gates apply to delivery commits and publication.
 
 ## How to Verify
 

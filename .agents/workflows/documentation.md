@@ -30,11 +30,11 @@ Use `ticket_search` to find groups, features, and source IDs that already cover 
 
 ## Shape the story
 
-> key: `shape` · gate: `none` · next: `ambiguous` · skills: `analyze-evidence`
+> key: `shape` · gate: `none` · next: `ambiguous` · skills: `task-understanding`
 
 Normalize the raw notes into a concise product story, then identify the distinct features inside it. One `group` commonly has many `feature` children; create as many as the story needs for clear review.
 
-Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
+Use [Task Understanding](../skills/task-understanding/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
 
 Not every request is a user story. For UAT feedback, QC feedback, maintenance, or standalone source-ticket work, ask before forcing a `group -> feature` hierarchy; a feedback-themed `group` or top-level `task` tickets may represent the material better. Before recording a task-shaped item as top-level, call `ticket_search` with the title as `query` and `parent_for: "task"`; confirm the suggested parent and detected kind with the user.
 

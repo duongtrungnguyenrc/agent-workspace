@@ -16,6 +16,7 @@ import {
   type NodeChange,
   type NodeProps,
   type NodeTypes,
+  type OnNodeDrag,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { FileTextIcon, GitBranchIcon, Trash2Icon, WandSparklesIcon, WorkflowIcon } from "lucide-react";
@@ -39,6 +40,8 @@ import {
   newNode,
   nodePositions,
   tidyWorkflow,
+  updateDragPositions,
+  workflowEdgeSignature,
   workflowEdges,
 } from "./workflow-graph-model";
 
@@ -138,6 +141,7 @@ function Canvas({ workflow, endKey, selected, onSelect, onChange }: WorkflowGrap
    * this: without it an edge could not be selected, and an edge that cannot be selected cannot be cut.
    */
   const [pickedEdges, setPickedEdges] = useState<string[]>([]);
+  const [dragPositions, setDragPositions] = useState<Record<string, { x: number; y: number }>>({});
 
   const nodes = useMemo<Node[]>(() => {
     const positions = nodePositions(workflow, endKey);
@@ -145,7 +149,7 @@ function Canvas({ workflow, endKey, selected, onSelect, onChange }: WorkflowGrap
       ...workflow.nodes.map((node) => ({
         id: node.key,
         type: "stage",
-        position: positions[node.key],
+        position: dragPositions[node.key] || positions[node.key],
         selected: selected === node.key,
         data: { node, isStart: workflow.start === node.key, endKey },
         // Measured up front so the first fit frames the real shape rather than guessing.
@@ -164,8 +168,9 @@ function Canvas({ workflow, endKey, selected, onSelect, onChange }: WorkflowGrap
         height: 40,
       },
     ];
-  }, [endKey, selected, workflow]);
+  }, [dragPositions, endKey, selected, workflow]);
 
+  const edgeSignature = workflowEdgeSignature(workflow);
   const edges = useMemo<Edge[]>(
     () =>
       workflowEdges(workflow).map((edge) => ({
@@ -177,17 +182,24 @@ function Canvas({ workflow, endKey, selected, onSelect, onChange }: WorkflowGrap
         labelBgPadding: [6, 2] as [number, number],
         labelBgBorderRadius: 10,
       })),
-    [pickedEdges, workflow],
+    [edgeSignature, pickedEdges],
   );
 
-  const onNodesChange = useCallback(
-    (changes: NodeChange[]) => {
-      let next = workflow;
-      for (const change of changes) {
-        if (change.type === "position" && change.position && !change.dragging)
-          next = moveNode(next, change.id, change.position);
-      }
-      if (next !== workflow) onChange(next);
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    const positions = changes.flatMap((change) =>
+      change.type === "position" && change.position ? [{ id: change.id, position: change.position }] : [],
+    );
+    if (positions.length) setDragPositions((current) => updateDragPositions(current, positions));
+  }, []);
+
+  const onNodeDragStop = useCallback<OnNodeDrag<Node>>(
+    (_event, node) => {
+      onChange(moveNode(workflow, node.id, node.position));
+      setDragPositions((current) => {
+        const next = { ...current };
+        delete next[node.id];
+        return next;
+      });
     },
     [onChange, workflow],
   );
@@ -240,6 +252,7 @@ function Canvas({ workflow, endKey, selected, onSelect, onChange }: WorkflowGrap
         edges={edges}
         nodeTypes={nodeTypes}
         onNodesChange={onNodesChange}
+        onNodeDragStop={onNodeDragStop}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         onEdgesDelete={onEdgesDelete}

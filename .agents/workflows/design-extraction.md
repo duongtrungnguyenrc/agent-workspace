@@ -22,15 +22,15 @@ Start from the nearest existing `DESIGN.md` and preserve its schema unless the u
 
 ## Inspect the real visual behavior
 
-> key: `inspect` · gate: `none` · next: `conflicting` · skills: `analyze-evidence, delegate-parallel-tasks` · capabilities: `code-exploration`
+> key: `inspect` · gate: `none` · next: `conflicting` · skills: `task-understanding, parallel-execution` · capabilities: `code-exploration`
 
 Inspect the sources that define how the UI actually looks: theme files, CSS variables, Tailwind config, component libraries, route and page composition, shared primitives, icons, typography imports, image assets, and screenshots when available. Use the project's `code-exploration` capability for structural exploration and text search for literal class names, CSS variables, asset names, and copied color values. See [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md).
 
-When separate UI areas or evidence sources can be inspected independently, use [Delegate Parallel Tasks](../skills/delegate-parallel-tasks/SKILL.md) for read-only collection. Return source paths, exact versus approximate values and scope. Reconcile common tokens and component variants in the coordinating agent before writing the design contract.
+When separate UI areas or evidence sources can be inspected independently, use [Parallel Execution](../skills/parallel-execution/SKILL.md) for read-only collection. Return source paths, exact versus approximate values and scope. Reconcile common tokens and component variants in the coordinating agent before writing the design contract.
 
 Prefer exact values from source over visual approximation, and label anything approximated from an image. Where there is no evidence for a token or behavior, mark it an assumption or leave it out rather than inventing it.
 
-Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the existing design contract, inspected UI, and supplied visual references. Carry material unresolved differences to `conflicting`.
+Use [Task Understanding](../skills/task-understanding/SKILL.md) to compare the existing design contract, inspected UI, and supplied visual references. Carry material unresolved differences to `conflicting`.
 
 ## Does the evidence point in several directions?
 

@@ -11,7 +11,7 @@ start: reason
 
 Run this workflow whenever another workflow hits a decision it cannot make alone: competing intents, unclear scope or acceptance, a UX or data-contract choice, an integration or permission unknown, or an operational blocker. The caller hands over the ticket id and the situation, and does not code, create tickets, or change plans while the question is open.
 
-The ticket-writing stages apply once the caller has an SDD work ticket. For intake that has no work ticket yet, use Analyze Evidence and the question-writing reference to ask in the current conversation, then return the answer to the caller for its later specification.
+The ticket-writing stages apply once the caller has an SDD work ticket. For intake that has no work ticket yet, use Task Understanding and the question-writing reference to ask in the current conversation, then return the answer to the caller for its later specification.
 
 Holds for every stage:
 
@@ -23,9 +23,9 @@ Holds for every stage:
 
 ## Reason before asking
 
-> key: `reason` · gate: `none` · next: `answerable` · skills: `analyze-evidence`
+> key: `reason` · gate: `none` · next: `answerable` · skills: `task-understanding`
 
-Use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the current request, ticket tree, approved specification, source snapshots, and applicable project rules. Check code, tests, designs, and prior notes where they bear on the decision. Work through Who, What, When, Where, Why, and How to identify claims that agree, gaps, and apparent mismatches. Check scope, revision, and authority before treating a mismatch as a conflict.
+Use [Task Understanding](../skills/task-understanding/SKILL.md) to compare the current request, ticket tree, approved specification, source snapshots, and applicable project rules. Check code, tests, designs, and prior notes where they bear on the decision. Work through Who, What, When, Where, Why, and How to identify claims that agree, gaps, and apparent mismatches. Check scope, revision, and authority before treating a mismatch as a conflict.
 
 For each unresolved decision that affects the current work, prepare these four items before drafting a question:
 

@@ -500,7 +500,7 @@ The ordered steps used to live inside skill files. They now live in `.agents/wor
 
 | Workflow              | Skill                   | What it covers                                                                        |
 | --------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
-| `task-planning`       | `implement-tickets`     | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-planning`       | `task-implement`     | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
 | `task-implementation` | (handed off to)         | Branch, implement, verify, local review, commit, PR, close                            |
 | `documentation`       | `write-product-specs`   | Product notes to a `group` with its `feature` children                                |
 | `codebase-bootstrap`  | `map-product-features`  | Repository exploration to an inferred `group -> feature[]` tree                       |

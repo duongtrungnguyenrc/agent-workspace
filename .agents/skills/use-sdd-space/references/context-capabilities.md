@@ -43,7 +43,7 @@ For workspace tickets, record the selected skill and fetch outcome using `ticket
 - Use project knowledge for confirmed project rules and decisions, including mandatory invariants under the current policy.
 - Use project memory as historical context and verify any claims that affect the plan.
 - Use code exploration for current behavior, dependencies, and tests. Record a permitted targeted-read fallback and its limitations.
-- Use [Analyze Evidence](../../analyze-evidence/SKILL.md) to compare claims with their citations. Continue with supported conclusions and local assumptions. Use [Clarify Decisions](../../clarify-decisions/SKILL.md) for decisions that remain open and materially affect scope, behavior, acceptance, or risk.
+- Use [Task Understanding](../../task-understanding/SKILL.md) to compare claims with their citations. Continue with supported conclusions and local assumptions. Use [Clarify Decisions](../../clarify-decisions/SKILL.md) for decisions that remain open and materially affect scope, behavior, acceptance, or risk.
 
 ## Clarification channel
 

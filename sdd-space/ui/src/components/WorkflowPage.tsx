@@ -29,6 +29,7 @@ import { Badge } from "./Badge";
 import { WorkflowGraph } from "./WorkflowGraph";
 import { WorkflowInspector } from "./WorkflowInspector";
 import { WorkflowStages } from "./WorkflowStages";
+import { isDirtyForWorkflow } from "./workflow-page-model";
 
 interface WorkflowPageProps {
   name: string | null;
@@ -114,6 +115,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
   const [stale, setStale] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [pendingWorkflow, setPendingWorkflow] = useState<string | null>(null);
 
   const workflow = useMemo(
     () =>
@@ -132,9 +134,10 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
       try {
         const next = await api.workflows();
         setCollection((current) => {
-          const currentWorkflow = current?.workflows.find((item) => item.name === (name || current.default_workflow));
+          const targetName = name || next.default_workflow;
+          const currentWorkflow = current?.workflows.find((item) => item.name === targetName);
           const nextWorkflow = next.workflows.find((item) => item.name === currentWorkflow?.name);
-          const editing = Boolean(draft && baseline && JSON.stringify(draft) !== JSON.stringify(baseline));
+          const editing = isDirtyForWorkflow(targetName, draft, baseline);
           if (
             editing &&
             !force &&
@@ -150,8 +153,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
             };
           }
           if (!editing || force) {
-            const target =
-              next.workflows.find((item) => item.name === (name || next.default_workflow)) || next.workflows[0];
+            const target = next.workflows.find((item) => item.name === targetName) || next.workflows[0];
             if (target) {
               setDraft(toInput(target));
               setBaseline(toInput(target));
@@ -194,7 +196,16 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
     }
   }, [draft, issues.length, load, onError]);
 
-  if (!collection || !workflow || !draft) {
+  const selectWorkflow = (nextName: string) => {
+    if (nextName === workflow?.name) return;
+    if (dirty) {
+      setPendingWorkflow(nextName);
+      return;
+    }
+    onSelectWorkflow(nextName);
+  };
+
+  if (!collection || !workflow || !draft || draft.name !== workflow.name) {
     return (
       <div className="grid gap-4">
         <Skeleton className="h-4 w-24" />
@@ -253,7 +264,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
-          <Select value={workflow.name} onValueChange={onSelectWorkflow}>
+          <Select value={workflow.name} onValueChange={selectWorkflow}>
             <SelectTrigger className="w-56" aria-label="Workflow">
               <SelectValue />
             </SelectTrigger>
@@ -515,7 +526,7 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
                 form.reset();
                 setComposerOpen(false);
                 onError(null);
-                onSelectWorkflow(created.name);
+                selectWorkflow(created.name);
               } catch (err) {
                 onError(err instanceof Error ? err.message : "Create failed");
               }
@@ -593,6 +604,34 @@ export function WorkflowPage({ name, refreshKey, onBack, onSelectWorkflow, onOpe
               }}
             >
               Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={pendingWorkflow !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingWorkflow(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard unsaved changes?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Your changes to {workflow.title} have not been saved. Switching workflows will discard them.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const nextName = pendingWorkflow;
+                setPendingWorkflow(null);
+                if (nextName) onSelectWorkflow(nextName);
+              }}
+            >
+              Discard and switch
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

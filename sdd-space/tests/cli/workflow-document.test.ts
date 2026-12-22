@@ -20,7 +20,7 @@ test("workflow editing preserves both task workflow versions on round trip", () 
 test("capabilities coexist with literal skills and affect the workflow version", () => {
   const name = "capability-workflow";
   const legacy = normalizeWorkflow(
-    { name, nodes: [{ key: "intake", title: "Intake", skills: ["analyze-evidence"] }] },
+    { name, nodes: [{ key: "intake", title: "Intake", skills: ["task-understanding"] }] },
     name,
   );
   const workflow = normalizeWorkflow(
@@ -29,7 +29,7 @@ test("capabilities coexist with literal skills and affect the workflow version",
   );
   const roundTrip = normalizeWorkflow(parseWorkflowDocument(renderWorkflowDocument(workflow), name), name);
   assert.deepEqual(roundTrip.nodes[0].capabilities, ["requirement-source"]);
-  assert.deepEqual(roundTrip.nodes[0].skills, ["analyze-evidence"]);
+  assert.deepEqual(roundTrip.nodes[0].skills, ["task-understanding"]);
   assert.notEqual(workflowVersion(workflow), workflowVersion(legacy));
   assert.equal(workflowVersion(roundTrip), workflowVersion(workflow));
   assert.throws(

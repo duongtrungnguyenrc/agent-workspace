@@ -197,6 +197,17 @@ export function moveNode(workflow: WorkflowInput, key: string, position: { x: nu
   });
 }
 
+export function updateDragPositions(
+  positions: Record<string, { x: number; y: number }>,
+  changes: Array<{ id: string; position: { x: number; y: number } }>,
+): Record<string, { x: number; y: number }> {
+  return changes.reduce((next, change) => ({ ...next, [change.id]: change.position }), positions);
+}
+
+export function workflowEdgeSignature(workflow: WorkflowInput): string {
+  return JSON.stringify(workflowEdges(workflow));
+}
+
 /** Lays every node out again, discarding positions that were dragged by hand. */
 export function tidyWorkflow(workflow: WorkflowInput, endKey: string): WorkflowInput {
   const auto = autoLayout(

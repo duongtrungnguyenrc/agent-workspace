@@ -282,7 +282,7 @@ A skill is how an agent discovers what this workspace can do. Each one is a few 
 
 ```markdown
 ---
-name: implement-tickets
+name: task-implement
 description: Turn SDD Space or external source tickets into approval-ready task tickets, then implement approved tasks.
 workflow: task-planning
 ---
@@ -290,7 +290,7 @@ workflow: task-planning
 Run `pnpm sdd workflow task-planning` and follow it stage by stage.
 ```
 
-The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. The bundled skills include `implement-tickets`, `write-product-specs`, `map-product-features`, `extract-design-system`, `clarify-decisions`, and `use-sdd-space`.
+The steps are not in the skill, so a skill cannot drift from the behaviour you edit on the Workflows page. The bundled skills include `task-implement`, `write-product-specs`, `map-product-features`, `extract-design-system`, `clarify-decisions`, and `use-sdd-space`.
 
 Projects can register connector skills for the capabilities their workflows need. Use `.agents/templates/plugin-skill/` to author a provider.
 

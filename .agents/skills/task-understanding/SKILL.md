@@ -1,11 +1,11 @@
 ---
-name: analyze-evidence
-description: Compare requirements, evidence, and options with 5W1H before choosing an approach or escalating an unresolved decision.
+name: task-understanding
+description: The first step after receiving any request is to compare requirements, evidence, and options with 5W1H before choosing an approach or escalating an unresolved decision.
 metadata:
   capabilities: decision-analysis
 ---
 
-# Analyze Evidence
+# Task Understanding
 
 ## Overview
 

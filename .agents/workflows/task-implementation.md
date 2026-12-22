@@ -28,7 +28,7 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 Before preparing the checkout, resolve each affected original source repository in `.agents/project-rules/README.md` and read its required `structure.md` and `conventions.md`. If missing, use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) to create them. Cite the applicable rules when recording checkout and setup decisions.
 
-Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
+Follow [git-workflow.md](../skills/task-implement/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
 
 Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 
@@ -42,25 +42,23 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 ## Implement the approved plan
 
-> key: `implement` · gate: `none` · next: `blocked` · skills: `analyze-evidence, extract-project-characteristics, delegate-parallel-tasks` · capabilities: `code-exploration`
+> key: `implement` · gate: `none` · next: `blocked` · skills: `task-understanding, extract-project-characteristics, parallel-execution` · capabilities: `code-exploration`
 
 Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. Read `ticket_brief` before executing so `gates.pending_feedback`, `plan_history_deltas`, sibling context, and linked confirmed Engine KG decisions/invariants are understood in one call (use `ticket_branch_history` for deeper rework analysis and `ticket_get` when full raw revisions are needed). If exploration reveals a durable invariant, decision, or constraint, propose it back to the Engine KG as `inferred` via `space_propose_claim` or `space_propose_link` with verified provenance. If exploration proves the plan is materially wrong, update it through SDD Space with `revision_reason` (which creates a new version and invalidates approval), and let the task go back to `task-planning`.
 
 Read both registered rule files for every affected source project before editing, including when resuming directly at this stage. Resolve ticket worktrees to their original project key. Create missing rule files with the extraction skill before editing. Verify the applicable structure and conventions against the actual checkout and use their rule IDs in implementation decisions. Use the approved plan's feature implementation or maintenance entry point. Open its concrete precedent, registration and native tests. For features, follow the documented component and wiring sequence; for maintenance, trace the changed behavior and preserve applicable invariants and consumer contracts. Refresh incomplete guidance during planning when needed. Route material conflicts through planning or clarification before editing affected code.
 
-When the approved plan and current code appear inconsistent, use [Analyze Evidence](../skills/analyze-evidence/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
+When the approved plan and current code appear inconsistent, use [Task Understanding](../skills/task-understanding/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
 
-For UI work, read the nearest `DESIGN.md` first; if the project has none and the change needs one, the `design-extraction` workflow produces it. Then read [react-ui-implementation.md](../skills/implement-tickets/references/react-ui-implementation.md), and [react-reusable-components.md](../skills/implement-tickets/references/react-reusable-components.md) when the task creates, extracts, or materially refactors reusable components.
+Call `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"`, and `description`. Implement only the approved plan. When authorized parallel agents are available, use [Parallel Execution](../skills/parallel-execution/SKILL.md) for independent ready checklist items. Give each agent its scoped project rules, approved contracts and acceptance IDs, actual checkout, exclusive write ownership, native tests and checkpoint evidence requirements. Resolve shared interfaces before dependent work, and schedule shared registration according to its actual prerequisites, with its own TDD evidence when behavior changes. The coordinating agent manages worktree setup, progress records, integration and gates. If packages are dependent, schedule them after their prerequisites.
 
-Call `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"`, and `description`. Implement only the approved plan. When authorized parallel agents are available, use [Delegate Parallel Tasks](../skills/delegate-parallel-tasks/SKILL.md) for independent ready checklist items. Give each agent its scoped project rules, approved contracts and acceptance IDs, actual checkout, exclusive write ownership, native tests and checkpoint evidence requirements. Resolve shared interfaces before dependent work, and schedule shared registration according to its actual prerequisites, with its own TDD evidence when behavior changes. The coordinating agent manages worktree setup, progress records, integration and gates. If packages are dependent, schedule them after their prerequisites.
-
-Before writing or changing tests, read [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md). For each small behavior change, repeat Red–Green–Refactor:
+Before writing or changing tests, read [test-driven implementation](../skills/task-implement/references/test-driven-implementation.md). For each small behavior change, repeat Red–Green–Refactor:
 
 1. Red: select an acceptance criterion or invariant and write a native test for one observable behavior in the target project's native test source set for the affected module. Run it before changing the corresponding production behavior. Preserve a clean test-only Git checkpoint and record its stable test identity, test inputs, exact command and expected assertion failure. An empty selection, skip, timeout or setup error is inconclusive.
 2. Green: make the smallest production change that satisfies the test. Run the same test and relevant regression tests. Preserve a clean Green checkpoint and record the runner output. When the test inputs change, establish a fresh Red on the pre-implementation behavior.
 3. Refactor: improve structure with the tests green, running the relevant tests after each refactoring change. For behavior-preserving work, maintain the passing characterization baseline.
 
-Repeat until the approved acceptance criteria are covered. Use the project's native test framework and runner; for outcomes that require manual or specialized verification, document the applicable observable check and evidence in the approved plan. Use the existing verification executor's per-test command report when configured. See [test-driven implementation](../skills/implement-tickets/references/test-driven-implementation.md) for the adapter contract.
+Repeat until the approved acceptance criteria are covered. Use the project's native test framework and runner; for outcomes that require manual or specialized verification, document the applicable observable check and evidence in the approved plan. Use the existing verification executor's per-test command report when configured. See [test-driven implementation](../skills/task-implement/references/test-driven-implementation.md) for the adapter contract.
 
 Treat every top-level checklist item as a monitorable step. The coordinating agent calls `ticket_progress_log` with `id`, `step`, `description`, and `step_status: "in_progress"` before executing or dispatching it and `step_status: "completed"` after verifying it. Omit `percent` on step updates; the tool derives it. If blocked on something the code cannot answer, use `ticket_move` with `status: "hold"` and the reason.
 
@@ -80,7 +78,7 @@ Hand over this ticket id and the situation, and stop coding until it is answered
 
 ## Focused verification
 
-> key: `verify` · gate: `none` · next: `agent_review` · skills: `delegate-parallel-tasks`
+> key: `verify` · gate: `none` · next: `agent_review` · skills: `parallel-execution`
 
 Read both registered project rule files and compare the final diff with their mandatory rules, including component ownership, interfaces, naming, file placement and native tests. Record evidence and any approved deviations by rule ID in verification.
 
@@ -90,7 +88,7 @@ Run the project's documented regression suites on the final candidate and record
 
 ## Agent worktree review
 
-> key: `agent_review` · gate: `none` · next: `agent_review_result` · skills: `review-worktree, delegate-parallel-tasks`
+> key: `agent_review` · gate: `none` · next: `agent_review_result` · skills: `review-worktree, parallel-execution`
 
 Run [Review Worktree](../skills/review-worktree/SKILL.md) on the verified, integrated candidate. Review each affected repository's task diff and end-to-end flows using the approved specification, acceptance IDs, project rule files and verification evidence. Record the candidate, findings and proposed dispositions with `ticket_comment`. Use the verification checklist step for progress and the comment for findings and evidence. When the candidate changes, refresh verification before recording the review result.
 
@@ -106,7 +104,7 @@ Hold in review with the reason if required coverage or evidence is unavailable, 
 
 ## Fix agent review findings
 
-> key: `agent_fix` · gate: `none` · next: `verify` · skills: `review-worktree, delegate-parallel-tasks`
+> key: `agent_fix` · gate: `none` · next: `verify` · skills: `review-worktree, parallel-execution`
 
 Fix the confirmed in-scope findings in the assigned worktrees. Use the same Red–Green–Refactor and checkpoint requirements as `implement`. The coordinator updates the findings and evidence, then sends the integrated candidate through verification and agent review again.
 
@@ -132,13 +130,13 @@ When changes are requested, read `pending_feedback` and `plan_history` from `tic
 
 > key: `commit` · gate: `none` · next: `pr`
 
-Verify the task diff and reviewed candidate still match the user-confirmed snapshot. Changes to the candidate go through verification, agent review and a fresh local user review before Git delivery. Stage only the files that belong to this task. Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for the message and commit contents, then record every commit with `ticket_add_commit` (`id`, `commit_hash`, `url`, `branch`, `message`).
+Verify the task diff and reviewed candidate still match the user-confirmed snapshot. Changes to the candidate go through verification, agent review and a fresh local user review before Git delivery. Stage only the files that belong to this task. Follow [git-workflow.md](../skills/task-implement/references/git-workflow.md) for the message and commit contents, then record every commit with `ticket_add_commit` (`id`, `commit_hash`, `url`, `branch`, `message`).
 
 ## Pull request
 
 > key: `pr` · gate: `none` · next: `close` · capabilities: `delivery`
 
-Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
+Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/task-implement/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
 
 - `ticket_pr` with `id`, `pr_url`, `pr_status: "open"`, and `description`.
 - `ticket_pipeline` with `id`, `pipeline_status: "pending"`, `pipeline_url`, and `description`.

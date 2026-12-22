@@ -36,6 +36,7 @@ Send `source_type`, `source_id`, `source_url`, `source_snapshot`, and `source_ev
 | `ticket_branch_history` | `{ "id": 42, "filter": "decisions", "limit": 20 }` |
 | `ticket_link_knowledge` | `{ "ticket_id": 42, "entity_id": "dec-1", "relation": "constrained_by" }` |
 | `ticket_get` | `{ "id": 42 }` |
+| `workspace_config_get` | `{}` |
 | `workspace_workflow_get` | `{ "name": "task-planning" }` |
 | `ticket_search` | `{ "query": "notification preferences", "parent_for": "task" }` |
 | `ticket_move` | `{ "id": 42, "status": "hold", "description": "Waiting for a decision" }` |

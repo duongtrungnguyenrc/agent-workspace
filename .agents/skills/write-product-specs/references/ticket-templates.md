@@ -142,12 +142,12 @@ Use task templates only when implementation has been requested and the current c
 
 ## `task` Execution Plan
 
-Create this only after enough source exploration to produce a grounded plan. Group by the child projects that actually exist inside the workflow's implementation scope, such as `source/backend`, `source/frontend`, or `source/mobile`. If source exploration is not sufficient, leave the task `execution_plan` empty or mark it as requiring exploration instead of inventing file paths or implementation steps.
+Create this only after enough source exploration to produce a grounded plan. Group by the child projects that actually exist inside the workflow's implementation scope, such as `<configured-source>/backend`, `<configured-source>/frontend`, or `<configured-source>/mobile`. If source exploration is not sufficient, leave the task `execution_plan` empty or mark it as requiring exploration instead of inventing file paths or implementation steps.
 
 ```markdown
 # Execution Plan
 
-## source/<child-project>
+## <configured-source>/<child-project>
 
 - [ ] Inspect and confirm `<scope or flow>`.
 - [ ] Implement `<behavior>` in `<path or module>`.

@@ -46,6 +46,23 @@ test("implementation establishes a TDD baseline before entering the implementati
   assert.equal(nodes.find(({ key }) => key === "test_baseline")?.next, "implement");
 });
 
+test("task workflows read branch and source scope from workspace configuration", () => {
+  const planning = readFileSync(new URL("../../../.agents/workflows/task-planning.md", import.meta.url), "utf8");
+  const implementation = readFileSync(
+    new URL("../../../.agents/workflows/task-implementation.md", import.meta.url),
+    "utf8",
+  );
+  const { nodes, settings } = normalizeWorkflow(
+    parseWorkflowDocument(implementation, "task-implementation"),
+    "task-implementation",
+  );
+  assert.match(planning, /workspace_config_get\(\{\}\)/);
+  assert.match(implementation, /workspace_config_get\(\{\}\)/);
+  assert.equal(settings.base_branch, "");
+  assert.equal(settings.implementation_scope, "");
+  assert.match(nodes.find(({ key }) => key === "checkout")?.instructions ?? "", /config\.baseBranch/);
+});
+
 test("implementation loops through agent worktree review and verification before local user review", () => {
   const name = "task-implementation";
   const source = readFileSync(new URL(`../../../.agents/workflows/${name}.md`, import.meta.url), "utf8");

@@ -6,7 +6,9 @@ import * as tickets from "../../tickets/application/ticket-service.mjs";
 import { LiteralCommandValue } from "../../workspace/command-values.mjs";
 import { getSkill, listSkills } from "../../workspace/skills.mjs";
 import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
+import { readWorkspaceConfig } from "../../workspace/config.mjs";
 import { writeTransaction } from "../persistence/transaction.ts";
+import { workspaceRoot } from "../../workspace/paths.mjs";
 
 const id = z.int().positive();
 const text = z.string().max(500_000);
@@ -64,7 +66,7 @@ function serviceArgs(input) {
   return { ...args, actor: "agent" };
 }
 
-export function createWorkspaceMcp(db) {
+export function createWorkspaceMcp(db, root = workspaceRoot) {
   const server = new McpServer({ name: "sdd-workspace", version: "0.1.0" });
   const json = (value) => ({ type: "text", text: JSON.stringify(redactSensitiveValue(value)) });
 
@@ -188,7 +190,11 @@ export function createWorkspaceMcp(db) {
               latestByKind.add(rev.kind);
               if (keep) return rev;
               const { content, ...rest } = rev;
-              return { ...rest, content_omitted: true, content_bytes: Buffer.byteLength(String(content || ""), "utf8") };
+              return {
+                ...rest,
+                content_omitted: true,
+                content_bytes: Buffer.byteLength(String(content || ""), "utf8"),
+              };
             })
             .reverse();
       return {
@@ -373,6 +379,13 @@ export function createWorkspaceMcp(db) {
   );
 
   register("workspace_workflow_list", "List the configured workspace workflows.", {}, () => listWorkflows(), true);
+  register(
+    "workspace_config_get",
+    "Read the workspace root configuration, including its base branch, source paths, and additional configured metadata.",
+    {},
+    () => readWorkspaceConfig(root),
+    true,
+  );
   register(
     "workspace_workflow_get",
     "Read the full workflow, including stages, links and gates.",

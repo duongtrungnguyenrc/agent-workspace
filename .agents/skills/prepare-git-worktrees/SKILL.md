@@ -1,6 +1,6 @@
 ---
 name: prepare-git-worktrees
-description: Set up isolated Git worktrees for implementation plans, including ticket-specific worktrees for SDD Space subprojects under source/.
+description: Set up isolated Git worktrees for implementation plans, including ticket-specific worktrees for configured source projects.
 metadata:
   capabilities: workspace-isolation
 ---
@@ -9,7 +9,7 @@ metadata:
 
 ## Overview
 
-Ensure work happens in an isolated workspace. For SDD Space source subprojects, follow the ticket worktree procedure below before applying the general workflow.
+Ensure work happens in an isolated workspace. For configured source projects, follow the ticket worktree procedure below before applying the general workflow.
 
 **Core principle:** Detect existing isolation first. Then use native tools. Then fall back to git. Never fight the harness.
 
@@ -17,21 +17,21 @@ Ensure work happens in an isolated workspace. For SDD Space source subprojects, 
 
 ## When to Use
 
-Use this before implementation that needs isolation, including ticketed work on Git subprojects under the workspace’s `source/` directory.
+Use this before implementation that needs isolation, including ticketed work on Git projects listed by `workspace_config_get`.
 
 ## How to Use
 
-### SDD Space source subprojects
+### Configured source projects
 
-Before editing a subproject under the SDD Space workspace's `source/`, resolve the actual SDD implementation ticket (`SDD-<id>`) and the Git root of each affected subproject. Use `git -C "$project_path" rev-parse --show-toplevel` and confirm the root is an independent Git checkout under `source/`. If Git resolves to the workspace root, use the general workflow for the workspace repository. If the task lacks a ticket, resolve it through the SDD ticket workflow before creating a source worktree.
+Call `workspace_config_get({})` to resolve the workspace root and configured source paths before selecting projects. Before editing a configured source project, resolve the actual SDD implementation ticket (`SDD-<id>`) and the Git root of each affected project. Use `git -C "$project_path" rev-parse --show-toplevel` and confirm the root is an independent Git checkout within a configured source path. If Git resolves to the workspace root, use the general workflow for the workspace repository. If the task lacks a ticket, resolve it through the SDD ticket workflow before creating a source worktree.
 
-Use one worktree per affected repository at `source/.worktrees/<ticket-id>/<repo-relative-path>`, where `<repo-relative-path>` is the original project checkout's path relative to `source/`. When resuming from a checkout beneath `source/.worktrees/`, resolve the original project from the ticket plan. For example, ticket `SDD-42` touching `source/backend` and `source/apps/web` uses `source/.worktrees/SDD-42/backend` and `source/.worktrees/SDD-42/apps/web`. Follow the implementation workflow for the branch name and base ref.
+Use one worktree per affected repository under the configured source root's `.worktrees/<ticket-id>/<repo-relative-path>`, where `<repo-relative-path>` is relative to that configured source root. When resuming from a worktree, resolve the original project from the ticket plan. Follow the implementation workflow for the branch name and base ref.
 
-From the workspace root, use the workspace command to create or resume ticket worktrees in one operation:
+From the workspace root, use the workspace command to create or resume ticket worktrees in one operation. Select project paths from the configured sources:
 
 ```bash
 pnpm sdd:worktree --ticket SDD-42 --branch feat/sdd-42-login \
-  --source-branch <workflow-base-branch> source/backend source/apps/web
+  --source-branch <configured-base-branch> <configured-source/project>
 ```
 
 Specify `--source-commit <commit>` to pin a revision. If both source ref options are supplied, the commit must be reachable from the source branch. Run separate commands when projects need different branches or revisions. Use `pnpm sdd:worktree --help` for the available parameters.

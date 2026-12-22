@@ -2,7 +2,6 @@
 name: task-planning
 description: Turn a SDD Space group, feature, or external source ticket into approval-ready task tickets, then hand the approved task to implementation.
 default: true
-implementation_scope: source/**
 start: intake
 layout:
   intake: 0,0
@@ -47,6 +46,8 @@ Read the requested ticket with `ticket_brief` first (falls back to `ticket_get` 
 > key: `explore` · gate: `none` · next: `plan` · skills: `analyze-evidence, extract-project-characteristics, delegate-parallel-tasks` · capabilities: `project-knowledge, project-memory, code-exploration`
 
 Resolve and run the applicable `project-knowledge`, `project-memory`, and `code-exploration` providers using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Preserve applicable approved knowledge and mandatory pinned inputs. Treat unavailable optional memory as a recorded limitation. Use targeted repository reads when no compatible exploration provider is ready and the project permits that fallback. Record the chosen providers, provenance, and limitations in the work ticket or specification.
+
+Call `workspace_config_get({})` before selecting implementation scope. Use its `config.sources` as the workspace's configured source paths; do not assume a fixed source directory.
 
 Use `ticket_search` with `query` and `parent_for: "task"` to find related tickets and the likely parent before deciding context is missing. Read `kind_detection` and `parent_suggestion` from its output.
 

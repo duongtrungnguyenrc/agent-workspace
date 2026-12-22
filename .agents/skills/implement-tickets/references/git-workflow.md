@@ -10,7 +10,7 @@ This file does not define the order of the work. The stages, the gates, and wher
 - Do not overwrite, reset, or revert user changes unless the user explicitly asks for that destructive operation.
 - Inspect the worktree with `git status --short --branch` before changing branches.
 - Keep unrelated local changes intact. Ask the user only when those changes block checkout, verification, or committing the task.
-- Take the base branch from the workflow's `base_branch`. If that branch is missing, or the repository clearly integrates somewhere else, stop and ask before choosing another base.
+- Call `workspace_config_get({})` and take the base branch from `config.baseBranch`. If that branch is missing, or the repository clearly integrates somewhere else, stop and ask before choosing another base.
 - Commit only files that belong to the task. Avoid a broad `git add .` unless the task intentionally changed everything visible.
 - Use the project's configured delivery capability or authorized forge tools for PR creation. Check authentication and repository scope before writing.
 
@@ -61,9 +61,9 @@ git rev-parse HEAD
 
 ## Pull Request Contents
 
-Verify readiness, then push and open the PR against the workflow's base branch:
+Verify readiness, then push and open the PR against the configured `config.baseBranch`:
 
-Resolve the project's `delivery` capability and verify its repository, credentials, base, and branch. Push using the configured remote and create the PR through the selected provider's documented tools. Return the PR identifier, URL, and observed state to the calling workflow.
+Resolve the project's `delivery` capability and verify its repository, credentials, configured base branch, and task branch. Push using the configured remote and create the PR through the selected provider's documented tools. Return the PR identifier, URL, and observed state to the calling workflow.
 
 The PR body includes:
 

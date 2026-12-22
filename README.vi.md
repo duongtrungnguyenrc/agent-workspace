@@ -170,7 +170,16 @@ Cấu hình MCP client cục bộ với server stdio:
 }
 ```
 
-Với bản phân phối, dùng file `cli/sdd-mcp.mjs` đã cài đặt thay thế. Agent sử dụng `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move` và các tool ticket, workflow, skill khác. CLI và bảng ticket vẫn dùng chung cơ sở dữ liệu. Phê duyệt, xác nhận local review và xóa ticket thuộc về người dùng. Workspace MCP chạy qua stdio cục bộ, khác với project MCP và run MCP có xác thực. Xem [hướng dẫn ticket cho agent](.agents/skills/use-sdd-space/references/tickets.md).
+Với bản phân phối, dùng file `cli/sdd-mcp.mjs` đã cài đặt thay thế. Agent sử dụng `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move` và các tool ticket, workflow, skill khác. Tool `workspace_config_get({})` trả về thông tin cấu hình workspace cho agent. CLI và bảng ticket vẫn dùng chung cơ sở dữ liệu. Phê duyệt, xác nhận local review và xóa ticket thuộc về người dùng. Workspace MCP chạy qua stdio cục bộ, khác với project MCP và run MCP có xác thực. Xem [hướng dẫn ticket cho agent](.agents/skills/use-sdd-space/references/tickets.md).
+
+Cấu hình ở file `sdd-workspace.json` tại root workspace. `baseBranch` là nhánh gốc và `sources` là danh sách đường dẫn thư mục tương đối với workspace (không phải glob), bên trong chứa các repository source. Dùng mảng rỗng nếu không có repository con. `workspace_config_get({})` trả cả các thuộc tính JSON bổ sung cho agent, nên không lưu thông tin xác thực trong file này. `pnpm sdd:worktree` dùng các thư mục nguồn đã cấu hình; Git của workspace cần bỏ qua thư mục `.worktrees/` dưới mỗi thư mục nguồn.
+
+```json
+{
+  "baseBranch": "main",
+  "sources": ["source"]
+}
+```
 
 ## Workspace theo project
 

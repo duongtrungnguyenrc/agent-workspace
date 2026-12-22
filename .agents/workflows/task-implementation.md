@@ -2,8 +2,6 @@
 name: task-implementation
 description: "Execute an approved SDD Space task: branch, implement the plan, verify, run the agent review and fix loop, pass local user review, commit, and open the pull request."
 default: false
-base_branch: develop
-implementation_scope: source/**
 start: checkout
 ---
 
@@ -28,7 +26,9 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 Before preparing the checkout, resolve each affected original source repository in `.agents/project-rules/README.md` and read its required `structure.md` and `conventions.md`. If missing, use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) to create them. Cite the applicable rules when recording checkout and setup decisions.
 
-Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
+Follow [git-workflow.md](../skills/implement-tickets/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the configured base branch and perform setup and baseline verification from the resulting worktree.
+
+Call `workspace_config_get({})` before creating the branch. Use `config.baseBranch` as the source branch and `config.sources` to determine the configured source paths; do not assume a fixed branch or source directory.
 
 Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 

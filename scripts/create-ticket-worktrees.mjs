@@ -1,12 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { workspaceRoot as currentWorkspaceRoot } from "../sdd-space/workspace/paths.mjs";
+import { readWorkspaceConfig } from "../sdd-space/workspace/config.mjs";
 
-const workspaceRoot = realpathSync(fileURLToPath(new URL("../", import.meta.url)));
-const sourceRoot = join(workspaceRoot, "source");
-const worktreesRoot = join(sourceRoot, ".worktrees");
+const workspaceRoot = realpathSync(currentWorkspaceRoot);
 const usage = `Usage: pnpm sdd:worktree --ticket <SDD-id> --branch <ticket-branch>
   [--source-branch <branch>] [--source-commit <commit>] <source/project>...
 
@@ -28,6 +27,20 @@ function git(cwd, args, allowedStatuses = [0]) {
 function isInside(parent, path) {
   const child = relative(parent, path);
   return child !== "" && child !== ".." && !child.startsWith(`..${sep}`) && !isAbsolute(child);
+}
+
+function samePath(left, right) {
+  const first = resolve(left);
+  const second = resolve(right);
+  if (process.platform !== "win32") return first === second;
+  try {
+    const firstStat = statSync(first);
+    const secondStat = statSync(second);
+    if (firstStat.ino !== 0 && firstStat.dev === secondStat.dev && firstStat.ino === secondStat.ino) return true;
+  } catch (error) {
+    if (error?.code !== "ENOENT") throw error;
+  }
+  return first.toLowerCase() === second.toLowerCase();
 }
 
 function commit(repo, ref) {
@@ -52,7 +65,7 @@ function sourceBranchCommit(repo, branch) {
   throw new Error(`${repo}: source branch ${branch} is unavailable locally`);
 }
 
-function assertDestination(path) {
+function assertDestination(path, worktreesRoot) {
   // Reject symlinks even when the final destination doesn't exist yet.
   let current = workspaceRoot;
   for (const part of relative(workspaceRoot, path).split(sep)) {
@@ -75,13 +88,25 @@ function commonDir(repo) {
   return git(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).stdout.trim();
 }
 
-function planWorktree(project, { ticket, branch, "source-branch": sourceBranch, "source-commit": sourceCommit }) {
+function planWorktree(
+  project,
+  { ticket, branch, "source-branch": sourceBranch, "source-commit": sourceCommit },
+  sourceRoots,
+) {
   const repo = realpathSync(resolve(workspaceRoot, project));
-  if (!isInside(sourceRoot, repo) || repo === worktreesRoot || isInside(worktreesRoot, repo)) {
-    throw new Error(`${project}: expected a source project checkout under source/`);
+  const sourceRoot = sourceRoots
+    .filter((root) => isInside(root, repo))
+    .sort((left, right) => right.length - left.length)[0];
+  if (!sourceRoot) {
+    throw new Error(`${project}: expected a source project checkout under a configured source root`);
   }
-  if (git(repo, ["rev-parse", "--show-toplevel"]).stdout.trim() !== repo) {
-    throw new Error(`${project}: pass the subproject's Git root`);
+  const worktreesRoot = join(sourceRoot, ".worktrees");
+  if (repo === sourceRoot || repo === worktreesRoot || isInside(worktreesRoot, repo)) {
+    throw new Error(`${project}: expected a source project checkout outside ${worktreesRoot}`);
+  }
+  const gitRoot = realpathSync(git(repo, ["rev-parse", "--show-toplevel"]).stdout.trim());
+  if (!samePath(gitRoot, repo)) {
+    throw new Error(`${project}: pass the subproject's Git root (${gitRoot} != ${repo})`);
   }
 
   const branchBase = sourceBranch && sourceBranchCommit(repo, sourceBranch);
@@ -89,7 +114,7 @@ function planWorktree(project, { ticket, branch, "source-branch": sourceBranch, 
   if (branchBase && sourceCommit) requireAncestor(repo, base, branchBase, sourceBranch);
 
   const path = join(worktreesRoot, ticket, relative(sourceRoot, repo));
-  const exists = assertDestination(path);
+  const exists = assertDestination(path, worktreesRoot);
   if (git(workspaceRoot, ["check-ignore", "-q", "--", relative(workspaceRoot, path)], [0, 1]).status === 1) {
     throw new Error(`${path}: destination must be ignored by the workspace repository`);
   }
@@ -98,14 +123,17 @@ function planWorktree(project, { ticket, branch, "source-branch": sourceBranch, 
   const worktrees = git(repo, ["worktree", "list", "--porcelain", "-z"])
     .stdout.split("\0\0")
     .map((record) => record.split("\0"));
-  const registered = worktrees.find((entry) => entry[0] === `worktree ${path}`);
+  const registered = worktrees.find((entry) => {
+    const prefix = "worktree ";
+    return entry[0]?.startsWith(prefix) && samePath(entry[0].slice(prefix.length), path);
+  });
   const inUse = worktrees.find((entry) => entry.includes(`branch ${branchRef}`));
   if (inUse && inUse !== registered) {
     throw new Error(`${branch} is already checked out at ${inUse[0].slice("worktree ".length)}`);
   }
   const gitDir = commonDir(repo);
   if (registered || exists) {
-    if (!registered || !exists || !registered.includes(`branch ${branchRef}`) || commonDir(path) !== gitDir) {
+    if (!registered || !exists || !registered.includes(`branch ${branchRef}`) || !samePath(commonDir(path), gitDir)) {
       throw new Error(`${path}: occupied or stale worktree registration`);
     }
   }
@@ -139,8 +167,17 @@ try {
     ) {
       throw new Error(usage);
     }
+    const { config } = readWorkspaceConfig(workspaceRoot);
+    const sourceRoots = config.sources.map((source) => {
+      const path = realpathSync(resolve(workspaceRoot, source));
+      if (!isInside(workspaceRoot, path)) {
+        throw new Error(`${source}: configured source root resolves outside the workspace`);
+      }
+      if (!statSync(path).isDirectory()) throw new Error(`${path}: configured source root must be a directory`);
+      return path;
+    });
     git(workspaceRoot, ["check-ref-format", `refs/heads/${values.branch}`]);
-    const plans = positionals.map((project) => planWorktree(project, values));
+    const plans = positionals.map((project) => planWorktree(project, values, sourceRoots));
     if (new Set(plans.map(({ gitDir }) => gitDir)).size !== plans.length) {
       throw new Error("Pass one checkout per source repository");
     }

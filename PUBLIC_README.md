@@ -146,7 +146,7 @@ There are two sensible layouts.
 
 ### Layout A — this repository is the workspace
 
-Good for a new project, or for trying it out. Put your code under `source/`, or anywhere inside the clone.
+Good for a new project, or for trying it out. Put your code under the source directory configured in `sdd-workspace.json` (`source/` by default), or anywhere inside the clone.
 
 ```
 sdd-space/            ← you started the server here
@@ -166,11 +166,12 @@ Better when you already have a project with its own git history. Copy the agent 
 cd /path/to/your-project
 cp -R /path/to/sdd-space/.agents .
 cp /path/to/sdd-space/AGENTS.md .
+cp /path/to/sdd-space/sdd-workspace.json .
 
 node /path/to/sdd-space/cli/sdd.mjs serve
 ```
 
-The database lands at `/path/to/your-project/.sdd-space/`, the workflows are the copies you now own, and the agent sees your code. Add `.sdd-space/` to your project's `.gitignore` unless you want the ticket history committed — it is a legitimate choice either way, and a team that wants shared history commits it.
+The database lands at `/path/to/your-project/.sdd-space/`, the workflows are the copies you now own, and the agent sees your code. Edit the copied `sdd-workspace.json` so `baseBranch` and `sources` match your repository — agents read them through the `workspace_config_get` MCP tool instead of guessing. Add `.sdd-space/` to your project's `.gitignore` unless you want the ticket history committed — it is a legitimate choice either way, and a team that wants shared history commits it.
 
 A shell alias makes this comfortable:
 
@@ -202,7 +203,7 @@ Connect a coding agent to workspace MCP for local tickets and, if needed, to aut
 
 3. **Link the skills.** Open the **Skills** page and switch on _Claude Code_ or _Codex_ for each skill you want that agent to see. The symlink points into `.agents/skills/`, so editing a skill changes it everywhere at once.
 
-4. **Connect workspace MCP.** Configure a trusted local stdio server in the agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --workspace`. Set `SDD_WORKSPACE` to your absolute workspace path and use the same `SDD_DB` override as the CLI and board, if any. The agent uses tools such as `ticket_create` and `ticket_move`; approval, local review confirmation, and deletion remain human operations.
+4. **Connect workspace MCP.** Configure a trusted local stdio server in the agent host with command `node` and arguments `/absolute/path/to/cli/sdd-mcp.mjs --workspace`. Set `SDD_WORKSPACE` to your absolute workspace path and use the same `SDD_DB` override as the CLI and board, if any. The agent reads `sdd-workspace.json` through `workspace_config_get({})` and uses tools such as `ticket_create` and `ticket_move`; approval, local review confirmation, and deletion remain human operations.
 
 5. **Connect project MCP (optional).** Start the SDD server and provision a dedicated developer session for the configured project using an administrator credential:
 
@@ -263,7 +264,7 @@ What the agents do is not in the binary. It is seven Markdown documents in `.age
 | `clarification`       | Getting an answer only a person can give                                                                            |
 | `github-issue-source` | Reading a GitHub issue onto a ticket, and posting questions back to it                                              |
 
-Each document names its stages, the branches between them, the gate where work stops for you (plan approval, local review, ask the user), the base branch, the scope, and the instructions the agent follows in that stage.
+Each document names its stages, the transitions between them, the gate where work stops for you (plan approval, local review, ask the user), and the instructions the agent follows in that stage. Agents read the workspace base branch and source directories through `workspace_config_get({})` when the workflow needs them.
 
 Edit them on the **Workflows** page. The **Graph** tab is a node canvas — drag cards to arrange, drag from a port onto another card to connect, fork with branch nodes, call another workflow with workflow nodes. **Stages** is the same thing as a list, and **Document** is the file the agent actually reads. Or just edit the Markdown in your editor; both are the same file.
 

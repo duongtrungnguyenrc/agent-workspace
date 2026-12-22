@@ -15,11 +15,11 @@ Write durable Markdown in the workspace. Use project-relative paths for code evi
 
 ## README.md
 
-Index registered projects by their original path relative to `source/`. Preserve entries for other projects on refresh.
+Call `workspace_config_get({})` and index registered projects by their original path relative to a configured source root. Preserve entries for other projects on refresh.
 
 | Project | Source            | Responsibilities | Required documents                                                       |
 | ------- | ----------------- | ---------------- | ------------------------------------------------------------------------ |
-| backend | `source/backend/` | Invoice API      | [Structure](backend/structure.md), [Conventions](backend/conventions.md) |
+| backend | `<configured-source>/backend/` | Invoice API      | [Structure](backend/structure.md), [Conventions](backend/conventions.md) |
 
 Require agents to read both linked files before implementing. Link the index from workspace instructions.
 

@@ -1,15 +1,15 @@
 import { cpSync, chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { basename, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workspaceConfigFile } from "../workspace/config.mjs";
 import sourcePackage from "../package.json" with { type: "json" };
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const releaseRoot = resolve(projectRoot, "release");
 const require = createRequire(import.meta.url);
 const viteRequire = createRequire(require.resolve("vite/package.json"));
-const esbuildBin = viteRequire.resolve("esbuild/bin/esbuild");
+const { buildSync } = viteRequire("esbuild");
 
 rmSync(releaseRoot, { recursive: true, force: true });
 mkdirSync(resolve(releaseRoot, "cli"), { recursive: true });
@@ -18,27 +18,24 @@ mkdirSync(resolve(releaseRoot, "scripts"), { recursive: true });
 const cliOutput = resolve(releaseRoot, "cli", "sdd.mjs");
 const updaterOutput = resolve(releaseRoot, "scripts", "update-workspace.mjs");
 
-function bundle(entry, outfile, extraArgs = []) {
-  execFileSync(
-    esbuildBin,
-    [
-      entry,
-      "--bundle",
-      "--platform=node",
-      "--format=esm",
-      "--target=node22",
-      "--minify",
-      "--legal-comments=none",
-      ...extraArgs,
-      `--outfile=${outfile}`,
-    ],
-    { cwd: projectRoot, stdio: "inherit" },
-  );
+function bundle(entry, outfile, options = {}) {
+  buildSync({
+    absWorkingDir: projectRoot,
+    entryPoints: [entry],
+    outfile,
+    bundle: true,
+    platform: "node",
+    format: "esm",
+    target: "node22",
+    minify: true,
+    legalComments: "none",
+    ...options,
+  });
   chmodSync(outfile, 0o755);
 }
 
-bundle(resolve(projectRoot, "cli", "sdd.mjs"), cliOutput, ["--packages=external"]);
-bundle(resolve(projectRoot, "sdd", "mcp.mjs"), resolve(releaseRoot, "cli", "sdd-mcp.mjs"), ["--packages=external"]);
+bundle(resolve(projectRoot, "cli", "sdd.mjs"), cliOutput, { packages: "external" });
+bundle(resolve(projectRoot, "sdd", "mcp.mjs"), resolve(releaseRoot, "cli", "sdd-mcp.mjs"), { packages: "external" });
 bundle(resolve(projectRoot, "..", "scripts", "update-workspace.mjs"), updaterOutput);
 
 cpSync(resolve(projectRoot, "assets", "dist"), resolve(releaseRoot, "assets", "dist"), {
@@ -51,7 +48,7 @@ for (const directory of ["skills", "workflows", "templates"])
     recursive: true,
     filter: (source) => basename(source) !== ".DS_Store",
   });
-for (const file of ["AGENTS.md"]) cpSync(resolve(workspaceRoot, file), resolve(releaseRoot, file));
+for (const file of ["AGENTS.md", workspaceConfigFile]) cpSync(resolve(workspaceRoot, file), resolve(releaseRoot, file));
 
 const releasePackage = {
   name: "sdd-space",

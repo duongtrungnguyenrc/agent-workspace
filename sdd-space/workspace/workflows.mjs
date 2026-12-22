@@ -22,7 +22,7 @@ const BUILTIN_WORKFLOW = {
   title: "Implementation",
   description: "Default workflow for turning an approved SDD Space task into a reviewed pull request.",
   default: true,
-  settings: { base_branch: "develop", implementation_scope: "source/**" },
+  settings: { base_branch: "", implementation_scope: "" },
   start: "intake",
   nodes: [
     {
@@ -43,7 +43,7 @@ const BUILTIN_WORKFLOW = {
       next: "plan",
       capabilities: ["project-knowledge", "project-memory", "code-exploration"],
       instructions:
-        "Resolve project knowledge, available project memory, and code exploration using `pnpm sdd skills --capability <category> --project <path> --json`. Compare their findings with the source requirement. Cite evidence, use targeted reads when permitted if exploration tooling is unavailable, and use `smart-search` for related tickets and likely parents.",
+        "Call `workspace_config_get({})` to read configured source paths. Resolve project knowledge, available project memory, and code exploration using `pnpm sdd skills --capability <category> --project <path> --json`. Compare their findings with the source requirement. Cite evidence, use targeted reads when permitted if exploration tooling is unavailable, and use `smart-search` for related tickets and likely parents.",
     },
     {
       key: "plan",
@@ -82,7 +82,7 @@ const BUILTIN_WORKFLOW = {
       gate: "none",
       next: "implement",
       instructions:
-        "Use the prepare-git-worktrees skill for the repository and implementation scope. For a source project, create or reuse the ticket worktree with `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. For the workspace repository, follow the general worktree procedure. Record the worktree path, branch, and base commit on the ticket, then log the checkout step.",
+        "Call `workspace_config_get({})` and use `config.baseBranch` as the source branch and `config.sources` as the configured source paths. Use the prepare-git-worktrees skill for the repository and configured implementation scope. For a source project, create or reuse the ticket worktree with `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. For the workspace repository, follow the general worktree procedure. Record the worktree path, branch, and base commit on the ticket, then log the checkout step.",
     },
     {
       key: "implement",

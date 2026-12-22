@@ -172,6 +172,15 @@ Configure a trusted local MCP client with a stdio server:
 
 For a release installation, use the installed `cli/sdd-mcp.mjs` instead. Agents discover `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move`, and other ticket, workflow and skill tools. The CLI and board continue to share the same database. Approval, local review confirmation and deletion remain human operations. Workspace MCP is local stdio, not the authenticated project or run MCP mode. See the [agent ticket reference](.agents/skills/use-sdd-space/references/tickets.md).
 
+Workspace-level agent settings live in `sdd-workspace.json` at the configured workspace root. Set `baseBranch` and `sources` there; `sources` contains workspace-relative directory paths (not globs) that hold source repositories. Use an empty array if there are no nested source repositories. `workspace_config_get({})` returns these values and any additional JSON properties to agents, so keep credentials out of this file. `pnpm sdd:worktree` uses the configured source roots; ensure each root's `.worktrees/` directory is ignored by the workspace Git repository.
+
+```json
+{
+  "baseBranch": "main",
+  "sources": ["source"]
+}
+```
+
 ## Project workspaces
 
 To use SDD Space with an existing project:

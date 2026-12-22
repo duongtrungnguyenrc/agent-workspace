@@ -28,13 +28,43 @@ import {
 import { cn } from "@/lib/utils";
 
 const navItems = [
-  { to: "/", label: "Board", icon: KanbanSquareIcon, match: (path: string) => path === "/" || path.startsWith("/tickets/") },
+  {
+    to: "/",
+    label: "Board",
+    icon: KanbanSquareIcon,
+    match: (path: string) => path === "/" || path.startsWith("/tickets/"),
+  },
   { to: "/activity", label: "Activity", icon: HistoryIcon, match: (path: string) => path === "/activity" },
-  { to: "/instructions", label: "Instructions", icon: ScrollTextIcon, match: (path: string) => path === "/instructions" },
-  { to: "/skills", label: "Skills", icon: BlocksIcon, match: (path: string) => path === "/skills" || path.startsWith("/skills/") },
-  { to: "/workflows", label: "Workflow Editor", icon: WorkflowIcon, match: (path: string) => path === "/workflows" || path.startsWith("/workflows/") },
-  { to: "/sdd/runs", label: "Workflow Runs", icon: ClipboardCheckIcon, match: (path: string) => path === "/sdd/runs" || path === "/sdd/reviews" },
-  { to: "/sdd/knowledge", label: "Knowledge Graph", icon: NetworkIcon, match: (path: string) => path === "/sdd/knowledge" },
+  {
+    to: "/instructions",
+    label: "Instructions",
+    icon: ScrollTextIcon,
+    match: (path: string) => path === "/instructions",
+  },
+  {
+    to: "/skills",
+    label: "Skills",
+    icon: BlocksIcon,
+    match: (path: string) => path === "/skills" || path.startsWith("/skills/"),
+  },
+  {
+    to: "/workflows",
+    label: "Workflow Editor",
+    icon: WorkflowIcon,
+    match: (path: string) => path === "/workflows" || path.startsWith("/workflows/"),
+  },
+  {
+    to: "/sdd/runs",
+    label: "Workflow Runs",
+    icon: ClipboardCheckIcon,
+    match: (path: string) => path === "/sdd/runs" || path === "/sdd/reviews",
+  },
+  {
+    to: "/sdd/knowledge",
+    label: "Knowledge Graph",
+    icon: NetworkIcon,
+    match: (path: string) => path === "/sdd/knowledge",
+  },
 ] as const;
 
 function AppShellInner() {
@@ -112,7 +142,13 @@ function AppShellInner() {
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <Tooltip>
               <TooltipTrigger asChild>
-                <Button variant="ghost" size="icon" aria-label="Refresh" onClick={() => void refreshAll()} disabled={refreshing}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Refresh"
+                  onClick={() => void refreshAll()}
+                  disabled={refreshing}
+                >
                   <RotateCwIcon className={cn(refreshing && "animate-spin")} />
                 </Button>
               </TooltipTrigger>

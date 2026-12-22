@@ -8,10 +8,6 @@ export function InstructionsRoute() {
   const { setError } = useWorkspaceActions();
 
   return (
-    <InstructionsPage
-      refreshKey={workspaceVersion}
-      onBack={() => void navigate({ to: "/" })}
-      onError={setError}
-    />
+    <InstructionsPage refreshKey={workspaceVersion} onBack={() => void navigate({ to: "/" })} onError={setError} />
   );
 }

@@ -119,11 +119,7 @@ export type PlaybackVisualSignal = {
 export type GraphViewport = {
   backend: "WebGL2" | "WebGL" | "Canvas";
   lowPower: boolean;
-  update: (
-    graph: KnowledgeGraph,
-    selectedEdge: string | undefined,
-    playback?: PlaybackVisualSignal,
-  ) => void;
+  update: (graph: KnowledgeGraph, selectedEdge: string | undefined, playback?: PlaybackVisualSignal) => void;
   cameraAction: (action: CameraAction) => void;
   setPaused: (paused: boolean) => void;
   dispose: () => void;
@@ -439,8 +435,7 @@ export function createGraphViewport(
   function syncBatches(now: number, dt: number) {
     if (!graph) return;
     let index = 0;
-    const pulseT =
-      pulseNodeKey && !reduced.matches ? clamp((now - pulseStarted) / pulseDuration, 0, 1) : 1;
+    const pulseT = pulseNodeKey && !reduced.matches ? clamp((now - pulseStarted) / pulseDuration, 0, 1) : 1;
     for (const [key, node] of nodes) {
       const t = reduced.matches ? 1 : clamp((now - node.born) / revealDuration, 0, 1);
       node.position.copy(node.origin).lerp(node.destination, 1 - (1 - t) ** 3);
@@ -574,11 +569,7 @@ export function createGraphViewport(
     }
   }
 
-  function update(
-    next: KnowledgeGraph,
-    selectedEdge: string | undefined,
-    playback?: PlaybackVisualSignal,
-  ) {
+  function update(next: KnowledgeGraph, selectedEdge: string | undefined, playback?: PlaybackVisualSignal) {
     const now = performance.now();
     const focused = activeNode(next);
     const previousFocus = focusedKey;
@@ -727,9 +718,7 @@ export function createGraphViewport(
         center.divide(positions.length);
         const radius = Math.max(...positions.map((position) => position.distance(center)));
         const activeRecord = next.nodes.get(playback.activeKey) ?? next.nodes.get(focused);
-        const blendedTarget = activeRecord
-          ? center.clone().lerp(vector(activeRecord.position), 0.35)
-          : center.clone();
+        const blendedTarget = activeRecord ? center.clone().lerp(vector(activeRecord.position), 0.35) : center.clone();
         // Shift target downward slightly so the growing branch frames above the bottom playback HUD.
         blendedTarget.y -= Math.max(0.6, radius * 0.28);
         const halfFov = (camera.fov * Math.PI) / 360;
@@ -841,7 +830,11 @@ export function createGraphViewport(
       const pillWidth = playbackPill.offsetWidth;
       const pillHeight = playbackPill.offsetHeight;
       const pillX = clamp(focus.screen.x - pillWidth / 2, 8, Math.max(8, width - pillWidth - 8));
-      const pillY = clamp(focus.screen.y - focus.screenRadius - pillHeight - 12, 8, Math.max(8, height - pillHeight - 8));
+      const pillY = clamp(
+        focus.screen.y - focus.screenRadius - pillHeight - 12,
+        8,
+        Math.max(8, height - pillHeight - 8),
+      );
       playbackPill.style.transform = `translate3d(${Math.round(pillX)}px,${Math.round(pillY)}px,0)`;
     } else {
       playbackPill.style.visibility = "hidden";

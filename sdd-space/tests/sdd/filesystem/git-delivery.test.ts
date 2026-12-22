@@ -153,7 +153,7 @@ test("approved worktree identity handles spaces and rejects a changed branch", (
   };
   const checkout = prepareGitWorktree(workspace, ".", plan);
   assert.deepEqual(inspectGitWorktree(workspace, ".", plan), checkout);
-  assert.equal(relative(realpathSync(root), dirname(dirname(checkout.path))), "");
+  assert.equal(relative(realpathSync.native(root), dirname(dirname(checkout.path))), "");
   assert.equal(git(checkout.path, "branch", "--show-current"), plan.branch);
   git(checkout.path, "switch", "--detach");
   assert.throws(() => inspectGitWorktree(workspace, ".", plan), /unavailable or its branch changed/);

@@ -1,9 +1,4 @@
-import {
-  excerptText,
-  readPendingFeedback,
-  readPlanHistory,
-  readTicketVersionSummaryMap,
-} from "./ticket-versions.ts";
+import { excerptText, readPendingFeedback, readPlanHistory, readTicketVersionSummaryMap } from "./ticket-versions.ts";
 
 export function normalizeTicketRow(row) {
   if (!row) return row;
@@ -211,9 +206,7 @@ export function readTicketsBranchHistory(db, ids) {
   const foundIds = [...ticketMap.keys()];
   const eventPlaceholders = foundIds.map(() => "?").join(", ");
   const events = db
-    .prepare(
-      `SELECT * FROM ticket_events WHERE ticket_id IN (${eventPlaceholders}) ORDER BY created_at ASC, id ASC`,
-    )
+    .prepare(`SELECT * FROM ticket_events WHERE ticket_id IN (${eventPlaceholders}) ORDER BY created_at ASC, id ASC`)
     .all(...foundIds)
     .map((event) => {
       const owner = ticketMap.get(event.ticket_id);

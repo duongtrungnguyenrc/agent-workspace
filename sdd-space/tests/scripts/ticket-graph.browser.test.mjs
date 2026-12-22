@@ -288,7 +288,7 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
   // Cinematic playback replays the isolated branch inside the 3D viewport.
   await clickButton("Play lifecycle");
   await until(
-    () => evaluate('Boolean(document.querySelector(\'[aria-label="Cinematic playback"]\'))'),
+    () => evaluate("Boolean(document.querySelector('[aria-label=\"Cinematic playback\"]'))"),
     "cinematic playback HUD renders",
   );
   await until(
@@ -308,24 +308,24 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
   // Closing Branch history drawer must keep playback HUD active and functional.
   await clickButton("Close", '[aria-label="Branch lifetime history"]');
   await until(
-    () => evaluate('!document.querySelector(\'[aria-label="Branch lifetime history"]\')'),
+    () => evaluate("!document.querySelector('[aria-label=\"Branch lifetime history\"]')"),
     "branch history closes during playback",
   );
   assert.equal(
-    await evaluate('Boolean(document.querySelector(\'[aria-label="Cinematic playback"]\'))'),
+    await evaluate("Boolean(document.querySelector('[aria-label=\"Cinematic playback\"]'))"),
     true,
     "playback HUD must remain visible when closing branch history",
   );
   await clickButton("Exit playback", '[aria-label="Cinematic playback"]');
   await until(
-    () => evaluate('!document.querySelector(\'[aria-label="Cinematic playback"]\')'),
+    () => evaluate("!document.querySelector('[aria-label=\"Cinematic playback\"]')"),
     "cinematic playback exits",
   );
   await clickButton("Branch history");
 
   // Branch lifetime history drawer for isolated branch.
   await until(
-    () => evaluate('Boolean(document.querySelector(\'[aria-label="Branch lifetime history"]\'))'),
+    () => evaluate("Boolean(document.querySelector('[aria-label=\"Branch lifetime history\"]'))"),
     "branch lifetime history panel renders",
   );
   await until(
@@ -370,12 +370,12 @@ test("Board Graph shows ticket hierarchy and Knowledge Graph has its own screen"
   // Full screen toggle on Knowledge Graph explorer.
   await clickButton("Full screen");
   await until(
-    () => evaluate('Boolean(document.querySelector(\'[data-fullscreen="true"]\'))'),
+    () => evaluate("Boolean(document.querySelector('[data-fullscreen=\"true\"]'))"),
     "knowledge graph enters full screen",
   );
   await clickButton("Exit full screen");
   await until(
-    () => evaluate('Boolean(document.querySelector(\'[data-fullscreen="false"]\'))'),
+    () => evaluate("Boolean(document.querySelector('[data-fullscreen=\"false\"]'))"),
     "knowledge graph exits full screen",
   );
 

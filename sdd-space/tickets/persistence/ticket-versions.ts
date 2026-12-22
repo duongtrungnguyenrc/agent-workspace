@@ -334,7 +334,9 @@ export function readPlanHistory(
       kinds,
       revision_ids: revisionIds,
       approved: Boolean(
-        ticket.user_reviewed && ticket.approved_revision_id != null && revisionIds.includes(ticket.approved_revision_id),
+        ticket.user_reviewed &&
+        ticket.approved_revision_id != null &&
+        revisionIds.includes(ticket.approved_revision_id),
       ),
       rationale,
       reasons,

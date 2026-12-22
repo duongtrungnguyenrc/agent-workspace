@@ -13,7 +13,11 @@ export function SddRunsRoute() {
   const search = useSearch({ from: "/sdd/runs" });
   const navigate = useNavigate();
   const workItem: SddRef | null =
-    search.item && typeof search.revision === "number" && Number.isSafeInteger(search.revision) && search.revision > 0 && search.hash
+    search.item &&
+    typeof search.revision === "number" &&
+    Number.isSafeInteger(search.revision) &&
+    search.revision > 0 &&
+    search.hash
       ? { id: search.item, revision: search.revision, contentHash: search.hash }
       : null;
 

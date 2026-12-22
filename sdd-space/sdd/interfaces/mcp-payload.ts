@@ -17,7 +17,11 @@ export function fitMcpPayload(value: unknown, maxBytes = DEFAULT_MCP_MAX_BYTES):
     !Array.isArray(redacted) &&
     Array.isArray((redacted as { matches?: unknown[] }).matches)
   ) {
-    const clone = { ...(redacted as Record<string, unknown>), matches: [...(redacted as { matches: unknown[] }).matches], truncated: true };
+    const clone = {
+      ...(redacted as Record<string, unknown>),
+      matches: [...(redacted as { matches: unknown[] }).matches],
+      truncated: true,
+    };
     while (clone.matches.length > 0) {
       text = JSON.stringify(clone);
       if (Buffer.byteLength(text, "utf8") <= maxBytes) return text;

@@ -216,7 +216,9 @@ test("Slice 3 + Slice 4: source_text FTS, relaxedMatch, TraversalPolicy, histori
   const configRef = compiled.bundle.ref;
   const bundle = discovery.compile(project, workItem.ref, configRef);
   assert.ok(bundle.historical.some((e) => e.ref.id === "link-supersede" && e.selectionReason === "historical"));
-  assert.ok(bundle.relevant.some((e) => e.ref.id === "claim-req-replay" && e.summary?.statement?.includes("5 minutes")));
+  assert.ok(
+    bundle.relevant.some((e) => e.ref.id === "claim-req-replay" && e.summary?.statement?.includes("5 minutes")),
+  );
   assert.ok(bundle.mandatory.some((e) => e.summary?.name === "Ed25519 Signatures"));
 
   // Agent write-back: proposeVisibleClaim deduplicates idempotently and stays `inferred`.

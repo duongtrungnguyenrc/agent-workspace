@@ -4,9 +4,7 @@ import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
 import type { SddRunsSearch } from "@/routes/SddRunsRoute";
 
-const BoardRoute = lazy(() =>
-  import("@/routes/BoardRoute").then(({ BoardRoute }) => ({ default: BoardRoute })),
-);
+const BoardRoute = lazy(() => import("@/routes/BoardRoute").then(({ BoardRoute }) => ({ default: BoardRoute })));
 const TicketDetailRoute = lazy(() =>
   import("@/routes/TicketDetailRoute").then(({ TicketDetailRoute }) => ({ default: TicketDetailRoute })),
 );

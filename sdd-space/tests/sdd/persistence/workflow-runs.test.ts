@@ -1331,7 +1331,8 @@ test("the local verify CLI records command and path findings and only a passing 
       git("init", "-q");
       const file = protectedChange ? "protected.txt" : "regular.txt";
       writeFileSync(join(repo, file), "base\n");
-      if (executeTdd)
+      if (executeTdd) {
+        writeFileSync(join(repo, ".gitattributes"), "*.mjs text eol=lf\n");
         writeFileSync(
           join(repo, "reporter.mjs"),
           `
@@ -1352,6 +1353,7 @@ export default async function* (events) {
   yield JSON.stringify({ cases });
 }`,
         );
+      }
       git("add", ".");
       git("commit", "-qm", "base");
       const baseCommit = git("rev-parse", "HEAD");

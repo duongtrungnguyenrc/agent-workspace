@@ -67,9 +67,7 @@ export function watchWorkspaceFiles({
       });
       watcher.on("error", (error) => console.error(`[sdd-space] workspace watch failed: ${error.message}`));
     } catch (error) {
-      console.error(
-        `[sdd-space] cannot watch ${agentsDir}: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      console.error(`[sdd-space] cannot watch ${agentsDir}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -101,9 +99,7 @@ export function watchWorkspaceFiles({
         if (changed) emitWorkspace("instructions", "fs");
       }, 300);
     });
-    instructionWatcher.on("error", (error) =>
-      console.error(`[sdd-space] instruction watch failed: ${error.message}`),
-    );
+    instructionWatcher.on("error", (error) => console.error(`[sdd-space] instruction watch failed: ${error.message}`));
   } catch (error) {
     console.error(
       `[sdd-space] cannot watch workspace instructions: ${error instanceof Error ? error.message : String(error)}`,

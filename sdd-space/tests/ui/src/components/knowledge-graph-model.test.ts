@@ -140,8 +140,7 @@ test("Board tickets appear in the graph using only their recorded parent links a
 });
 
 test("PV-8: board ticket nodes expose revision versions, pending feedback, and match revision reason searches", async () => {
-  const { overviewGraph, matchingTicketKeys } =
-    await import("../../../../ui/src/components/knowledge-graph-model.ts");
+  const { overviewGraph, matchingTicketKeys } = await import("../../../../ui/src/components/knowledge-graph-model.ts");
   const tickets = [
     {
       id: 12,

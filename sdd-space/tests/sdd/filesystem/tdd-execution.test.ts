@@ -16,6 +16,7 @@ test("tdd-check executes real native tests on the test-only, implementation and 
       { cwd: directory, stdio: ["ignore", "pipe", "pipe"], encoding: "utf8" },
     ).trim();
   git("init", "-q");
+  writeFileSync(join(directory, ".gitattributes"), "*.mjs text eol=lf\n");
   writeFileSync(join(directory, "value.mjs"), "export const value = 1;\n");
   writeFileSync(
     join(directory, "reporter.mjs"),

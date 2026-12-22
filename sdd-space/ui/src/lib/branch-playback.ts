@@ -120,13 +120,13 @@ function entityStepTone(kind: string, epistemicStatus: string | null): string {
   return "sky";
 }
 
-export function buildEntityLifecycleSteps(
-  scopeGraph: KnowledgeGraph,
-  rootKey: string,
-): EntityLifecycleStep[] {
+export function buildEntityLifecycleSteps(scopeGraph: KnowledgeGraph, rootKey: string): EntityLifecycleStep[] {
   if (!scopeGraph.nodes.size) return [];
   const startKey = scopeGraph.nodes.has(rootKey) ? rootKey : [...scopeGraph.nodes.keys()][0];
-  const adjacency = new Map<string, Array<{ neighbor: string; edgeKey: string; edge: KnowledgeGraph["edges"] extends Map<string, infer E> ? E : never }>>();
+  const adjacency = new Map<
+    string,
+    Array<{ neighbor: string; edgeKey: string; edge: KnowledgeGraph["edges"] extends Map<string, infer E> ? E : never }>
+  >();
   for (const key of scopeGraph.nodes.keys()) adjacency.set(key, []);
   for (const [edgeKey, edge] of scopeGraph.edges) {
     const subject = graphKey(edge.subject);
@@ -263,9 +263,7 @@ export function pickDefaultPlaybackRoot(graph: KnowledgeGraph, activeKey?: strin
   if (activeKey && graph.nodes.get(activeKey)?.kind === "board_ticket") {
     return activeKey;
   }
-  const ticketKeys = [...graph.nodes]
-    .filter(([, node]) => node.kind === "board_ticket")
-    .map(([key]) => key);
+  const ticketKeys = [...graph.nodes].filter(([, node]) => node.kind === "board_ticket").map(([key]) => key);
   if (!ticketKeys.length) return undefined;
 
   const ticketKeySet = new Set(ticketKeys);
@@ -445,9 +443,7 @@ export function projectBranchAtStep(
           : entry.type === "ticket.plan_updated" || entry.type === "ticket.plan_created"
             ? "execution_plan"
             : null;
-      const matchingSnapshots = targetKind
-        ? entry.versionSnapshots.filter((s) => s.kind === targetKind)
-        : [];
+      const matchingSnapshots = targetKind ? entry.versionSnapshots.filter((s) => s.kind === targetKind) : [];
       const selectedSnapshots = matchingSnapshots.length ? matchingSnapshots : entry.versionSnapshots;
       const preferredSnapshot =
         (targetKind ? selectedSnapshots.find((s) => s.kind === targetKind) : undefined) ??

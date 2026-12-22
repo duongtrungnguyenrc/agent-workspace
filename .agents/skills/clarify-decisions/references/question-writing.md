@@ -15,14 +15,14 @@ Phrase the question neutrally and give choices comparable detail. Include an alt
 
 ## Cite the context
 
-| Source | Reference to include |
-| --- | --- |
-| SDD Space or external ticket | Displayed ticket ID, title or section, and source URL or revision when available. |
-| Requirement or decision document | Document title, exact section or decision ID, applicable revision or date, and accessible link. |
-| Design | Screen or flow, frame or state, design version, and approved Figma or design link when available. |
-| Code and tests | Repository, file and line or symbol, commit or working-tree context. Use a verified immutable revision link to cite committed source code. |
-| Logs or reproduction | Environment, relevant timestamp or run ID, sanitized observation, and reproducible steps where needed. |
-| Conversation | Speaker, date and message or thread reference when available. Attribute a statement accurately without assuming the speaker approved a decision. |
+| Source                           | Reference to include                                                                                                                             |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SDD Space or external ticket     | Displayed ticket ID, title or section, and source URL or revision when available.                                                                |
+| Requirement or decision document | Document title, exact section or decision ID, applicable revision or date, and accessible link.                                                  |
+| Design                           | Screen or flow, frame or state, design version, and approved Figma or design link when available.                                                |
+| Code and tests                   | Repository, file and line or symbol, commit or working-tree context. Use a verified immutable revision link to cite committed source code.       |
+| Logs or reproduction             | Environment, relevant timestamp or run ID, sanitized observation, and reproducible steps where needed.                                           |
+| Conversation                     | Speaker, date and message or thread reference when available. Attribute a statement accurately without assuming the speaker approved a decision. |
 
 Check references against the material actually read. For a conflict, identify both applicable positions. For a gap, name the scope searched and the decision still missing. If the relevant source is unavailable, state that limitation and ask for the material or decision needed. Preserve the distinction between the current implementation, an approved requirement, and a proposal. Use sources accessible to the recipient and keep private links and secrets out of shared channels.
 

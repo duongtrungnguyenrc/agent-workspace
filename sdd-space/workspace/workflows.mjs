@@ -451,9 +451,7 @@ function migrateJsonWorkflow() {
     );
     rmSync(jsonWorkflowPath);
   } catch (error) {
-    console.error(
-      `[sdd-space] cannot migrate ${toPosix(relative(workspaceRoot, jsonWorkflowPath))}: ${error.message}`,
-    );
+    console.error(`[sdd-space] cannot migrate ${toPosix(relative(workspaceRoot, jsonWorkflowPath))}: ${error.message}`);
   }
 }
 

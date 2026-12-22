@@ -28,15 +28,15 @@ Use this skill when planning, implementing, reviewing, or tracing work in an SDD
 
 For project intake and planning, connect to the **project MCP** server. For an assigned run, use the **run MCP** tools exposed for the registered checkpoint. Both modes use the same `sdd-mcp` executable.
 
-| Project tool                                                               | Use                                                                        |
-| -------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `project_status`, `project_diagnostics`                                    | Check project, active configuration, and blocked work.                     |
-| `source_import`, `source_inspect`, `source_changes`                        | Import supplied source text, inspect exact snapshots and review freshness. |
+| Project tool                                                               | Use                                                                                        |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `project_status`, `project_diagnostics`                                    | Check project, active configuration, and blocked work.                                     |
+| `source_import`, `source_inspect`, `source_changes`                        | Import supplied source text, inspect exact snapshots and review freshness.                 |
 | `space_entities`, `space_search`, `space_neighbors`, `space_get`           | Find entities, retrieve knowledge, follow typed relationships and inspect exact revisions. |
 | `space_propose_claim`, `space_propose_link`                                | Propose inferred claims or relationships with verified provenance for human review.        |
-| `work_item_create`, `proposal_stage`                                       | Create a Work Item or stage a proposal for review.                         |
-| `workflow_start`, `workflow_status`, `workflow_reviews`, `workflow_review` | Start and inspect project runs and review queues.                          |
-| `space_brief`, `context_replay`, `artifact_get`, `evidence_get`            | Read exact context and evidence for review.                                |
+| `work_item_create`, `proposal_stage`                                       | Create a Work Item or stage a proposal for review.                                         |
+| `workflow_start`, `workflow_status`, `workflow_reviews`, `workflow_review` | Start and inspect project runs and review queues.                                          |
+| `space_brief`, `context_replay`, `artifact_get`, `evidence_get`            | Read exact context and evidence for review.                                                |
 
 Use these tools directly when the current MCP connection exposes them. Project tools use the configured project and developer session. Approval and trusted verification remain under the responsible reviewer and registered executor.
 

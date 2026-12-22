@@ -104,7 +104,11 @@ test("Slice 1 + Slice 2: ticket_brief aggregates gates, deltas, ancestors, sibli
   const entities = createKnowledgeEntityStore(db);
   const assertions = createKnowledgeAssertionStore(db);
   const provenance = createKnowledgeProvenanceStore(db);
-  const src = sources.manual(project, { key: "pay-spec", title: "Payment Spec", text: "Payments must be idempotent using keys." });
+  const src = sources.manual(project, {
+    key: "pay-spec",
+    title: "Payment Spec",
+    text: "Payments must be idempotent using keys.",
+  });
   const decision = entities.create(project, {
     schemaVersion: 0,
     id: "pay-idempotency",
@@ -202,7 +206,12 @@ test("Slice 1 + Slice 2: ticket_brief aggregates gates, deltas, ancestors, sibli
 
   // Search finds task by revision reason excerpt (not in title/spec/plan)!
   const searchRes = smartSearch(db, { _: ["smart-search", "idempotency-token uniqueness"] });
-  assert.ok(searchRes.results.some((r: { ticket: { id: number }; matched_fields: string[] }) => r.ticket.id === task.id && r.matched_fields.includes("revision_reasons")));
+  assert.ok(
+    searchRes.results.some(
+      (r: { ticket: { id: number }; matched_fields: string[] }) =>
+        r.ticket.id === task.id && r.matched_fields.includes("revision_reasons"),
+    ),
+  );
 
   // Branch history returns the connected subtree.
   const bh = ticketBranchHistory(db, task.id, { depth: 2, filter: "decisions" });

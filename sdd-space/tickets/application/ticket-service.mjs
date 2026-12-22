@@ -584,14 +584,7 @@ function updateTicketRecord(db, id, args) {
     Number(id),
   );
   if (impact.auditInvalidation) {
-    recordEvent(
-      db,
-      Number(id),
-      "ticket.approval_invalidated",
-      { reason: "spec_or_plan_changed" },
-      actor,
-      stamp,
-    );
+    recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "spec_or_plan_changed" }, actor, stamp);
   }
   if (impact.specChanged || impact.planChanged) {
     const version = createTicketVersion(db, {
@@ -671,14 +664,7 @@ function requestPlanChanges(db, id, args = {}) {
       Number(id),
     );
     if (ticket.user_reviewed) {
-      recordEvent(
-        db,
-        Number(id),
-        "ticket.approval_invalidated",
-        { reason: "plan_changes_requested" },
-        actor,
-        stamp,
-      );
+      recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "plan_changes_requested" }, actor, stamp);
     }
     recordEvent(
       db,
@@ -1535,9 +1521,7 @@ function ticketBranchHistory(db, id, args = {}) {
   };
   const filteredEvents = data.events.filter(matchesFilter);
   const eventsTruncated = filteredEvents.length > limit;
-  const tickets = includeSnapshots
-    ? data.tickets
-    : data.tickets.map(({ revisions: _revisions, ...rest }) => rest);
+  const tickets = includeSnapshots ? data.tickets : data.tickets.map(({ revisions: _revisions, ...rest }) => rest);
   return {
     root_ticket_id: Number(id),
     branch_ticket_ids: branchIds,
@@ -1585,9 +1569,7 @@ function listKnowledgeLinks(db, id) {
 function branchHistory(db, args = {}) {
   const raw = args.ids;
   if (raw === undefined || raw === null || raw === "") return { tickets: [], events: [] };
-  const tokens = (Array.isArray(raw) ? raw : String(raw).split(","))
-    .map((item) => String(item).trim())
-    .filter(Boolean);
+  const tokens = (Array.isArray(raw) ? raw : String(raw).split(",")).map((item) => String(item).trim()).filter(Boolean);
   const ids = tokens.map((token) => {
     const value = Number(token);
     if (!Number.isInteger(value) || value <= 0) fail(`invalid ticket id in history query: ${token}`);

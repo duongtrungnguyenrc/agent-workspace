@@ -67,7 +67,7 @@ function isolatedPath(workspaceRoot: string, binding: GitWorktree) {
   if (identity !== binding.workspaceHash)
     throw new Error("The approved worktree is bound to a different local workspace");
   const key = identity.slice(0, 16);
-  const parent = join(dirname(workspace), `.${basename(workspace)}-sdd-worktrees-${key}`);
+  const parent = join(realpathSync.native(dirname(workspace)), `.${basename(workspace)}-sdd-worktrees-${key}`);
   const target = join(parent, binding.branch.slice("sdd/".length));
   return { parent, target };
 }

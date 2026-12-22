@@ -281,8 +281,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     else if (action === "start") result = start(db, id, body);
     else if (action === "hold") result = transition(db, id, "hold", "ticket.status_changed", body);
     else if (action === "comment") result = commentTicket(db, id, body);
-    else if (action === "plan-changes")
-      result = requestPlanChanges(db, id, { ...body, actor: body.actor || "user" });
+    else if (action === "plan-changes") result = requestPlanChanges(db, id, { ...body, actor: body.actor || "user" });
     else if (action === "questions") result = setOpenQuestions(db, id, body);
     else if (action === "local-review") result = localReview(db, id, body);
     else if (action === "review") result = transition(db, id, "in_review", "ticket.review_requested", body);

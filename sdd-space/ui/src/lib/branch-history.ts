@@ -208,9 +208,7 @@ export function buildBranchLifetime(
 
   let approvalCount = 0;
   let reworkCount = 0;
-  const chronological = [...data.events].sort(
-    (a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id,
-  );
+  const chronological = [...data.events].sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
 
   const allEntries: BranchLifetimeEntry[] = chronological.map((event) => {
     if (event.type === "ticket.approved") approvalCount += 1;
@@ -226,8 +224,8 @@ export function buildBranchLifetime(
     const versionNum = typeof event.payload.version === "number" ? event.payload.version : null;
     const versionInfo =
       category === "version"
-        ? (versionId !== null ? versionById.get(versionId) : undefined) ??
-          (versionNum !== null ? versionByTicketAndNumber.get(`${event.ticket_id}:${versionNum}`) : undefined)
+        ? ((versionId !== null ? versionById.get(versionId) : undefined) ??
+          (versionNum !== null ? versionByTicketAndNumber.get(`${event.ticket_id}:${versionNum}`) : undefined))
         : undefined;
     return {
       id: event.id,

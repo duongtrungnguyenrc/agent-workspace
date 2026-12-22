@@ -145,13 +145,16 @@ test("diffSnapshotLines computes added and removed lines with cap", () => {
 });
 
 test("projectBranchAtStep materializes nodes, updates rings, computes diffs, and connects causal trail", () => {
-  const base = overviewGraph(
-    { nodes: [], relationships: [] },
-    [
-      { id: 2, parent_id: null, title: "Checkout reliability", plan_version: 1 },
-      { id: 4, parent_id: 2, title: "Webhook handler", plan_version: 2, latest_revision_reason: "Use Idempotency-Key header" },
-    ],
-  );
+  const base = overviewGraph({ nodes: [], relationships: [] }, [
+    { id: 2, parent_id: null, title: "Checkout reliability", plan_version: 1 },
+    {
+      id: 4,
+      parent_id: 2,
+      title: "Webhook handler",
+      plan_version: 2,
+      latest_revision_reason: "Use Idempotency-Key header",
+    },
+  ]);
   const originalChildPos = base.nodes.get("board-ticket/4")?.position;
 
   // Step 0: only SDD-2 exists.
@@ -191,13 +194,10 @@ test("projectBranchAtStep materializes nodes, updates rings, computes diffs, and
 });
 
 test("projectBranchAtStep seeds v1 baseline from tickets and diffs spec_updated and plan_updated by matching kind", () => {
-  const base = overviewGraph(
-    { nodes: [], relationships: [] },
-    [
-      { id: 2, parent_id: null, title: "Checkout reliability", plan_version: 1 },
-      { id: 4, parent_id: 2, title: "Webhook handler", plan_version: 2 },
-    ],
-  );
+  const base = overviewGraph({ nodes: [], relationships: [] }, [
+    { id: 2, parent_id: null, title: "Checkout reliability", plan_version: 1 },
+    { id: 4, parent_id: 2, title: "Webhook handler", plan_version: 2 },
+  ]);
   const tickets: BranchHistoryTicket[] = [
     {
       id: 4,
@@ -239,10 +239,38 @@ test("projectBranchAtStep seeds v1 baseline from tickets and diffs spec_updated 
       ],
       pending_feedback: [],
       revisions: [
-        { id: 101, ticket_id: 4, version_id: 1, kind: "specification", content: "Spec v1\nVerify signature", created_at: "2026-12-20T09:10:00.000Z" },
-        { id: 102, ticket_id: 4, version_id: 1, kind: "execution_plan", content: "- [ ] Step 1\n- [ ] Old step", created_at: "2026-12-20T09:10:00.000Z" },
-        { id: 201, ticket_id: 4, version_id: 2, kind: "specification", content: "Spec v1\nVerify signature\nReject duplicate keys", created_at: "2026-12-20T09:30:00.000Z" },
-        { id: 202, ticket_id: 4, version_id: 2, kind: "execution_plan", content: "- [ ] Step 1\n- [ ] Check Idempotency-Key", created_at: "2026-12-20T09:30:00.000Z" },
+        {
+          id: 101,
+          ticket_id: 4,
+          version_id: 1,
+          kind: "specification",
+          content: "Spec v1\nVerify signature",
+          created_at: "2026-12-20T09:10:00.000Z",
+        },
+        {
+          id: 102,
+          ticket_id: 4,
+          version_id: 1,
+          kind: "execution_plan",
+          content: "- [ ] Step 1\n- [ ] Old step",
+          created_at: "2026-12-20T09:10:00.000Z",
+        },
+        {
+          id: 201,
+          ticket_id: 4,
+          version_id: 2,
+          kind: "specification",
+          content: "Spec v1\nVerify signature\nReject duplicate keys",
+          created_at: "2026-12-20T09:30:00.000Z",
+        },
+        {
+          id: 202,
+          ticket_id: 4,
+          version_id: 2,
+          kind: "execution_plan",
+          content: "- [ ] Step 1\n- [ ] Check Idempotency-Key",
+          created_at: "2026-12-20T09:30:00.000Z",
+        },
       ],
     },
   ];
@@ -301,8 +329,18 @@ test("projectBranchAtStep seeds v1 baseline from tickets and diffs spec_updated 
       versionNumber: 2,
       versionReasons: [],
       versionSnapshots: [
-        { id: 201, kind: "specification", content: "Spec v1\nVerify signature\nReject duplicate keys", createdAt: "2026-12-20T09:30:00.000Z" },
-        { id: 202, kind: "execution_plan", content: "- [ ] Step 1\n- [ ] Check Idempotency-Key", createdAt: "2026-12-20T09:30:00.000Z" },
+        {
+          id: 201,
+          kind: "specification",
+          content: "Spec v1\nVerify signature\nReject duplicate keys",
+          createdAt: "2026-12-20T09:30:00.000Z",
+        },
+        {
+          id: 202,
+          kind: "execution_plan",
+          content: "- [ ] Step 1\n- [ ] Check Idempotency-Key",
+          createdAt: "2026-12-20T09:30:00.000Z",
+        },
       ],
       addressedInVersion: null,
       isPendingFeedback: false,
@@ -323,8 +361,18 @@ test("projectBranchAtStep seeds v1 baseline from tickets and diffs spec_updated 
       versionNumber: 2,
       versionReasons: [],
       versionSnapshots: [
-        { id: 201, kind: "specification", content: "Spec v1\nVerify signature\nReject duplicate keys", createdAt: "2026-12-20T09:30:00.000Z" },
-        { id: 202, kind: "execution_plan", content: "- [ ] Step 1\n- [ ] Check Idempotency-Key", createdAt: "2026-12-20T09:30:00.000Z" },
+        {
+          id: 201,
+          kind: "specification",
+          content: "Spec v1\nVerify signature\nReject duplicate keys",
+          createdAt: "2026-12-20T09:30:00.000Z",
+        },
+        {
+          id: 202,
+          kind: "execution_plan",
+          content: "- [ ] Step 1\n- [ ] Check Idempotency-Key",
+          createdAt: "2026-12-20T09:30:00.000Z",
+        },
       ],
       addressedInVersion: null,
       isPendingFeedback: false,
@@ -361,15 +409,12 @@ test("projectBranchAtStep seeds v1 baseline from tickets and diffs spec_updated 
 });
 
 test("pickDefaultPlaybackRoot prefers the active board ticket or the root of the largest connected ticket branch", () => {
-  const graph = overviewGraph(
-    { nodes: [], relationships: [] },
-    [
-      { id: 1, parent_id: null, title: "Standalone ticket", plan_version: 1 },
-      { id: 2, parent_id: null, title: "Group root", plan_version: 1 },
-      { id: 3, parent_id: 2, title: "Feature child", plan_version: 1 },
-      { id: 4, parent_id: 3, title: "Task grandchild", plan_version: 3, pending_feedback_count: 1 },
-    ],
-  );
+  const graph = overviewGraph({ nodes: [], relationships: [] }, [
+    { id: 1, parent_id: null, title: "Standalone ticket", plan_version: 1 },
+    { id: 2, parent_id: null, title: "Group root", plan_version: 1 },
+    { id: 3, parent_id: 2, title: "Feature child", plan_version: 1 },
+    { id: 4, parent_id: 3, title: "Task grandchild", plan_version: 3, pending_feedback_count: 1 },
+  ]);
   // Without an active ticket, selects root of largest connected branch (SDD-2), not lonely SDD-1.
   assert.equal(pickDefaultPlaybackRoot(graph), "board-ticket/2");
   // When an active board ticket is already selected, prefers it.

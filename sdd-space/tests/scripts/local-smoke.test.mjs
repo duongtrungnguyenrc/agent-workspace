@@ -160,12 +160,7 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   // and shows up as pending feedback for the next version.
   run("approve", task.id);
   assert.equal(run("get", task.id).user_reviewed, true);
-  const changesRequested = run(
-    "request-changes",
-    task.id,
-    "--comment",
-    "Add rollback step before shipping",
-  );
+  const changesRequested = run("request-changes", task.id, "--comment", "Add rollback step before shipping");
   assert.equal(changesRequested.user_reviewed, false);
   assert.equal(changesRequested.pending_feedback_count, 1);
   assert.equal(changesRequested.events.at(-1).type, "ticket.plan_changes_requested");
@@ -323,7 +318,9 @@ test(
     );
     assert.ok(historyBody.events.length >= 3);
     assert.ok(
-      historyBody.events.some((event) => event.ticket_id === apiTask.id && event.type === "ticket.plan_changes_requested"),
+      historyBody.events.some(
+        (event) => event.ticket_id === apiTask.id && event.type === "ticket.plan_changes_requested",
+      ),
     );
     const apiHistoryTicket = historyBody.tickets.find((item) => item.id === apiTask.id);
     assert.equal(apiHistoryTicket.pending_feedback.length, 1);
@@ -570,7 +567,13 @@ steps:
       "workflow_status",
     ])
       assert.ok(tools.has(tool), tool);
-    for (const tool of ["workflow_submit", "proposal_approve", "workflow_answer", "confirm_claim", "confirm_decision_link"])
+    for (const tool of [
+      "workflow_submit",
+      "proposal_approve",
+      "workflow_answer",
+      "confirm_claim",
+      "confirm_decision_link",
+    ])
       assert.ok(!tools.has(tool), tool);
     function decodeTool(result) {
       return JSON.parse(result.content[0].text);

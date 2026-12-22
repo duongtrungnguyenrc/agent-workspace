@@ -573,9 +573,7 @@ export function TicketDetailPage({
                         key={entry.id}
                         className={cn(
                           "grid gap-1.5 rounded-lg border p-3",
-                          entry.displayReasons.length
-                            ? "border-amber-500/30 bg-amber-500/5"
-                            : "bg-muted/30",
+                          entry.displayReasons.length ? "border-amber-500/30 bg-amber-500/5" : "bg-muted/30",
                         )}
                       >
                         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -704,9 +702,7 @@ export function TicketDetailPage({
                           key={entry.id}
                           className={cn(
                             "grid gap-1.5 rounded-lg border p-3",
-                            entry.displayReasons.length
-                              ? "border-amber-500/30 bg-amber-500/5"
-                              : "bg-muted/30",
+                            entry.displayReasons.length ? "border-amber-500/30 bg-amber-500/5" : "bg-muted/30",
                           )}
                         >
                           <div className="flex flex-wrap items-center gap-2 text-xs">

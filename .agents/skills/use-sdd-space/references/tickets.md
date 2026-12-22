@@ -30,18 +30,18 @@ Send `source_type`, `source_id`, `source_url`, `source_snapshot`, and `source_ev
 
 ## Common calls
 
-| Tool | Example arguments |
-| --- | --- |
-| `ticket_brief` | `{ "id": 42, "max_bytes": 24576 }` |
-| `ticket_branch_history` | `{ "id": 42, "filter": "decisions", "limit": 20 }` |
-| `ticket_link_knowledge` | `{ "ticket_id": 42, "entity_id": "dec-1", "relation": "constrained_by" }` |
-| `ticket_get` | `{ "id": 42 }` |
-| `workspace_workflow_get` | `{ "name": "task-planning" }` |
-| `ticket_search` | `{ "query": "notification preferences", "parent_for": "task" }` |
-| `ticket_move` | `{ "id": 42, "status": "hold", "description": "Waiting for a decision" }` |
-| `ticket_progress_log` | `{ "id": 42, "step": 1, "step_status": "in_progress", "description": "Started the first step" }` |
-| `ticket_questions` | `{ "id": 42, "category": "requirement", "questions": "- Which policy applies?" }` |
+| Tool                     | Example arguments                                                                                                             |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `ticket_brief`           | `{ "id": 42, "max_bytes": 24576 }`                                                                                            |
+| `ticket_branch_history`  | `{ "id": 42, "filter": "decisions", "limit": 20 }`                                                                            |
+| `ticket_link_knowledge`  | `{ "ticket_id": 42, "entity_id": "dec-1", "relation": "constrained_by" }`                                                     |
+| `ticket_get`             | `{ "id": 42 }`                                                                                                                |
+| `workspace_workflow_get` | `{ "name": "task-planning" }`                                                                                                 |
+| `ticket_search`          | `{ "query": "notification preferences", "parent_for": "task" }`                                                               |
+| `ticket_move`            | `{ "id": 42, "status": "hold", "description": "Waiting for a decision" }`                                                     |
+| `ticket_progress_log`    | `{ "id": 42, "step": 1, "step_status": "in_progress", "description": "Started the first step" }`                              |
+| `ticket_questions`       | `{ "id": 42, "category": "requirement", "questions": "- Which policy applies?" }`                                             |
 | `ticket_answer_question` | `{ "id": 42, "category": "requirement", "question": 1, "answer": "Use the existing policy.", "respondent": "Product Owner" }` |
-| `ticket_request_review` | `{ "id": 42, "description": "Changed files, test results and local verification instructions" }` |
-| `ticket_add_commit` | `{ "id": 42, "commit_hash": "abc123", "branch": "feat/sdd-42-preferences" }` |
-| `ticket_pr` | `{ "id": 42, "pr_url": "https://example.com/pull/42", "pr_status": "open", "description": "PR opened" }` |
+| `ticket_request_review`  | `{ "id": 42, "description": "Changed files, test results and local verification instructions" }`                              |
+| `ticket_add_commit`      | `{ "id": 42, "commit_hash": "abc123", "branch": "feat/sdd-42-preferences" }`                                                  |
+| `ticket_pr`              | `{ "id": 42, "pr_url": "https://example.com/pull/42", "pr_status": "open", "description": "PR opened" }`                      |

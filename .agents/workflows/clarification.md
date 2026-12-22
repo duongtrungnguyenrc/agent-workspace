@@ -40,7 +40,6 @@ Do not ask what you can find out yourself, do not bundle unrelated decisions, an
 
 > key: `answerable` · type: `branch`
 >
->
 > - **Yes: evidence settles it, or the caller can proceed with a local, reversible assumption** → `end`
 > - **No: a material mismatch or gap still needs a human decision** → `classify`
 

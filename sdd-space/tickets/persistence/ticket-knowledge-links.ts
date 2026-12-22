@@ -65,7 +65,9 @@ export function linkTicketKnowledge(
   const linkType = input.linkType || "relates_to";
   const linkStatus = input.linkStatus || "explicit";
   if (!VALID_LINK_TYPES.has(linkType)) {
-    throw new Error(`invalid knowledge link type: ${linkType}. Expected one of: ${TICKET_KNOWLEDGE_LINK_TYPES.join(", ")}`);
+    throw new Error(
+      `invalid knowledge link type: ${linkType}. Expected one of: ${TICKET_KNOWLEDGE_LINK_TYPES.join(", ")}`,
+    );
   }
   if (!VALID_LINK_STATUSES.has(linkStatus)) {
     throw new Error(

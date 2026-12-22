@@ -73,7 +73,9 @@ export const knowledgeIndexSchema = `
  * for latest source snapshots without altering sdd_schema_migrations history.
  */
 export function ensureSourceTextFtsIndex(db: DatabaseSync) {
-  const hasFts = Boolean(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sdd_knowledge_fts'").get());
+  const hasFts = Boolean(
+    db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sdd_knowledge_fts'").get(),
+  );
   const hasImports = Boolean(
     db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'sdd_source_imports'").get(),
   );
@@ -133,9 +135,11 @@ export function ensureSourceTextFtsIndex(db: DatabaseSync) {
         `SELECT body FROM sdd_knowledge_fts
          WHERE sdd_knowledge_fts MATCH ? AND kind = 'source' AND document_id = ? AND project_id = ?`,
       )
-      .get(`project_token : "${projectToken}" AND identity_token : "${identityToken}"`, row.source_id, row.project_id) as
-      | { body?: string }
-      | undefined;
+      .get(
+        `project_token : "${projectToken}" AND identity_token : "${identityToken}"`,
+        row.source_id,
+        row.project_id,
+      ) as { body?: string } | undefined;
     const snippet = String(row.source_text || "").slice(0, 32_768);
     if (!snippet) continue;
     if (existing?.body && existing.body.includes(snippet.slice(0, Math.min(48, snippet.length)))) continue;

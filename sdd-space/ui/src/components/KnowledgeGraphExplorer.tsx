@@ -313,7 +313,15 @@ export function KnowledgeGraphExplorer({
     } else if (branchHistory) {
       setPendingAutoPlay(false);
     }
-  }, [pendingAutoPlay, scope, isEntityBranch, entitySteps.length, branchHistoryLoading, branchHistory, chronologicalEntries.length]);
+  }, [
+    pendingAutoPlay,
+    scope,
+    isEntityBranch,
+    entitySteps.length,
+    branchHistoryLoading,
+    branchHistory,
+    chronologicalEntries.length,
+  ]);
 
   useEffect(() => {
     if (playbackStep === null) return;
@@ -347,9 +355,7 @@ export function KnowledgeGraphExplorer({
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
         setPlaybackPlaying(false);
-        setPlaybackStep((step) =>
-          step === null ? null : Math.min(Math.max(0, totalPlaybackSteps - 1), step + 1),
-        );
+        setPlaybackStep((step) => (step === null ? null : Math.min(Math.max(0, totalPlaybackSteps - 1), step + 1)));
       }
     }
     window.addEventListener("keydown", handlePlaybackKey);
@@ -362,12 +368,15 @@ export function KnowledgeGraphExplorer({
       setPlaybackPlaying(false);
       return;
     }
-    const timer = window.setTimeout(() => {
-      setPlaybackStep((step) => {
-        if (step === null) return null;
-        return Math.min(totalPlaybackSteps - 1, step + 1);
-      });
-    }, Math.round(2200 / playbackSpeed));
+    const timer = window.setTimeout(
+      () => {
+        setPlaybackStep((step) => {
+          if (step === null) return null;
+          return Math.min(totalPlaybackSteps - 1, step + 1);
+        });
+      },
+      Math.round(2200 / playbackSpeed),
+    );
     return () => window.clearTimeout(timer);
   }, [playbackPlaying, playbackStep, playbackSpeed, totalPlaybackSteps]);
 
@@ -843,227 +852,231 @@ export function KnowledgeGraphExplorer({
                 ) : null
               }
               overlay={
-                  pendingAutoPlay && branchHistoryLoading ? (
-                    <div
-                      role="status"
-                      className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-border/80 bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-lg backdrop-blur-md"
-                    >
-                      Loading branch lifecycle…
-                    </div>
-                  ) : playbackFrame ? (
-                    <section
-                      aria-label="Cinematic playback"
-                      className="absolute inset-x-3 bottom-3 z-20 grid max-h-44 gap-1.5 overflow-auto rounded-lg border border-border/80 bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur-md"
-                    >
-                      <div className="flex flex-wrap items-center gap-2 text-xs">
-                        <ToneBadge tone="sky">
-                          Step {playbackFrame.stepIndex + 1} / {playbackFrame.totalSteps}
-                        </ToneBadge>
-                        {"mode" in playbackFrame ? (
-                          <>
-                            <ToneBadge tone="neutral">
-                              Visible nodes: {playbackFrame.visibleNodeCount} / {playbackFrame.totalSteps}
-                            </ToneBadge>
-                            <ToneBadge tone={playbackFrame.eventTone === "orange" ? "orange" : playbackFrame.eventTone === "amber" ? "amber" : playbackFrame.eventTone === "violet" ? "violet" : playbackFrame.eventTone === "emerald" ? "emerald" : "sky"}>
-                              {playbackFrame.activeStep.nodeKind.replaceAll("_", " ")}
-                            </ToneBadge>
-                            <span className="min-w-0 truncate font-semibold">
-                              {playbackFrame.activeStep.nodeName}
-                            </span>
-                            {playbackFrame.activeStep.predicate ? (
-                              <ToneBadge tone={playbackFrame.activeStep.epistemicStatus === "inferred" ? "orange" : "neutral"}>
-                                {playbackFrame.activeStep.predicate.replaceAll("_", " ")}
-                                {playbackFrame.activeStep.epistemicStatus
-                                  ? ` · ${playbackFrame.activeStep.epistemicStatus}`
-                                  : ""}
-                              </ToneBadge>
-                            ) : null}
-                            {playbackFrame.activeStep.revision !== null ? (
-                              <span className="ml-auto text-muted-foreground tabular-nums">
-                                rev {playbackFrame.activeStep.revision}
-                              </span>
-                            ) : null}
-                          </>
-                        ) : (
-                          <>
-                            <ToneBadge tone="neutral">
-                              Visible nodes: {playbackFrame.visibleTicketCount} / {totalBranchTickets}
-                            </ToneBadge>
-                            <span className="font-mono font-semibold text-primary">
-                              SDD-{playbackFrame.activeEntry.ticketId}
-                            </span>
-                            <span className="min-w-0 truncate font-semibold">
-                              {playbackFrame.activeEntry.label}
-                            </span>
-                            {playbackFrame.activeEntry.versionNumber !== null ? (
-                              <ToneBadge tone={playbackFrame.activeEntry.versionNumber > 1 ? "amber" : "neutral"}>
-                                v{playbackFrame.activeEntry.versionNumber}
-                              </ToneBadge>
-                            ) : null}
-                            {playbackFrame.createdNow ? <ToneBadge tone="emerald">New node</ToneBadge> : null}
-                            <span className="ml-auto text-muted-foreground tabular-nums">
-                              {playbackFrame.activeEntry.actor} · {formatDate(playbackFrame.activeEntry.createdAt)}
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={playbackFrame.stepIndex <= 0}
-                          onClick={() => {
-                            setPlaybackPlaying(false);
-                            setPlaybackStep(Math.max(0, playbackFrame.stepIndex - 1));
-                          }}
-                        >
-                          <ChevronLeftIcon /> Prev
-                        </Button>
-                        {playbackFrame.stepIndex >= playbackFrame.totalSteps - 1 && !playbackPlaying ? (
-                          <Button
-                            size="xs"
-                            variant="default"
-                            onClick={() => {
-                              setPlaybackStep(0);
-                              setPlaybackPlaying(true);
-                            }}
-                          >
-                            <RotateCcwIcon /> Replay
-                          </Button>
-                        ) : (
-                          <Button
-                            size="xs"
-                            variant="default"
-                            onClick={() => setPlaybackPlaying((playing) => !playing)}
-                          >
-                            {playbackPlaying ? <PauseIcon /> : <PlayIcon />}
-                            {playbackPlaying ? "Pause" : "Play"}
-                          </Button>
-                        )}
-                        <Button
-                          size="xs"
-                          variant="outline"
-                          disabled={playbackFrame.stepIndex >= playbackFrame.totalSteps - 1}
-                          onClick={() => {
-                            setPlaybackPlaying(false);
-                            setPlaybackStep(
-                              Math.min(playbackFrame.totalSteps - 1, playbackFrame.stepIndex + 1),
-                            );
-                          }}
-                        >
-                          Next <ChevronRightIcon />
-                        </Button>
-                        <input
-                          type="range"
-                          aria-label="Playback timeline"
-                          className="mx-1 min-w-24 flex-1 accent-primary"
-                          min={0}
-                          max={Math.max(0, playbackFrame.totalSteps - 1)}
-                          value={playbackFrame.stepIndex}
-                          onChange={(event) => {
-                            setPlaybackPlaying(false);
-                            setPlaybackStep(Number(event.target.value));
-                          }}
-                        />
-                        <div className="flex items-center gap-1">
-                          {([0.75, 1, 1.5, 2] as const).map((speed) => (
-                            <Button
-                              key={speed}
-                              size="xs"
-                              variant={playbackSpeed === speed ? "secondary" : "ghost"}
-                              onClick={() => setPlaybackSpeed(speed)}
-                            >
-                              {speed}x
-                            </Button>
-                          ))}
-                        </div>
-                        <Button size="xs" variant="outline" onClick={exitPlayback}>
-                          Exit playback
-                        </Button>
-                      </div>
-
+                pendingAutoPlay && branchHistoryLoading ? (
+                  <div
+                    role="status"
+                    className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-full border border-border/80 bg-popover/95 px-3 py-1.5 text-xs font-medium text-popover-foreground shadow-lg backdrop-blur-md"
+                  >
+                    Loading branch lifecycle…
+                  </div>
+                ) : playbackFrame ? (
+                  <section
+                    aria-label="Cinematic playback"
+                    className="absolute inset-x-3 bottom-3 z-20 grid max-h-44 gap-1.5 overflow-auto rounded-lg border border-border/80 bg-popover/95 p-2.5 text-popover-foreground shadow-xl backdrop-blur-md"
+                  >
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <ToneBadge tone="sky">
+                        Step {playbackFrame.stepIndex + 1} / {playbackFrame.totalSteps}
+                      </ToneBadge>
                       {"mode" in playbackFrame ? (
-                        playbackFrame.activeStep.description ? (
-                          <p className="m-0 line-clamp-2 text-xs text-muted-foreground">
-                            {playbackFrame.activeStep.description}
-                          </p>
-                        ) : null
-                      ) : (
                         <>
-                          <p className="m-0 truncate text-xs text-muted-foreground">
-                            {playbackFrame.activeEntry.ticketTitle}
-                            {playbackFrame.activeEntry.summary ? ` — ${playbackFrame.activeEntry.summary}` : ""}
-                          </p>
-
-                          {playbackFrame.activeEntry.versionReasons.length ? (
-                            <div className="grid gap-1">
-                              {playbackFrame.activeEntry.versionReasons.map((reason, idx) => (
-                                <blockquote
-                                  key={idx}
-                                  className="m-0 flex flex-wrap items-baseline gap-1.5 rounded-r border-l-2 border-amber-400 bg-amber-500/10 px-2 py-1 text-xs"
-                                >
-                                  <ToneBadge tone={reason.tone}>{reason.label}</ToneBadge>
-                                  <span className="text-foreground/90">{reason.text}</span>
-                                </blockquote>
-                              ))}
-                            </div>
+                          <ToneBadge tone="neutral">
+                            Visible nodes: {playbackFrame.visibleNodeCount} / {playbackFrame.totalSteps}
+                          </ToneBadge>
+                          <ToneBadge
+                            tone={
+                              playbackFrame.eventTone === "orange"
+                                ? "orange"
+                                : playbackFrame.eventTone === "amber"
+                                  ? "amber"
+                                  : playbackFrame.eventTone === "violet"
+                                    ? "violet"
+                                    : playbackFrame.eventTone === "emerald"
+                                      ? "emerald"
+                                      : "sky"
+                            }
+                          >
+                            {playbackFrame.activeStep.nodeKind.replaceAll("_", " ")}
+                          </ToneBadge>
+                          <span className="min-w-0 truncate font-semibold">{playbackFrame.activeStep.nodeName}</span>
+                          {playbackFrame.activeStep.predicate ? (
+                            <ToneBadge
+                              tone={playbackFrame.activeStep.epistemicStatus === "inferred" ? "orange" : "neutral"}
+                            >
+                              {playbackFrame.activeStep.predicate.replaceAll("_", " ")}
+                              {playbackFrame.activeStep.epistemicStatus
+                                ? ` · ${playbackFrame.activeStep.epistemicStatus}`
+                                : ""}
+                            </ToneBadge>
                           ) : null}
-
-                          {playbackFrame.diff ? (
-                            <div className="grid max-h-24 gap-0.5 overflow-auto rounded border bg-background/90 p-1.5 font-mono text-[11px]">
-                              <div className="mb-0.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-muted-foreground">
-                                {playbackFrame.diffKind?.replaceAll("_", " ")} changes
-                              </div>
-                              {playbackFrame.diff.removed.map((line, idx) => (
-                                <div key={`r-${idx}`} className="truncate text-rose-600 dark:text-rose-400">
-                                  - {line}
-                                </div>
-                              ))}
-                              {playbackFrame.diff.added.map((line, idx) => (
-                                <div key={`a-${idx}`} className="truncate text-emerald-600 dark:text-emerald-400">
-                                  + {line}
-                                </div>
-                              ))}
-                            </div>
+                          {playbackFrame.activeStep.revision !== null ? (
+                            <span className="ml-auto text-muted-foreground tabular-nums">
+                              rev {playbackFrame.activeStep.revision}
+                            </span>
                           ) : null}
                         </>
+                      ) : (
+                        <>
+                          <ToneBadge tone="neutral">
+                            Visible nodes: {playbackFrame.visibleTicketCount} / {totalBranchTickets}
+                          </ToneBadge>
+                          <span className="font-mono font-semibold text-primary">
+                            SDD-{playbackFrame.activeEntry.ticketId}
+                          </span>
+                          <span className="min-w-0 truncate font-semibold">{playbackFrame.activeEntry.label}</span>
+                          {playbackFrame.activeEntry.versionNumber !== null ? (
+                            <ToneBadge tone={playbackFrame.activeEntry.versionNumber > 1 ? "amber" : "neutral"}>
+                              v{playbackFrame.activeEntry.versionNumber}
+                            </ToneBadge>
+                          ) : null}
+                          {playbackFrame.createdNow ? <ToneBadge tone="emerald">New node</ToneBadge> : null}
+                          <span className="ml-auto text-muted-foreground tabular-nums">
+                            {playbackFrame.activeEntry.actor} · {formatDate(playbackFrame.activeEntry.createdAt)}
+                          </span>
+                        </>
                       )}
-                    </section>
-                  ) : null
-                }
-              />
-            </Suspense>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-blue-400" />
-                Requirement
-              </span>
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-purple-400" />
-                Decision
-              </span>
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-teal-400" />
-                Module / Component
-              </span>
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-amber-400" />
-                Invariant
-              </span>
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400" /> Board ticket
-              </span>
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-amber-400" /> Revised
-              </span>
-              <span>
-                <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-orange-400" /> Pending
-                feedback
-              </span>
-              <span>Dashed line · Inferred</span>
-              <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
-            </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={playbackFrame.stepIndex <= 0}
+                        onClick={() => {
+                          setPlaybackPlaying(false);
+                          setPlaybackStep(Math.max(0, playbackFrame.stepIndex - 1));
+                        }}
+                      >
+                        <ChevronLeftIcon /> Prev
+                      </Button>
+                      {playbackFrame.stepIndex >= playbackFrame.totalSteps - 1 && !playbackPlaying ? (
+                        <Button
+                          size="xs"
+                          variant="default"
+                          onClick={() => {
+                            setPlaybackStep(0);
+                            setPlaybackPlaying(true);
+                          }}
+                        >
+                          <RotateCcwIcon /> Replay
+                        </Button>
+                      ) : (
+                        <Button size="xs" variant="default" onClick={() => setPlaybackPlaying((playing) => !playing)}>
+                          {playbackPlaying ? <PauseIcon /> : <PlayIcon />}
+                          {playbackPlaying ? "Pause" : "Play"}
+                        </Button>
+                      )}
+                      <Button
+                        size="xs"
+                        variant="outline"
+                        disabled={playbackFrame.stepIndex >= playbackFrame.totalSteps - 1}
+                        onClick={() => {
+                          setPlaybackPlaying(false);
+                          setPlaybackStep(Math.min(playbackFrame.totalSteps - 1, playbackFrame.stepIndex + 1));
+                        }}
+                      >
+                        Next <ChevronRightIcon />
+                      </Button>
+                      <input
+                        type="range"
+                        aria-label="Playback timeline"
+                        className="mx-1 min-w-24 flex-1 accent-primary"
+                        min={0}
+                        max={Math.max(0, playbackFrame.totalSteps - 1)}
+                        value={playbackFrame.stepIndex}
+                        onChange={(event) => {
+                          setPlaybackPlaying(false);
+                          setPlaybackStep(Number(event.target.value));
+                        }}
+                      />
+                      <div className="flex items-center gap-1">
+                        {([0.75, 1, 1.5, 2] as const).map((speed) => (
+                          <Button
+                            key={speed}
+                            size="xs"
+                            variant={playbackSpeed === speed ? "secondary" : "ghost"}
+                            onClick={() => setPlaybackSpeed(speed)}
+                          >
+                            {speed}x
+                          </Button>
+                        ))}
+                      </div>
+                      <Button size="xs" variant="outline" onClick={exitPlayback}>
+                        Exit playback
+                      </Button>
+                    </div>
+
+                    {"mode" in playbackFrame ? (
+                      playbackFrame.activeStep.description ? (
+                        <p className="m-0 line-clamp-2 text-xs text-muted-foreground">
+                          {playbackFrame.activeStep.description}
+                        </p>
+                      ) : null
+                    ) : (
+                      <>
+                        <p className="m-0 truncate text-xs text-muted-foreground">
+                          {playbackFrame.activeEntry.ticketTitle}
+                          {playbackFrame.activeEntry.summary ? ` — ${playbackFrame.activeEntry.summary}` : ""}
+                        </p>
+
+                        {playbackFrame.activeEntry.versionReasons.length ? (
+                          <div className="grid gap-1">
+                            {playbackFrame.activeEntry.versionReasons.map((reason, idx) => (
+                              <blockquote
+                                key={idx}
+                                className="m-0 flex flex-wrap items-baseline gap-1.5 rounded-r border-l-2 border-amber-400 bg-amber-500/10 px-2 py-1 text-xs"
+                              >
+                                <ToneBadge tone={reason.tone}>{reason.label}</ToneBadge>
+                                <span className="text-foreground/90">{reason.text}</span>
+                              </blockquote>
+                            ))}
+                          </div>
+                        ) : null}
+
+                        {playbackFrame.diff ? (
+                          <div className="grid max-h-24 gap-0.5 overflow-auto rounded border bg-background/90 p-1.5 font-mono text-[11px]">
+                            <div className="mb-0.5 text-[10px] font-sans font-semibold uppercase tracking-wide text-muted-foreground">
+                              {playbackFrame.diffKind?.replaceAll("_", " ")} changes
+                            </div>
+                            {playbackFrame.diff.removed.map((line, idx) => (
+                              <div key={`r-${idx}`} className="truncate text-rose-600 dark:text-rose-400">
+                                - {line}
+                              </div>
+                            ))}
+                            {playbackFrame.diff.added.map((line, idx) => (
+                              <div key={`a-${idx}`} className="truncate text-emerald-600 dark:text-emerald-400">
+                                + {line}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </section>
+                ) : null
+              }
+            />
+          </Suspense>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-blue-400" />
+              Requirement
+            </span>
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-purple-400" />
+              Decision
+            </span>
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-teal-400" />
+              Module / Component
+            </span>
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-amber-400" />
+              Invariant
+            </span>
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400" /> Board ticket
+            </span>
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-amber-400" /> Revised
+            </span>
+            <span>
+              <i className="mr-1 inline-block size-2 rounded-full bg-emerald-400 ring-2 ring-orange-400" /> Pending
+              feedback
+            </span>
+            <span>Dashed line · Inferred</span>
+            <span className="text-amber-600 dark:text-amber-300">Gold line · Explored path</span>
+          </div>
         </div>
       )}
       {scope && showBranchHistory ? (
@@ -1200,9 +1213,7 @@ export function KnowledgeGraphExplorer({
                     variant="outline"
                     onClick={() => {
                       const allExpanded = lifetime.entries.every((entry) => expandedEventIds.has(entry.id));
-                      setExpandedEventIds(
-                        allExpanded ? new Set() : new Set(lifetime.entries.map((entry) => entry.id)),
-                      );
+                      setExpandedEventIds(allExpanded ? new Set() : new Set(lifetime.entries.map((entry) => entry.id)));
                     }}
                   >
                     {lifetime.entries.every((entry) => expandedEventIds.has(entry.id)) ? "Collapse all" : "Expand all"}
@@ -1219,7 +1230,9 @@ export function KnowledgeGraphExplorer({
                       <ChevronLeftIcon /> Prev
                     </Button>
                     <span className="px-1.5 text-xs text-muted-foreground tabular-nums">
-                      {activeStepIndex === null ? `0 / ${lifetime.entries.length}` : `${activeStepIndex + 1} / ${lifetime.entries.length}`}
+                      {activeStepIndex === null
+                        ? `0 / ${lifetime.entries.length}`
+                        : `${activeStepIndex + 1} / ${lifetime.entries.length}`}
                     </span>
                     <Button
                       size="xs"
@@ -1268,9 +1281,10 @@ export function KnowledgeGraphExplorer({
                   }`}
                 >
                   {lifetime.entries.map((entry, index) => {
-                    const isActiveStep = playbackFrame && !("mode" in playbackFrame)
-                      ? playbackFrame.activeEntry.id === entry.id
-                      : activeStepIndex === index;
+                    const isActiveStep =
+                      playbackFrame && !("mode" in playbackFrame)
+                        ? playbackFrame.activeEntry.id === entry.id
+                        : activeStepIndex === index;
                     const isExpanded = expandedEventIds.has(entry.id);
                     const detailEntries = Object.entries(entry.payload).filter(
                       ([, value]) => value !== null && value !== undefined && value !== "",
@@ -1282,10 +1296,7 @@ export function KnowledgeGraphExplorer({
                           isActiveStep ? "border-primary bg-primary/5 ring-1 ring-primary/40" : "bg-card"
                         }`}
                       >
-                        <span
-                          className={`mt-1 size-2.5 rounded-full ${tone(entry.tone).fill}`}
-                          aria-hidden="true"
-                        />
+                        <span className={`mt-1 size-2.5 rounded-full ${tone(entry.tone).fill}`} aria-hidden="true" />
                         <div className="grid min-w-0 gap-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono text-muted-foreground tabular-nums">#{index + 1}</span>
@@ -1325,9 +1336,7 @@ export function KnowledgeGraphExplorer({
                             </span>
                           </div>
                           <p className="m-0 break-words text-muted-foreground">{entry.ticketTitle}</p>
-                          {entry.summary ? (
-                            <p className="m-0 break-words text-foreground/90">{entry.summary}</p>
-                          ) : null}
+                          {entry.summary ? <p className="m-0 break-words text-foreground/90">{entry.summary}</p> : null}
                           {entry.versionReasons.length ? (
                             <div className="mt-1 grid gap-1">
                               {entry.versionReasons.map((reason, reasonIndex) => (

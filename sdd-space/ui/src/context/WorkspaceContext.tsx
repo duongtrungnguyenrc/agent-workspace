@@ -20,16 +20,8 @@ import { api } from "@/lib/api";
 import { eventLabel, eventSummary, eventTone } from "@/lib/events";
 import { formatKind, formatType, ticketCode } from "@/lib/format";
 import { monitorProgress, refreshMonitored, stopMonitoring } from "@/lib/progress-monitors";
-import type {
-  SecurityStatus,
-  WorkspaceChangeEvent,
-} from "@/types/workspace";
-import type {
-  TicketChangeEvent,
-  TicketCollection,
-  TicketDetail,
-  TicketStatus,
-} from "@/types/kanban";
+import type { SecurityStatus, WorkspaceChangeEvent } from "@/types/workspace";
+import type { TicketChangeEvent, TicketCollection, TicketDetail, TicketStatus } from "@/types/kanban";
 
 const TicketComposer = lazy(() =>
   import("@/components/TicketComposer").then(({ TicketComposer }) => ({ default: TicketComposer })),
@@ -417,7 +409,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       openComposer,
       closeComposer,
     }),
-    [closeComposer, createTicket, deleteTicket, moveTicket, openComposer, refreshAll, refreshTickets, runAction, saveTicket],
+    [
+      closeComposer,
+      createTicket,
+      deleteTicket,
+      moveTicket,
+      openComposer,
+      refreshAll,
+      refreshTickets,
+      runAction,
+      saveTicket,
+    ],
   );
 
   const overlayValue = useMemo<WorkspaceOverlayState>(
@@ -457,9 +459,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceActionsContext.Provider value={actionsValue}>
       <WorkspaceStateContext.Provider value={stateValue}>
-        <WorkspaceOverlayContext.Provider value={overlayValue}>
-          {children}
-        </WorkspaceOverlayContext.Provider>
+        <WorkspaceOverlayContext.Provider value={overlayValue}>{children}</WorkspaceOverlayContext.Provider>
       </WorkspaceStateContext.Provider>
     </WorkspaceActionsContext.Provider>
   );

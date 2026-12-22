@@ -58,11 +58,7 @@ export function buildTicketBrief(
     max_bytes?: number;
     include_siblings?: boolean;
     include_kg?: boolean;
-    knowledgeCollector?: (
-      db: DatabaseSync,
-      ticket: TicketForBrief,
-      ancestorIds: number[],
-    ) => KnowledgeContextPayload;
+    knowledgeCollector?: (db: DatabaseSync, ticket: TicketForBrief, ancestorIds: number[]) => KnowledgeContextPayload;
   } = {},
 ) {
   const gates = collectGates(ticket);

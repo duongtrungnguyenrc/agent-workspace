@@ -44,7 +44,8 @@ export function collectKnowledgeContext(
       seeds.set(key, {
         project_id: link.project_id,
         entity_id: link.entity_id,
-        source_link: link.ticket_id === ticket.id ? `explicit:${link.link_type}` : `ancestor_explicit:SDD-${link.ticket_id}`,
+        source_link:
+          link.ticket_id === ticket.id ? `explicit:${link.link_type}` : `ancestor_explicit:SDD-${link.ticket_id}`,
       });
     }
   }

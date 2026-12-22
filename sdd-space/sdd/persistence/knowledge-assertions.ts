@@ -360,9 +360,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
               .prepare("SELECT 1 FROM ticket_commits WHERE ticket_id = ? AND commit_hash LIKE ?")
               .get(request.ticketId, `${request.commitHash}%`);
             if (!commit) {
-              throw new Error(
-                `Referenced commit ${request.commitHash} was not recorded on SDD-${request.ticketId}`,
-              );
+              throw new Error(`Referenced commit ${request.commitHash} was not recorded on SDD-${request.ticketId}`);
             }
           }
         }
@@ -429,9 +427,7 @@ export function createKnowledgeAssertionStore(db: DatabaseSync) {
               .prepare("SELECT 1 FROM ticket_commits WHERE ticket_id = ? AND commit_hash LIKE ?")
               .get(request.ticketId, `${request.commitHash}%`);
             if (!commit) {
-              throw new Error(
-                `Referenced commit ${request.commitHash} was not recorded on SDD-${request.ticketId}`,
-              );
+              throw new Error(`Referenced commit ${request.commitHash} was not recorded on SDD-${request.ticketId}`);
             }
           }
         }

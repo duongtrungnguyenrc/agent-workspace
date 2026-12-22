@@ -188,7 +188,11 @@ export function createWorkspaceMcp(db) {
               latestByKind.add(rev.kind);
               if (keep) return rev;
               const { content, ...rest } = rev;
-              return { ...rest, content_omitted: true, content_bytes: Buffer.byteLength(String(content || ""), "utf8") };
+              return {
+                ...rest,
+                content_omitted: true,
+                content_bytes: Buffer.byteLength(String(content || ""), "utf8"),
+              };
             })
             .reverse();
       return {

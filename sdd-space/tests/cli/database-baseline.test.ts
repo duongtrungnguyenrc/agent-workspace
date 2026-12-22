@@ -435,7 +435,9 @@ test("PV-1/PV-2/PV-3: plan versions group spec and plan, link feedback once, and
   // PV-3: v2+ without pending feedback or --revision-reason is rejected and DB stays untouched.
   const snapshotBeforeReject = {
     ticket: db.prepare("SELECT specification, execution_plan, updated_at FROM tickets WHERE id = ?").get(ticketId),
-    revisions: db.prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id").all(ticketId),
+    revisions: db
+      .prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id")
+      .all(ticketId),
     versions: db.prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version").all(ticketId),
   };
   const rejected = run("update", ticketId, "--execution-plan", "- [ ] Plan v2 unauthorized", "--json");
@@ -447,7 +449,9 @@ test("PV-1/PV-2/PV-3: plan versions group spec and plan, link feedback once, and
       revisions: db
         .prepare("SELECT id, kind, content FROM ticket_revisions WHERE ticket_id = ? ORDER BY id")
         .all(ticketId),
-      versions: db.prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version").all(ticketId),
+      versions: db
+        .prepare("SELECT id, version FROM ticket_versions WHERE ticket_id = ? ORDER BY version")
+        .all(ticketId),
     },
     snapshotBeforeReject,
   );
@@ -525,10 +529,7 @@ test("PV-1/PV-2/PV-3: plan versions group spec and plan, link feedback once, and
   // Deleting a versioned ticket leaves zero orphans and passes foreign_key_check.
   const deleted = run("delete", ticketId, "--json");
   assert.equal(deleted.status, 0, deleted.stderr);
-  assert.equal(
-    db.prepare("SELECT COUNT(*) AS count FROM ticket_versions WHERE ticket_id = ?").get(ticketId)?.count,
-    0,
-  );
+  assert.equal(db.prepare("SELECT COUNT(*) AS count FROM ticket_versions WHERE ticket_id = ?").get(ticketId)?.count, 0);
   assert.equal(db.prepare("SELECT COUNT(*) AS count FROM ticket_version_reasons").get()?.count, 0);
   // ticket_events intentionally survive ticket deletion as an audit trail.
   const nonEventFkIssues = db

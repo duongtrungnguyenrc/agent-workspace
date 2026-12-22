@@ -83,9 +83,13 @@ test("buildTicketSearchIndex and filterTickets match ticket IDs, fields, and set
     [1],
   );
   assert.deepEqual(
-    filterTickets(sampleTickets, index, { query: "idempotency-key", types: [], kinds: [], statuses: [], reviews: [] }).map(
-      (t) => t.id,
-    ),
+    filterTickets(sampleTickets, index, {
+      query: "idempotency-key",
+      types: [],
+      kinds: [],
+      statuses: [],
+      reviews: [],
+    }).map((t) => t.id),
     [1],
   );
 

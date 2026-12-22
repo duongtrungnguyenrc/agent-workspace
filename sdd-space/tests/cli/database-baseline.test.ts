@@ -73,47 +73,6 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
     // has to pick up the legacy change from the WAL.
     live.exec(`
       PRAGMA wal_autocheckpoint = 0;
-      DROP TABLE sdd_context_replay_graphs;
-      DROP TABLE sdd_workflow_notification_receipts;
-      DROP TABLE sdd_git_commit_approvals;
-      DROP TABLE sdd_git_commit_candidates;
-      DROP TABLE sdd_execution_worktrees;
-      DROP TABLE sdd_source_change_reviews;
-      DROP TABLE sdd_decision_link_change_reviews;
-      DROP TABLE sdd_decision_link_changes;
-      DROP TABLE sdd_decision_change_reviews;
-      DROP TABLE sdd_decision_changes;
-      DROP TABLE sdd_source_changes;
-      DROP TABLE sdd_invariant_waivers;
-      DROP TABLE sdd_evidence;
-      DROP TABLE sdd_artifacts;
-      DROP TABLE sdd_local_human_credentials;
-      DROP TABLE sdd_workflow_effect_approvals;
-      DROP TABLE sdd_workflow_context_sessions;
-      DROP TABLE sdd_workflow_commands;
-      DROP TABLE sdd_workflow_events;
-      DROP TABLE sdd_workflow_steps;
-      DROP TABLE sdd_workflow_runs;
-      DROP TABLE sdd_config_activations;
-      DROP TABLE sdd_workflow_definitions;
-      DROP TABLE sdd_config_revisions;
-      DROP TABLE sdd_policy_decisions;
-      DROP TABLE sdd_knowledge_fts;
-      DROP TABLE sdd_source_imports;
-      DROP TABLE sdd_source_refreshes;
-      DROP TABLE sdd_knowledge_evidence_refs;
-      DROP TABLE sdd_knowledge_citations;
-      DROP TABLE sdd_knowledge_assertions;
-      DROP TABLE sdd_source_snapshots;
-      DROP TABLE sdd_knowledge_entity_revisions;
-      DROP TABLE sdd_knowledge_entities;
-      DROP TABLE sdd_machine_credentials;
-      DROP TABLE sdd_project_memberships;
-      DROP TABLE sdd_local_actors;
-      DROP TABLE sdd_projects;
-      DROP TABLE sdd_executable_tickets;
-      DROP TABLE sdd_agent_ticket_reviews;
-      DROP TABLE sdd_schema_migrations;
       ALTER TABLE tickets DROP COLUMN workspace_revision;
       INSERT INTO tickets (id, title, type, created_at, updated_at)
       VALUES (42, 'Legacy ticket', 'US', '2026-01-01', '2026-01-01');
@@ -168,35 +127,9 @@ test("a legacy WAL database can be backed up and migrated through the CLI", (t) 
     const ticket = after.prepare("SELECT type, workspace_revision FROM tickets WHERE id = 42").get();
     assert.equal(ticket?.type, "group");
     assert.equal(ticket?.workspace_revision, null);
-    assert.deepEqual(
-      after
-        .prepare("SELECT name FROM sdd_schema_migrations ORDER BY version")
-        .all()
-        .map(({ name }) => name),
-      [
-        "agent_ticket_reviews",
-        "local_project_authority",
-        "local_machine_credentials",
-        "knowledge_entity_revisions",
-        "knowledge_assertions_and_provenance",
-        "project_config_revisions",
-        "durable_workflow_runs",
-        "workflow_context_and_effect_approvals",
-        "local_human_credentials",
-        "artifact_and_evidence_storage",
-        "knowledge_full_text_index",
-        "source_import_history",
-        "managed_policy_decisions",
-        "source_refresh_availability",
-        "invariant_waiver_history",
-        "source_change_reviews",
-        "decision_change_reviews",
-        "decision_link_change_reviews",
-        "context_replay_graphs",
-        "execution_worktrees",
-        "git_commit_approvals",
-        "workflow_notification_receipts",
-      ],
+    assert.equal(
+      after.prepare("SELECT COUNT(*) AS count FROM sqlite_schema WHERE name LIKE 'sdd_workflow_%'").get()?.count,
+      0,
     );
     assert.deepEqual(after.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {

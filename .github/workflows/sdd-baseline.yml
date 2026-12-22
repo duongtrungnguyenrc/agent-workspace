@@ -38,9 +38,6 @@ jobs:
           - suite: contracts-windows
             os: windows-latest
             command: pnpm sdd:test:contracts
-          - suite: evaluation
-            os: ubuntu-latest
-            command: pnpm sdd:test:evaluation
           - suite: local
             os: ubuntu-latest
             command: pnpm sdd:test:local

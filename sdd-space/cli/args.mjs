@@ -12,11 +12,11 @@ Commands:
   get <ticket-id> [--json]
   brief <ticket-id> [--max-bytes <n>] [--json]
   branch-history <ticket-id> [--depth <n>] [--filter <all|decisions|versions|feedback|delivery>] [--limit <n>] [--json]
-  link-knowledge <ticket-id> --project-id <id> --entity-id <id> [--link-type <work_item|constrained_by|implements|relates_to>] [--json]
-  unlink-knowledge <ticket-id> --project-id <id> --entity-id <id> [--link-type <type>] [--json]
-  knowledge-links <ticket-id> [--json]
+  graph <ticket-id>
+  verify <ticket-id> --command '["executable","argument"]' [--json]
+  link-revision <ticket-id> --from-revision-id <id> --to-revision-id <id> --link-type <implements|supported_by|supersedes|contradicts|responds_to>
   create --title <title> [--kind <kind>] [--raw-requirement <text|@file>] [--specification <text|@file>] [--execution-plan <text|@file>]
-  update <ticket-id> [--title <title>] [--type <group|feature|task>] [--kind <kind>] [--parent-id <id>] [--specification <text|@file>] [--execution-plan <text|@file>]
+  update <ticket-id> [--title <title>] [--type <group|feature|task|requirement|decision|evidence>] [--kind <kind>] [--parent-id <id>] [--specification <text|@file>] [--execution-plan <text|@file>]
   delete <ticket-id> [--cascade] [--description <text|@file>] [--json] [--quiet]
   approve <ticket-id> [--actor <name>] [--description <text|@file>] [--quiet]
   comment <ticket-id> --comment <text|@file> [--actor <name>] [--quiet]
@@ -28,13 +28,13 @@ Commands:
   progress <ticket-id> --percent <0-100> [--note <text|@file>] [--description <text|@file>] [--quiet]
   progress-log <ticket-id> --description <text|@file> [--step <name|number>] [--step-status <pending|in_progress|completed|blocked>] [--percent <0-100>] [--quiet]
   hold <ticket-id> [--description <text|@file>] [--quiet]
-  local-review <ticket-id> --status <requested|changes_requested|confirmed> [--description <text|@file>] [--actor <name>] [--quiet]
+  local-review <ticket-id> --status <requested|changes_requested|confirmed> [--verification-event-id <id>] [--description <text|@file>] [--actor <name>] [--quiet]
   review <ticket-id> [--description <text|@file>] [--quiet]
   close <ticket-id> [--description <text|@file>] [--quiet]
   cancel <ticket-id> [--description <text|@file>] [--quiet]
   move <ticket-id> --status <open|in_progress|hold|cancelled|in_review|closed> [--description <text|@file>] [--quiet]
   add-commit <ticket-id> --commit-hash <hash> [--url <url>] [--parent-hash <hash>] [--branch <branch>] [--message <message>] [--author <author>] [--skip-local-review <reason>]
-  pr <ticket-id> [--pr-url <url>] [--pr-number <number>] [--pr-status <status>] [--description <text|@file>] [--skip-local-review <reason>] [--quiet]
+  pr <ticket-id> [--head-commit <hash>] [--pr-url <url>] [--pr-number <number>] [--pr-status <status>] [--description <text|@file>] [--skip-local-review <reason>] [--quiet]
   pipeline <ticket-id> [--pipeline-status <status>] [--pipeline-url <url>] [--description <text|@file>] [--quiet]
   action-log <ticket-id> --description <text|@file> [--action-type <type>] [--status <status>] [--url <url>] [--quiet]
   events <ticket-id> [--json]
@@ -55,7 +55,8 @@ Commands:
   serve [--host 127.0.0.1] [--port 8765]
 
 Options:
-  --type <group|feature|task>
+  --type <group|feature|task|requirement|decision|evidence>
+  --evidence-kind <document|qa|review|verification>
   --kind <feature|bugfix|refactor|chore|docs|test>  (task kind; auto-detected on create when omitted)
   --status <open|in_progress|hold|cancelled|in_review|closed>
   --parent-id <id>
@@ -86,7 +87,7 @@ Options:
   --limit <n>
   --before <event-id>
   --cascade
-  --parent-for <group|feature|task>
+  --parent-for <group|feature|task|requirement|decision|evidence>
   --workflow <name>        (start: the workflow the task follows; workflow: the one to print)
   --skill <name>           (workflow: resolve the workflow through that skill's frontmatter)
 

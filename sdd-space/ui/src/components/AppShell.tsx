@@ -3,7 +3,6 @@ import { Outlet, useNavigate, useRouterState } from "@tanstack/react-router";
 import {
   AlertCircleIcon,
   BlocksIcon,
-  ClipboardCheckIcon,
   HistoryIcon,
   KanbanSquareIcon,
   MenuIcon,
@@ -52,12 +51,6 @@ const navItems = [
     label: "Workflow Editor",
     icon: WorkflowIcon,
     match: (path: string) => path === "/workflows" || path.startsWith("/workflows/"),
-  },
-  {
-    to: "/sdd/runs",
-    label: "Workflow Runs",
-    icon: ClipboardCheckIcon,
-    match: (path: string) => path === "/sdd/runs" || path === "/sdd/reviews",
   },
   {
     to: "/sdd/knowledge",

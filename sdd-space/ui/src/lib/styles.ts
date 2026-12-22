@@ -121,6 +121,9 @@ export const typeTone: Record<TicketType, Tone> = {
   group: "indigo",
   feature: "fuchsia",
   task: "teal",
+  requirement: "indigo",
+  decision: "fuchsia",
+  evidence: "teal",
 };
 
 export const ticketCodeClass = "font-mono text-[11px] font-semibold uppercase tracking-wide text-primary";

@@ -1,3 +1,7 @@
+import { executeTicketCheck } from "./ticket-candidate.mjs";
+import { collectFeatureKnowledge } from "./context/feature-knowledge.ts";
+import { EVIDENCE_KINDS, TICKET_PARENT_TYPES, TICKET_TYPES, requiresTicketParent } from "./ticket-types.ts";
+import { addRevisionLink, appendKnowledgeRevision, TICKET_KNOWLEDGE_FIELDS } from "../persistence/ticket-knowledge.ts";
 import { validateTicketApproval } from "./ticket-approval.ts";
 import { lintExecutionPlan, reviewImpact } from "./ticket-plan.ts";
 import { rankTickets, suggestTicketParent } from "./ticket-search.mjs";
@@ -12,13 +16,6 @@ import {
   summarizeTicket,
 } from "../persistence/ticket-read.mjs";
 import { buildTicketBrief } from "./ticket-brief.ts";
-import { collectKnowledgeContext } from "./context/knowledge-collector.ts";
-import {
-  deleteTicketKnowledgeLinks,
-  linkTicketKnowledge,
-  listTicketKnowledgeLinks,
-  unlinkTicketKnowledge,
-} from "../persistence/ticket-knowledge-links.ts";
 import {
   appendTicketEvent as recordEvent,
   appendTicketRevision as revision,
@@ -58,7 +55,6 @@ import {
 } from "../../workspace/workflows.mjs";
 
 const STATUSES = ["open", "in_progress", "in_review", "closed", "hold", "cancelled"];
-const TICKET_TYPES = ["group", "feature", "task"];
 const STEP_STATUSES = ["pending", "in_progress", "completed", "blocked"];
 function normalizeType(type) {
   const value = type || "group";
@@ -90,20 +86,37 @@ function normalizeProgress(value) {
   return progress;
 }
 
+function validateParentType(type, parentType) {
+  const allowed = TICKET_PARENT_TYPES[type];
+  if (!parentType && !requiresTicketParent(type)) return;
+  if (!parentType && type === "feature") fail("feature tickets must have a group parent");
+  if (parentType && allowed.includes(parentType)) return;
+  if (!allowed.length) fail(`${type} tickets must not have a parent`);
+  fail(`${type} tickets must be linked under a ${allowed.join(" or ")} ticket`);
+}
+
 function validateParent(db, parentId, type, ownId = null) {
-  if (!parentId) {
-    if (type === "feature") fail("feature tickets must have a group parent");
-    return null;
+  const seen = new Set([ownId]);
+  let ancestor = parentId;
+  let parentType = null;
+  while (ancestor) {
+    if (seen.has(ancestor)) fail("ticket hierarchy cannot contain a cycle");
+    seen.add(ancestor);
+    const row = db.prepare("SELECT type, parent_id FROM tickets WHERE id = ?").get(ancestor);
+    if (!row) fail(`parent ticket not found: ${ancestor}`);
+    parentType ??= row.type;
+    ancestor = row.parent_id;
   }
-  if (ownId && Number(parentId) === Number(ownId)) fail("ticket cannot be its own parent");
-  const parent = db.prepare("SELECT id, type FROM tickets WHERE id = ?").get(parentId);
-  if (!parent) fail(`parent ticket not found: ${parentId}`);
-  if (type === "group") fail("group tickets must not have a parent");
-  if (type === "feature" && parent.type !== "group") fail("feature tickets must be linked under a group ticket");
-  if (type === "task" && !["group", "feature"].includes(parent.type)) {
-    fail("task tickets may be top-level or linked under group or feature tickets");
-  }
+  validateParentType(type, parentType);
   return parentId;
+}
+
+function normalizeEvidenceKind(value, type) {
+  if (!value) return null;
+  if (type !== "evidence" || !EVIDENCE_KINDS.includes(value)) {
+    fail(`evidence_kind applies to evidence tickets and must be one of: ${EVIDENCE_KINDS.join(", ")}`);
+  }
+  return value;
 }
 
 function gitValue(args) {
@@ -257,20 +270,12 @@ function normalizeLimit(value, fallback = 10, max = 50) {
   return Math.min(limit, max);
 }
 
-function parentTypesFor(type) {
-  const ticketType = normalizeType(type);
-  if (ticketType === "group") return [];
-  if (ticketType === "feature") return ["group"];
-  if (ticketType === "task") return ["group", "feature"];
-  return [];
-}
-
 function smartSearch(db, args) {
   const query = readValue(args.query || args._[1] || "").trim();
   if (!query) fail("smart-search requires <query> or --query <text|@file>");
   const limit = normalizeLimit(args.limit);
   const parentFor = args.parent_for ? normalizeType(args.parent_for) : null;
-  const allowedParentTypes = parentFor ? parentTypesFor(parentFor) : null;
+  const allowedParentTypes = parentFor ? TICKET_PARENT_TYPES[parentFor] : null;
   if (parentFor && allowedParentTypes.length === 0) fail(`${parentFor} tickets cannot have a parent`);
   if (args.status && !STATUSES.includes(args.status)) {
     fail(`invalid status: ${args.status}. Expected one of: ${STATUSES.join(", ")}`);
@@ -387,6 +392,13 @@ function createTicketRecord(db, args, stamp, git) {
       stamp,
     );
   const ticketId = Number(result.lastInsertRowid);
+  const evidenceKind = normalizeEvidenceKind(args.evidence_kind, type);
+  db.prepare("UPDATE tickets SET evidence_kind = ?, candidate_gate_required = ? WHERE id = ?").run(
+    evidenceKind,
+    Number(type === "task"),
+    ticketId,
+  );
+  appendKnowledgeRevision(db, ticketId, args.actor || "agent", stamp);
   if (specification || executionPlan) {
     const version = createTicketVersion(db, {
       ticketId,
@@ -443,7 +455,14 @@ function deleteTicket(db, id, args = {}) {
       },
       args.actor || "agent",
     );
-    deleteTicketKnowledgeLinks(db, current.id);
+    db.prepare(
+      `
+      DELETE FROM ticket_revision_links
+      WHERE from_revision_id IN (SELECT id FROM ticket_knowledge_revisions WHERE ticket_id = ?)
+         OR to_revision_id IN (SELECT id FROM ticket_knowledge_revisions WHERE ticket_id = ?)
+    `,
+    ).run(current.id, current.id);
+    db.prepare("DELETE FROM ticket_knowledge_revisions WHERE ticket_id = ?").run(current.id);
     db.prepare(
       "DELETE FROM ticket_version_reasons WHERE version_id IN (SELECT id FROM ticket_versions WHERE ticket_id = ?)",
     ).run(current.id);
@@ -457,7 +476,7 @@ function deleteTicket(db, id, args = {}) {
   // Events stay as the audit trail for deleted tickets, so bypass the cascade FK only for this removal.
   db.exec("PRAGMA foreign_keys = OFF");
   try {
-    remove(ticket);
+    writeTransaction(db, () => remove(ticket));
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
@@ -525,8 +544,17 @@ function updateTicketRecord(db, id, args) {
   if (args.kind !== undefined) fields.kind = normalizeKind(args.kind);
   const nextType = args.type !== undefined ? normalizeType(args.type) : ticket.type;
   if (args.type !== undefined) fields.type = nextType;
-  if (args.parent_id !== undefined)
-    fields.parent_id = validateParent(db, normalizeParentId(args.parent_id), nextType, id);
+  if (nextType === "task" && ticket.type !== "task") fields.candidate_gate_required = 1;
+  if (args.parent_id !== undefined || nextType !== ticket.type) {
+    const parentId = args.parent_id !== undefined ? normalizeParentId(args.parent_id) : ticket.parent_id;
+    fields.parent_id = validateParent(db, parentId, nextType, Number(id));
+  }
+  if (nextType !== ticket.type) {
+    for (const child of ticket.children) validateParentType(child.type, nextType);
+  }
+  if (args.evidence_kind !== undefined || nextType !== ticket.type) {
+    fields.evidence_kind = normalizeEvidenceKind(args.evidence_kind, nextType);
+  }
   if (args.specification !== undefined) fields.specification = readValue(args.specification);
   if (args.execution_plan !== undefined) fields.execution_plan = readValue(args.execution_plan);
 
@@ -566,12 +594,22 @@ function updateTicketRecord(db, id, args) {
     }
   }
 
-  if (impact.invalidatesApproval) {
+  const knowledgeChanged = TICKET_KNOWLEDGE_FIELDS.some(
+    (field) =>
+      Object.hasOwn(fields, field) &&
+      fields[field] !== (field === "source_evidence" ? JSON.stringify(ticket[field]) : ticket[field]),
+  );
+  if (knowledgeChanged) {
+    fields.review_verification_event_id = null;
+    fields.approved_knowledge_revision_id = null;
+  }
+  if (impact.invalidatesApproval || knowledgeChanged) {
     fields.user_reviewed = 0;
     fields.approved_revision_id = null;
     // Changing what the task is supposed to do means the next commit carries work nobody has reviewed, so the gate
     // re-arms even after earlier commits. A finished ticket is only bookkeeping, so leave it alone.
-    if (impact.resetLocalReview) fields.local_review = "pending";
+    if (impact.resetLocalReview || (knowledgeChanged && ticket.candidate_gate_required))
+      fields.local_review = "pending";
   }
   if (Object.keys(fields).length === 0) return ticket;
 
@@ -583,8 +621,9 @@ function updateTicketRecord(db, id, args) {
     ...names.map((name) => fields[name]),
     Number(id),
   );
-  if (impact.auditInvalidation) {
-    recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "spec_or_plan_changed" }, actor, stamp);
+  if (knowledgeChanged) appendKnowledgeRevision(db, Number(id), actor, stamp);
+  if (knowledgeChanged && ticket.user_reviewed) {
+    recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "knowledge_revision_changed" }, actor, stamp);
   }
   if (impact.specChanged || impact.planChanged) {
     const version = createTicketVersion(db, {
@@ -836,6 +875,9 @@ function transition(db, id, to, eventType = "ticket.status_changed", args = {}, 
 function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
+  if (to === "closed" && ticket.candidate_gate_required && ticket.status !== "closed") {
+    requireLocalReview(db, id, { head_commit: ticket.head_commit }, "close");
+  }
   persistTicketTransition(
     db,
     Number(id),
@@ -975,11 +1017,86 @@ function progressLog(db, id, args) {
   return requireTicket(db, id);
 }
 
+function currentVerification(ticket) {
+  const verification = ticket.events.find(
+    (event) => event.id === ticket.verification_event_id && event.type === "ticket.verification_recorded",
+  );
+  const revisionId = ticket.knowledge_revisions[0]?.revision_id;
+  const approvalId = ticket.events.findLast((event) => event.type === "ticket.approved")?.id;
+  if (
+    !approvalId ||
+    verification?.payload.approval_event_id !== approvalId ||
+    !ticket.user_reviewed ||
+    !revisionId ||
+    ticket.approved_knowledge_revision_id !== revisionId ||
+    verification?.payload.knowledge_revision_id !== revisionId ||
+    !verification.payload.passed
+  ) {
+    return null;
+  }
+  return verification;
+}
+
+function verifyTicket(db, id, args) {
+  const ticket = requireTicket(db, id);
+  const revisionId = ticket.knowledge_revisions[0]?.revision_id;
+  if (
+    ticket.type !== "task" ||
+    !revisionId ||
+    !ticket.user_reviewed ||
+    ticket.approved_knowledge_revision_id !== revisionId
+  ) {
+    fail("verification requires a task whose current knowledge revision is approved");
+  }
+  const approvalId = ticket.events.findLast((event) => event.type === "ticket.approved")?.id;
+  const result = executeTicketCheck(args.command);
+  return writeTransaction(db, () => {
+    const current = requireTicket(db, id);
+    if (
+      !current.user_reviewed ||
+      current.approved_knowledge_revision_id !== revisionId ||
+      current.knowledge_revisions[0]?.revision_id !== revisionId ||
+      current.events.findLast((event) => event.type === "ticket.approved")?.id !== approvalId
+    )
+      fail("ticket approval changed during verification");
+    const stamp = now();
+    const eventId = recordEvent(
+      db,
+      Number(id),
+      "ticket.verification_recorded",
+      { ...result, knowledge_revision_id: revisionId, approval_event_id: approvalId },
+      args.actor || "agent",
+      stamp,
+    );
+    db.prepare(
+      `
+      UPDATE tickets SET verification_event_id = ?, review_verification_event_id = NULL,
+        local_review = 'pending', updated_at = ? WHERE id = ?
+    `,
+    ).run(eventId, stamp, Number(id));
+    return { event_id: eventId, knowledge_revision_id: revisionId, ...result };
+  });
+}
+
 // Mandatory local user review before commit/PR. Task tickets must reach local_review = confirmed (via the UI
 // button or `local-review --status confirmed --actor user`) before commits or PR trace can be recorded.
 function requireLocalReview(db, id, args, action) {
   const ticket = requireTicket(db, id);
-  if (ticket.type !== "task") return ticket;
+  if (ticket.type !== "task" && !ticket.candidate_gate_required) return ticket;
+  if (ticket.candidate_gate_required) {
+    const verification = currentVerification(ticket);
+    if (
+      !verification ||
+      ticket.local_review !== "confirmed" ||
+      ticket.review_verification_event_id !== verification.id
+    ) {
+      fail(`${action} requires passing verification and confirmed local review for the current revision`);
+    }
+    if (action === "move to in_review") return ticket;
+    const candidate = args.commit_hash || args.head_commit;
+    if (candidate !== verification.payload.commit) fail(`${action} requires the reviewed Git commit`);
+    return ticket;
+  }
   if (ticket.local_review === "confirmed" || ticket.local_review === "skipped") return ticket;
   const flow = workflowForTicket(ticket);
   if (!(flow.effective_gates || flow.gates).local_review) return ticket;
@@ -1004,6 +1121,10 @@ function requireLocalReview(db, id, args, action) {
 }
 
 function localReview(db, id, args) {
+  return writeTransaction(db, () => localReviewRecord(db, id, args));
+}
+
+function localReviewRecord(db, id, args) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task") fail("local-review applies to task tickets only");
   const status = String(args.status || "");
@@ -1019,6 +1140,20 @@ function localReview(db, id, args) {
   const actor = args.actor || (status === "confirmed" || status === "changes_requested" ? "user" : "agent");
   const fields = { local_review: status, updated_at: now() };
   if (status === "requested") fields.local_review_note = description;
+  const verification = currentVerification(ticket);
+  if (ticket.candidate_gate_required) {
+    if (status === "requested") {
+      if (!verification) fail("local review requires passing verification for the current revision");
+      fields.review_verification_event_id = verification.id;
+    } else if (
+      ticket.local_review !== "requested" ||
+      !verification ||
+      ticket.review_verification_event_id !== verification.id ||
+      Number(args.verification_event_id) !== verification.id
+    ) {
+      fail("local review requires a pending request and its exact verification event id");
+    }
+  }
   const names = Object.keys(fields);
   db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
     ...names.map((name) => fields[name]),
@@ -1028,13 +1163,28 @@ function localReview(db, id, args) {
     db,
     Number(id),
     `ticket.local_review_${status}`,
-    { from: ticket.local_review, to: status, description },
+    {
+      from: ticket.local_review,
+      to: status,
+      description,
+      ...(verification
+        ? {
+            verification_event_id: verification.id,
+            knowledge_revision_id: verification.payload.knowledge_revision_id,
+            commit: verification.payload.commit,
+          }
+        : {}),
+    },
     actor,
   );
   return requireTicket(db, id);
 }
 
 function addCommit(db, id, args) {
+  return writeTransaction(db, () => addCommitRecord(db, id, args));
+}
+
+function addCommitRecord(db, id, args) {
   if (!args.commit_hash) fail("add-commit requires --commit-hash");
   requireLocalReview(db, id, args, "add-commit");
   const git = currentGit();
@@ -1067,7 +1217,16 @@ function addCommit(db, id, args) {
 }
 
 function updatePr(db, id, args) {
-  requireLocalReview(db, id, args, "pr");
+  return writeTransaction(db, () => updatePrRecord(db, id, args));
+}
+
+function updatePrRecord(db, id, args) {
+  const ticket = requireTicket(db, id);
+  const candidate = args.head_commit || currentGit().head_commit;
+  if (ticket.candidate_gate_required && candidate !== ticket.head_commit) {
+    fail("record the reviewed candidate commit before updating its pull request");
+  }
+  requireLocalReview(db, id, { ...args, head_commit: candidate }, "pr");
   const fields = {};
   for (const key of ["pr_url", "pr_number", "pr_status"]) {
     if (args[key] !== undefined) fields[key] = args[key] || null;
@@ -1435,11 +1594,15 @@ function repairSampleHierarchy(db) {
     .prepare("SELECT id FROM tickets WHERE source_type = 'sample' AND type = 'task' ORDER BY id LIMIT 1")
     .get();
   if (story && useCase) {
-    db.prepare("UPDATE tickets SET parent_id = ? WHERE id = ?").run(story.id, useCase.id);
+    updateTicket(db, useCase.id, { parent_id: story.id });
   }
   if (useCase && task) {
-    db.prepare("UPDATE tickets SET parent_id = ? WHERE id = ?").run(useCase.id, task.id);
+    updateTicket(db, task.id, { parent_id: useCase.id });
   }
+}
+
+function ticketGraph(db, id) {
+  return collectFeatureKnowledge(db, requireTicket(db, id));
 }
 
 function ticketBrief(db, id, args = {}) {
@@ -1451,8 +1614,6 @@ function ticketBrief(db, id, args = {}) {
     {
       max_bytes: args.max_bytes !== undefined ? Number(args.max_bytes) : undefined,
       include_siblings: args.include_siblings !== undefined ? Boolean(args.include_siblings) : true,
-      include_kg: args.include_kg !== undefined ? Boolean(args.include_kg) : true,
-      knowledgeCollector: collectKnowledgeContext,
     },
   );
 }
@@ -1496,6 +1657,7 @@ function ticketBranchHistory(db, id, args = {}) {
       return [
         "ticket.user_commented",
         "ticket.plan_changes_requested",
+        "ticket.user_commented",
         "ticket.question_answered",
         "ticket.questions_opened",
         "ticket.local_review_changes_requested",
@@ -1506,12 +1668,11 @@ function ticketBranchHistory(db, id, args = {}) {
         "ticket.approved",
         "ticket.approval_invalidated",
         "ticket.plan_changes_requested",
+        "ticket.user_commented",
         "ticket.local_review_changes_requested",
         "ticket.local_review_confirmed",
         "ticket.spec_updated",
         "ticket.plan_updated",
-        "ticket.question_answered",
-        "ticket.user_commented",
       ].includes(event.type);
     }
     if (filter === "delivery") {
@@ -1523,6 +1684,7 @@ function ticketBranchHistory(db, id, args = {}) {
   const eventsTruncated = filteredEvents.length > limit;
   const tickets = includeSnapshots ? data.tickets : data.tickets.map(({ revisions: _revisions, ...rest }) => rest);
   return {
+    feature_knowledge: includeSnapshots ? collectFeatureKnowledge(db, requireTicket(db, id)) : undefined,
     root_ticket_id: Number(id),
     branch_ticket_ids: branchIds,
     filter,
@@ -1533,37 +1695,21 @@ function ticketBranchHistory(db, id, args = {}) {
   };
 }
 
-function linkKnowledge(db, id, args = {}) {
+function linkRevision(db, id, args = {}) {
   return writeTransaction(db, () => {
     try {
-      return linkTicketKnowledge(db, {
+      return addRevisionLink(db, {
         ticketId: Number(id),
-        projectId: String(args.project_id || "").trim(),
-        entityId: String(args.entity_id || "").trim(),
-        linkType: args.link_type || "relates_to",
-        linkStatus: args.link_status || "explicit",
+        fromId: Number(args.from_revision_id),
+        toId: Number(args.to_revision_id),
+        type: args.link_type,
         actor: args.actor || "agent",
+        stamp: now(),
       });
     } catch (error) {
-      fail(error instanceof Error ? error.message : String(error));
+      fail(error.message);
     }
   });
-}
-
-function unlinkKnowledge(db, id, args = {}) {
-  return writeTransaction(db, () =>
-    unlinkTicketKnowledge(db, {
-      ticketId: Number(id),
-      projectId: String(args.project_id || "").trim(),
-      entityId: String(args.entity_id || "").trim(),
-      linkType: args.link_type || undefined,
-    }),
-  );
-}
-
-function listKnowledgeLinks(db, id) {
-  requireTicket(db, id);
-  return listTicketKnowledgeLinks(db, Number(id));
 }
 
 function branchHistory(db, args = {}) {
@@ -1586,12 +1732,12 @@ export {
   listTickets,
   branchHistory,
   ticketBrief,
+  ticketGraph,
   ticketBranchHistory,
-  linkKnowledge,
-  unlinkKnowledge,
-  listKnowledgeLinks,
+  linkRevision,
   actionLog,
   addCommit,
+  verifyTicket,
   approve,
   commentTicket,
   createTicket,

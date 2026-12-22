@@ -31,7 +31,7 @@ const REFRESH_DEBOUNCE_MS = 150;
 
 const defaultCollection: TicketCollection = {
   statuses: ["open", "in_progress", "in_review", "closed", "hold", "cancelled"],
-  types: ["group", "feature", "task"],
+  types: ["group", "feature", "task", "requirement", "decision", "evidence"],
   kinds: ["feature", "bugfix", "refactor", "chore", "docs", "test"],
   tickets: [],
 };

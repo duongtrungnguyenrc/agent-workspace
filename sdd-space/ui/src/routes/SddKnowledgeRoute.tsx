@@ -1,17 +1,65 @@
 import { SddKnowledgeExplorer } from "@/components/SddKnowledgeExplorer";
 import { useWorkspaceState } from "@/context/WorkspaceContext";
-import { reviewClient } from "@/lib/sdd-review";
-
-// Module-level singleton avoids re-instantiating the client on re-renders.
-const knowledgeClient = reviewClient();
 
 export function SddKnowledgeRoute() {
   const { collection } = useWorkspaceState();
+  const feature = collection.tickets.find((ticket) => ticket.type === "feature") ?? collection.tickets[0];
+  const client = {
+    async knowledgeOverview() {
+      if (!feature) return { nodes: [], relationships: [] };
+      const response = await fetch(`/api/tickets/${feature.id}/graph`);
+      const graph = await response.json();
+      const refs = graph.revisions.map((revision: any) => ({
+        id: `ticket-${revision.ticket_id}-r${revision.revision}`,
+        revision: revision.revision,
+        contentHash: String(revision.revision_id),
+      }));
+      const byId = new Map(graph.revisions.map((revision: any, index: number) => [revision.revision_id, refs[index]]));
+      return {
+        nodes: graph.revisions.map((revision: any, index: number) => ({
+          ref: refs[index],
+          name: `SDD-${revision.ticket_id} r${revision.revision}`,
+          kind: String(revision.snapshot.type),
+          description: [
+            revision.snapshot.title,
+            revision.snapshot.raw_requirement,
+            revision.snapshot.specification,
+            revision.snapshot.execution_plan,
+            revision.snapshot.source_snapshot,
+            revision.snapshot.source_url,
+            revision.snapshot.evidence_kind,
+          ]
+            .filter(Boolean)
+            .join("\n"),
+          sources: [],
+        })),
+        relationships: graph.links
+          .map((link: any) => ({
+            ref: { id: `link-${link.id}`, revision: 1, contentHash: String(link.id) },
+            subject: byId.get(link.from.revision_id),
+            object: byId.get(link.to.revision_id),
+            predicate: link.link_type,
+            epistemicStatus: "recorded",
+            provenance: [],
+          }))
+          .filter((link: any) => link.subject && link.object),
+      };
+    },
+    async retrieve(input: any) {
+      const overview: any = await this.knowledgeOverview();
+      const text = String(input.query || "").toLowerCase();
+      return {
+        nextOffset: null,
+        matches: overview.nodes
+          .filter((node: any) => `${node.name} ${node.description}`.toLowerCase().includes(text))
+          .map((node: any) => ({
+            rank: "ticket_revision",
+            record: { type: "entity", entity: node },
+            snippet: node.description,
+          })),
+      };
+    },
+  };
 
-  return (
-    <section className="grid w-full min-w-0 gap-5">
-      <h1 className="text-xl font-semibold">Knowledge Graph</h1>
-      <SddKnowledgeExplorer client={knowledgeClient} tickets={collection.tickets} />
-    </section>
-  );
+  return <SddKnowledgeExplorer client={client} tickets={collection.tickets} />;
 }

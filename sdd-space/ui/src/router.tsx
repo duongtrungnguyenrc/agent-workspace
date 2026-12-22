@@ -1,8 +1,7 @@
 import { lazy } from "react";
-import { createRootRoute, createRoute, createRouter, Link, redirect } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, Link } from "@tanstack/react-router";
 import { AppShell } from "@/components/AppShell";
 import { Button } from "@/components/ui/button";
-import type { SddRunsSearch } from "@/routes/SddRunsRoute";
 
 const BoardRoute = lazy(() => import("@/routes/BoardRoute").then(({ BoardRoute }) => ({ default: BoardRoute })));
 const TicketDetailRoute = lazy(() =>
@@ -23,22 +22,9 @@ const SkillDetailRoute = lazy(() =>
 const WorkflowRoute = lazy(() =>
   import("@/routes/WorkflowRoute").then(({ WorkflowRoute }) => ({ default: WorkflowRoute })),
 );
-const SddRunsRoute = lazy(() =>
-  import("@/routes/SddRunsRoute").then(({ SddRunsRoute }) => ({ default: SddRunsRoute })),
-);
 const SddKnowledgeRoute = lazy(() =>
   import("@/routes/SddKnowledgeRoute").then(({ SddKnowledgeRoute }) => ({ default: SddKnowledgeRoute })),
 );
-
-function parseSddRunsSearch(raw: Record<string, unknown>): SddRunsSearch {
-  const result: SddRunsSearch = {};
-  if (typeof raw.run === "string" && raw.run) result.run = raw.run;
-  if (typeof raw.item === "string" && raw.item) result.item = raw.item;
-  const rev = raw.revision !== undefined ? Number(raw.revision) : NaN;
-  if (Number.isSafeInteger(rev) && rev > 0) result.revision = rev;
-  if (typeof raw.hash === "string" && raw.hash) result.hash = raw.hash;
-  return result;
-}
 
 const rootRoute = createRootRoute({
   component: AppShell,
@@ -101,22 +87,6 @@ const workflowDetailRoute = createRoute({
   component: WorkflowRoute,
 });
 
-const sddRunsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/sdd/runs",
-  validateSearch: parseSddRunsSearch,
-  component: SddRunsRoute,
-});
-
-const sddReviewsRedirectRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: "/sdd/reviews",
-  validateSearch: parseSddRunsSearch,
-  beforeLoad: ({ search }) => {
-    throw redirect({ to: "/sdd/runs", search, replace: true });
-  },
-});
-
 const sddKnowledgeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/sdd/knowledge",
@@ -132,8 +102,6 @@ const routeTree = rootRoute.addChildren([
   skillDetailRoute,
   workflowsRoute,
   workflowDetailRoute,
-  sddRunsRoute,
-  sddReviewsRedirectRoute,
   sddKnowledgeRoute,
 ]);
 

@@ -1,5 +1,6 @@
 export type TicketStatus = "open" | "in_progress" | "hold" | "cancelled" | "in_review" | "closed";
-export type TicketType = "group" | "feature" | "task";
+export type { TicketType } from "../../../tickets/application/ticket-types";
+import type { TicketType } from "../../../tickets/application/ticket-types";
 export type TicketKind = "feature" | "bugfix" | "refactor" | "chore" | "docs" | "test";
 export type ReviewFilter = "" | "approved" | "pending";
 export type GroupBy = "status" | "type" | "kind" | "review" | "branch" | "parent";
@@ -30,6 +31,7 @@ export interface TicketListItem {
   title: string;
   type: TicketType;
   kind: TicketKind | null;
+  evidence_kind?: string | null;
   status: TicketStatus;
   user_reviewed: boolean;
   progress_percent: number | null;
@@ -153,10 +155,30 @@ export interface DeleteResult {
   deleted_tickets: TicketSummary[];
 }
 
+interface TicketKnowledgeCitation {
+  ticket_id: number;
+  revision: number;
+  revision_id: number;
+}
+
 export interface TicketDetail extends TicketListItem {
   parent: TicketSummary | null;
   children: TicketSummary[];
   revisions: TicketRevision[];
+  knowledge_revisions?: Array<
+    TicketKnowledgeCitation & {
+      actor: string;
+      created_at: string;
+      current: boolean;
+    }
+  >;
+  revision_links?: Array<{
+    id: number;
+    link_type: string;
+    from: TicketKnowledgeCitation & { stale: boolean };
+    to: TicketKnowledgeCitation & { stale: boolean };
+  }>;
+  review_verification_event_id?: number | null;
   commits: TicketCommit[];
   plan_steps: PlanStep[];
   events: TicketEvent[];

@@ -200,8 +200,6 @@ pnpm sdd skills
 ```bash
 pnpm sdd:check
 pnpm --filter sdd-space test:workspace
-pnpm sdd:test:contracts
-pnpm sdd:test:evaluation
 pnpm sdd:build
 pnpm sdd:test:local
 ```

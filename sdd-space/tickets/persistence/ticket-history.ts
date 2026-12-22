@@ -8,13 +8,21 @@ export function appendTicketEvent(
   actor = "agent",
   createdAt = new Date().toISOString(),
 ) {
-  db.prepare("INSERT INTO ticket_events(ticket_id, type, actor, payload, created_at) VALUES (?, ?, ?, ?, ?)").run(
-    ticketId,
-    type,
-    actor,
-    JSON.stringify(payload),
-    createdAt,
-  );
+  const result = db
+    .prepare("INSERT INTO ticket_events(ticket_id, type, actor, payload, created_at) VALUES (?, ?, ?, ?, ?)")
+    .run(
+      ticketId,
+      type,
+      actor,
+      JSON.stringify({
+        knowledge_revision_id:
+          db.prepare("SELECT MAX(id) AS id FROM ticket_knowledge_revisions WHERE ticket_id = ?").get(ticketId)?.id ??
+          null,
+        ...payload,
+      }),
+      createdAt,
+    );
+  return Number(result.lastInsertRowid);
 }
 
 export function appendTicketRevision(

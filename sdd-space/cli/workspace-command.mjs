@@ -28,7 +28,12 @@ function main(argv) {
   const db = openDb();
   const result = runCommand(db, command, id, args);
   if (result === undefined) usage(2);
-  print(result, args.json, args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false));
+  if (command === "verify" && !result.passed) process.exitCode = 1;
+  print(
+    result,
+    args.json || command === "verify" || command === "link-revision" || command === "graph",
+    args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false),
+  );
   if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
 }
 

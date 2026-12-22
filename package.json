@@ -12,14 +12,9 @@
     "sdd:backup": "node scripts/backup-workspace.mjs",
     "sdd:restore": "node scripts/restore-workspace.mjs",
     "sdd:worktree": "node scripts/create-ticket-worktrees.mjs",
-    "sdd:test:contracts": "node --experimental-strip-types --test sdd-space/tests/sdd/contracts/*.test.ts sdd-space/tests/sdd/persistence/*.test.ts sdd-space/tests/sdd/filesystem/*.test.ts",
     "sdd:test:local": "node --test sdd-space/tests/scripts/local-smoke.test.mjs",
-    "sdd:test:evaluation": "node --experimental-strip-types --test sdd-space/tests/sdd/evaluation/*.test.ts",
-    "sdd:benchmark-advisory-conflicts": "node sdd-space/sdd/evaluation/run-advisory-conflicts.mjs",
-    "sdd:benchmark-conflicts": "node sdd-space/sdd/evaluation/run-conflicts.mjs",
-    "sdd:benchmark-retrieval": "node sdd-space/sdd/evaluation/run-retrieval.mjs",
-    "sdd:evaluate": "node sdd-space/sdd/evaluation/report.mjs",
-    "sdd": "node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs"
+    "sdd": "node --no-warnings=ExperimentalWarning sdd-space/cli/sdd.mjs",
+    "sdd:test:contracts": "node --experimental-strip-types --test sdd-space/tests/sdd/contracts/*.test.ts sdd-space/tests/sdd/filesystem/*.test.ts"
   },
   "devDependencies": {
     "prettier": "3.9.8"

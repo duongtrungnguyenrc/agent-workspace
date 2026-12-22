@@ -18,17 +18,20 @@ export function persistTicketApproval(
     )
     .get(ticketId);
   const approvedRevision = plan?.id ?? null;
+  const knowledge = db
+    .prepare("SELECT MAX(id) AS id FROM ticket_knowledge_revisions WHERE ticket_id = ?")
+    .get(ticketId);
   db.prepare(
     `
-    UPDATE tickets SET user_reviewed = 1, approved_revision_id = ?, updated_at = ?
+    UPDATE tickets SET user_reviewed = 1, approved_revision_id = ?, approved_knowledge_revision_id = ?, candidate_gate_required = 1, updated_at = ?
     WHERE id = ?
   `,
-  ).run(approvedRevision, createdAt, ticketId);
+  ).run(approvedRevision, knowledge?.id ?? null, createdAt, ticketId);
   appendTicketEvent(
     db,
     ticketId,
     "ticket.approved",
-    { approved_revision_id: approvedRevision, description },
+    { approved_revision_id: approvedRevision, knowledge_revision_id: knowledge?.id ?? null, description },
     actor,
     createdAt,
   );

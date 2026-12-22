@@ -1,3 +1,4 @@
+import type { collectFeatureKnowledge } from "./feature-knowledge.ts";
 export const DEFAULT_BRIEF_MAX_BYTES = 24 * 1024;
 export const MIN_BRIEF_MAX_BYTES = 4 * 1024;
 export const MAX_BRIEF_MAX_BYTES = 64 * 1024;
@@ -51,6 +52,7 @@ export interface BudgetedBriefInput<TGates, TTask, TBranch, TKnowledge> {
     commits: Array<{ commit_hash: string; [key: string]: unknown }>;
   };
   branchContext: TBranch & {
+    feature_knowledge?: ReturnType<typeof collectFeatureKnowledge>;
     ancestors: Array<{ id: number; [key: string]: unknown }>;
     siblings: Array<{ id: number; [key: string]: unknown }>;
     children: Array<{ id: number; [key: string]: unknown }>;
@@ -73,8 +75,9 @@ export function assembleBudgetedBrief<TGates, TTask, TBranch, TKnowledge>(
   let l1Compacted = false;
 
   const omit = (item: OmittedContextItem) => {
-    omitted.push(item);
-    nextCalls.add(item.next_call);
+    // Keep the manifest bounded when an entire feature or graph exceeds the budget.
+    if (omitted.length < 8) omitted.push(item);
+    if (nextCalls.size < 4) nextCalls.add(item.next_call);
   };
 
   // Layer 1: Gates & Alerts (bounded excerpts first, compact further if L1 alone exceeds maxBytes).
@@ -101,6 +104,14 @@ export function assembleBudgetedBrief<TGates, TTask, TBranch, TKnowledge>(
   };
   const branchContext = {
     ...input.branchContext,
+    feature_knowledge: {
+      feature_ticket_id: input.branchContext.feature_knowledge?.feature_ticket_id ?? null,
+      unresolved_contradiction_count: input.branchContext.feature_knowledge?.unresolved_contradiction_count ?? 0,
+      revisions: [] as ReturnType<typeof collectFeatureKnowledge>["revisions"],
+      links: [] as ReturnType<typeof collectFeatureKnowledge>["links"],
+      contradictions: [] as ReturnType<typeof collectFeatureKnowledge>["contradictions"],
+      feedback: [] as ReturnType<typeof collectFeatureKnowledge>["feedback"],
+    },
     ancestors: [] as Array<{ id: number; [key: string]: unknown }>,
     siblings: [] as Array<{ id: number; [key: string]: unknown }>,
     children: [] as Array<{ id: number; [key: string]: unknown }>,
@@ -159,6 +170,36 @@ export function assembleBudgetedBrief<TGates, TTask, TBranch, TKnowledge>(
       });
     }
   }
+
+  // Reserve space for feature contradictions and exact revision citations before task prose.
+  const feature = input.branchContext.feature_knowledge ?? {
+    feature_ticket_id: null,
+    unresolved_contradiction_count: 0,
+    revisions: [],
+    links: [],
+    contradictions: [],
+    feedback: [],
+  };
+  function packFeature<T>(kind: string, entries: T[], target: T[]) {
+    for (const entry of entries) {
+      target.push(entry);
+      if (!canFit()) {
+        target.pop();
+        omit({
+          layer: "L3",
+          kind,
+          id: feature.feature_ticket_id ?? input.ticketId,
+          reason: "budget",
+          next_call: `ticket_branch_history({ id: ${feature.feature_ticket_id ?? input.ticketId}, include_snapshots: true })`,
+        });
+        break;
+      }
+    }
+  }
+  packFeature("contradictions", feature.contradictions, branchContext.feature_knowledge.contradictions);
+  packFeature("revision_links", feature.links, branchContext.feature_knowledge.links);
+  packFeature("knowledge_revisions", feature.revisions, branchContext.feature_knowledge.revisions);
+  packFeature("feature_feedback", feature.feedback, branchContext.feature_knowledge.feedback);
 
   // Layer 2: Current task (plan_steps -> execution_plan -> specification -> plan_history_deltas -> commits).
   for (const step of input.currentTask.plan_steps) {
@@ -381,7 +422,30 @@ export function assembleBudgetedBrief<TGates, TTask, TBranch, TKnowledge>(
   while (finalizeBytes() > maxBytes && currentTask.plan_history_deltas.length) currentTask.plan_history_deltas.pop();
   if (finalizeBytes() > maxBytes && currentTask.specification) currentTask.specification = "";
   if (finalizeBytes() > maxBytes && currentTask.execution_plan) currentTask.execution_plan = "";
+  while (finalizeBytes() > maxBytes && branchContext.feature_knowledge.feedback.length)
+    branchContext.feature_knowledge.feedback.pop();
+  while (finalizeBytes() > maxBytes && branchContext.feature_knowledge.revisions.length)
+    branchContext.feature_knowledge.revisions.pop();
+  while (finalizeBytes() > maxBytes && branchContext.feature_knowledge.links.length)
+    branchContext.feature_knowledge.links.pop();
+  while (finalizeBytes() > maxBytes && branchContext.feature_knowledge.contradictions.length)
+    branchContext.feature_knowledge.contradictions.pop();
   while (finalizeBytes() > maxBytes && omitted.length > 1) omitted.pop();
+  if (finalizeBytes() > maxBytes) {
+    l1Compacted = true;
+    gates.pending_feedback = [];
+    gates.unanswered_questions = [];
+    if ("workspace_drift" in gates) Object.assign(gates, { workspace_drift: null });
+    if ("linked_projects" in knowledge) Object.assign(knowledge, { linked_projects: [] });
+    currentTask.plan_steps = [];
+    omit({
+      layer: "L1",
+      kind: "ticket_context",
+      id: input.ticketId,
+      reason: "l1_compacted",
+      next_call: `ticket_get({ id: ${input.ticketId} })`,
+    });
+  }
   if (finalizeBytes() > maxBytes && nextCalls.size > 1) {
     const first = [...nextCalls][0];
     nextCalls.clear();

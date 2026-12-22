@@ -1,3 +1,4 @@
+import { collectFeatureKnowledge } from "../tickets/application/context/feature-knowledge.ts";
 import { Router, type Request, type Response } from "express";
 import { validateWorkflow } from "../sdd/application/validate-workflow.ts";
 import { workflowValidationPath } from "../sdd/interfaces/workflow-validation.ts";
@@ -49,9 +50,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     branchHistory,
     ticketBrief,
     ticketBranchHistory,
-    linkKnowledge,
-    unlinkKnowledge,
-    listKnowledgeLinks,
+    linkRevision,
     listActivity,
     smartSearch,
     createTicket,
@@ -243,24 +242,22 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
       ticketBrief(db, Number(req.params.id), {
         max_bytes: req.query.max_bytes !== undefined ? Number(req.query.max_bytes) : undefined,
         include_siblings: req.query.include_siblings !== "false",
-        include_kg: req.query.include_kg !== "false",
       }),
     ),
   );
   router.all("/tickets/:id/brief", methodNotAllowed);
 
-  router.get("/tickets/:id/knowledge-links", (req, res) =>
-    res.json({ links: listKnowledgeLinks(db, Number(req.params.id)) }),
-  );
-  router.post("/tickets/:id/knowledge-links", (req, res) => {
-    const result = linkKnowledge(db, Number(req.params.id), { ...req.body, actor: req.body?.actor || "user" });
+  router.post("/tickets/:id/revision-links", (req, res) => {
+    const result = linkRevision(db, Number(req.params.id), { ...req.body, actor: "user" });
+    notify();
     res.status(201).json(result);
   });
-  router.delete("/tickets/:id/knowledge-links", (req, res) => {
-    const result = unlinkKnowledge(db, Number(req.params.id), req.body || req.query);
-    res.json(result);
+  router.all("/tickets/:id/revision-links", methodNotAllowed);
+
+  router.get("/tickets/:id/graph", (req, res) => {
+    res.json(collectFeatureKnowledge(context.db, deps.ticketWithGuidance(context.db, Number(req.params.id))));
   });
-  router.all("/tickets/:id/knowledge-links", methodNotAllowed);
+  router.all("/tickets/:id/graph", methodNotAllowed);
 
   router.get("/tickets/:id", (req, res) => res.json(ticketWithGuidance(db, Number(req.params.id))));
   router.delete("/tickets/:id", (req, res) => {

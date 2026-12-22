@@ -1,5 +1,6 @@
 import { executeTicketCheck } from "./ticket-candidate.mjs";
 import { collectFeatureKnowledge } from "./context/feature-knowledge.ts";
+import { searchTicketKnowledge } from "./context/ticket-knowledge-search.ts";
 import { EVIDENCE_KINDS, TICKET_PARENT_TYPES, TICKET_TYPES, requiresTicketParent } from "./ticket-types.ts";
 import { addRevisionLink, appendKnowledgeRevision, TICKET_KNOWLEDGE_FIELDS } from "../persistence/ticket-knowledge.ts";
 import { validateTicketApproval } from "./ticket-approval.ts";
@@ -1601,6 +1602,10 @@ function repairSampleHierarchy(db) {
   }
 }
 
+function ticketKnowledgeSearch(db, id, args = {}) {
+  return searchTicketKnowledge(db, Number(id), String(args.query || ""), args);
+}
+
 function ticketGraph(db, id) {
   return collectFeatureKnowledge(db, requireTicket(db, id));
 }
@@ -1733,6 +1738,7 @@ export {
   branchHistory,
   ticketBrief,
   ticketGraph,
+  ticketKnowledgeSearch,
   ticketBranchHistory,
   linkRevision,
   actionLog,

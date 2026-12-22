@@ -144,6 +144,16 @@ export function createWorkspaceMcp(db) {
         ),
     true,
   );
+  mutation(
+    "ticket_knowledge_search",
+    "Search ticket revisions and linked knowledge within a byte budget.",
+    {
+      query: requiredText,
+      limit: z.int().min(1).max(100).optional(),
+      max_bytes: z.int().min(4096).max(65536).optional(),
+    },
+    (id, args) => tickets.ticketKnowledgeSearch(db, id, args),
+  );
   register(
     "ticket_graph",
     "Read linked feature tickets, exact revisions, evidence, and unresolved contradictions.",

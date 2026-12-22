@@ -254,6 +254,17 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   });
   router.all("/tickets/:id/revision-links", methodNotAllowed);
 
+  router.get("/tickets/:id/knowledge-search", (req, res) =>
+    res.json(
+      deps.ticketKnowledgeSearch(db, Number(req.params.id), {
+        query: req.query.q || req.query.query || "",
+        limit: req.query.limit ? Number(req.query.limit) : undefined,
+        max_bytes: req.query.max_bytes ? Number(req.query.max_bytes) : undefined,
+      }),
+    ),
+  );
+  router.all("/tickets/:id/knowledge-search", methodNotAllowed);
+
   router.get("/tickets/:id/graph", (req, res) => {
     res.json(collectFeatureKnowledge(context.db, deps.ticketWithGuidance(context.db, Number(req.params.id))));
   });

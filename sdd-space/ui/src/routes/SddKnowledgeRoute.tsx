@@ -46,17 +46,31 @@ export function SddKnowledgeRoute() {
       };
     },
     async retrieve(input: any) {
-      const overview: any = await this.knowledgeOverview();
-      const text = String(input.query || "").toLowerCase();
+      if (!feature) return { matches: [], nextOffset: null };
+      const response = await fetch(
+        "/api/tickets/" + feature.id + "/knowledge-search?q=" + encodeURIComponent(String(input.query || "")),
+      );
+      const result: any = await response.json();
       return {
         nextOffset: null,
-        matches: overview.nodes
-          .filter((node: any) => `${node.name} ${node.description}`.toLowerCase().includes(text))
-          .map((node: any) => ({
-            rank: "ticket_revision",
-            record: { type: "entity", entity: node },
-            snippet: node.description,
-          })),
+        matches: result.results.map((item: any) => ({
+          rank: item.matched_fields.join(","),
+          record: {
+            type: "entity",
+            entity: {
+              ref: {
+                id: "ticket-" + item.ticket_id + "-r" + item.revision,
+                revision: item.revision,
+                contentHash: String(item.revision_id),
+              },
+              name: "SDD-" + item.ticket_id + " r" + item.revision,
+              kind: String(item.snapshot.type || "ticket"),
+              description: Object.values(item.snapshot).filter(Boolean).join("\n"),
+              sources: [],
+            },
+          },
+          snippet: Object.values(item.snapshot).filter(Boolean).join(" "),
+        })),
       };
     },
   };

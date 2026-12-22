@@ -18,6 +18,7 @@ import {
   listTickets,
   ticketBrief,
   ticketGraph,
+  ticketKnowledgeSearch,
   ticketBranchHistory,
   linkRevision,
   listWorkflows,
@@ -76,6 +77,8 @@ function runCommand(db, command, id, args) {
       return detectKind({ title: readValue(args.query || id || "") });
     case "get":
       return ticketWithGuidance(db, id);
+    case "search-knowledge":
+      return ticketKnowledgeSearch(db, id, args);
     case "graph":
       return ticketGraph(db, id);
     case "brief":

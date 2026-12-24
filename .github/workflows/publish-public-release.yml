@@ -55,12 +55,12 @@ jobs:
 
       - name: Copy public assets into release
         run: |
-          if test ! -d sdd-space/public; then
-            echo "Missing sdd-space/public directory."
+          if test ! -d public; then
+            echo "Missing public directory."
             exit 1
           fi
 
-          rsync -a sdd-space/public/ sdd-space/release/
+          rsync -a public/ sdd-space/release/
 
       - name: Generate production lockfile
         working-directory: sdd-space/release

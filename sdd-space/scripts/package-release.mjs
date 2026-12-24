@@ -73,6 +73,3 @@ const releasePackage = {
 
 writeFileSync(resolve(releaseRoot, "package.json"), `${JSON.stringify(releasePackage, null, 2)}\n`);
 writeFileSync(resolve(releaseRoot, ".gitignore"), "node_modules/\n.sdd-space/\n.vibe-kanban/\n.env\n.env.*\n");
-// The README a person meets on the public repository. It is a real Markdown file rather than a string in here,
-// because it is the setup guide and wants to be edited, reviewed, and previewed like any other document.
-cpSync(resolve(projectRoot, "..", "PUBLIC_README.md"), resolve(releaseRoot, "README.md"));

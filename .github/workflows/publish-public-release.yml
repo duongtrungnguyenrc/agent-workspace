@@ -35,6 +35,33 @@ jobs:
       - name: Build distributable
         run: pnpm --filter sdd-space run build:release
 
+      - name: Minify compiled JavaScript
+        working-directory: sdd-space/release
+        run: |
+          pnpm dlx terser@5 --version
+
+          find . -type f -name '*.js' \
+            ! -path './node_modules/*' \
+            ! -path '*/node_modules/*' \
+            -print0 | while IFS= read -r -d '' file; do
+              echo "Minifying $file"
+              pnpm dlx terser@5 "$file" \
+                --compress \
+                --mangle \
+                --comments false \
+                --output "$file.min"
+              mv "$file.min" "$file"
+            done
+
+      - name: Copy public assets into release
+        run: |
+          if test ! -d sdd-space/public; then
+            echo "Missing sdd-space/public directory."
+            exit 1
+          fi
+
+          rsync -a sdd-space/public/ sdd-space/release/
+
       - name: Generate production lockfile
         working-directory: sdd-space/release
         run: pnpm install --lockfile-only --prod --ignore-workspace

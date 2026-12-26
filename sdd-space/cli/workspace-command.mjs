@@ -3,8 +3,12 @@ import { readFileSync } from "node:fs";
 import { parseArgs, usage } from "./args.mjs";
 import { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand } from "./commands.mjs";
 import { openDb, serve, warnWorkspaceDrift } from "./domain.mjs";
-import { SddError } from "./errors.mjs";
+import { SddError, fail } from "./errors.mjs";
 import { print } from "./output.mjs";
+import { configureCodexHook } from "./agent-hook-config.mjs";
+import { runAgentNativeHook } from "./agent-native-hook.mjs";
+import { agentAssignmentEnvironment } from "../sdd/runtime/agent-runtime.mjs";
+import { workspaceRoot } from "../workspace/paths.mjs";
 import { validateWorkflowJson } from "../sdd/application/validate-workflow.ts";
 import { workflowValidationInterfaces } from "../sdd/interfaces/workflow-validation.ts";
 
@@ -12,6 +16,21 @@ function main(argv) {
   const args = parseArgs(argv);
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
+  if (command === "agent-hooks") {
+    if (args._.length !== 2) usage(2);
+    if (id === "dispatch") {
+      if (!["claude-code", "codex"].includes(args.harness)) fail("Unknown coding agent harness");
+      const binding = agentAssignmentEnvironment(process.env);
+      const workflow = process.env.SDD_AGENT_WORKFLOW;
+      if (workflow === "read-only" || (!binding && workflow !== "work")) return;
+      const result = runAgentNativeHook(openDb, binding?.id, args);
+      if (result) print(result, true);
+      return;
+    }
+    if (!["install", "uninstall"].includes(id) || args.harness !== "codex") usage(2);
+    print(configureCodexHook(workspaceRoot, id === "install"), true);
+    return;
+  }
   if (command === "serve") return serve(args);
   if (command === "sdd-workflow-schema") {
     print(workflowValidationInterfaces(), true);
@@ -31,7 +50,11 @@ function main(argv) {
   if (command === "verify" && !result.passed) process.exitCode = 1;
   print(
     result,
-    args.json || command === "verify" || command === "link-revision" || command === "graph",
+    args.json ||
+      command === "agent-native-hook" ||
+      command === "verify" ||
+      command === "link-revision" ||
+      command === "graph",
     args.quiet ?? (QUIET_BY_DEFAULT.has(command) ? !args.json : false),
   );
   if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);

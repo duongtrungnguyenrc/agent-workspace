@@ -44,6 +44,7 @@ bundle(resolve(projectRoot, "..", "scripts", "update-workspace.mjs"), updaterOut
 cpSync(resolve(projectRoot, "assets", "dist"), resolve(releaseRoot, "assets", "dist"), {
   recursive: true,
 });
+cpSync(resolve(projectRoot, "integrations"), resolve(releaseRoot, "integrations"), { recursive: true });
 
 const workspaceRoot = resolve(projectRoot, "..");
 for (const directory of ["skills", "workflows", "templates"])

@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { fail } from "../../cli/errors.mjs";
+import { PolicyDenial } from "../../sdd/runtime/workflow/policy-denial.mjs";
 import { readValue } from "../../workspace/command-values.mjs";
 
 function git(args, cwd) {
@@ -13,12 +14,12 @@ function git(args, cwd) {
 export function cleanCandidate(cwd = process.cwd()) {
   const commit = git(["rev-parse", "--verify", "HEAD^{commit}"], cwd);
   if (git(["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"], cwd)) {
-    fail("ticket verification requires a clean Git candidate");
+    throw new PolicyDenial("dirty-candidate", "ticket verification requires a clean Git candidate");
   }
   return commit;
 }
 
-export function executeTicketCheck(commandValue) {
+export function parseTicketCheck(commandValue) {
   let argv;
   try {
     argv = JSON.parse(readValue(commandValue));
@@ -34,13 +35,19 @@ export function executeTicketCheck(commandValue) {
   ) {
     fail("--command requires a JSON array containing an executable and its arguments");
   }
-  const commit = cleanCandidate();
+  return argv;
+}
+
+export function executeTicketCheck(commandValue, cwd = process.cwd()) {
+  const argv = parseTicketCheck(commandValue);
+  const commit = cleanCandidate(cwd);
   const { error, status, stdout, stderr } = spawnSync(argv[0], argv.slice(1), {
+    cwd,
     encoding: "utf8",
     timeout: 300_000,
     maxBuffer: 8 * 1024 * 1024,
   });
-  if (cleanCandidate() !== commit) fail("the Git candidate changed during verification");
+  if (cleanCandidate(cwd) !== commit) fail("the Git candidate changed during verification");
   return {
     command: argv,
     commit,

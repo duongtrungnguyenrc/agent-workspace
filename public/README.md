@@ -1,5 +1,7 @@
 # SDD Space
 
+[Tiếng Việt](README.vi.md)
+
 **A specification-driven development workspace that connects human decisions, AI coding agents, and test-driven implementation into one verifiable software delivery lifecycle.**
 
 SDD Space provides a persistent control plane for software development with AI coding agents.
@@ -274,6 +276,8 @@ Group
 
 ### 1. Clone the release
 
+Use the release repository, not the development repository. The release already includes the compiled CLI, web UI, and agent integrations; no source build is needed.
+
 ```bash
 git clone <repository-url> sdd-space
 cd sdd-space
@@ -317,31 +321,71 @@ pnpm sdd ticket seed
 
 ## Connect an AI coding agent
 
-SDD Space exposes workspace capabilities through MCP and provides reusable workflows and skills.
+MCP gives the agent access to workspace tools. Native hooks connect agent sessions to the runtime; the runtime owns workflow checks and stores execution state in SQLite.
 
-The integration has three parts:
-
-- **AGENTS.md:** the agent operating contract — how to work with the workspace and maintain its state.
-- **Workflows:** the lifecycle instructions and gates for planning, implementation, verification, review, and delivery.
-- **Skills:** reusable capabilities for specific activities such as context retrieval, task understanding, implementation, and code review.
-
-### Connect workspace MCP
-
-Configure a local stdio MCP server in your coding agent:
-
-```text
-Command: node
-Arguments: /absolute/path/to/cli/sdd-mcp.mjs --workspace
-```
-
-Set the workspace environment variables where required:
+After installing production dependencies, link the release's executables from the release directory:
 
 ```bash
-SDD_WORKSPACE=/absolute/path/to/your-project
-SDD_DB=/absolute/path/to/your-project/.sdd-space/workspace.sqlite
+npm link
+command -v sdd
+command -v sdd-mcp
 ```
 
-The agent can then access workspace ticket and knowledge operations through MCP.
+The npm global bin directory must be on the agent's `PATH`. Run the following setup from the directory you use as the SDD workspace. If that is a separate project, use the absolute path to your **release clone** for the marketplace.
+
+### Claude Code
+
+```bash
+claude plugin marketplace add /absolute/path/to/sdd-space/integrations/claude-code --scope local
+claude plugin install sdd-space-runtime@sdd-space-local --scope local
+claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
+```
+
+### Codex CLI
+
+```bash
+sdd agent-hooks install --harness codex
+```
+
+Trust the workspace and review the SDD definitions in `/hooks`. Installation does not grant hook trust or change global Codex settings. Merge this MCP entry into `.codex/config.toml` without overwriting existing settings:
+
+```toml
+[mcp_servers.sdd_workspace]
+command = "sdd-mcp"
+args = ["--workspace"]
+env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_ID", "SDD_ASSIGNMENT_TOKEN"]
+```
+
+### Start with graph and specification
+
+Launch the agent with `SDD_WORKSPACE` pointing at the workspace and `SDD_AGENT_WORKFLOW=work`. The prompt hook resolves an explicit `SDD-<id>` or presents possible matches from the ticket graph. Confirm ambiguous matches instead of automatically creating a duplicate. When nothing matches, create a draft task before drafting its spec.
+
+Use `ticket_planning_context` with a tracked source or test path to record graph and source context. A runtime work ticket requires current context before editing its spec or plan. Reload context for the new revision after editing, then request human approval. Use `SDD_AGENT_WORKFLOW=read-only` for Q&A without work intake. These gates apply to SDD ticket operations, not arbitrary shell commands or file edits.
+
+### Start or resume a managed session
+
+Keep the MCP server name `sdd_workspace` so the hook matchers recognize its tools. After plan approval, the local coordinator issues an assignment. Replace `42`, the query, and the tracked file with values for the assigned task:
+
+```bash
+export SDD_WORKSPACE="/absolute/path/to/workspace"
+sdd ticket agent-assign 42 --role implementation --query "inventory limit" --path src/inventory.ts --json
+```
+
+Launch the agent from the workspace or its assigned checkout. In the agent process environment, set `SDD_WORKSPACE` to the same path, `SDD_AGENT_TICKET_ID` to the numeric ticket ID, and `SDD_ASSIGNMENT_TOKEN` to the returned `assignment_token`. Set `SDD_DB` if the workspace uses a custom database. Keep the token out of prompts, source control, and agent settings; local MCP supplies it from the process environment.
+
+Without an assignment or explicit workflow mode, ordinary MCP tools remain available and hooks stay inactive. Hooks track session and subagent lifecycle and observe selected MCP start and review calls. Post-tool observations do not prove success; the runtime still checks managed actions when hooks do not run. Forced exit may omit the session-end event without deleting the stored checkpoint.
+
+For a runtime work ticket, configure `tdd` in the checkout's `.sdd-agent-policy.json` (`version: 1`) before issuing the assignment. It pins `criterionId`, `testId`, `expectedRedAssertion`, and `testFiles`; list the test, fixtures, configuration and structured reporter inputs needed to reproduce the result. The review assignment's `--command` must use an absolute executable and the arguments for the native runner that emits the structured case report. A local coordinator should review these inputs before assignment.
+
+Resume context after a stage change or after completing a plan step. After implementation, resume the review assignment on the clean candidate. Create an input JSON with `red` and `green` set to absolute paths of the two clean Git snapshots. With the review assignment's ticket ID and token in the environment, run:
+
+```bash
+sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+```
+
+The runtime executes the pinned test on Red, Green and the assigned final candidate. Only the runtime's own result can unlock verification and review for that approved execution and candidate. A standalone `tdd-check` does not unlock the managed gate.
+
+To disconnect, run `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local` or `sdd agent-hooks uninstall --harness codex` from the workspace. Remove the MCP entry separately if no longer needed.
 
 ### Install agent skills
 

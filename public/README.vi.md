@@ -1,5 +1,7 @@
 # SDD Space
 
+[English](README.md)
+
 **Không gian phát triển phần mềm theo đặc tả (Specification-Driven Development), kết nối quyết định của con người, AI coding agents và quy trình triển khai dựa trên kiểm thử (Test-Driven Development) thành một vòng đời phát triển hoàn chỉnh, có thể kiểm chứng.**
 
 SDD Space cung cấp một control plane bền vững cho quá trình phát triển phần mềm với AI coding agents.
@@ -278,6 +280,8 @@ Group
 
 ### 1. Clone release repository
 
+Dùng repository phát hành, không dùng repository phát triển. Bản phát hành đã có CLI, giao diện web và tích hợp agent; không cần build mã nguồn.
+
 ```bash
 git clone <repository-url> sdd-space
 cd sdd-space
@@ -321,31 +325,71 @@ pnpm sdd ticket seed
 
 ## Kết nối AI coding agent
 
-SDD Space cung cấp workspace capabilities thông qua MCP, đồng thời có các workflows và skills có thể tái sử dụng.
+MCP cho agent truy cập công cụ workspace. Native hooks nối phiên agent với runtime; runtime kiểm tra các điều kiện workflow và lưu trạng thái thực thi trong SQLite.
 
-Integration gồm ba thành phần:
-
-- **AGENTS.md:** operating contract dành cho agent — hướng dẫn cách làm việc với workspace và duy trì trạng thái.
-- **Workflows:** hướng dẫn lifecycle và các gates cho planning, implementation, verification, review và delivery.
-- **Skills:** các capabilities có thể tái sử dụng cho từng hoạt động cụ thể như context retrieval, task understanding, implementation và code review.
-
-### Kết nối workspace MCP
-
-Cấu hình một local stdio MCP server trong coding agent:
-
-```text
-Command: node
-Arguments: /absolute/path/to/cli/sdd-mcp.mjs --workspace
-```
-
-Thiết lập workspace environment variables khi cần:
+Sau khi cài production dependencies, chạy trong thư mục release để đưa hai lệnh lên `PATH`:
 
 ```bash
-SDD_WORKSPACE=/absolute/path/to/your-project
-SDD_DB=/absolute/path/to/your-project/.sdd-space/workspace.sqlite
+npm link
+command -v sdd
+command -v sdd-mcp
 ```
 
-Sau khi kết nối, agent có thể truy cập các workspace ticket và knowledge operations thông qua MCP.
+Thư mục cài lệnh global của npm phải nằm trên `PATH` của agent. Chạy các bước sau tại thư mục SDD workspace. Nếu workspace là một project riêng, vẫn dùng đường dẫn tuyệt đối tới **bản clone của release** để đăng ký marketplace.
+
+### Claude Code
+
+```bash
+claude plugin marketplace add /absolute/path/to/sdd-space/integrations/claude-code --scope local
+claude plugin install sdd-space-runtime@sdd-space-local --scope local
+claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
+```
+
+### Codex CLI
+
+```bash
+sdd agent-hooks install --harness codex
+```
+
+Đánh dấu workspace là đáng tin cậy và duyệt các hook SDD trong `/hooks`. Lệnh cài đặt không tự cấp quyền cho hook hay sửa cấu hình Codex toàn cục. Thêm cấu hình MCP vào `.codex/config.toml`, giữ nguyên các cấu hình có sẵn:
+
+```toml
+[mcp_servers.sdd_workspace]
+command = "sdd-mcp"
+args = ["--workspace"]
+env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_ID", "SDD_ASSIGNMENT_TOKEN"]
+```
+
+### Bắt đầu từ knowledge graph và đặc tả
+
+Khởi động agent với `SDD_WORKSPACE` trỏ đến workspace và `SDD_AGENT_WORKFLOW=work`. Hook xử lý prompt sẽ tìm `SDD-<id>` được chỉ định hoặc gợi ý ticket liên quan từ graph. Nếu có nhiều kết quả, xác nhận ticket phù hợp. Nếu không tìm thấy ticket, tạo task nháp trước khi viết đặc tả.
+
+Gọi `ticket_planning_context` với đường dẫn mã nguồn hoặc test được Git theo dõi. Runtime yêu cầu context hiện hành trước khi sửa đặc tả hoặc kế hoạch. Sau khi sửa, nạp lại context cho revision mới rồi yêu cầu người dùng duyệt. Dùng `SDD_AGENT_WORKFLOW=read-only` cho phiên hỏi đáp không tạo task. Các gate chỉ áp dụng cho thao tác ticket SDD, không theo dõi lệnh shell hay chỉnh sửa file tùy ý.
+
+### Bắt đầu hoặc tiếp tục phiên có assignment
+
+Giữ tên MCP server là `sdd_workspace` để hook nhận diện đúng công cụ. Sau khi plan được duyệt, người điều phối tạo assignment. Thay `42`, truy vấn và đường dẫn file được Git theo dõi bằng thông tin của task:
+
+```bash
+export SDD_WORKSPACE="/absolute/path/to/workspace"
+sdd ticket agent-assign 42 --role implementation --query "inventory limit" --path src/inventory.ts --json
+```
+
+Khởi động agent từ workspace hoặc checkout được giao. Trong môi trường tiến trình của agent, đặt `SDD_WORKSPACE` cùng đường dẫn, `SDD_AGENT_TICKET_ID` bằng ID số của ticket và `SDD_ASSIGNMENT_TOKEN` bằng `assignment_token` trả về. Chỉ đặt `SDD_DB` khi dùng cơ sở dữ liệu ở đường dẫn tùy chỉnh. Không đưa token vào prompt, cấu hình agent hay Git; MCP cục bộ đọc token từ môi trường tiến trình.
+
+Nếu không có assignment hoặc workflow mode, các công cụ MCP thông thường vẫn dùng được và hook không hoạt động. Hook theo dõi vòng đời phiên, subagent và một số lệnh MCP bắt đầu implementation hoặc yêu cầu review. Sự kiện sau khi gọi tool không chứng minh tác vụ thành công; runtime vẫn kiểm tra thao tác kể cả khi hook không chạy. Thoát cưỡng bức có thể không phát sự kiện kết thúc phiên, nhưng checkpoint đã lưu vẫn còn.
+
+Với task runtime, khai báo `tdd` trong `.sdd-agent-policy.json` (`version: 1`) trước khi cấp assignment. Policy chốt `criterionId`, `testId`, `expectedRedAssertion` và `testFiles`, gồm test, fixture, cấu hình và reporter cần thiết. `--command` của review assignment phải chỉ định đường dẫn tuyệt đối của chương trình chạy test và các tham số tạo báo cáo có cấu trúc. Người điều phối kiểm tra các đầu vào này trước khi cấp assignment.
+
+Nạp lại context khi chuyển giai đoạn hoặc hoàn thành một bước của kế hoạch. Sau implementation, nạp context của review assignment trên Git candidate sạch. Tạo JSON với `red` và `green` là đường dẫn tuyệt đối đến hai Git snapshot sạch. Với ID ticket và token của review assignment đã đặt trong môi trường, chạy:
+
+```bash
+sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+```
+
+Runtime chạy native test đã chốt trên Red, Green và candidate cuối. Chỉ kết quả runtime gắn với execution đã được duyệt và đúng candidate mới cho phép xác minh và yêu cầu review. Lệnh `tdd-check` chạy riêng không mở gate của ticket.
+
+Để ngắt kết nối, chạy `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local` hoặc `sdd agent-hooks uninstall --harness codex` từ workspace. Xóa cấu hình MCP riêng nếu không còn dùng.
 
 ### Cài đặt agent skills
 

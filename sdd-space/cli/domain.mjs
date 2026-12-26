@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { startServer } from "../server/index.ts";
+import { moveTicket, startImplementation as start } from "../sdd/runtime/agent-runtime.mjs";
 import { workspaceRoot, agentsDir, skillsDir, toPosix } from "../workspace/paths.mjs";
 import {
   findWorkflowFile,
@@ -59,14 +60,12 @@ import {
   listActivity,
   activityAfter,
   localReview,
-  moveTicket,
   progressLog,
   reloadWorkspace,
   requestPlanChanges,
   seedTickets,
   setOpenQuestions,
   smartSearch,
-  start,
   ticketEvents,
   ticketWithGuidance,
   transition,

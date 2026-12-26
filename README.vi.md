@@ -4,7 +4,7 @@
 
 SDD Space là workspace phát triển phần mềm local-first, kết hợp quản lý ticket, coding agent, tri thức dự án và quy trình phát triển dựa trên đặc tả. Workspace cung cấp một góc nhìn thống nhất cho IDE, terminal, coding agent và giao diện web local.
 
-Repository này chứa mã nguồn và công cụ phát triển. Hướng dẫn cho bản phân phối đã biên dịch nằm trong [PUBLIC_README.md](PUBLIC_README.md).
+Repository này dành cho phát triển. Xem [README bản phát hành](public/README.vi.md) để cài đặt workspace đã biên dịch và kết nối agent từ repository phát hành.
 
 ## Khả năng chính
 
@@ -59,7 +59,7 @@ pnpm --version
 git --version
 ```
 
-## Cài đặt và khởi động
+## Thiết lập môi trường phát triển
 
 Từ thư mục gốc repository:
 
@@ -99,7 +99,7 @@ Mở `http://127.0.0.1:5173`. Vite proxy API và Socket.IO đến backend cổng
 agent-workspace/
 ├── README.md
 ├── README.vi.md
-├── PUBLIC_README.md
+├── public/
 ├── scripts/
 ├── sdd-space/
 │   ├── cli/
@@ -214,7 +214,7 @@ Biên dịch bản phân phối:
 pnpm --filter sdd-space run build:release
 ```
 
-Kết quả được ghi vào `sdd-space/release/`. Chi tiết cài đặt và tổ chức workspace cho package phân phối nằm trong [PUBLIC_README.md](PUBLIC_README.md).
+Kết quả được ghi vào `sdd-space/release/`. [Workflow phát hành](.github/workflows/publish-public-release.yml) chép nội dung `public/` vào bản build trước khi xuất bản sang repository phát hành. [public/README.vi.md](public/README.vi.md) là hướng dẫn tiếng Việt đi kèm bản phát hành.
 
 ## Tài liệu kỹ thuật
 

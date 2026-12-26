@@ -1,4 +1,8 @@
-import { executeTicketCheck } from "./ticket-candidate.mjs";
+import { executionTransition } from "../../sdd/runtime/workflow/managed-workflow.mjs";
+import { PolicyDenial } from "../../sdd/runtime/workflow/policy-denial.mjs";
+import { advanceAgentExecution, currentAgentExecution } from "../../sdd/runtime/execution/agent-execution.mjs";
+import { hasAgentAssignments, requireAgentContext } from "./context/agent-assignment.mjs";
+import { cleanCandidate, executeTicketCheck, parseTicketCheck } from "./ticket-candidate.mjs";
 import { collectFeatureKnowledge } from "./context/feature-knowledge.ts";
 import { searchTicketKnowledge } from "./context/ticket-knowledge-search.ts";
 import { EVIDENCE_KINDS, TICKET_PARENT_TYPES, TICKET_TYPES, requiresTicketParent } from "./ticket-types.ts";
@@ -41,10 +45,12 @@ import {
   questionItems,
 } from "./ticket-questions.mjs";
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
+import { requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
+import { activePlanStep, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
 import { fail } from "../../cli/errors.mjs";
 
 import { execFileSync } from "node:child_process";
-import { relative } from "node:path";
+import { relative, resolve } from "node:path";
 import { now, readValue } from "../../workspace/command-values.mjs";
 import { workspaceRoot, skillsDir, toPosix } from "../../workspace/paths.mjs";
 import {
@@ -324,7 +330,13 @@ function createTicket(db, args) {
   if (!args.title) fail("create requires --title");
   const stamp = now();
   const git = currentGit();
-  return writeTransaction(db, () => createTicketRecord(db, args, stamp, git));
+  return writeTransaction(db, () => {
+    const ticket = createTicketRecord(db, args, stamp, git);
+    if (ticket.type !== "task" || process.env.SDD_AGENT_WORKFLOW !== "work") return ticket;
+    if (ticket.specification || ticket.execution_plan) fail("Create a draft before loading planning context and drafting its specification");
+    enrollRuntimeWork(db, ticket);
+    return requireTicket(db, ticket.id);
+  });
 }
 
 function createTicketRecord(db, args, stamp, git) {
@@ -562,6 +574,8 @@ function updateTicketRecord(db, id, args) {
   const revisionReason = readValue(args.revision_reason || "").trim();
   const reasonEventIds = normalizeReasonEventIds(args.reason_event_ids);
   const impact = reviewImpact(ticket, fields);
+  if (isRuntimeWork(ticket) && nextType !== "task") fail("A runtime work ticket must remain a task");
+  if (impact.specChanged || impact.planChanged) requirePlanningContext(db, ticket);
   let linkedEvents = [];
   if (impact.specChanged || impact.planChanged) {
     const nextVersion = readLatestTicketVersionNumber(db, Number(id)) + 1;
@@ -876,6 +890,12 @@ function transition(db, id, to, eventType = "ticket.status_changed", args = {}, 
 function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
+  if (to === "in_progress") {
+    if (isRuntimeWork(ticket) && !hasAgentAssignments(db, ticket.id)) fail("Runtime work requires an approved implementation assignment");
+    const context = requireAgentContext(db, ticket, args, "implementation");
+    advanceAgentExecution(db, context?.execution, "start");
+  }
+  if (to === "in_review" && (isRuntimeWork(ticket) || hasAgentAssignments(db, ticket.id))) requireLocalReview(db, id, {}, "move to in_review");
   if (to === "closed" && ticket.candidate_gate_required && ticket.status !== "closed") {
     requireLocalReview(db, id, { head_commit: ticket.head_commit }, "close");
   }
@@ -890,13 +910,12 @@ function transitionRecord(db, id, to, eventType, args, extra) {
   return requireTicket(db, id);
 }
 
-function moveTicket(db, id, to, args = {}) {
-  return transition(db, id, to, "ticket.status_changed", args);
-}
-
-function moveAgentTicket(db, id, to, args) {
+function moveTicket(db, id, to, args = {}, { agent = false } = {}) {
   return writeTransaction(db, () => {
     const ticket = requireTicket(db, id);
+    if (!agent && !(to === "in_progress" && hasAgentAssignments(db, ticket.id))) {
+      return transitionRecord(db, id, to, "ticket.status_changed", args, {});
+    }
     if (ticket.type === "task" && ["in_progress", "in_review", "closed"].includes(to)) {
       const workflow = workflowForTicket(ticket);
       const gates = workflow.effective_gates || workflow.gates;
@@ -922,9 +941,15 @@ function moveAgentTicket(db, id, to, args) {
   });
 }
 
+function moveAgentTicket(db, id, to, args) {
+  return moveTicket(db, id, to, args, { agent: true });
+}
+
 function approve(db, id, actor = "user", args = {}) {
   return writeTransaction(db, () => {
     const ticket = requireTicket(db, id);
+    requirePlanningContext(db, ticket);
+    if (isRuntimeWork(ticket) && !ticket.specification.trim()) fail("Runtime work requires a specification before approval");
     const validation = validateTicketApproval({
       type: ticket.type,
       executionPlan: ticket.execution_plan,
@@ -968,7 +993,11 @@ function updateProgress(db, id, args) {
 }
 
 function progressLog(db, id, args) {
-  requireTicket(db, id);
+  return writeTransaction(db, () => progressLogRecord(db, id, args));
+}
+
+function progressLogRecord(db, id, args) {
+  const ticket = requireTicket(db, id);
   const description = eventDescription(args);
   if (!description.trim()) fail("progress-log requires --description <text|@file>");
   let percent = normalizeProgress(args.percent ?? args.progress_percent);
@@ -992,6 +1021,11 @@ function progressLog(db, id, args) {
       ? db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? AND position = ?").get(Number(id), numeric)
       : db.prepare("SELECT * FROM ticket_plan_steps WHERE ticket_id = ? AND title = ?").get(Number(id), selector);
     if (!planStep) fail(`execution plan step not found: ${selector}`);
+    if (isRuntimeWork(ticket)) {
+      const context = requireAgentContext(db, ticket, args, "implementation");
+      if (context?.execution.stage !== "implementing") fail("Plan step updates require an active implementation assignment");
+      if (activePlanStep(ticket)?.id !== planStep.id) fail("Update only the active plan step; resume context after completing it");
+    }
     db.prepare("UPDATE ticket_plan_steps SET status = ?, detail = ?, updated_at = ? WHERE id = ?").run(
       stepStatus,
       description,
@@ -1050,7 +1084,17 @@ function verifyTicket(db, id, args) {
     fail("verification requires a task whose current knowledge revision is approved");
   }
   const approvalId = ticket.events.findLast((event) => event.type === "ticket.approved")?.id;
-  const result = executeTicketCheck(args.command);
+  const context = requireAgentContext(db, ticket, args, "review");
+  if (isRuntimeWork(ticket) && !context) fail("Runtime work verification requires a review assignment");
+  if (isRuntimeWork(ticket) && activePlanStep(ticket)) fail("Complete the active plan steps before verification");
+  requireTicketTdd(ticket, context);
+  if (context?.execution) executionTransition(context.execution, "verified");
+  const cwd = context ? resolve(workspaceRoot, context.checkout) : undefined;
+  if (context && args.command && JSON.stringify(parseTicketCheck(args.command)) !== context.command) {
+    fail("Verification must use the assignment's pinned verifier");
+  }
+  const result = executeTicketCheck(context?.command ?? args.command, cwd);
+  if (context && result.commit !== context.head) fail("Git candidate changed before verification");
   return writeTransaction(db, () => {
     const current = requireTicket(db, id);
     if (
@@ -1060,12 +1104,25 @@ function verifyTicket(db, id, args) {
       current.events.findLast((event) => event.type === "ticket.approved")?.id !== approvalId
     )
       fail("ticket approval changed during verification");
+    const verifiedContext = requireAgentContext(db, current, args, "review");
+    requireTicketTdd(current, verifiedContext);
+    if (
+      context &&
+      (verifiedContext?.fingerprint !== context.fingerprint || verifiedContext?.assignmentId !== context.assignmentId)
+    ) {
+      fail("Agent assignment context changed during verification");
+    }
     const stamp = now();
     const eventId = recordEvent(
       db,
       Number(id),
       "ticket.verification_recorded",
-      { ...result, knowledge_revision_id: revisionId, approval_event_id: approvalId },
+      {
+        ...result,
+        knowledge_revision_id: revisionId,
+        approval_event_id: approvalId,
+        ...(context ? { assignment_id: context.assignmentId, context_fingerprint: context.fingerprint } : {}),
+      },
       args.actor || "agent",
       stamp,
     );
@@ -1075,6 +1132,7 @@ function verifyTicket(db, id, args) {
         local_review = 'pending', updated_at = ? WHERE id = ?
     `,
     ).run(eventId, stamp, Number(id));
+    advanceAgentExecution(db, verifiedContext?.execution, result.passed ? "verified" : "failed", eventId);
     return { event_id: eventId, knowledge_revision_id: revisionId, ...result };
   });
 }
@@ -1121,6 +1179,45 @@ function requireLocalReview(db, id, args, action) {
   );
 }
 
+function reviewReadiness(db, ticket, args, verification) {
+  const context = requireAgentContext(db, ticket, args, "review");
+  if (!verification) {
+    throw new PolicyDenial(
+      "verification-required",
+      "local review requires passing verification for the current revision",
+    );
+  }
+  if (!context) return null;
+  requireTicketTdd(ticket, context);
+  if (cleanCandidate(resolve(workspaceRoot, context.checkout)) !== verification.payload.commit) {
+    throw new PolicyDenial(
+      "candidate-verification-mismatch",
+      "Review context requires verification for the current Git candidate",
+    );
+  }
+  if (
+    verification.payload.assignment_id !== context.assignmentId ||
+    verification.payload.context_fingerprint !== context.fingerprint
+  ) {
+    throw new PolicyDenial(
+      "context-verification-mismatch",
+      "Review requires verification for the current assignment context",
+    );
+  }
+  return context;
+}
+
+export function checkAssignedTicketAction(db, ticket, args) {
+  if (args.action === "request-review") return reviewReadiness(db, ticket, args, currentVerification(ticket));
+  const context = requireAgentContext(db, ticket, args, args.action === "verify" ? "review" : "implementation");
+  if (context?.execution) executionTransition(context.execution, args.action === "verify" ? "verified" : "start");
+  if (context && args.action === "verify") {
+    requireTicketTdd(ticket, context);
+    cleanCandidate(resolve(workspaceRoot, context.checkout));
+  }
+  return context;
+}
+
 function localReview(db, id, args) {
   return writeTransaction(db, () => localReviewRecord(db, id, args));
 }
@@ -1144,7 +1241,13 @@ function localReviewRecord(db, id, args) {
   const verification = currentVerification(ticket);
   if (ticket.candidate_gate_required) {
     if (status === "requested") {
-      if (!verification) fail("local review requires passing verification for the current revision");
+      const context = reviewReadiness(db, ticket, args, verification);
+      if (
+        context &&
+        ["requested", "confirmed"].includes(ticket.local_review) &&
+        ticket.review_verification_event_id === verification.id
+      )
+        return ticket;
       fields.review_verification_event_id = verification.id;
     } else if (
       ticket.local_review !== "requested" ||
@@ -1155,6 +1258,7 @@ function localReviewRecord(db, id, args) {
       fail("local review requires a pending request and its exact verification event id");
     }
   }
+  advanceAgentExecution(db, currentAgentExecution(db, ticket), status, verification?.id);
   const names = Object.keys(fields);
   db.prepare(`UPDATE tickets SET ${names.map((name) => `${name} = ?`).join(", ")} WHERE id = ?`).run(
     ...names.map((name) => fields[name]),

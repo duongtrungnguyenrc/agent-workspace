@@ -1,0 +1,102 @@
+[
+  {
+    "id": "runtime-0-baseline",
+    "title": "Characterize runtime foundation and compatibility",
+    "phase": "0",
+    "status": "done",
+    "acceptance": [
+      "Existing dirty runtime changes are characterized.",
+      "CLI/MCP compatibility inventory is recorded.",
+      "Relevant baseline tests and commands are identified."
+    ]
+  },
+  {
+    "id": "runtime-1-foundation",
+    "title": "Consolidate execution runtime foundation",
+    "phase": "1",
+    "status": "in_progress",
+    "depends_on": ["runtime-0-baseline"],
+    "progress": "RT-10 through RT-13 exercised through the native smoke scenario. RT-15 separates execution persistence and verifies rollback on a failed transition write; broader session lifecycle and review remain open.",
+    "acceptance": [
+      "Execution/session/checkpoint state is runtime-owned.",
+      "Transitions are validated.",
+      "Execution survives session restart."
+    ]
+  },
+  {
+    "id": "runtime-2-context",
+    "title": "Build budgeted context runtime",
+    "phase": "2",
+    "status": "blocked",
+    "depends_on": ["runtime-1-foundation"],
+    "progress": "RT-14 records checkpoint delivery provenance. RT-16 and RT-17 select context categories explicitly or by pinned stage. RT-18 through RT-21 add or track bounded on-demand skill, source, and linked-knowledge reads without replacing checkpoints. Broader recovery and token benchmarks remain open.",
+    "acceptance": [
+      "Context is categorized and budgeted.",
+      "Context provenance/revisions are recorded.",
+      "Recovery can refresh or restore context."
+    ]
+  },
+  {
+    "id": "runtime-3-workflow-policy",
+    "title": "Implement workflow and policy runtime",
+    "phase": "3",
+    "status": "blocked",
+    "depends_on": ["runtime-1-foundation"],
+    "progress": "RT-22 converges managed starts across CLI/MCP/HTTP. RT-23 records authenticated preflight policy denials. RT-28 gates runtime work planning, approval, and ordered progress on revision- and stage-appropriate context. Actual-action denial evidence and complete stage coverage remain open.",
+    "acceptance": [
+      "Definitions are separate from execution state.",
+      "Stages/approvals/actions are runtime-controlled.",
+      "Violations are recorded."
+    ]
+  },
+  {
+    "id": "runtime-4-hooks",
+    "title": "Add hook and harness adapters",
+    "phase": "4",
+    "status": "blocked",
+    "depends_on": ["runtime-1-foundation"],
+    "progress": "RT-24 correlates sessions to checkpoints. RT-25 registers workspace integration. RT-26 normalizes managed tool, subagent and session-end events. RT-27 supplies the managed assignment through local MCP stdio. RT-28 adds prompt intake. Claude Code delivered prompt context to a loopback model fixture. Codex configuration is covered by fixtures; trusted invocation and live subagent behavior remain open.",
+    "acceptance": [
+      "Claude/Codex lifecycle events reach runtime operations.",
+      "Before/after action events are normalized.",
+      "Unsupported hook capability is explicit."
+    ]
+  },
+  {
+    "id": "runtime-5-capability-evidence",
+    "title": "Build capability and evidence runtime",
+    "phase": "5",
+    "status": "blocked",
+    "depends_on": ["runtime-3-workflow-policy"],
+    "progress": "RT-28 requires a pinned native TDD cycle for runtime work and rejects evidence for another assignment or Git candidate. It covers one criterion/test pair per execution; generalized evidence and multi-agent aggregation remain open.",
+    "acceptance": [
+      "Capability, skill and tool are distinct.",
+      "Evidence is tied to task/revision/execution.",
+      "Required evidence gates stage transitions."
+    ]
+  },
+  {
+    "id": "runtime-6-plugin-ecosystem",
+    "title": "Package plugin and integration ecosystem",
+    "phase": "6",
+    "status": "blocked",
+    "depends_on": ["runtime-4-hooks", "runtime-5-capability-evidence"],
+    "acceptance": [
+      "Adapters/configuration have compatibility metadata.",
+      "Installation/update behavior is documented.",
+      "Runtime logic is separated from platform integration."
+    ]
+  },
+  {
+    "id": "runtime-7-migration-benchmark",
+    "title": "Migrate existing resources and benchmark",
+    "phase": "7",
+    "status": "blocked",
+    "depends_on": ["runtime-6-plugin-ecosystem"],
+    "acceptance": [
+      "Existing skills/workflows/MCP integrations are migrated or explicitly deprecated.",
+      "Recovery, consistency and concurrent execution are validated.",
+      "Context/token and compliance benchmarks are reproducible."
+    ]
+  }
+]

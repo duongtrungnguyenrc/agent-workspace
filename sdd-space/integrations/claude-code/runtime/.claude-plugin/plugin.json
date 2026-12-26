@@ -1,0 +1,6 @@
+{
+  "name": "sdd-space-runtime",
+  "version": "0.1.0",
+  "author": { "name": "SDD Space" },
+  "description": "Connect Claude Code sessions to the SDD Space workspace runtime."
+}

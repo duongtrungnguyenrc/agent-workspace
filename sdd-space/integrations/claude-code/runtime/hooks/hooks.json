@@ -1,0 +1,23 @@
+{
+  "hooks": {
+    "SessionStart": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }] }],
+    "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }] }],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__sdd_workspace__ticket_(move|request_review)$",
+        "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__sdd_workspace__ticket_(move|request_review)$",
+        "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }]
+      }
+    ],
+    "SubagentStart": [
+      { "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }] }
+    ],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }] }]
+  }
+}

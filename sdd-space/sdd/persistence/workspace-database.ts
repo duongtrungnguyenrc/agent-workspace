@@ -83,6 +83,158 @@ function initializeSchema(db: DatabaseSync) {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS ticket_agent_assignments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      token_hash TEXT NOT NULL UNIQUE,
+      role TEXT NOT NULL CHECK (role IN ('implementation', 'review')),
+      approval_event_id INTEGER NOT NULL,
+      revision_id INTEGER NOT NULL,
+      checkout TEXT NOT NULL,
+      path TEXT NOT NULL,
+      query TEXT NOT NULL,
+      base_commit TEXT NOT NULL,
+      context_fingerprint TEXT,
+      verifier_command TEXT,
+      scope_paths TEXT NOT NULL,
+      UNIQUE(ticket_id, role)
+    );
+
+    CREATE TABLE IF NOT EXISTS ticket_executions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      approval_event_id INTEGER NOT NULL,
+      revision_id INTEGER NOT NULL,
+      stage TEXT NOT NULL CHECK (stage IN ('ready', 'implementing', 'verified', 'awaiting-review', 'reviewed')),
+      verification_event_id INTEGER,
+      UNIQUE(ticket_id, approval_event_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS ticket_execution_policies (
+      execution_id INTEGER PRIMARY KEY REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      definition TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS ticket_execution_transitions (
+      id INTEGER PRIMARY KEY,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      from_stage TEXT,
+      to_stage TEXT NOT NULL,
+      verification_event_id INTEGER,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_execution_transitions_execution_idx
+      ON ticket_execution_transitions(execution_id, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_execution_policy_violations (
+      id INTEGER PRIMARY KEY,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      assignment_id INTEGER NOT NULL REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      action TEXT NOT NULL,
+      stage TEXT NOT NULL,
+      reason TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_execution_policy_violations_execution_idx
+      ON ticket_execution_policy_violations(execution_id, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_execution_checkpoints (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      assignment_id INTEGER NOT NULL REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      stage TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      candidate TEXT NOT NULL,
+      knowledge_revisions TEXT NOT NULL,
+      UNIQUE(execution_id, assignment_id, stage, fingerprint)
+    );
+
+    CREATE TABLE IF NOT EXISTS ticket_execution_sessions (
+      id INTEGER PRIMARY KEY,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      assignment_id INTEGER NOT NULL REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      harness TEXT NOT NULL,
+      session_hash TEXT NOT NULL,
+      checkpoint_id INTEGER NOT NULL REFERENCES ticket_execution_checkpoints(id) ON DELETE CASCADE,
+      first_event TEXT NOT NULL,
+      last_event TEXT NOT NULL,
+      last_seen_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+      UNIQUE(execution_id, assignment_id, harness, session_hash)
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_execution_sessions_recent_idx
+      ON ticket_execution_sessions(execution_id, last_seen_at, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_execution_native_events (
+      id INTEGER PRIMARY KEY,
+      session_id INTEGER NOT NULL REFERENCES ticket_execution_sessions(id) ON DELETE CASCADE,
+      event TEXT NOT NULL,
+      action TEXT,
+      subject TEXT,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+    CREATE INDEX IF NOT EXISTS ticket_execution_native_events_session_idx
+      ON ticket_execution_native_events(session_id, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_context_deliveries (
+      id INTEGER PRIMARY KEY,
+      checkpoint_id INTEGER NOT NULL REFERENCES ticket_execution_checkpoints(id) ON DELETE CASCADE,
+      requested_max_bytes INTEGER,
+      effective_max_bytes INTEGER NOT NULL,
+      response_bytes INTEGER NOT NULL,
+      knowledge_revisions TEXT NOT NULL,
+      omissions TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_context_deliveries_checkpoint_idx
+      ON ticket_context_deliveries(checkpoint_id, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_skill_deliveries (
+      id INTEGER PRIMARY KEY,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      assignment_id INTEGER NOT NULL REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      response_bytes INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_skill_deliveries_execution_idx
+      ON ticket_skill_deliveries(execution_id, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_source_deliveries (
+      id INTEGER PRIMARY KEY,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      assignment_id INTEGER NOT NULL REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      path TEXT NOT NULL,
+      head TEXT NOT NULL,
+      revision TEXT NOT NULL,
+      max_bytes INTEGER NOT NULL,
+      response_bytes INTEGER NOT NULL,
+      omissions TEXT NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_source_deliveries_execution_idx
+      ON ticket_source_deliveries(execution_id, id);
+
+    CREATE TABLE IF NOT EXISTS ticket_knowledge_deliveries (
+      id INTEGER PRIMARY KEY,
+      execution_id INTEGER NOT NULL REFERENCES ticket_executions(id) ON DELETE CASCADE,
+      assignment_id INTEGER NOT NULL REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      revision_ids TEXT NOT NULL,
+      max_bytes INTEGER NOT NULL,
+      response_bytes INTEGER NOT NULL,
+      truncated INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    );
+
+    CREATE INDEX IF NOT EXISTS ticket_knowledge_deliveries_execution_idx
+      ON ticket_knowledge_deliveries(execution_id, id);
+
     CREATE TABLE IF NOT EXISTS ticket_versions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -231,6 +383,7 @@ function initializeSchema(db: DatabaseSync) {
   ensureColumn(db, "tickets", "verification_event_id", "INTEGER");
   ensureColumn(db, "tickets", "review_verification_event_id", "INTEGER");
   ensureColumn(db, "tickets", "candidate_gate_required", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "ticket_executions", "workflow_version", "INTEGER NOT NULL DEFAULT 1");
   db.exec("CREATE INDEX IF NOT EXISTS tickets_parent_idx ON tickets(parent_id)");
   initializeTicketKnowledge(db);
 }

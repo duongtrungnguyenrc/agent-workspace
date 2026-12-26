@@ -5,7 +5,8 @@ import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -26,6 +27,35 @@ function request(url, options = {}) {
   const headers = new Headers(options.headers);
   headers.set("Connection", "close");
   return fetch(url, { ...options, headers });
+}
+
+function localServer(t, workspace, env) {
+  const server = spawn(process.execPath, [cli, "serve", "--host", "127.0.0.1", "--port", "0"], {
+    cwd: workspace,
+    env,
+  });
+  const closed = new Promise((resolve) => server.once("close", resolve));
+  let output = "";
+  server.stderr.on("data", (chunk) => {
+    output += chunk;
+  });
+  const ready = new Promise((resolve, reject) => {
+    server.stdout.on("data", (chunk) => {
+      output += chunk;
+      const match = output.match(/SDD Space running at (http:\/\/127\.0\.0\.1:\d+)/);
+      if (match) resolve(match[1]);
+    });
+    server.once("error", reject);
+    server.once("close", () => reject(new Error(output)));
+    t.signal.addEventListener("abort", () => reject(t.signal.reason), { once: true });
+  });
+  return {
+    ready,
+    stop() {
+      server.kill();
+      return closed;
+    },
+  };
 }
 
 test("workspace MCP shares tickets with the CLI and keeps human review gates", { timeout: 60_000 }, async (t) => {
@@ -217,36 +247,16 @@ test(
       SDD_MASTER_KEY_FILE: join(workspace, "master.key"),
     };
 
-    const server = spawn(process.execPath, [cli, "serve", "--host", "127.0.0.1", "--port", "0"], {
-      cwd: workspace,
-      env,
-    });
-    const closed = once(server, "close");
+    const server = localServer(t, workspace, env);
     t.after(async () => {
-      server.kill();
       try {
-        await closed;
+        await server.stop();
       } finally {
         await rm(temporaryRoot, { recursive: true, force: true });
       }
     });
 
-    let output = "";
-    server.stderr.on("data", (chunk) => {
-      output += chunk;
-    });
-    const url = await new Promise((resolve, reject) => {
-      server.stdout.on("data", (chunk) => {
-        output += chunk;
-        const match = output.match(/SDD Space running at (http:\/\/127\.0\.0\.1:\d+)/);
-        if (match) resolve(match[1]);
-      });
-      server.once("error", reject);
-      server.once("close", () => reject(new Error(output)));
-      t.signal.addEventListener("abort", () => reject(t.signal.reason), {
-        once: true,
-      });
-    });
+    const url = await server.ready;
 
     const run = (...args) =>
       execFileSync(process.execPath, [cli, ...args], {
@@ -442,5 +452,953 @@ test(
     } finally {
       database.close();
     }
+  },
+);
+
+test(
+  "simulated agent queries linked decisions and live implementation or review context",
+  { timeout: 60_000 },
+  async (t) => {
+    const workspace = await mkdtemp(join(tmpdir(), "sdd-agent-context-"));
+    const env = { ...process.env, SDD_WORKSPACE: workspace, SDD_DB: join(workspace, "workspace.sqlite") };
+    const client = new Client({ name: "simulated-implementation-agent", version: "1.0.0" });
+    const reviewer = new Client({ name: "simulated-review-agent", version: "1.0.0" });
+    const nativeClient = new Client({ name: "simulated-native-agent", version: "1.0.0" });
+    t.after(async () => {
+      try {
+        await Promise.all([client.close(), reviewer.close(), nativeClient.close()]);
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    });
+
+    const git = (...args) => execFileSync("git", args, { cwd: workspace, encoding: "utf8" }).trim();
+    git("init", "-q");
+    await writeFile(join(workspace, "inventory.js"), "export const inventoryLimit = 3;\n");
+    await writeFile(join(workspace, ".gitignore"), "workspace.sqlite*\n.codex/\n");
+    await writeFile(
+      join(workspace, "PROJECTS.md"),
+      "```yaml\ncapability-bindings:\n  native-verification: ticket-check\n```\n",
+    );
+    await writeFile(
+      join(workspace, "inventory.test.mjs"),
+      'import { test } from "node:test";\nimport assert from "node:assert/strict";\nimport { inventoryLimit } from "./inventory.js";\ntest("inventory limit is seven", () => assert.equal(inventoryLimit, 7));\n',
+    );
+    git("add", "inventory.js", "inventory.test.mjs", ".gitignore", "PROJECTS.md");
+    git("-c", "user.name=SDD", "-c", "user.email=sdd@example.test", "commit", "-qm", "Inventory baseline");
+    const head = git("rev-parse", "HEAD");
+    await writeFile(join(workspace, "inventory.js"), "export const inventoryLimit = 7;\n");
+    await writeFile(join(workspace, "private.js"), "untracked");
+
+    const run = (...args) =>
+      JSON.parse(execFileSync(process.execPath, [cli, "ticket", ...args, "--json"], { cwd: workspace, env }));
+    const group = run("create", "--type", "group", "--title", "Warehouse");
+    const feature = run("create", "--type", "feature", "--parent-id", group.id, "--title", "Stock controls");
+    const task = run("create", "--type", "task", "--parent-id", feature.id, "--title", "Update stock controls");
+    const decision = run(
+      "create",
+      "--type",
+      "decision",
+      "--parent-id",
+      feature.id,
+      "--title",
+      "Inventory limit",
+      "--specification",
+      "Inventory limit must be seven.",
+    );
+    const taskRevision = run("get", task.id).knowledge_revisions[0].revision_id;
+    const decisionRevision = run("get", decision.id).knowledge_revisions[0].revision_id;
+    run(
+      "link-revision",
+      task.id,
+      "--from-revision-id",
+      taskRevision,
+      "--to-revision-id",
+      decisionRevision,
+      "--link-type",
+      "implements",
+    );
+
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [mcp, "--workspace"],
+        cwd: workspace,
+        env,
+      }),
+    );
+    const contextRequest = { id: task.id, query: "inventory limit", path: "inventory.js" };
+    const call = (args) => client.callTool({ name: "ticket_agent_context", arguments: { ...contextRequest, ...args } });
+    const response = await call({ role: "implementation" });
+    assert.notEqual(response.isError, true, "AW-01: the agent context tool returns combined evidence");
+    const implementation = JSON.parse(response.content[0].text);
+    assert.equal(implementation.ticket.revision_id, taskRevision);
+    assert.equal(implementation.knowledge.results[0].revision_id, decisionRevision);
+    assert.equal(implementation.knowledge.results[0].snapshot.specification, "Inventory limit must be seven.");
+    assert.equal(implementation.code.head, head);
+    assert.equal(implementation.code.content, "export const inventoryLimit = 7;\n");
+    assert.equal(implementation.code.diff, undefined);
+
+    const review = await call({ role: "review" });
+    assert.notEqual(review.isError, true);
+    const reviewContext = JSON.parse(review.content[0].text);
+    assert.equal(reviewContext.knowledge.results[0].revision_id, decisionRevision);
+    assert.match(reviewContext.code.diff, /\+export const inventoryLimit = 7;/);
+    assert.deepEqual(
+      run("agent-context", task.id, "--query", contextRequest.query, "--path", contextRequest.path, "--role", "review"),
+      reviewContext,
+    );
+
+    for (const path of ["../inventory.js", "private.js"]) {
+      assert.equal(
+        (await call({ role: "implementation", path })).isError,
+        true,
+        "AW-02: out-of-scope source is rejected",
+      );
+    }
+    await writeFile(join(workspace, "inventory.js"), "export const inventoryLimit = 8;\n");
+    const resumed = await call({ role: "implementation" });
+    assert.notEqual(resumed.isError, true);
+    const resumedContext = JSON.parse(resumed.content[0].text);
+    assert.equal(resumedContext.knowledge.results[0].revision_id, decisionRevision);
+    assert.equal(resumedContext.code.content, "export const inventoryLimit = 8;\n");
+
+    const prematureReview = await client.callTool({
+      name: "ticket_request_review",
+      arguments: { id: task.id, description: "Review inventory.js" },
+    });
+    assert.equal(prematureReview.isError, true, "AW-02: context cannot substitute for verification");
+    assert.match(prematureReview.content[0].text, /requires passing verification/);
+    run(
+      "update",
+      task.id,
+      "--specification",
+      "Update stock controls.",
+      "--execution-plan",
+      "- [ ] Update inventory.js",
+    );
+    run("approve", task.id);
+    const implementationAssignment = run(
+      "agent-assign",
+      task.id,
+      "--query",
+      contextRequest.query,
+      "--path",
+      contextRequest.path,
+      "--role",
+      "implementation",
+    );
+    const command = JSON.stringify([process.execPath, "--test", "inventory.test.mjs"]);
+    const reviewAssignment = run(
+      "agent-assign",
+      task.id,
+      "--query",
+      contextRequest.query,
+      "--path",
+      contextRequest.path,
+      "--role",
+      "review",
+      "--scope",
+      JSON.stringify(["inventory.test.mjs"]),
+      "--command",
+      command,
+    );
+    await reviewer.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [mcp, "--workspace"],
+        cwd: workspace,
+        env,
+      }),
+    );
+    const reviewServerCall = (name, args) => reviewer.callTool({ name, arguments: { id: task.id, ...args } });
+    const serverCall = (name, args) => client.callTool({ name, arguments: { id: task.id, ...args } });
+    const move = (assignment_token) =>
+      serverCall("ticket_move", {
+        status: "in_progress",
+        description: "Start implementation",
+        ...(assignment_token ? { assignment_token } : {}),
+      });
+    assert.match((await move()).content[0].text, /assignment/i);
+    const hook = (assignment_token, event) => serverCall("ticket_agent_hook", { assignment_token, event });
+    const beforeAction = (assignment_token, action) =>
+      serverCall("ticket_agent_hook", {
+        assignment_token,
+        event: "before-action",
+        action,
+      });
+    assert.match(
+      (await beforeAction(implementationAssignment.assignment_token, "start-implementation")).content[0].text,
+      /missing or stale/i,
+    );
+    assert.equal((await beforeAction("x".repeat(43), "start-implementation")).isError, true);
+    const deniedPreflight = run("agent-evidence", task.id);
+    assert.equal(deniedPreflight.total_checkpoints, 0);
+    assert.equal(deniedPreflight.execution.stage, "ready");
+    assert.equal(deniedPreflight.policy_violations_truncated, false);
+    const [{ created_at: denialTime, ...denial }] = deniedPreflight.policy_violations;
+    assert.ok(Number.isFinite(Date.parse(denialTime)));
+    assert.deepEqual(denial, {
+      assignment_id: implementationAssignment.assignment_id,
+      action: "start-implementation",
+      stage: "ready",
+      reason: "stale-context",
+    });
+    assert.equal(deniedPreflight.policy_violations.length, 1);
+    const started = await hook(implementationAssignment.assignment_token, "step-start");
+    assert.notEqual(started.isError, true, "AW-03: the start hook returns assigned context");
+    const assignedContext = JSON.parse(started.content[0].text);
+    assert.equal(assignedContext.context.code.content, "export const inventoryLimit = 8;\n");
+    assert.equal(assignedContext.context.knowledge.results[0].revision_id, decisionRevision);
+    assert.equal(assignedContext.assignment.role, "implementation");
+    assert.equal(assignedContext.policy.version, 1, "RT-05: execution pins a policy snapshot");
+    assert.equal(assignedContext.policy.require_clean_start, false);
+    await writeFile(
+      join(workspace, ".sdd-agent-policy.json"),
+      JSON.stringify({ version: 1, require_clean_start: true }),
+    );
+    const pinnedPolicy = JSON.parse(
+      (await hook(implementationAssignment.assignment_token, "step-resume")).content[0].text,
+    );
+    assert.equal(
+      pinnedPolicy.policy.require_clean_start,
+      false,
+      "RT-05: policy edits do not affect an active execution",
+    );
+    await rm(join(workspace, ".sdd-agent-policy.json"));
+    assert.notEqual((await hook(implementationAssignment.assignment_token, "step-resume")).isError, true);
+    assert.equal(assignedContext.execution.stage, "ready", "RT-01: assignment opens a durable execution");
+    assert.ok(assignedContext.execution.id > 0);
+    await rm(join(workspace, "private.js"));
+    assert.notEqual((await hook(reviewAssignment.assignment_token, "step-start")).isError, true);
+    assert.match((await beforeAction(reviewAssignment.assignment_token, "verify")).content[0].text, /does not permit/);
+    await writeFile(join(workspace, "private.js"), "untracked");
+    const deniedTransitions = run("agent-evidence", task.id);
+    assert.deepEqual(
+      deniedTransitions.policy_violations.map(({ assignment_id, action, stage, reason }) => [
+        assignment_id,
+        action,
+        stage,
+        reason,
+      ]),
+      [
+        [implementationAssignment.assignment_id, "start-implementation", "ready", "stale-context"],
+        [reviewAssignment.assignment_id, "verify", "ready", "stage-not-permitted"],
+      ],
+    );
+    assert.deepEqual(deniedTransitions.transitions, deniedPreflight.transitions);
+    assert.equal((await move(reviewAssignment.assignment_token)).isError, true);
+    const beforeStart = run("get", task.id);
+    const rollbackFixture = new DatabaseSync(env.SDD_DB);
+    try {
+      rollbackFixture.exec(`
+        CREATE TRIGGER reject_execution_start BEFORE INSERT ON ticket_execution_transitions
+        WHEN NEW.action = 'start' BEGIN SELECT RAISE(ABORT, 'fixture: transition storage unavailable'); END;
+      `);
+      assert.equal((await move(implementationAssignment.assignment_token)).isError, true);
+      const afterStart = run("get", task.id);
+      assert.equal(afterStart.status, beforeStart.status, "RT-15: a failed transition rolls back the ticket status");
+      assert.deepEqual(afterStart.events, beforeStart.events);
+      const rollbackEvidence = run("agent-evidence", task.id);
+      assert.equal(rollbackEvidence.execution.stage, "ready");
+      assert.deepEqual(
+        rollbackEvidence.transitions.map(({ action }) => action),
+        ["opened"],
+      );
+    } finally {
+      rollbackFixture.exec("DROP TRIGGER IF EXISTS reject_execution_start");
+      rollbackFixture.close();
+    }
+    const movedToImplementation = run(
+      "move",
+      task.id,
+      "--status",
+      "in_progress",
+      "--assignment-token",
+      implementationAssignment.assignment_token,
+    );
+    assert.equal(movedToImplementation.status, "in_progress");
+    const startEvent = movedToImplementation.events.at(-1);
+    assert.equal(startEvent.type, "ticket.implementation_started");
+    assert.ok(movedToImplementation.workflow_version);
+    assert.equal(startEvent.payload.workflow_version, movedToImplementation.workflow_version);
+    await writeFile(join(workspace, "inventory.js"), "export const inventoryLimit = 7;\n");
+    assert.match((await move(implementationAssignment.assignment_token)).content[0].text, /stale/i);
+    await client.close();
+    const preVersionDb = new DatabaseSync(env.SDD_DB);
+    try {
+      if (
+        preVersionDb
+          .prepare("SELECT 1 FROM pragma_table_info('ticket_executions') WHERE name = ?")
+          .get("workflow_version")
+      ) {
+        preVersionDb.exec("ALTER TABLE ticket_executions DROP COLUMN workflow_version");
+      }
+    } finally {
+      preVersionDb.close();
+    }
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [mcp, "--workspace"],
+        cwd: workspace,
+        env,
+      }),
+    );
+    const resumedAssignment = await hook(implementationAssignment.assignment_token, "step-resume");
+    assert.notEqual(resumedAssignment.isError, true);
+    const recovered = JSON.parse(resumedAssignment.content[0].text);
+    assert.equal(recovered.execution.id, assignedContext.execution.id, "RT-02: reconnect resumes the same execution");
+    assert.equal(recovered.execution.stage, "implementing");
+    assert.equal(recovered.execution.workflow_version, 1, "RT-13: existing executions retain the managed workflow");
+    assert.equal(recovered.next_action, "implement");
+    assert.notEqual(recovered.checkpoint.id, assignedContext.checkpoint.id);
+    const versionFixture = new DatabaseSync(env.SDD_DB);
+    try {
+      const setVersion = versionFixture.prepare("UPDATE ticket_executions SET workflow_version = ? WHERE id = ?");
+      setVersion.run(999, recovered.execution.id);
+      const unsupported = await hook(implementationAssignment.assignment_token, "step-resume");
+      assert.equal(unsupported.isError, true);
+      assert.match(unsupported.content[0].text, /Unsupported managed workflow version: 999/);
+      setVersion.run(1, recovered.execution.id);
+    } finally {
+      versionFixture.close();
+    }
+    const evidenceBeforeSource = run("agent-evidence", task.id);
+    const supplement = await serverCall("ticket_assignment_source", {
+      assignment_token: implementationAssignment.assignment_token,
+      path: "inventory.js",
+      max_bytes: 512,
+    });
+    assert.notEqual(supplement.isError, true, "RT-04: the assigned source tool returns scoped evidence");
+    const sourceEvidence = JSON.parse(supplement.content[0].text);
+    assert.equal(sourceEvidence.code.head, recovered.context.code.head);
+    assert.equal(sourceEvidence.code.content, "export const inventoryLimit = 7;\n");
+    assert.ok(Buffer.byteLength(supplement.content[0].text) <= 512);
+    const unrelated = await serverCall("ticket_assignment_source", {
+      assignment_token: implementationAssignment.assignment_token,
+      path: "PROJECTS.md",
+      max_bytes: 512,
+    });
+    assert.equal(unrelated.isError, true, "RT-04: an assignment cannot read unrelated source through this tool");
+    await writeFile(join(workspace, "inventory.js"), `// ${"x".repeat(768)}\n${sourceEvidence.code.content}`);
+    const trimmedSource = await serverCall("ticket_assignment_source", {
+      assignment_token: implementationAssignment.assignment_token,
+      path: "inventory.js",
+      max_bytes: 512,
+    });
+    await writeFile(join(workspace, "inventory.js"), sourceEvidence.code.content);
+    assert.notEqual(trimmedSource.isError, true, trimmedSource.content[0].text);
+    assert.deepEqual(JSON.parse(trimmedSource.content[0].text).omissions, ["code.content"]);
+    const { source_deliveries, source_deliveries_truncated, ...sourceState } = run("agent-evidence", task.id);
+    const {
+      source_deliveries: initialSources,
+      source_deliveries_truncated: initialSourceTruncated,
+      ...beforeSource
+    } = evidenceBeforeSource;
+    assert.deepEqual(initialSources, []);
+    assert.equal(initialSourceTruncated, false);
+    assert.equal(source_deliveries_truncated, false);
+    assert.deepEqual(sourceState, beforeSource);
+    assert.deepEqual(
+      source_deliveries.map(({ id, created_at, ...delivery }) => delivery),
+      [supplement, trimmedSource].map(({ content: [{ text }] }) => {
+        const { assignment_id, code, omissions = [] } = JSON.parse(text);
+        return {
+          assignment_id,
+          path: "inventory.js",
+          head,
+          revision: createHash("sha256").update(JSON.stringify(code)).digest("hex"),
+          max_bytes: 512,
+          response_bytes: Buffer.byteLength(text),
+          omissions,
+        };
+      }),
+    );
+    const noSkillGrant = await serverCall("ticket_assignment_skill", {
+      assignment_token: implementationAssignment.assignment_token,
+      name: "stock-check",
+    });
+    assert.equal(noSkillGrant.isError, true);
+    assert.match(noSkillGrant.content[0].text, /not allowed/);
+    const knowledgeBefore = run("agent-evidence", task.id);
+    const knowledgeRequest = {
+      assignment_token: implementationAssignment.assignment_token,
+      query: contextRequest.query,
+    };
+    const extraKnowledge = await serverCall("ticket_assignment_knowledge", knowledgeRequest);
+    assert.notEqual(extraKnowledge.isError, true, extraKnowledge.content[0].text);
+    const extraKnowledgeResult = JSON.parse(extraKnowledge.content[0].text);
+    assert.equal(extraKnowledgeResult.results[0].revision_id, decisionRevision);
+    assert.equal(extraKnowledgeResult.results[0].snapshot.specification, "Inventory limit must be seven.");
+    assert.ok(!Object.hasOwn(extraKnowledgeResult, "code"));
+    const smallKnowledge = await serverCall("ticket_assignment_knowledge", { ...knowledgeRequest, max_bytes: 1024 });
+    assert.notEqual(smallKnowledge.isError, true, smallKnowledge.content[0].text);
+    assert.ok(Buffer.byteLength(smallKnowledge.content[0].text) <= 1024);
+    assert.equal(JSON.parse(smallKnowledge.content[0].text).truncated, true);
+    const unassignedKnowledge = await serverCall("ticket_assignment_knowledge", {
+      ...knowledgeRequest,
+      assignment_token: "A".repeat(43),
+    });
+    assert.equal(unassignedKnowledge.isError, true);
+    const { knowledge_deliveries, knowledge_deliveries_truncated, ...knowledgeAfter } = run("agent-evidence", task.id);
+    const {
+      knowledge_deliveries: previousKnowledge,
+      knowledge_deliveries_truncated: previousTruncated,
+      ...priorState
+    } = knowledgeBefore;
+    assert.deepEqual(knowledgeAfter, priorState);
+    assert.deepEqual(previousKnowledge, []);
+    assert.equal(previousTruncated, false);
+    assert.equal(knowledge_deliveries_truncated, false);
+    assert.deepEqual(
+      knowledge_deliveries.map(({ id, created_at, ...delivery }) => delivery),
+      [extraKnowledge, smallKnowledge].map(({ content: [{ text }] }, index) => {
+        const { assignment_id, results, truncated } = JSON.parse(text);
+        return {
+          assignment_id,
+          revision_ids: results.map(({ revision_id }) => revision_id),
+          max_bytes: index === 0 ? 8192 : 1024,
+          response_bytes: Buffer.byteLength(text),
+          truncated,
+        };
+      }),
+    );
+    const limited = await serverCall("ticket_assignment_context", {
+      assignment_token: implementationAssignment.assignment_token,
+      max_bytes: 1024,
+    });
+    assert.notEqual(limited.isError, true);
+    assert.ok(Buffer.byteLength(limited.content[0].text) <= 1024);
+    const limitedContext = JSON.parse(limited.content[0].text);
+    assert.equal(limitedContext.checkpoint.id, recovered.checkpoint.id);
+    assert.ok(limitedContext.omissions.length > 0);
+
+    const sourceOnly = await serverCall("ticket_assignment_context", {
+      assignment_token: implementationAssignment.assignment_token,
+      categories: ["source"],
+    });
+    assert.notEqual(sourceOnly.isError, true, sourceOnly.content[0].text);
+    const selected = JSON.parse(sourceOnly.content[0].text);
+    assert.equal(selected.context.knowledge.results, undefined, "RT-16: omit unselected knowledge text");
+    assert.equal(selected.context.knowledge.query, undefined);
+    assert.equal(selected.context.ticket.specification_excerpt, undefined);
+    assert.equal(selected.context.ticket.execution_plan_excerpt, undefined);
+    assert.equal(selected.plugins, undefined);
+    assert.equal(selected.context.code.content, recovered.context.code.content);
+    assert.deepEqual(selected.checkpoint, recovered.checkpoint);
+    assert.equal(selected.next_action, recovered.next_action);
+    assert.deepEqual(selected.omissions, [
+      "ticket.execution_plan_excerpt",
+      "ticket.specification_excerpt",
+      "knowledge.results",
+      "plugins",
+      "knowledge.query",
+    ]);
+    assert.deepEqual(
+      run(
+        "agent-context",
+        task.id,
+        "--assignment-token",
+        implementationAssignment.assignment_token,
+        "--categories",
+        "source",
+      ),
+      selected,
+    );
+    const narrowed = await serverCall("ticket_agent_hook", {
+      assignment_token: implementationAssignment.assignment_token,
+      event: "step-resume",
+      categories: ["task", "knowledge", "source"],
+      max_bytes: 1024,
+    });
+    assert.notEqual(narrowed.isError, true, narrowed.content[0].text);
+    assert.ok(Buffer.byteLength(narrowed.content[0].text) <= 1024);
+    const narrowedContext = JSON.parse(narrowed.content[0].text);
+    assert.equal(narrowedContext.checkpoint.id, recovered.checkpoint.id);
+    assert.ok(narrowedContext.omissions.includes("plugins"), "RT-16: retain selection omissions when trimming");
+    assert.ok(narrowedContext.omissions.includes("knowledge.results"), "RT-16: record subsequent budget omissions");
+    const invalidCategory = await serverCall("ticket_agent_hook", {
+      assignment_token: implementationAssignment.assignment_token,
+      event: "step-resume",
+      categories: ["unknown"],
+    });
+    assert.equal(invalidCategory.isError, true);
+
+    execFileSync(process.execPath, [cli, "agent-hooks", "install", "--harness", "codex"], { cwd: workspace, env });
+    const codexHooks = JSON.parse(await readFile(join(workspace, ".codex", "hooks.json"), "utf8"));
+    const claudeHooks = JSON.parse(
+      await readFile(new URL("../../integrations/claude-code/runtime/hooks/hooks.json", import.meta.url), "utf8"),
+    );
+    const registrations = { codex: codexHooks, "claude-code": claudeHooks };
+    const nativeSessionId = "native-session-fixture";
+    const nativeEvent = (harness, hook_event_name, payload) => {
+      const command = registrations[harness].hooks[hook_event_name]?.[0].hooks[0].command;
+      assert.ok(command, `${harness} must register ${hook_event_name}`);
+      return JSON.parse(
+        execFileSync(process.execPath, [cli, ...command.split(" ").slice(1)], {
+          cwd: workspace,
+          env: {
+            ...env,
+            SDD_AGENT_TICKET_ID: String(task.id),
+            SDD_ASSIGNMENT_TOKEN: implementationAssignment.assignment_token,
+          },
+          input: JSON.stringify({ hook_event_name, ...payload }),
+        }),
+      );
+    };
+    const nativeHook = (harness, source, session_id) => nativeEvent(harness, "SessionStart", { source, session_id });
+    for (const harness of ["claude-code", "codex"]) {
+      nativeHook(harness, "startup", nativeSessionId);
+      const native = nativeHook(harness, "resume", nativeSessionId);
+      const payload = JSON.parse(native.hookSpecificOutput.additionalContext);
+      assert.equal(
+        payload.execution.id,
+        recovered.execution.id,
+        "RT-06: the native session bridge resumes the execution",
+      );
+      assert.equal(payload.checkpoint.id, recovered.checkpoint.id);
+    }
+    nativeHook("codex", "resume");
+    const nativeEvidence = run("agent-evidence", task.id);
+    assert.equal(nativeEvidence.sessions_truncated, false);
+    assert.deepEqual(
+      nativeEvidence.sessions.map(({ harness, assignment_id, checkpoint_id, first_event, last_event }) => ({
+        harness,
+        assignment_id,
+        checkpoint_id,
+        first_event,
+        last_event,
+      })),
+      ["claude-code", "codex"].map((harness) => ({
+        harness,
+        assignment_id: implementationAssignment.assignment_id,
+        checkpoint_id: recovered.checkpoint.id,
+        first_event: "step-start",
+        last_event: "step-resume",
+      })),
+    );
+    assert.ok(!JSON.stringify(nativeEvidence).includes(nativeSessionId));
+    for (const harness of ["claude-code", "codex"]) {
+      const session = { session_id: nativeSessionId };
+      const tool_name = "mcp__sdd_workspace__ticket_move";
+      const tool_input = {
+        id: task.id,
+        status: "in_progress",
+      };
+      const wrong = nativeEvent(harness, "PreToolUse", {
+        ...session,
+        tool_name,
+        tool_input: { ...tool_input, id: feature.id },
+      });
+      assert.equal(wrong.hookSpecificOutput.permissionDecision, "deny");
+      const wrongToken = nativeEvent(harness, "PreToolUse", {
+        ...session,
+        tool_name,
+        tool_input: { ...tool_input, assignment_token: reviewAssignment.assignment_token },
+      });
+      assert.equal(wrongToken.hookSpecificOutput.permissionDecision, "deny");
+      assert.deepEqual(nativeEvent(harness, "PreToolUse", { ...session, tool_name, tool_input }), {});
+      assert.deepEqual(nativeEvent(harness, "PostToolUse", { ...session, tool_name, tool_input }), {});
+      for (const event of ["SubagentStart", "SubagentStop"]) {
+        nativeEvent(harness, event, { ...session, agent_id: "native-child-fixture" });
+      }
+    }
+    const lifecycle = run("agent-evidence", task.id);
+    assert.equal(lifecycle.execution.stage, nativeEvidence.execution.stage);
+    assert.deepEqual(
+      lifecycle.native_events.map(({ event, action }) => [event, action]),
+      [
+        ["after-action", "start-implementation"],
+        ["subagent-start", null],
+        ["subagent-stop", null],
+        ["after-action", "start-implementation"],
+        ["subagent-start", null],
+        ["subagent-stop", null],
+      ],
+    );
+    assert.equal(lifecycle.native_events[1].subject, lifecycle.native_events[2].subject);
+    assert.ok(!JSON.stringify(lifecycle.native_events).includes("native-child-fixture"));
+
+    const endingSession = { session_id: nativeSessionId };
+    assert.deepEqual(nativeEvent("codex", "SessionEnd", endingSession), {});
+    const ended = run("agent-evidence", task.id);
+    assert.equal(ended.native_events.at(-1).event, "session-end");
+    const restart = nativeHook("codex", "resume", nativeSessionId);
+    assert.equal(JSON.parse(restart.hookSpecificOutput.additionalContext).execution.id, ended.execution.id);
+
+    await nativeClient.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [mcp, "--workspace"],
+        cwd: workspace,
+        env: {
+          ...env,
+          SDD_AGENT_TICKET_ID: String(task.id),
+          SDD_ASSIGNMENT_TOKEN: implementationAssignment.assignment_token,
+        },
+      }),
+    );
+    const nativeCall = (name, args) => nativeClient.callTool({ name, arguments: { id: task.id, ...args } });
+    const nativeContext = await nativeCall("ticket_assignment_context", {});
+    assert.equal(nativeContext.isError, undefined, nativeContext.content[0].text);
+    assert.equal(JSON.parse(nativeContext.content[0].text).execution.id, ended.execution.id);
+    assert.ok(!nativeContext.content[0].text.includes(implementationAssignment.assignment_token));
+    assert.equal((await nativeCall("ticket_assignment_context", { id: feature.id })).isError, true);
+    assert.equal(
+      (await nativeCall("ticket_assignment_context", { assignment_token: reviewAssignment.assignment_token })).isError,
+      true,
+    );
+
+    assert.equal(
+      JSON.parse(resumedAssignment.content[0].text).context.code.content,
+      "export const inventoryLimit = 7;\n",
+    );
+    assert.notEqual(
+      (await nativeCall("ticket_move", { status: "in_progress", description: "Native managed start" })).isError,
+      true,
+    );
+    const server = localServer(t, workspace, env);
+    try {
+      const url = await server.ready;
+      const response = await request(new URL(`/api/tickets/${task.id}/move`, url), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "in_progress", assignment_token: implementationAssignment.assignment_token }),
+        signal: t.signal,
+      });
+      assert.equal(response.status, 200);
+      const ticket = await response.json();
+      assert.equal(ticket.status, "in_progress");
+      assert.equal(ticket.events.at(-1).type, "ticket.implementation_started");
+      assert.equal(ticket.events.at(-1).payload.workflow_version, ticket.workflow_version);
+    } finally {
+      await server.stop();
+    }
+    const reviewStart = await hook(reviewAssignment.assignment_token, "step-start");
+    assert.notEqual(reviewStart.isError, true);
+    const reviewCall = (assignment_token) =>
+      reviewServerCall("ticket_request_review", { assignment_token, description: "Review inventory.js" });
+    assert.equal((await reviewCall(implementationAssignment.assignment_token)).isError, true);
+    assert.match(
+      (await reviewCall(reviewAssignment.assignment_token)).content[0].text,
+      /outside the assignment scope/i,
+    );
+    await rm(join(workspace, "private.js"));
+    const cleanScope = await hook(reviewAssignment.assignment_token, "step-resume");
+    assert.notEqual(cleanScope.isError, true);
+    assert.match((await reviewCall(reviewAssignment.assignment_token)).content[0].text, /verification/i);
+
+    const nativeTest = join(workspace, "inventory.test.mjs");
+    await writeFile(nativeTest, (await readFile(nativeTest, "utf8")) + "// Exercise the approved inventory limit.\n");
+    git("add", "inventory.js", "inventory.test.mjs");
+    git("-c", "user.name=SDD", "-c", "user.email=sdd@example.test", "commit", "-qm", "Implement inventory limit");
+    const candidate = git("rev-parse", "HEAD");
+    assert.match((await reviewCall(reviewAssignment.assignment_token)).content[0].text, /stale/i);
+    const reviewToken = reviewAssignment.assignment_token;
+    const fresh = await hook(reviewToken, "step-resume");
+    const freshContext = JSON.parse(fresh.content[0].text);
+    assert.equal(freshContext.context.code.head, candidate);
+    assert.match(freshContext.context.code.diff, /-export const inventoryLimit = 3;/);
+    assert.match(freshContext.context.code.diff, /\+export const inventoryLimit = 7;/);
+    assert.equal(freshContext.plugins.capabilities["native-verification"], "ticket-check");
+    assert.deepEqual(freshContext.plugins.sources, ["PROJECTS.md"]);
+    const direct = await reviewServerCall("ticket_assignment_context", { assignment_token: reviewToken });
+    assert.deepEqual(JSON.parse(direct.content[0].text), freshContext);
+
+    assert.deepEqual(freshContext.assignment.scope, ["inventory.js", "inventory.test.mjs"]);
+    assert.match(freshContext.context.ticket.execution_plan_excerpt, /Update inventory.js/);
+    const manual = await Promise.all([
+      serverCall("ticket_brief", {}),
+      serverCall("ticket_knowledge_search", { query: contextRequest.query }),
+      run("agent-context", task.id, "--query", contextRequest.query, "--path", contextRequest.path, "--role", "review")
+        .code,
+    ]);
+    t.diagnostic(
+      JSON.stringify({
+        manual: { calls: manual.length, response_bytes: Buffer.byteLength(JSON.stringify(manual)) },
+        hook: { calls: 1, response_bytes: Buffer.byteLength(fresh.content[0].text) },
+      }),
+    );
+
+    const substitute = spawnSync(
+      process.execPath,
+      [
+        cli,
+        "ticket",
+        "verify",
+        String(task.id),
+        "--command",
+        JSON.stringify([process.execPath, "-e", "process.exit(0)"]),
+        "--assignment-token",
+        reviewToken,
+        "--json",
+      ],
+      { cwd: workspace, env, encoding: "utf8" },
+    );
+    assert.notEqual(substitute.status, 0, "AW-04: an assigned reviewer cannot replace the native verifier");
+    assert.match(substitute.stderr, /pinned verifier/i);
+    const verified = run("verify", task.id, "--command", command, "--assignment-token", reviewToken);
+    assert.equal(verified.passed, true);
+    assert.equal(verified.commit, candidate);
+    const preflight = await beforeAction(reviewToken, "request-review");
+    assert.notEqual(preflight.isError, true, "AW-04: before-action uses the managed review policy");
+    assert.equal(JSON.parse(preflight.content[0].text).candidate, candidate);
+    assert.deepEqual(run("agent-evidence", task.id).policy_violations, deniedTransitions.policy_violations);
+    const accepted = await reviewCall(reviewToken);
+    assert.notEqual(accepted.isError, true, accepted.content[0].text);
+    assert.equal(JSON.parse(accepted.content[0].text).local_review, "requested");
+    const prematureMove = spawnSync(process.execPath, [cli, "ticket", "review", String(task.id), "--json"], {
+      cwd: workspace,
+      env,
+      encoding: "utf8",
+    });
+    assert.notEqual(prematureMove.status, 0, "managed review cannot skip human confirmation through CLI");
+    assert.match(prematureMove.stderr, /confirmed local review/i);
+    const retry = await reviewCall(reviewToken);
+    assert.notEqual(retry.isError, true);
+    assert.equal(JSON.parse(retry.content[0].text).events.length, JSON.parse(accepted.content[0].text).events.length);
+    run(
+      "local-review",
+      task.id,
+      "--status",
+      "confirmed",
+      "--actor",
+      "user",
+      "--verification-event-id",
+      verified.event_id,
+    );
+    assert.equal(run("review", task.id).status, "in_review");
+    const reviewed = JSON.parse((await hook(reviewToken, "step-resume")).content[0].text);
+    assert.equal(reviewed.execution.id, assignedContext.execution.id);
+    assert.equal(reviewed.execution.stage, "reviewed");
+    assert.equal(reviewed.execution.verification_event_id, verified.event_id);
+    assert.equal(reviewed.next_action, "review-confirmed");
+    const evidence = run("agent-evidence", task.id);
+    const runtimeEvidence = await reviewer.callTool({ name: "ticket_agent_evidence", arguments: { id: task.id } });
+    assert.notEqual(runtimeEvidence.isError, true, runtimeEvidence.content[0].text);
+    assert.deepEqual(JSON.parse(runtimeEvidence.content[0].text), evidence, "RT-12: shared evidence across adapters");
+    const deliveries = evidence.context_deliveries?.filter(
+      ({ checkpoint_id }) => checkpoint_id === recovered.checkpoint.id,
+    );
+    const fullDelivery = deliveries?.find(({ requested_max_bytes }) => requested_max_bytes === null);
+    assert.ok(fullDelivery, "RT-14: context evidence records full responses independently of omissions");
+    assert.ok(fullDelivery.knowledge_revisions.includes(decisionRevision));
+    assert.deepEqual(
+      fullDelivery.knowledge_revisions,
+      recovered.context.knowledge.results.map(({ revision_id }) => revision_id),
+    );
+    const limitedDelivery = deliveries.find(({ requested_max_bytes }) => requested_max_bytes === 1024);
+    assert.equal(limitedDelivery.effective_max_bytes, 1024);
+    assert.equal(limitedDelivery.response_bytes, Buffer.byteLength(limited.content[0].text));
+    assert.deepEqual(limitedDelivery.omissions, limitedContext.omissions);
+    assert.ok(limitedDelivery.omissions.includes("knowledge.results"));
+    assert.deepEqual(limitedDelivery.knowledge_revisions, []);
+    const selectedDelivery = deliveries.find(
+      ({ response_bytes }) => response_bytes === Buffer.byteLength(sourceOnly.content[0].text),
+    );
+    assert.deepEqual(selectedDelivery.omissions, selected.omissions);
+    assert.deepEqual(selectedDelivery.knowledge_revisions, []);
+    assert.equal(evidence.execution.id, reviewed.execution.id, "RT-07: aggregate by execution");
+    assert.equal(evidence.verification.id, verified.event_id);
+    assert.equal(evidence.verification.commit, candidate);
+    assert.deepEqual(
+      evidence.transitions?.map(({ action, from_stage, to_stage, verification_event_id }) => [
+        action,
+        from_stage,
+        to_stage,
+        verification_event_id,
+      ]),
+      [
+        ["opened", null, "ready", null],
+        ["start", "ready", "implementing", null],
+        ["verified", "implementing", "verified", verified.event_id],
+        ["requested", "verified", "awaiting-review", verified.event_id],
+        ["confirmed", "awaiting-review", "reviewed", verified.event_id],
+      ],
+      "RT-10: evidence records actual transitions, not reconnects, retries or rejected actions",
+    );
+    assert.deepEqual([...new Set(evidence.checkpoints.map(({ role }) => role))].sort(), ["implementation", "review"]);
+    assert.ok(evidence.checkpoints.some(({ id }) => id === recovered.checkpoint.id));
+    assert.ok(!JSON.stringify(evidence).includes(reviewToken));
+
+    const foreign = await reviewer.callTool({
+      name: "ticket_agent_hook",
+      arguments: { id: feature.id, assignment_token: reviewToken, event: "step-resume" },
+    });
+    assert.match(foreign.content[0].text, /does not authorize this ticket/);
+    const projectConfig = join(workspace, "PROJECTS.md");
+    const configured = await readFile(projectConfig, "utf8");
+    await writeFile(projectConfig, configured.replace("ticket-check", "missing-verifier"));
+    assert.match((await hook(reviewToken, "step-resume")).content[0].text, /plugin unavailable/i);
+    await writeFile(projectConfig, configured);
+
+    await writeFile(join(workspace, "inventory.js"), "export const inventoryLimit = 9;\n");
+    assert.notEqual((await hook(reviewToken, "step-resume")).isError, true);
+    assert.match((await reviewCall(reviewToken)).content[0].text, /clean Git candidate/);
+    run("update", task.id, "--execution-plan", "- [ ] Recheck inventory", "--revision-reason", "Updated acceptance");
+    assert.match((await hook(reviewToken, "step-resume")).content[0].text, /approval/i);
+    const policyFile = join(workspace, ".sdd-agent-policy.json");
+    await writeFile(
+      policyFile,
+      JSON.stringify({
+        version: 1,
+        require_clean_start: true,
+        context_by_stage: true,
+        context_skills: ["stock-check", "oversized", "linked"],
+      }),
+    );
+    run("approve", task.id);
+    const strict = run(
+      "agent-assign",
+      task.id,
+      "--query",
+      contextRequest.query,
+      "--path",
+      contextRequest.path,
+      "--role",
+      "implementation",
+    );
+    const strictResponse = await hook(strict.assignment_token, "step-start");
+    assert.notEqual(strictResponse.isError, true, strictResponse.content[0].text);
+    const strictContext = JSON.parse(strictResponse.content[0].text);
+    assert.notEqual(strictContext.execution.id, recovered.execution.id);
+    assert.equal(strictContext.policy.require_clean_start, true);
+    assert.equal(strictContext.next_action, "start-implementation");
+    assert.equal(strictContext.context.code.content, undefined, "RT-17: a ready execution omits source by default");
+    assert.ok(strictContext.omissions.includes("code.content"));
+    assert.ok(strictContext.context.knowledge.results.some(({ revision_id }) => revision_id === decisionRevision));
+    const explicitSource = run(
+      "agent-context",
+      task.id,
+      "--assignment-token",
+      strict.assignment_token,
+      "--categories",
+      "source",
+    );
+    assert.equal(explicitSource.context.code.content, "export const inventoryLimit = 9;\n");
+    assert.equal(explicitSource.checkpoint.id, strictContext.checkpoint.id);
+    const strictReviewer = run(
+      "agent-assign",
+      task.id,
+      "--query",
+      contextRequest.query,
+      "--path",
+      contextRequest.path,
+      "--role",
+      "review",
+      "--command",
+      command,
+    );
+    const waiting = run("agent-context", task.id, "--assignment-token", strictReviewer.assignment_token);
+    assert.equal(waiting.next_action, "await-implementation");
+    assert.equal(waiting.context.code.content, undefined);
+    assert.equal(waiting.context.knowledge.results, undefined);
+    assert.equal(waiting.context.ticket.specification_excerpt, undefined);
+    assert.equal(waiting.plugins, undefined);
+    assert.match((await move(strict.assignment_token)).content[0].text, /clean Git candidate/);
+    assert.deepEqual(
+      run("agent-evidence", task.id).transitions.map(({ action }) => action),
+      ["opened"],
+      "RT-11: the new approval has its own transition history",
+    );
+    await rm(policyFile);
+    await writeFile(join(workspace, "inventory.js"), `${git("show", "HEAD:inventory.js")}\n`);
+    const stillReady = run("agent-context", task.id, "--assignment-token", strict.assignment_token);
+    assert.equal(stillReady.execution.id, strictContext.execution.id);
+    assert.equal(stillReady.policy.context_by_stage, true, "RT-17: changing the file does not alter pinned defaults");
+    assert.equal(stillReady.context.code.content, undefined);
+    const startStrict = await move(strict.assignment_token);
+    assert.notEqual(startStrict.isError, true, startStrict.content[0].text);
+    const implementing = run("agent-context", task.id, "--assignment-token", strict.assignment_token);
+    assert.equal(implementing.next_action, "implement");
+    assert.equal(implementing.context.code.content, "export const inventoryLimit = 7;\n");
+    const verifying = run("agent-context", task.id, "--assignment-token", strictReviewer.assignment_token);
+    assert.equal(verifying.next_action, "verify");
+    assert.equal(verifying.context.code.content, implementing.context.code.content);
+    assert.equal(verifying.context.knowledge.results, undefined);
+    assert.equal(verifying.plugins.capabilities["native-verification"], "ticket-check");
+
+    const skills = join(workspace, ".agents", "skills");
+    for (const name of ["stock-check", "ungranted", "oversized", "linked"]) {
+      await mkdir(join(skills, name), { recursive: true });
+    }
+    const skillText = "# Check inventory\n[REDACTED]\n";
+    await writeFile(join(skills, "stock-check", "SKILL.md"), "# Check inventory\nBearer simulated-secret\n");
+    await writeFile(join(skills, "stock-check", "reference.md"), "reference-not-requested");
+    await writeFile(join(skills, "ungranted", "SKILL.md"), "# Ungranted\n");
+    await writeFile(join(skills, "oversized", "SKILL.md"), "x".repeat(8193));
+    await symlink(join(skills, "ungranted", "SKILL.md"), join(skills, "linked", "SKILL.md"));
+    const loadSkill = (name, assignment_token = strict.assignment_token) =>
+      serverCall("ticket_assignment_skill", { assignment_token, name });
+    const evidenceBeforeSkill = run("agent-evidence", task.id);
+    assert.ok(!JSON.stringify(implementing).includes("# Check inventory"));
+    const skill = await loadSkill("stock-check");
+    assert.notEqual(skill.isError, true, skill.content[0].text);
+    assert.deepEqual(JSON.parse(skill.content[0].text), {
+      assignment_id: implementing.assignment.id,
+      execution_id: implementing.execution.id,
+      name: "stock-check",
+      revision: createHash("sha256").update(skillText).digest("hex"),
+      content: skillText,
+    });
+    await writeFile(join(skills, "stock-check", "SKILL.md"), "# Recheck inventory\n");
+    const revisedSkill = await loadSkill("stock-check");
+    assert.notEqual(revisedSkill.isError, true, revisedSkill.content[0].text);
+    for (const [name, error] of [
+      ["ungranted", /not allowed/],
+      ["oversized", /byte limit/],
+      ["linked", /regular installed skill/],
+    ]) {
+      const denied = await loadSkill(name);
+      assert.equal(denied.isError, true);
+      assert.match(denied.content[0].text, error);
+    }
+    const staleSkill = await loadSkill("stock-check", implementationAssignment.assignment_token);
+    assert.equal(staleSkill.isError, true);
+    assert.match(staleSkill.content[0].text, /does not authorize this ticket/);
+    await writeFile(join(skills, "stock-check", "SKILL.md"), '"'.repeat(4096));
+    const escaped = await loadSkill("stock-check");
+    assert.equal(escaped.isError, true);
+    assert.match(escaped.content[0].text, /byte limit/);
+    const { skill_deliveries, skill_deliveries_truncated, ...remainingEvidence } = run("agent-evidence", task.id);
+    const {
+      skill_deliveries: initialDeliveries,
+      skill_deliveries_truncated: initialTruncated,
+      ...initialEvidence
+    } = evidenceBeforeSkill;
+    assert.deepEqual(initialDeliveries, []);
+    assert.equal(initialTruncated, false);
+    assert.deepEqual(remainingEvidence, initialEvidence);
+    assert.equal(skill_deliveries_truncated, false);
+    assert.deepEqual(
+      skill_deliveries.map(({ id, created_at, ...delivery }) => {
+        assert.ok(Number.isInteger(id));
+        assert.ok(Number.isFinite(Date.parse(created_at)));
+        return delivery;
+      }),
+      [
+        [skill, skillText],
+        [revisedSkill, "# Recheck inventory\n"],
+      ].map(([response, text]) => ({
+        assignment_id: implementing.assignment.id,
+        name: "stock-check",
+        revision: createHash("sha256").update(text).digest("hex"),
+        response_bytes: Buffer.byteLength(response.content[0].text),
+      })),
+    );
+    const mcpEvidence = await serverCall("ticket_agent_evidence", {});
+    assert.notEqual(mcpEvidence.isError, true, mcpEvidence.content[0].text);
+    assert.deepEqual(JSON.parse(mcpEvidence.content[0].text).skill_deliveries, skill_deliveries);
+
+    await writeFile(join(skills, "stock-check", "SKILL.md"), "# Recheck inventory\n");
+    for (let index = 0; index < 99; index++) {
+      const delivery = await loadSkill("stock-check");
+      assert.notEqual(delivery.isError, true, delivery.content[0].text);
+    }
+    const truncated = run("agent-evidence", task.id);
+    assert.equal(truncated.skill_deliveries_truncated, true);
+    assert.equal(truncated.skill_deliveries.length, 100);
+    assert.deepEqual(truncated.skill_deliveries[0], skill_deliveries[1]);
   },
 );

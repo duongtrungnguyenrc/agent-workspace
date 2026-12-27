@@ -8,7 +8,7 @@ Use the local workspace MCP connection (`sdd-mcp --workspace`) for agent ticket 
 - A `task` is an implementation unit under a group or feature, or a standalone ticket when the workflow permits. Its `specification` captures implementation context; its `execution_plan` must be reviewed before implementation.
 - `id` and `parent_id` are positive integers (use `42` for `SDD-42`). `source_*` identifies an external requirement, not a parent ticket.
 - Call `ticket_search` with `query` and `parent_for: "task"` before asking for a ticket ID or parent. Review `kind_detection` and up to three `parent_suggestion` candidates. Confirm the kind and suggested parent for free-form task intake; omit `parent_id` only after the user accepts a standalone task.
-- Use `ticket_create` for a ticket and `ticket_update` for changes. Write the specification before the execution plan. Pass Markdown as literal text, never as `@file` syntax.
+- Use `ticket_create` for a ticket and `ticket_update` for changes. Follow the [ticket and plan templates](../../write-product-specs/references/ticket-templates.md) for scenario, contract, acceptance and verification coverage. Write the specification before the execution plan. Pass Markdown as literal text, never as `@file` syntax. See the [worked order submission plan](../../write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 
 ## Lifecycle
 

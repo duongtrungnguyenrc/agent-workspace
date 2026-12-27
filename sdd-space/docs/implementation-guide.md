@@ -106,6 +106,8 @@ Use [task planning](../../.agents/workflows/task-planning.md) to read the source
 
 [Task implementation](../../.agents/workflows/task-implementation.md) establishes the checkout and test baseline, records progress per plan step, verifies the candidate, and requests local review. Wait for confirmed local review before committing, pushing, or opening a pull request. Follow the current repository rules for worktree scope and delivery. [Contributor instructions](../../AGENTS.md)
 
+After calling `ticket_request_review`, share its `review_path` on the workspace UI with the reviewer. If verification passed but review was not requested, the reviewer can select **Request local review** on the ticket. That action queues review for the verified candidate; it does not confirm it. The reviewer then selects **Confirm local review** after inspecting the candidate.
+
 For task candidates covered by the revision gate, run a native check on a clean Git checkout and request review of that exact commit. The check runs only from the local CLI and records its command, exit result, approval event, ticket revision, and Git commit. A failed or stale check blocks delivery, and the confirmation identifies the verification event shown on the review request. Existing tasks enter this gate when approved again.
 
 ```bash

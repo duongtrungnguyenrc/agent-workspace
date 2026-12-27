@@ -150,6 +150,7 @@ export function TicketDetailPage({
   const completedSteps = planSteps.filter((step) => step.status === "completed").length;
   const localReview = ticket.local_review || "pending";
   const reviewRequested = isTask && localReview === "requested";
+  const reviewCandidate = ticket.local_review_candidate;
   const versionBadge = formatVersionBadge(ticket.plan_version, ticket.pending_feedback_count);
   const timeline = buildPlanTimeline(ticket.plan_history, ticket.pending_feedback);
   const canGivePlanFeedback = isTask && !["closed", "cancelled"].includes(ticket.status);
@@ -244,6 +245,21 @@ export function TicketDetailPage({
                   : "The execution plan needs at least one top-level checklist step"}
               </TooltipContent>
             </Tooltip>
+          ) : null}
+          {reviewCandidate ? (
+            <Button
+              variant="outline"
+              onClick={() =>
+                onAction(ticket.id, "local-review", {
+                  status: "requested",
+                  verification_event_id: reviewCandidate.verification_event_id,
+                  description: `Inspect the local changes for commit \`${reviewCandidate.commit}\` and the recorded results from verification event #${reviewCandidate.verification_event_id} before confirming.`,
+                  actor: "user",
+                })
+              }
+            >
+              <ClipboardCheckIcon /> Request local review
+            </Button>
           ) : null}
           {reviewRequested ? (
             <Button

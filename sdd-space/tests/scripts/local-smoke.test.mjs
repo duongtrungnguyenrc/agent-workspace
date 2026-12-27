@@ -192,15 +192,57 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   );
   const proof = run("verify", task.id, "--command", JSON.stringify([process.execPath, "-e", "process.exit(0)"]));
   assert.equal(proof.passed, true);
-  assert.equal(
-    (await get("ticket_request_review", { id: task.id, description: "Smoke test passed" })).local_review,
-    "requested",
+  const candidate = (await get("ticket_get", { id: task.id })).local_review_candidate;
+  assert.deepEqual(candidate, {
+    verification_event_id: proof.event_id,
+    commit: execFileSync("git", ["rev-parse", "HEAD"], { cwd: gitRoot, encoding: "utf8" }).trim(),
+  });
+  assert.throws(
+    () =>
+      run(
+        "local-review",
+        task.id,
+        "--status",
+        "requested",
+        "--verification-event-id",
+        String(proof.event_id + 1),
+        "--description",
+        "Stale candidate",
+      ),
+    /verification changed/,
   );
+  assert.equal((await get("ticket_get", { id: task.id })).local_review, "pending");
+  const requested = await get("ticket_request_review", { id: task.id, description: "Smoke test passed" });
+  assert.equal(requested.local_review, "requested");
+  assert.equal(requested.review_path, `/tickets/${task.id}`);
+  assert.equal((await get("ticket_get", { id: task.id })).local_review_candidate, null);
   run("local-review", task.id, "--status", "confirmed", "--verification-event-id", String(proof.event_id));
   assert.equal((await get("ticket_move", move("in_review"))).status, "in_review");
   const persisted = run("get", task.id);
   assert.equal(persisted.status, "in_review");
   assert.equal(persisted.events.at(-1).payload.description, "Move to in_review");
+
+  const refreshedProof = run(
+    "verify",
+    task.id,
+    "--command",
+    JSON.stringify([process.execPath, "-e", "process.exit(0)"]),
+  );
+  const humanRequest = run(
+    "local-review",
+    task.id,
+    "--status",
+    "requested",
+    "--verification-event-id",
+    String(refreshedProof.event_id),
+    "--actor",
+    "user",
+    "--description",
+    "Inspect the verified candidate",
+  );
+  assert.equal(humanRequest.local_review, "requested");
+  assert.equal(humanRequest.review_verification_event_id, refreshedProof.event_id);
+  assert.equal(humanRequest.status, "in_review");
 });
 
 test(

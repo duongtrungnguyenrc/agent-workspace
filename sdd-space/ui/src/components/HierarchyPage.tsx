@@ -85,7 +85,7 @@ function TreeRow({ node, isMatch, onOpen }: { node: TicketTreeNode; isMatch: boo
         ) : (
           <Badge tone="neutral">{node.statusLabel}</Badge>
         )}
-        {ticket ? (
+        {ticket && ticket.status !== "closed" ? (
           <Badge tone={node.reviewed ? "emerald" : "orange"}>{node.reviewed ? "Approved" : "Needs review"}</Badge>
         ) : null}
       </div>

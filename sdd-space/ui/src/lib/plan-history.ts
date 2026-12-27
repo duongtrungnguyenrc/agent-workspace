@@ -1,4 +1,4 @@
-import type { PendingFeedbackItem, PlanVersionEntry, PlanVersionReason } from "../types/kanban";
+import type { PendingFeedbackItem, PlanVersionEntry, PlanVersionReason, TicketRevision } from "../types/kanban";
 import type { Tone } from "./styles";
 
 export function reasonTypeLabel(type: string): string {
@@ -75,4 +75,92 @@ export function buildPlanTimeline(
       fallbackMessage: entry.legacy_untracked ? "Recorded before revision reasons" : null,
     }));
   return { pending: pendingItems, versions };
+}
+
+export function buildRevisionComparisons(revisions: readonly TicketRevision[]) {
+  const previousByDocument = new Map<string, TicketRevision>();
+  const comparisons = [...revisions]
+    .sort((a, b) => a.id - b.id)
+    .map((revision) => {
+      const key = JSON.stringify([revision.ticket_id, revision.kind]);
+      const previous = previousByDocument.get(key);
+      previousByDocument.set(key, revision);
+      return { revision, previous, key };
+    });
+  return comparisons.reverse().map(({ key, ...comparison }) => ({
+    ...comparison,
+    latest: previousByDocument.get(key) === comparison.revision,
+  }));
+}
+
+interface RevisionDiffLine {
+  kind: "context" | "removed" | "added";
+  text: string;
+  oldLine: number | null;
+  newLine: number | null;
+  noTrailingNewline: boolean;
+}
+
+export function buildRevisionDiff(previous: string, current: string): RevisionDiffLine[][] {
+  if (previous === current) return [];
+  const before = previous.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const after = current.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  let prefix = 0;
+  while (prefix < before.length && before[prefix] === after[prefix]) prefix++;
+  let oldEnd = before.length;
+  let newEnd = after.length;
+  while (oldEnd > prefix && newEnd > prefix && before[oldEnd - 1] === after[newEnd - 1]) {
+    oldEnd--;
+    newEnd--;
+  }
+
+  const height = oldEnd - prefix + 1;
+  const width = newEnd - prefix + 1;
+  // Bound browser memory for large rewrites. The unmatched middle becomes a single replacement.
+  const lengths = height * width <= 2_000_000 ? new Uint32Array(height * width) : null;
+  if (lengths && height > 1 && width > 1) {
+    for (let row = height - 2; row >= 0; row--) {
+      for (let column = width - 2; column >= 0; column--) {
+        const index = row * width + column;
+        lengths[index] =
+          before[prefix + row] === after[prefix + column]
+            ? lengths[index + width + 1] + 1
+            : Math.max(lengths[index + width], lengths[index + 1]);
+      }
+    }
+  }
+
+  const lines: RevisionDiffLine[] = [];
+  let oldIndex = 0;
+  let newIndex = 0;
+  function append(kind: RevisionDiffLine["kind"]) {
+    const oldLine = kind === "added" ? null : ++oldIndex;
+    const newLine = kind === "removed" ? null : ++newIndex;
+    const value = oldLine === null ? after[newIndex - 1] : before[oldIndex - 1];
+    lines.push({ kind, text: value.replace(/\n$/, ""), oldLine, newLine, noTrailingNewline: !value.endsWith("\n") });
+  }
+
+  while (oldIndex < prefix) append("context");
+  while (oldIndex < oldEnd || newIndex < newEnd) {
+    const index = (oldIndex - prefix) * width + newIndex - prefix;
+    if (lengths && oldIndex < oldEnd && newIndex < newEnd && before[oldIndex] === after[newIndex]) {
+      append("context");
+    } else if (oldIndex < oldEnd && (newIndex === newEnd || !lengths || lengths[index + width] >= lengths[index + 1])) {
+      append("removed");
+    } else {
+      append("added");
+    }
+  }
+  while (oldIndex < before.length) append("context");
+
+  const ranges: Array<{ start: number; end: number }> = [];
+  lines.forEach((line, index) => {
+    if (line.kind === "context") return;
+    const start = Math.max(0, index - 3);
+    const end = Math.min(lines.length, index + 4);
+    const last = ranges.at(-1);
+    if (last && start <= last.end) last.end = end;
+    else ranges.push({ start, end });
+  });
+  return ranges.map(({ start, end }) => lines.slice(start, end));
 }

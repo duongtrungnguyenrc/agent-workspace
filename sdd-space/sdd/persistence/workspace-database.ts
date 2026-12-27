@@ -1,3 +1,5 @@
+import { backfillApprovedTicketQueue } from "../../tickets/persistence/ticket-approval.ts";
+import { reconcileTicketHierarchy } from "../../tickets/persistence/ticket-hierarchy.ts";
 import { initializeTicketKnowledge } from "../../tickets/persistence/ticket-knowledge.ts";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -6,7 +8,10 @@ import { backfillPlanSteps } from "../../tickets/persistence/ticket-plan.ts";
 import { backfillTicketVersions } from "../../tickets/persistence/ticket-versions.ts";
 import { writeTransaction } from "./transaction.ts";
 
-export function openWorkspaceDatabase(path: string) {
+export function openWorkspaceDatabase(
+  path: string,
+  canAutoClose: Parameters<typeof reconcileTicketHierarchy>[2] = () => false,
+) {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
   // The local server keeps a long-lived connection while agents run CLI commands against the same file.
@@ -18,7 +23,25 @@ export function openWorkspaceDatabase(path: string) {
     db.exec("PRAGMA foreign_keys = ON");
     writeTransaction(db, () => {
       migrateWorkspaceSecurity(db);
-      initializeSchema(db);
+      const backfillHierarchy = initializeSchema(db);
+      backfillApprovedTicketQueue(db, new Date().toISOString());
+      if (backfillHierarchy) {
+        const parents = db
+          .prepare(
+            `
+          SELECT DISTINCT parent_id FROM tickets ticket
+          WHERE parent_id IS NOT NULL
+            AND NOT EXISTS (SELECT 1 FROM tickets child WHERE child.parent_id = ticket.id)
+        `,
+          )
+          .all();
+        reconcileTicketHierarchy(
+          db,
+          parents.map(({ parent_id }) => Number(parent_id)),
+          canAutoClose,
+          new Date().toISOString(),
+        );
+      }
     });
     return db;
   } catch (error) {
@@ -386,6 +409,10 @@ function initializeSchema(db: DatabaseSync) {
   ensureColumn(db, "ticket_executions", "workflow_version", "INTEGER NOT NULL DEFAULT 1");
   db.exec("CREATE INDEX IF NOT EXISTS tickets_parent_idx ON tickets(parent_id)");
   initializeTicketKnowledge(db);
+  ensureColumn(db, "tickets", "descendant_total", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "tickets", "descendant_closed", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(db, "tickets", "auto_closed_from", "TEXT");
+  return ensureColumn(db, "tickets", "descendant_progress_percent", "INTEGER");
 }
 
 // Older databases used US / use_case / uat_feedback / qc_feedback ticket types.
@@ -402,5 +429,7 @@ function ensureColumn(db: DatabaseSync, table: string, column: string, definitio
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
   if (!columns.some((row) => row.name === column)) {
     db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    return true;
   }
+  return false;
 }

@@ -27,7 +27,7 @@ Use before committing to a specification, plan, or design when inputs are incomp
    | When      | Triggers, sequence, deadlines, and which revision applies.                 |
    | Where     | Products, screens, repositories, environments, and scope boundaries.       |
    | Why       | User goal, rationale, constraints, and the consequences of a wrong choice. |
-   | How       | Observable behavior, plausible approaches, dependencies, and trade-offs.   |
+   | How       | Success, alternatives, exceptions, affected contracts, dependencies, and trade-offs.   |
 
 3. Check whether differences disappear once the actor, scope, environment, or revision is aligned. Weigh sources by their authority for the claim and their applicability. For example, an approved specification establishes intended behavior, while current code and tests show how the current revision behaves. If they disagree, identify whether the difference is an expected change or an unresolved decision.
 4. Return the supported conclusion with its evidence, a stated assumption for a local reversible choice, or an open decision. For an open decision, include the relevant conflicting or missing inputs, its impact, the realistic options and trade-offs, a recommendation if supported, and the owner who can decide. Pass material unresolved decisions on SDD Space tickets to [Clarify Decisions](../clarify-decisions/SKILL.md). If you are already in its `reason` stage, continue to `answerable` with those findings. In standalone use, ask the focused question in the current conversation.

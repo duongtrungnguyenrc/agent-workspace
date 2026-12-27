@@ -22,7 +22,7 @@
 Return `BLOCKED` if requirements conflict, a finding needed for a boundary is missing, or the work needs a change to approved scope.
 
 ## Output
-For each package: ID, objective, acceptance criterion, read/write scope, inputs, contracts, prerequisites, resources, verification and expected Red assertion. Then the dependency order, parallel groups, risks and open decisions.
+For each package: ID, objective, scenario and acceptance IDs, read/write scope, inputs, producer/consumer responsibilities for each affected contract, prerequisites, resources, verification and expected Red assertion. Map the success, alternative and exception outcomes owned by the package to named verification cases. Then the dependency order, parallel groups, risks and open decisions.
 
 ## Parallel split
 Normally one planner. Use several only to compare distinct design options.

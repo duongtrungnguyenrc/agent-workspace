@@ -117,3 +117,32 @@ test("buildTicketSearchIndex and filterTickets match ticket IDs, fields, and set
     [1],
   );
 });
+
+test("closed tickets do not appear in the pending review filter", () => {
+  const tickets = [...sampleTickets, makeTicket({ id: 4, title: "Closed without approval", status: "closed" })];
+  const index = buildTicketSearchIndex(tickets);
+  assert.deepEqual(
+    filterTickets(tickets, index, { query: "", types: [], kinds: [], statuses: [], reviews: ["pending"] }).map(
+      ({ id }) => id,
+    ),
+    [2, 3],
+  );
+});
+
+test("numeric and prefixed searches select exact ticket IDs; text finds all normalized terms", () => {
+  const tickets = [
+    makeTicket({ id: 10, title: "Điều chỉnh phiếu thu", raw_requirement: "Đồng bộ hóa đơn" }),
+    makeTicket({ id: 100, title: "Validate external reference", execution_plan: "Review SDD-10" }),
+    makeTicket({ id: 110, title: "Payment gateway v10" }),
+  ];
+  const index = buildTicketSearchIndex(tickets);
+  const search = (query: string, statuses: TicketListItem["status"][] = []) =>
+    filterTickets(tickets, index, { query, types: [], kinds: [], statuses, reviews: [] }).map(({ id }) => id);
+  assert.deepEqual(search("10"), [10]);
+  assert.deepEqual(search(" SDD-10 "), [10]);
+  assert.deepEqual(search("1"), []);
+  assert.deepEqual(search("SDD-10", ["closed"]), []);
+  assert.deepEqual(search("PHIEU  dieu chinh"), [10]);
+  assert.deepEqual(search("hoa don dieu"), [10]);
+  assert.deepEqual(search("phieu webhook"), []);
+});

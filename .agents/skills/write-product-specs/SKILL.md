@@ -22,11 +22,11 @@ Call `workspace_workflow_get` with `name: "documentation"`.
 
 Read that document and follow it stage by stage. Use the workflow maintained by the team on the SDD Space Workflows page as the source for execution steps.
 
-This skill carries [references/ticket-templates.md](references/ticket-templates.md): the `group`, `feature`, and `task` specification shapes, the execution plan shape, and the use case writing standard. The `codebase-bootstrap` workflow uses the same file.
+This skill carries [references/ticket-templates.md](references/ticket-templates.md): the `group`, `feature`, and `task` specification shapes, the execution plan shape, and the use case writing standard. The `codebase-bootstrap` workflow uses the same file. See the [worked order submission plan](references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 
 ## How to Verify
 
-Read back the affected tickets. Check the hierarchy, parent links, and specification shapes against the linked templates.
+Read back the affected tickets. Check hierarchy and parent links. Apply the linked scenario and contract writing standard to confirm that success, valid alternatives, and exceptions have observable outcomes and traceable acceptance criteria.
 
 ## Do and Don’t
 

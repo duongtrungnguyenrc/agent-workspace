@@ -137,8 +137,6 @@ test("Slice 1 + Slice 2: ticket_brief aggregates gates, deltas, ancestors, sibli
   const bh = ticketBranchHistory(db, task.id, { depth: 2, filter: "decisions" });
   assert.deepEqual(bh.branch_ticket_ids, [group.id, sibling.id, task.id]);
   assert.ok(bh.events.length >= 3);
-
-
 });
 
 test("enhancement briefs retain exact citations and provenance from earlier feature work", () => {

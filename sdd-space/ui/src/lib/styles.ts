@@ -110,6 +110,7 @@ export const kindTone: Record<TicketKind, Tone> = {
 
 export const statusTone: Record<TicketStatus, Tone> = {
   open: "sky",
+  ready_to_implement: "emerald",
   in_progress: "violet",
   hold: "amber",
   cancelled: "rose",

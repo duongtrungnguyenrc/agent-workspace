@@ -145,9 +145,11 @@ export function overviewGraph(overview: KnowledgeOverview, tickets: readonly Boa
       status: ticket.status,
       planVersion: ticket.plan_version && ticket.plan_version > 0 ? ticket.plan_version : undefined,
       pendingFeedbackCount:
-        ticket.pending_feedback_count && ticket.pending_feedback_count > 0 ? ticket.pending_feedback_count : undefined,
+        ticket.status !== "closed" && ticket.pending_feedback_count && ticket.pending_feedback_count > 0
+          ? ticket.pending_feedback_count
+          : undefined,
       latestRevisionReason: ticket.latest_revision_reason || undefined,
-      latestPendingFeedback: ticket.latest_pending_feedback || undefined,
+      latestPendingFeedback: ticket.status === "closed" ? undefined : ticket.latest_pending_feedback || undefined,
       position: { x: 0, y: 0, z: 0 },
     });
   }

@@ -85,6 +85,7 @@ Supported statuses:
 
 ```text
 open
+ready_to_implement
 in_progress
 hold
 cancelled
@@ -95,8 +96,10 @@ closed
 Typical flow:
 
 ```text
-open -> in_progress -> in_review -> closed
+open -> ready_to_implement -> in_progress -> in_review -> closed
 ```
+
+Approving the plan of an open task moves it to Ready to implement. A plan revision or request for changes returns a queued task to Open for approval. A task on Hold stays on Hold when its plan is approved.
 
 Treat that flow as a convention, not a hard transition graph. The CLI, API, and drag-and-drop UI may move a ticket between any supported statuses because activity history records the previous status, next status, actor, timestamp, and description. Keep validation limited to whether the target status is one of the supported values.
 
@@ -105,6 +108,8 @@ Treat that flow as a convention, not a hard transition graph. The CLI, API, and 
 Use [task planning](../../.agents/workflows/task-planning.md) to read the source and parent context, inspect the current code and native tests, and write the specification before the execution plan. Resolve material product, design, data, and integration questions through the clarification workflow. Record approval for the current task plan before starting. Material plan changes require approval again.
 
 [Task implementation](../../.agents/workflows/task-implementation.md) establishes the checkout and test baseline, records progress per plan step, verifies the candidate, and requests local review. Wait for confirmed local review before committing, pushing, or opening a pull request. Follow the current repository rules for worktree scope and delivery. [Contributor instructions](../../AGENTS.md)
+
+After calling `ticket_request_review`, share its `review_path` on the workspace UI with the reviewer. If verification passed but review was not requested, the reviewer can select **Request local review** on the ticket. That action queues review for the verified candidate; it does not confirm it. The reviewer then selects **Confirm local review** after inspecting the candidate.
 
 For task candidates covered by the revision gate, run a native check on a clean Git checkout and request review of that exact commit. The check runs only from the local CLI and records its command, exit result, approval event, ticket revision, and Git commit. A failed or stale check blocks delivery, and the confirmation identifies the verification event shown on the review request. Existing tasks enter this gate when approved again.
 

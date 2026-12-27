@@ -94,6 +94,7 @@ function defaultTone(type: string): string {
     type === "ticket.created" ||
     type === "ticket.approved" ||
     type === "ticket.closed" ||
+    type === "ticket.auto_closed" ||
     type === "ticket.local_review_confirmed"
   ) {
     return "emerald";
@@ -112,7 +113,8 @@ function defaultTone(type: string): string {
   if (type === "ticket.review_requested" || type === "ticket.pr_updated" || type === "ticket.pipeline_updated") {
     return "orange";
   }
-  if (type === "ticket.status_changed" || type === "ticket.implementation_started") return "sky";
+  if (type === "ticket.status_changed" || type === "ticket.auto_reopened" || type === "ticket.implementation_started")
+    return "sky";
   return "violet";
 }
 
@@ -173,7 +175,7 @@ export function buildBranchLifetime(
 
   for (const ticket of data.tickets) {
     versionCount += ticket.plan_history.length;
-    pendingFeedbackCount += ticket.pending_feedback.length;
+    pendingFeedbackCount += ticket.status === "closed" ? 0 : ticket.pending_feedback.length;
     const revisionsById = new Map((ticket.revisions ?? []).map((rev) => [rev.id, rev]));
     for (const entry of ticket.plan_history) {
       const reasons: BranchLifetimeReason[] = entry.reasons.map((reason) => ({
@@ -201,7 +203,7 @@ export function buildBranchLifetime(
         if (reason.event_id !== null) addressedEventVersion.set(reason.event_id, entry.version);
       }
     }
-    for (const item of ticket.pending_feedback) {
+    for (const item of ticket.status === "closed" ? [] : ticket.pending_feedback) {
       pendingEventIds.add(item.event_id);
     }
   }

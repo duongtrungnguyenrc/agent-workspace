@@ -18,7 +18,8 @@ export function formatKind(kind: TicketKind | string | null | undefined): string
 }
 
 export function formatStatus(status: TicketStatus | string): string {
-  return String(status || "").replace("_", " ");
+  if (status === "ready_to_implement") return "Ready to implement";
+  return String(status || "").replaceAll("_", " ");
 }
 
 export function formatLocalReview(state: string | null | undefined): string {
@@ -33,9 +34,11 @@ export function ticketCode(ticket: Pick<TicketListItem, "id" | "type">): string 
   return `SDD-${ticket.id}`;
 }
 
-export function progressFor(ticket: Pick<TicketListItem, "progress_percent" | "status" | "user_reviewed">): number {
+export function progressFor(
+  ticket: Pick<TicketListItem, "progress_percent" | "status" | "user_reviewed" | "descendant_total">,
+): number {
+  if (ticket.status === "closed" && !ticket.descendant_total) return 100;
   if (Number.isInteger(ticket.progress_percent)) return ticket.progress_percent ?? 0;
-  if (ticket.status === "closed") return 100;
   if (ticket.status === "cancelled") return 0;
   if (ticket.status === "in_review") return 75;
   if (ticket.status === "in_progress") return 50;

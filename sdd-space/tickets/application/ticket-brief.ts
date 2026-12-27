@@ -57,14 +57,16 @@ export function buildTicketBrief(
   options: {
     max_bytes?: number;
     include_siblings?: boolean;
+    include_progress?: boolean;
     include_kg?: boolean;
     knowledgeCollector?: (db: DatabaseSync, ticket: TicketForBrief, ancestorIds: number[]) => KnowledgeContextPayload;
   } = {},
 ) {
   const gates = collectGates(ticket);
-  const currentTask = collectCurrentTask(ticket);
+  const currentTask = collectCurrentTask(ticket, options.include_progress !== false);
   const branchContext = collectBranchContext(db, ticket, {
     includeSiblings: options.include_siblings ?? true,
+    includeProgress: options.include_progress,
   });
   const knowledge =
     options.include_kg !== false && options.knowledgeCollector

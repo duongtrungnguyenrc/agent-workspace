@@ -1,3 +1,4 @@
+import { reconcileTicketHierarchy } from "../persistence/ticket-hierarchy.ts";
 import { executionTransition } from "../../sdd/runtime/workflow/managed-workflow.mjs";
 import { PolicyDenial } from "../../sdd/runtime/workflow/policy-denial.mjs";
 import { advanceAgentExecution, currentAgentExecution } from "../../sdd/runtime/execution/agent-execution.mjs";
@@ -47,7 +48,7 @@ import {
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
 import { requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
 import { activePlanStep, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
-import { fail } from "../../cli/errors.mjs";
+import { fail, SddError } from "../../cli/errors.mjs";
 
 import { execFileSync } from "node:child_process";
 import { relative, resolve } from "node:path";
@@ -61,7 +62,7 @@ import {
   loadWorkflow,
 } from "../../workspace/workflows.mjs";
 
-const STATUSES = ["open", "in_progress", "in_review", "closed", "hold", "cancelled"];
+const STATUSES = ["open", "ready_to_implement", "in_progress", "in_review", "closed", "hold", "cancelled"];
 const STEP_STATUSES = ["pending", "in_progress", "completed", "blocked"];
 function normalizeType(type) {
   const value = type || "group";
@@ -261,7 +262,7 @@ function ticketGuidance(ticket) {
 
 function ticketWithGuidance(db, id) {
   const ticket = requireTicket(db, id);
-  return { ...ticket, workflow: ticketGuidance(ticket) };
+  return { ...ticket, workflow: ticketGuidance(ticket), local_review_candidate: localReviewCandidate(ticket) };
 }
 
 function requireTicket(db, id) {
@@ -332,6 +333,7 @@ function createTicket(db, args) {
   const git = currentGit();
   return writeTransaction(db, () => {
     const ticket = createTicketRecord(db, args, stamp, git);
+    refreshHierarchy(db, ticket.parent_id);
     if (ticket.type !== "task" || process.env.SDD_AGENT_WORKFLOW !== "work") return ticket;
     if (ticket.specification || ticket.execution_plan) fail("Create a draft before loading planning context and drafting its specification");
     enrollRuntimeWork(db, ticket);
@@ -489,7 +491,10 @@ function deleteTicket(db, id, args = {}) {
   // Events stay as the audit trail for deleted tickets, so bypass the cascade FK only for this removal.
   db.exec("PRAGMA foreign_keys = OFF");
   try {
-    writeTransaction(db, () => remove(ticket));
+    writeTransaction(db, () => {
+      remove(ticket);
+      refreshHierarchy(db, ticket.parent_id);
+    });
   } finally {
     db.exec("PRAGMA foreign_keys = ON");
   }
@@ -520,7 +525,12 @@ function normalizeReasonEventIds(value) {
 }
 
 function updateTicket(db, id, args) {
-  return writeTransaction(db, () => updateTicketRecord(db, id, args));
+  return writeTransaction(db, () => {
+    const oldParent = requireTicket(db, id).parent_id;
+    const ticket = updateTicketRecord(db, id, args);
+    refreshHierarchy(db, ticket.id, oldParent);
+    return requireTicket(db, id);
+  });
 }
 
 function updateTicketRecord(db, id, args) {
@@ -636,6 +646,20 @@ function updateTicketRecord(db, id, args) {
     ...names.map((name) => fields[name]),
     Number(id),
   );
+  if (fields.user_reviewed === 0 && ticket.status === "ready_to_implement") {
+    persistTicketTransition(
+      db,
+      Number(id),
+      "open",
+      "ticket.status_changed",
+      {
+        from: ticket.status,
+        to: "open",
+        reason: "plan_approval_invalidated",
+      },
+      stamp,
+    );
+  }
   if (knowledgeChanged) appendKnowledgeRevision(db, Number(id), actor, stamp);
   if (knowledgeChanged && ticket.user_reviewed) {
     recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "knowledge_revision_changed" }, actor, stamp);
@@ -720,6 +744,20 @@ function requestPlanChanges(db, id, args = {}) {
     if (ticket.user_reviewed) {
       recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "plan_changes_requested" }, actor, stamp);
     }
+    if (ticket.status === "ready_to_implement") {
+      persistTicketTransition(
+        db,
+        Number(id),
+        "open",
+        "ticket.status_changed",
+        {
+          from: ticket.status,
+          to: "open",
+          reason: "plan_changes_requested",
+        },
+        stamp,
+      );
+    }
     recordEvent(
       db,
       Number(id),
@@ -732,6 +770,7 @@ function requestPlanChanges(db, id, args = {}) {
       actor,
       stamp,
     );
+    refreshHierarchy(db, ticket.parent_id);
     return requireTicket(db, id);
   });
 }
@@ -810,6 +849,10 @@ function answerQuestion(db, ticket, parsed, category, args, respondent) {
 }
 
 function setOpenQuestions(db, id, args, respondent) {
+  return writeTransaction(db, () => setOpenQuestionsRecord(db, id, args, respondent));
+}
+
+function setOpenQuestionsRecord(db, id, args, respondent) {
   const ticket = requireTicket(db, id);
   const parsed = parseQuestionSections(ticket.open_questions);
   const category = args.category ? String(args.category).toLowerCase() : "";
@@ -857,11 +900,9 @@ function setOpenQuestions(db, id, args, respondent) {
   }
   parsed.sections[category] = questions;
   const rendered = renderQuestionSections(parsed.sections, parsed.unclassified);
-  db.prepare("UPDATE tickets SET status = 'hold', open_questions = ?, updated_at = ? WHERE id = ?").run(
-    rendered,
-    now(),
-    Number(id),
-  );
+  db.prepare(
+    "UPDATE tickets SET status = 'hold', auto_closed_from = NULL, open_questions = ?, updated_at = ? WHERE id = ?",
+  ).run(rendered, now(), Number(id));
   recordEvent(db, Number(id), "ticket.questions_opened", {
     from: ticket.status,
     to: "hold",
@@ -874,6 +915,7 @@ function setOpenQuestions(db, id, args, respondent) {
     questions,
     description: eventDescription(args),
   });
+  refreshHierarchy(db, ticket.parent_id);
   if (lint.warnings.length && !args.json)
     console.error(`questions recorded with warnings:\n- ${lint.warnings.join("\n- ")}`);
   return requireTicket(db, id);
@@ -883,6 +925,26 @@ function eventDescription(args = {}) {
   return readValue(args.description || args.note || "");
 }
 
+function canAutoCloseTicket(db, id) {
+  const ticket = requireTicket(db, id);
+  if (ticket.type !== "task" && !ticket.candidate_gate_required) return true;
+  try {
+    const workflow = ticket.type === "task" ? workflowForTicket(ticket) : null;
+    const gates = workflow?.effective_gates || workflow?.gates;
+    if ((gates?.approval || gates?.local_review || ticket.candidate_gate_required) && !ticket.user_reviewed)
+      return false;
+    requireLocalReview(db, id, { head_commit: ticket.head_commit }, "close");
+    return true;
+  } catch (error) {
+    if (error instanceof SddError) return false;
+    throw error;
+  }
+}
+
+function refreshHierarchy(db, ...ids) {
+  reconcileTicketHierarchy(db, ids, canAutoCloseTicket, now());
+}
+
 function transition(db, id, to, eventType = "ticket.status_changed", args = {}, extra = {}) {
   return writeTransaction(db, () => transitionRecord(db, id, to, eventType, args, extra));
 }
@@ -890,6 +952,9 @@ function transition(db, id, to, eventType = "ticket.status_changed", args = {}, 
 function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
+  if (to === "ready_to_implement" && (ticket.type !== "task" || !ticket.user_reviewed)) {
+    fail("Ready to implement requires a task with an approved plan");
+  }
   if (to === "in_progress") {
     if (isRuntimeWork(ticket) && !hasAgentAssignments(db, ticket.id)) fail("Runtime work requires an approved implementation assignment");
     const context = requireAgentContext(db, ticket, args, "implementation");
@@ -907,6 +972,10 @@ function transitionRecord(db, id, to, eventType, args, extra) {
     { from: ticket.status, to, ...extra, description: eventDescription(args) },
     now(),
   );
+  db.prepare("UPDATE tickets SET auto_closed_from = NULL WHERE id = ? AND auto_closed_from IS NOT NULL").run(
+    Number(id),
+  );
+  refreshHierarchy(db, ticket.parent_id);
   return requireTicket(db, id);
 }
 
@@ -957,6 +1026,7 @@ function approve(db, id, actor = "user", args = {}) {
     });
     if (validation) fail(validation);
     persistTicketApproval(db, Number(id), actor, eventDescription(args), now());
+    refreshHierarchy(db, ticket.parent_id);
     return requireTicket(db, id);
   });
 }
@@ -981,15 +1051,19 @@ function startTicketRecord(db, id, args) {
 }
 
 function updateProgress(db, id, args) {
-  const percent = normalizeProgress(args.percent ?? args.progress_percent);
-  if (percent === null) fail("progress requires --percent <0-100>");
-  db.prepare("UPDATE tickets SET progress_percent = ?, updated_at = ? WHERE id = ?").run(percent, now(), Number(id));
-  recordEvent(db, Number(id), "ticket.progress_updated", {
-    percent,
-    note: readValue(args.note || ""),
-    description: eventDescription(args),
+  return writeTransaction(db, () => {
+    const percent = normalizeProgress(args.percent ?? args.progress_percent);
+    if (percent === null) fail("progress requires --percent <0-100>");
+    const ticket = requireTicket(db, id);
+    db.prepare("UPDATE tickets SET progress_percent = ?, updated_at = ? WHERE id = ?").run(percent, now(), Number(id));
+    recordEvent(db, Number(id), "ticket.progress_updated", {
+      percent,
+      note: readValue(args.note || ""),
+      description: eventDescription(args),
+    });
+    refreshHierarchy(db, ticket.parent_id);
+    return requireTicket(db, id);
   });
-  return requireTicket(db, id);
 }
 
 function progressLog(db, id, args) {
@@ -1049,6 +1123,7 @@ function progressLogRecord(db, id, args) {
     step_status: stepStatus,
     percent,
   });
+  refreshHierarchy(db, ticket.parent_id);
   return requireTicket(db, id);
 }
 
@@ -1070,6 +1145,18 @@ function currentVerification(ticket) {
     return null;
   }
   return verification;
+}
+
+function localReviewCandidate(ticket) {
+  if (
+    ticket.type !== "task" ||
+    !ticket.candidate_gate_required ||
+    ticket.local_review !== "pending" ||
+    ["closed", "cancelled"].includes(ticket.status)
+  )
+    return null;
+  const verification = currentVerification(ticket);
+  return verification ? { verification_event_id: verification.id, commit: verification.payload.commit } : null;
 }
 
 function verifyTicket(db, id, args) {
@@ -1242,6 +1329,12 @@ function localReviewRecord(db, id, args) {
   if (ticket.candidate_gate_required) {
     if (status === "requested") {
       const context = reviewReadiness(db, ticket, args, verification);
+      if (args.verification_event_id != null) {
+        if (Number(args.verification_event_id) !== verification.id) {
+          fail("local review verification changed; reopen the ticket and review the current candidate");
+        }
+        if (!localReviewCandidate(ticket)) fail("local review is no longer pending; reopen the ticket");
+      }
       if (
         context &&
         ["requested", "confirmed"].includes(ticket.local_review) &&
@@ -1677,11 +1770,7 @@ Record branch and commit metadata for implementation traceability.
       source_id: sample.type,
     });
     if (sample.status !== "open") {
-      db.prepare("UPDATE tickets SET status = ?, updated_at = ? WHERE id = ?").run(sample.status, now(), ticket.id);
-      recordEvent(db, ticket.id, "ticket.status_changed", {
-        from: "open",
-        to: sample.status,
-      });
+      transition(db, ticket.id, sample.status);
     }
     parentId = ticket.id;
   }
@@ -1723,6 +1812,7 @@ function ticketBrief(db, id, args = {}) {
     {
       max_bytes: args.max_bytes !== undefined ? Number(args.max_bytes) : undefined,
       include_siblings: args.include_siblings !== undefined ? Boolean(args.include_siblings) : true,
+      include_progress: args.include_progress !== false,
     },
   );
 }
@@ -1838,6 +1928,7 @@ export {
   TICKET_TYPES,
   KINDS,
   detectKind,
+  canAutoCloseTicket,
   listTickets,
   branchHistory,
   ticketBrief,

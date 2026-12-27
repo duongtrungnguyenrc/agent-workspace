@@ -12,7 +12,8 @@ import {
   Trash2Icon,
 } from "lucide-react";
 import { eventLabel, eventSummary, eventTone } from "../lib/events";
-import { buildPlanTimeline, formatVersionBadge } from "../lib/plan-history";
+import { TicketRevisionDiff } from "./TicketRevisionDiff";
+import { buildPlanTimeline, buildRevisionComparisons, formatVersionBadge } from "../lib/plan-history";
 import {
   formatDate,
   formatKind,
@@ -132,11 +133,13 @@ export function TicketDetailPage({
   const [reviewNote, setReviewNote] = useState("");
   const [questionError, setQuestionError] = useState("");
   const [tab, setTab] = useState("overview");
+  const [expandedRevisions, setExpandedRevisions] = useState<ReadonlySet<number>>(() => new Set());
   const [editEvidenceKind, setEditEvidenceKind] = useState(ticket.evidence_kind || NONE);
   const parents = eligibleParents(editType, tickets, ticket.id);
   const progress = progressFor(ticket);
   const isTask = ticket.type === "task";
-  const needsApproval = isTask && !ticket.user_reviewed;
+  const isClosed = ticket.status === "closed";
+  const needsApproval = isTask && !isClosed && !ticket.user_reviewed;
   const specification = textValue(ticket.specification);
   const executionPlan = textValue(ticket.execution_plan);
   const sourceSnapshot = textValue(ticket.source_snapshot);
@@ -149,8 +152,10 @@ export function TicketDetailPage({
   const canApprove = hasExecutionPlan && planSteps.length > 0;
   const completedSteps = planSteps.filter((step) => step.status === "completed").length;
   const localReview = ticket.local_review || "pending";
-  const reviewRequested = isTask && localReview === "requested";
-  const versionBadge = formatVersionBadge(ticket.plan_version, ticket.pending_feedback_count);
+  const reviewRequested = isTask && !isClosed && localReview === "requested";
+  const reviewCandidate = ticket.local_review_candidate;
+  const versionBadge = formatVersionBadge(ticket.plan_version, isClosed ? 0 : ticket.pending_feedback_count);
+  const revisionComparisons = buildRevisionComparisons(ticket.revisions);
   const timeline = buildPlanTimeline(ticket.plan_history, ticket.pending_feedback);
   const canGivePlanFeedback = isTask && !["closed", "cancelled"].includes(ticket.status);
   const localReviewTone =
@@ -201,12 +206,12 @@ export function TicketDetailPage({
             <Badge tone={statusTone[ticket.status]} className="capitalize">
               {formatStatus(ticket.status)}
             </Badge>
-            {isTask ? (
+            {isTask && !isClosed ? (
               <Badge tone={ticket.user_reviewed ? "emerald" : "orange"}>
                 {ticket.user_reviewed ? "Approved" : "Needs review"}
               </Badge>
             ) : null}
-            {isTask && localReview !== "pending" ? (
+            {isTask && !isClosed && localReview !== "pending" ? (
               <Badge tone={localReviewTone}>{formatLocalReview(localReview)}</Badge>
             ) : null}
             {versionBadge.versionLabel ? (
@@ -229,6 +234,19 @@ export function TicketDetailPage({
               ))}
             </SelectContent>
           </Select>
+          {(needsApproval || reviewRequested) && revisionComparisons.length > 0 ? (
+            <Button
+              variant="outline"
+              onClick={() => {
+                setExpandedRevisions(
+                  new Set(revisionComparisons.filter(({ latest }) => latest).map(({ revision }) => revision.id)),
+                );
+                setTab("revisions");
+              }}
+            >
+              Review revisions
+            </Button>
+          ) : null}
           {needsApproval ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -244,6 +262,21 @@ export function TicketDetailPage({
                   : "The execution plan needs at least one top-level checklist step"}
               </TooltipContent>
             </Tooltip>
+          ) : null}
+          {reviewCandidate ? (
+            <Button
+              variant="outline"
+              onClick={() =>
+                onAction(ticket.id, "local-review", {
+                  status: "requested",
+                  verification_event_id: reviewCandidate.verification_event_id,
+                  description: `Inspect the local changes for commit \`${reviewCandidate.commit}\` and the recorded results from verification event #${reviewCandidate.verification_event_id} before confirming.`,
+                  actor: "user",
+                })
+              }
+            >
+              <ClipboardCheckIcon /> Request local review
+            </Button>
           ) : null}
           {reviewRequested ? (
             <Button
@@ -276,9 +309,11 @@ export function TicketDetailPage({
           <div>
             <span className="text-sm font-semibold">{isTask ? "Implementation progress" : "Progress"}</span>
             <p className="m-0 text-xs text-muted-foreground">
-              {isTask && planSteps.length
-                ? `${completedSteps} of ${planSteps.length} plan steps completed`
-                : "Derived from status and recorded progress"}
+              {ticket.descendant_total
+                ? `${ticket.descendant_closed ?? 0}/${ticket.descendant_total} leaf tickets closed`
+                : isTask && planSteps.length
+                  ? `${completedSteps} of ${planSteps.length} plan steps completed`
+                  : "Derived from status and recorded progress"}
             </p>
           </div>
           <span className="text-xl font-semibold tabular-nums">{progress}%</span>
@@ -436,6 +471,9 @@ export function TicketDetailPage({
                   ) : null}
                 </TabsTrigger>
               ) : null}
+              <TabsTrigger value="revisions" className="flex-none">
+                Revisions
+              </TabsTrigger>
               <TabsTrigger value="delivery" className="flex-none">
                 Delivery
                 {ticket.commits.length ? (
@@ -459,7 +497,7 @@ export function TicketDetailPage({
                 <SectionCard
                   title={
                     <span className={cn(reviewRequested && "text-orange-600 dark:text-orange-400")}>
-                      {formatLocalReview(localReview)}
+                      {isClosed ? "Local review history" : formatLocalReview(localReview)}
                     </span>
                   }
                   className={cn(reviewRequested && "border-orange-500/30 bg-orange-500/5")}
@@ -542,7 +580,7 @@ export function TicketDetailPage({
                 <SectionCard
                   title={
                     <span className="text-orange-600 dark:text-orange-400">
-                      Pending feedback for next version · {timeline.pending.length}
+                      {isClosed ? "Feedback history" : `Pending feedback for next version · ${timeline.pending.length}`}
                     </span>
                   }
                   className="border-orange-500/40 bg-orange-500/5"
@@ -691,7 +729,9 @@ export function TicketDetailPage({
                   <SectionCard
                     title={
                       <span className="text-orange-600 dark:text-orange-400">
-                        Pending feedback for next version · {timeline.pending.length}
+                        {isClosed
+                          ? "Feedback history"
+                          : `Pending feedback for next version · ${timeline.pending.length}`}
                       </span>
                     }
                     className="border-orange-500/40 bg-orange-500/5"
@@ -764,6 +804,49 @@ export function TicketDetailPage({
                 ) : null}
               </TabsContent>
             ) : null}
+
+            <TabsContent value="revisions" className="grid gap-4">
+              <SectionCard title="Revision history">
+                {revisionComparisons.length === 0 ? (
+                  <p className={mutedTextClass}>No revisions recorded.</p>
+                ) : (
+                  <ol className="m-0 grid min-w-0 list-none gap-3 p-0">
+                    {revisionComparisons.map(({ revision, previous }) => {
+                      const expanded = expandedRevisions.has(revision.id);
+                      const diffId = `revision-diff-${revision.id}`;
+                      return (
+                        <li key={revision.id} className="grid min-w-0 gap-3 rounded-lg border p-3">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-medium capitalize">{revision.kind.replaceAll("_", " ")}</span>
+                            <span className="text-xs text-muted-foreground">
+                              Revision #{revision.id} · {formatDate(revision.created_at)}
+                            </span>
+                            <Button
+                              aria-expanded={expanded}
+                              aria-controls={expanded ? diffId : undefined}
+                              className="ml-auto"
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                setExpandedRevisions((current) => {
+                                  const next = new Set(current);
+                                  if (next.has(revision.id)) next.delete(revision.id);
+                                  else next.add(revision.id);
+                                  return next;
+                                })
+                              }
+                            >
+                              {expanded ? "Hide diff" : "View diff"}
+                            </Button>
+                          </div>
+                          {expanded ? <TicketRevisionDiff id={diffId} revision={revision} previous={previous} /> : null}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
+              </SectionCard>
+            </TabsContent>
 
             <TabsContent value="delivery" className="grid gap-4">
               <SectionCard title="Commits">

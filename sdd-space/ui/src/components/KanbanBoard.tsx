@@ -60,13 +60,19 @@ function groupsFor(props: KanbanBoardProps): Group[] {
         key: "pending",
         label: "Needs review",
         tone: "orange",
-        tickets: props.tickets.filter((ticket) => !ticket.user_reviewed),
+        tickets: props.tickets.filter((ticket) => ticket.status !== "closed" && !ticket.user_reviewed),
       },
       {
         key: "approved",
         label: "Approved",
         tone: "emerald",
-        tickets: props.tickets.filter((ticket) => ticket.user_reviewed),
+        tickets: props.tickets.filter((ticket) => ticket.status !== "closed" && ticket.user_reviewed),
+      },
+      {
+        key: "closed",
+        label: "Closed",
+        tone: statusTone.closed,
+        tickets: props.tickets.filter((ticket) => ticket.status === "closed"),
       },
     ];
   }

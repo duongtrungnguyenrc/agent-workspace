@@ -48,6 +48,7 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 
 - Read source requirements, parent context, project knowledge, decisions, constraints, current implementation, and existing tests.
 - Assign stable IDs to acceptance criteria. Identify the target project's native test path, fixtures, expected Red assertion, regression command, and final evidence.
+- Follow the [ticket and plan templates](.agents/skills/write-product-specs/references/ticket-templates.md) when creating or revising a ticket. Define applicable success, alternative, and exception scenarios with observable outcomes, state changes, and recovery. Identify affected contracts and trace each scoped scenario through acceptance criteria to a plan step and verification case. See the [worked order submission plan](.agents/skills/write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 - Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
 - Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
 

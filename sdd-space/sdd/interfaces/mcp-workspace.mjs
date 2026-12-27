@@ -438,9 +438,12 @@ export function createWorkspaceMcp(db, binding = null) {
   );
   mutation(
     "ticket_request_review",
-    "Request human local review. This tool cannot confirm or skip review.",
+    "Request human local review and share the returned review_path in the workspace UI with the reviewer. This tool cannot confirm or skip review.",
     { description: requiredText, assignment_token: assignmentToken.optional() },
-    (id, args) => tickets.localReview(db, id, { ...args, status: "requested" }),
+    (id, args) => ({
+      ...tickets.localReview(db, id, { ...args, status: "requested" }),
+      review_path: `/tickets/${id}`,
+    }),
   );
   mutation(
     "ticket_add_commit",

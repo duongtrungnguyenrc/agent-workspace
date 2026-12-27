@@ -255,7 +255,7 @@ function ticketGuidance(ticket) {
 
 function ticketWithGuidance(db, id) {
   const ticket = requireTicket(db, id);
-  return { ...ticket, workflow: ticketGuidance(ticket) };
+  return { ...ticket, workflow: ticketGuidance(ticket), local_review_candidate: localReviewCandidate(ticket) };
 }
 
 function requireTicket(db, id) {
@@ -1038,6 +1038,18 @@ function currentVerification(ticket) {
   return verification;
 }
 
+function localReviewCandidate(ticket) {
+  if (
+    ticket.type !== "task" ||
+    !ticket.candidate_gate_required ||
+    ticket.local_review !== "pending" ||
+    ["closed", "cancelled"].includes(ticket.status)
+  )
+    return null;
+  const verification = currentVerification(ticket);
+  return verification ? { verification_event_id: verification.id, commit: verification.payload.commit } : null;
+}
+
 function verifyTicket(db, id, args) {
   const ticket = requireTicket(db, id);
   const revisionId = ticket.knowledge_revisions[0]?.revision_id;
@@ -1145,6 +1157,12 @@ function localReviewRecord(db, id, args) {
   if (ticket.candidate_gate_required) {
     if (status === "requested") {
       if (!verification) fail("local review requires passing verification for the current revision");
+      if (args.verification_event_id != null) {
+        if (Number(args.verification_event_id) !== verification.id) {
+          fail("local review verification changed; reopen the ticket and review the current candidate");
+        }
+        if (!localReviewCandidate(ticket)) fail("local review is no longer pending; reopen the ticket");
+      }
       fields.review_verification_event_id = verification.id;
     } else if (
       ticket.local_review !== "requested" ||

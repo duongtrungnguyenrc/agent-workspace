@@ -179,6 +179,7 @@ export interface TicketDetail extends TicketListItem {
     to: TicketKnowledgeCitation & { stale: boolean };
   }>;
   review_verification_event_id?: number | null;
+  local_review_candidate?: { verification_event_id: number; commit: string } | null;
   commits: TicketCommit[];
   plan_steps: PlanStep[];
   events: TicketEvent[];

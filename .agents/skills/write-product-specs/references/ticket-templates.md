@@ -70,6 +70,8 @@ A `feature` is one use case: a distinct actor-system goal under its `group`, wri
 
 ## Main Flow
 
+SCN-001. <successful outcome>
+
 1. <Actor> <does a meaningful action>.
 2. System <responds with visible or meaningful behavior>.
 3. <Actor> <continues the task>.
@@ -77,21 +79,24 @@ A `feature` is one use case: a distinct actor-system goal under its `group`, wri
 
 ## Alternative Flows
 
-- A1. <valid alternate path>
+- SCN-002. <valid alternate path and originating main-flow step>
   1. <step>
   2. <system response>
 
 ## Exception Flows
 
-- E1. <failure condition>
+- SCN-003. <failure condition and originating main-flow step>
   1. System <detects or receives the failure>.
   2. System <prevents inconsistent state, rolls back, retries, or reports the error>.
   3. System <shows a useful message or recovery action>.
 
 ## Postconditions
 
-- <system state after success>
-- <important persisted data or status>
+- <observable outcome and persisted state after each applicable flow>
+
+## Contracts
+
+- CT-001: <actor or consumer, inputs, business constraints, outcomes, and externally visible failure or recovery rules>
 
 ## Business Rules
 
@@ -121,7 +126,8 @@ Use task templates only when implementation has been requested and the current c
 
 - Group: <story summary>
 - Feature: <Verb Noun>
-- Scenario: <concrete path or implementation slice>
+- Scenarios: <parent ticket ID and scoped scenario IDs, or define local scenarios for standalone work>
+- Contracts: <contract IDs, authoritative schemas or rules, and boundaries affected by this slice>
 
 ## Objective
 
@@ -129,7 +135,7 @@ Use task templates only when implementation has been requested and the current c
 
 ## Acceptance Criteria
 
-- <behavior or verification target>
+- AC-001 (SCN-001, CT-001): Given <state>, when <trigger>, then <observable outcome and state>.
 
 ## Constraints
 
@@ -147,31 +153,41 @@ Create this only after enough source exploration to produce a grounded plan. Gro
 ```markdown
 # Execution Plan
 
+## Scenario and contract coverage
+
+| Scenario | Acceptance criteria | Contracts | Checklist step | Verification |
+| --- | --- | --- | --- | --- |
+| SCN-001 <success> | AC-001 | CT-001 | P1 | <test case ID> |
+| SCN-002 <valid alternative> | AC-002 | CT-001 | P1 | <test case ID> |
+| SCN-003 <exception> | AC-003 | CT-001 | P1 | <test case ID> |
+
 ## source/<child-project>
 
-- [ ] Inspect and confirm `<scope or flow>`.
-- [ ] Implement `<behavior>` in `<path or module>`.
-- [ ] Add or update `<tests>`.
-- [ ] Run `<focused verification>` and record the result.
-
-Each top-level checklist item is a monitorable execution step; `approve` requires at least one. Put supporting detail under the step as indented plain bullets, not as nested checkboxes.
-
-Files:
-
-- <path>
-
-Changes:
-
-- <change>
-
-Tests:
-
-- <test or verification>
-
-Risks:
-
-- <risk or constraint>
+- [ ] P1. Deliver <observable behavior> through <entry point>.
+  - Scope and order: <owned paths, reason for the change, prerequisites, registration and integration points>.
+  - Behavior by scenario: <SCN/AC IDs, preconditions, trigger, expected result and final state, plus the implementation decision and applicable recovery>.
+  - Contracts: <CT IDs, producer/consumer responsibilities, compatibility and integration checks>.
+  - Red: <runner, test path, case IDs, fixtures, command and intended failing assertion IDs>.
+  - Green and refactor: <expected test outcomes and commands to replay>.
+  - Risks: <relevant mitigation and evidence of completion>.
+- [ ] P2. Verify the integrated candidate.
+  - Run <focused, complete regression and relevant smoke commands>.
+  - Record <candidate revision, results and manual evidence if applicable>.
 ```
+
+Each checklist item starts at column 0 so the ticket can track it. Use indented plain bullets for supporting detail. Include dependencies and ownership across projects. For small tasks, inline the coverage mapping under the relevant checklist item.
+
+## Scenario and Contract Writing Standard
+
+1. Define each applicable success, valid alternative, and exception as a distinct scenario with a stable `SCN-…` ID. Record actor or caller, preconditions and representative data, trigger, observable results, and final state. For a branch, name the condition and the main-flow step it branches from when applicable. Keep IDs stable across revisions and qualify inherited IDs with their ticket when scope is ambiguous.
+2. Review credible cases at the affected boundaries. Consider empty and invalid input, value boundaries, authorization, missing or stale state, duplicates, retries, concurrent changes, and downstream failure or partial completion. For applicable exceptions, state the error or UX outcome, writes and side effects that occur, and who can retry or recover and under what conditions. A decision table works well for combinations that change the outcome.
+3. Give each affected boundary a `CT-…` ID or cite an existing stable contract. In a feature ticket, describe the externally observable guarantee in product language. In a task and plan, name the producer, consumers, operation or event, authoritative schema and revision, required/optional fields, defaults and invariants, permissions, success and error shapes, and applicable retry, idempotency or ordering semantics. For data or schema changes, document impact on existing consumers and records, migration or rollout order, and recovery when relevant. Use the project's established contract format and link to the source of truth.
+4. Give each observable criterion an `AC-…` ID. Use Given/When/Then for examples and a table for cases that share steps and vary inputs or expected outputs. Link every in-scope scenario to acceptance criteria and applicable contracts, then link each criterion to a plan step and named verification case. For outcomes that require manual verification, specify setup, action, expected result and evidence to capture.
+5. Keep the detail proportional to the change. Reference stable existing rules and inherited scenarios. Route open decisions that change behavior or compatibility through clarification. Before handback, read the ticket back and check that the plan covers each scoped scenario, including its exception outcomes, with grounded paths and verification.
+
+### Worked example
+
+Read the [complete order submission plan](order-submission-plan.md) for concrete scenarios, request and response examples, failure recovery, and test commands. Each cited standard is paired with its application in the plan. When citing a standard or precedent in a real plan, show the specific input, resulting behavior and verification it informs. Use the target project's own paths, fixtures and contracts.
 
 ## Feedback-Driven `group` Ticket Specification
 

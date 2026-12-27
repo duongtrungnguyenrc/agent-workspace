@@ -16,7 +16,7 @@ Holds for every stage:
 - All product documentation lives in SDD Space ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
 - This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, start with the `task-planning` workflow, which explores the code before handing an approved task to `task-implementation`.
 - Source fields carry external references or imported raw input, never local document paths.
-- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard.
+- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard. See the [worked order submission plan](../skills/write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 
 ## Read the product source
 
@@ -62,7 +62,7 @@ Create the `group` ticket first, then every `feature` under it:
 
 Call `ticket_create` with `type: "group"`, `title`, and `specification`. For each use case, call it with `type: "feature"` and add `parent_id` from the group result.
 
-Follow the use case writing standard and the specification shapes in [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md).
+Record observable success, alternative and exception scenarios, including externally visible contracts and acceptance criteria. Follow the writing standards and specification shapes in [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md).
 
 When updating existing documentation, read the ticket tree with `ticket_get` and use `ticket_update`, preserving parent-child links unless the user asks to reorganize.
 

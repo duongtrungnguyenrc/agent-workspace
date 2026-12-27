@@ -23,6 +23,8 @@ const labels: Record<string, string> = {
   "ticket.question_answered": "Question answered",
   "ticket.questions_cleared": "Questions cleared",
   "ticket.review_requested": "Review requested",
+  "ticket.auto_closed": "Closed after child tickets completed",
+  "ticket.auto_reopened": "Reopened after child ticket changed",
   "ticket.local_review_requested": "Local review requested",
   "ticket.local_review_changes_requested": "Local review: changes requested",
   "ticket.local_review_confirmed": "Local review confirmed",
@@ -46,6 +48,7 @@ export function eventTone(type: string): string {
     type === "ticket.created" ||
     type === "ticket.approved" ||
     type === "ticket.closed" ||
+    type === "ticket.auto_closed" ||
     type === "ticket.local_review_confirmed"
   )
     return "emerald";
@@ -60,7 +63,8 @@ export function eventTone(type: string): string {
     return "amber";
   if (type === "ticket.review_requested" || type === "ticket.pr_updated" || type === "ticket.pipeline_updated")
     return "orange";
-  if (type === "ticket.status_changed" || type === "ticket.implementation_started") return "sky";
+  if (type === "ticket.status_changed" || type === "ticket.auto_reopened" || type === "ticket.implementation_started")
+    return "sky";
   return "violet";
 }
 

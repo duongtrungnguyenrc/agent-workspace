@@ -119,8 +119,14 @@ function GraphCard({ graphNode, onOpen }: { graphNode: GraphNode; onOpen: (id: n
   const statusToneValue = node.status !== "project" ? statusTone[node.status] : "violet";
   const typeToneValue = node.ticket ? typeTone[node.ticket.type] : toneName;
   const ticketId = node.ticket?.id;
-  const versionBadge = formatVersionBadge(node.ticket?.plan_version, node.ticket?.pending_feedback_count);
-  const highlightReason = node.ticket?.latest_pending_feedback || node.ticket?.latest_revision_reason || null;
+  const versionBadge = formatVersionBadge(
+    node.ticket?.plan_version,
+    node.status === "closed" ? 0 : node.ticket?.pending_feedback_count,
+  );
+  const highlightReason =
+    (node.status === "closed" ? null : node.ticket?.latest_pending_feedback) ||
+    node.ticket?.latest_revision_reason ||
+    null;
   const Container = ticketId === undefined ? "div" : "button";
 
   return (

@@ -28,6 +28,9 @@ export interface TicketForBrief {
   source_evidence?: Array<{ type: string; url: string; label?: string; description?: string }>;
   open_questions?: string;
   plan_version?: number;
+  progress_percent?: number | null;
+  descendant_total?: number;
+  descendant_closed?: number;
   pending_feedback_count?: number;
   pending_feedback?: Array<{ event_id: number; type: string; actor: string; text: string; created_at: string }>;
   plan_steps?: Array<{ position: number; title: string; status: string; detail: string }>;
@@ -86,7 +89,7 @@ export function collectGates(ticket: TicketForBrief) {
   };
 }
 
-export function collectCurrentTask(ticket: TicketForBrief) {
+export function collectCurrentTask(ticket: TicketForBrief, includeProgress = true) {
   const history = ticket.plan_history ?? [];
   const revisions = ticket.revisions ?? [];
   const revisionsByVersion = new Map<number, Array<{ kind: string; content: string }>>();
@@ -131,6 +134,13 @@ export function collectCurrentTask(ticket: TicketForBrief) {
     title: clampText(ticket.title, 240),
     type: ticket.type,
     kind: ticket.kind,
+    ...(includeProgress && ticket.descendant_total
+      ? {
+          progress_percent: ticket.progress_percent ?? null,
+          descendant_total: ticket.descendant_total,
+          descendant_closed: ticket.descendant_closed ?? 0,
+        }
+      : {}),
     branch: excerptText(ticket.branch, 140),
     base_commit: excerptText(ticket.base_commit, 64),
     head_commit: excerptText(ticket.head_commit, 64),
@@ -209,7 +219,7 @@ function readCommitSummariesForTickets(db: DatabaseSync, ticketIds: number[]) {
 export function collectBranchContext(
   db: DatabaseSync,
   ticket: TicketForBrief,
-  options: { includeSiblings?: boolean; maxAncestors?: number; maxSiblings?: number } = {},
+  options: { includeSiblings?: boolean; includeProgress?: boolean; maxAncestors?: number; maxSiblings?: number } = {},
 ) {
   const includeSiblings = options.includeSiblings ?? true;
   const maxAncestors = options.maxAncestors ?? 6;
@@ -225,15 +235,31 @@ export function collectBranchContext(
     pending_feedback_count: number;
     latest_revision_reason: string | null;
     specification_excerpt: string | null;
+    progress_percent?: number | null;
+    descendant_total?: number;
+    descendant_closed?: number;
   }> = [];
   const visited = new Set<number>([ticket.id]);
   let parentId = ticket.parent_id;
   while (parentId && !visited.has(parentId) && ancestors.length < maxAncestors) {
     visited.add(parentId);
     const row = db
-      .prepare("SELECT id, parent_id, title, type, status, specification FROM tickets WHERE id = ?")
+      .prepare(
+        `SELECT id, parent_id, title, type, status, specification,
+        descendant_progress_percent, descendant_total, descendant_closed FROM tickets WHERE id = ?`,
+      )
       .get(parentId) as
-      | { id: number; parent_id: number | null; title: string; type: string; status: string; specification: string }
+      | {
+          id: number;
+          parent_id: number | null;
+          title: string;
+          type: string;
+          status: string;
+          specification: string;
+          descendant_progress_percent: number | null;
+          descendant_total: number;
+          descendant_closed: number;
+        }
       | undefined;
     if (!row) break;
     const summary = summaries.get(row.id);
@@ -243,9 +269,16 @@ export function collectBranchContext(
       type: row.type,
       status: row.status,
       plan_version: summary?.plan_version ?? 0,
-      pending_feedback_count: summary?.pending_feedback_count ?? 0,
+      pending_feedback_count: row.status === "closed" ? 0 : (summary?.pending_feedback_count ?? 0),
       latest_revision_reason: summary?.latest_revision_reason ?? null,
       specification_excerpt: excerptText(row.specification, 320),
+      ...(options.includeProgress !== false && row.descendant_total
+        ? {
+            progress_percent: row.descendant_progress_percent,
+            descendant_total: row.descendant_total,
+            descendant_closed: row.descendant_closed,
+          }
+        : {}),
     });
     parentId = row.parent_id;
   }

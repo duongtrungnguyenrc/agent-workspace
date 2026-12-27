@@ -184,15 +184,17 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   assert.notEqual(interrupted.status, 0);
   assert.match(interrupted.stderr, /audit write interrupted/);
 
-  const state = db.prepare("SELECT user_reviewed, approved_revision_id FROM tickets WHERE id = ?");
+  const state = db.prepare("SELECT user_reviewed, approved_revision_id, status FROM tickets WHERE id = ?");
   assert.equal(state.get(id)?.user_reviewed, 0);
   assert.equal(state.get(id)?.approved_revision_id, null);
+  assert.equal(state.get(id)?.status, "open");
   db.exec("DROP TRIGGER interrupt_approval_event");
 
   const approved = run("approve", id, "--actor", "reviewer-1", "--json");
   assert.equal(approved.status, 0, approved.stderr);
   const recorded = state.get(id);
   assert.equal(recorded?.user_reviewed, 1);
+  assert.equal(recorded?.status, "ready_to_implement");
   const event = db
     .prepare("SELECT actor, payload FROM ticket_events WHERE ticket_id = ? AND type = 'ticket.approved'")
     .get(id);
@@ -225,6 +227,16 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   assert.equal(revised.status, 0, revised.stderr);
   assert.equal(state.get(id)?.user_reviewed, 0);
   assert.equal(state.get(id)?.approved_revision_id, null);
+  assert.equal(state.get(id)?.status, "open");
+  const rejectedQueue = run("move", id, "--status", "ready_to_implement", "--json");
+  assert.notEqual(rejectedQueue.status, 0);
+  assert.match(rejectedQueue.stderr, /approved plan/);
+  assert.equal(run("approve", id, "--json").status, 0);
+  assert.equal(state.get(id)?.status, "ready_to_implement");
+  const changes = run("request-changes", id, "--comment", "Clarify the test target", "--json");
+  assert.equal(changes.status, 0, changes.stderr);
+  assert.equal(state.get(id)?.status, "open");
+  assert.equal(state.get(id)?.user_reviewed, 0);
 
   const status = db.prepare("SELECT status, updated_at FROM tickets WHERE id = ?");
   const beforeHold = status.get(id);
@@ -243,6 +255,13 @@ test("legacy CLI approval and audit commit together, and editing the plan invali
   const held = run("hold", id, "--json");
   assert.equal(held.status, 0, held.stderr);
   assert.equal(status.get(id)?.status, "hold");
+  const approvedOnHold = run("approve", id, "--json");
+  assert.equal(approvedOnHold.status, 0, approvedOnHold.stderr);
+  assert.equal(status.get(id)?.status, "hold");
+  assert.equal(run("move", id, "--status", "ready_to_implement", "--json").status, 0);
+  const started = run("start", id, "--json");
+  assert.equal(started.status, 0, started.stderr);
+  assert.equal(status.get(id)?.status, "in_progress");
 
   const rowCounts = () =>
     db
@@ -546,4 +565,68 @@ test("PV-4: legacy database with unversioned revisions backfills into versions a
   } finally {
     after.close();
   }
+});
+
+test("closing child tickets reconciles ancestor status and persists weighted progress for agents", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-ticket-hierarchy-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "workspace.sqlite");
+  function run(...args: string[]) {
+    const result = spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
+      cwd: directory,
+      encoding: "utf8",
+      env: { ...process.env, SDD_WORKSPACE: directory, SDD_DB: path },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  }
+  run("list");
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  db.exec(`
+    INSERT INTO tickets (id, title, type, parent_id, status, progress_percent, created_at, updated_at)
+    VALUES (1, 'Group', 'group', NULL, 'open', NULL, '2026-12-27', '2026-12-27'),
+           (2, 'Feature', 'feature', 1, 'open', NULL, '2026-12-27', '2026-12-27'),
+           (3, 'First leaf', 'task', 2, 'open', 20, '2026-12-27', '2026-12-27'),
+           (4, 'Second leaf', 'task', 2, 'open', 40, '2026-12-27', '2026-12-27'),
+           (5, 'Direct leaf', 'task', 1, 'open', 30, '2026-12-27', '2026-12-27');
+  `);
+  run("progress", "3", "--percent", "80");
+  assert.equal(run("get", "2").progress_percent, 60);
+  assert.equal(run("get", "1").progress_percent, 50);
+  run("close", "3");
+  run("close", "4");
+  assert.equal(run("get", "2").status, "closed");
+  assert.equal(run("get", "1").status, "open");
+  assert.equal(run("get", "1").progress_percent, 77);
+  run("request-changes", "5", "--comment", "Keep this feedback in history");
+  assert.equal(run("get", "5").pending_feedback_count, 1);
+  run("close", "5");
+  const closedLeaf = run("get", "5");
+  assert.equal(closedLeaf.pending_feedback_count, 0);
+  assert.equal(closedLeaf.user_reviewed, false);
+  assert.equal(closedLeaf.pending_feedback[0].text, "Keep this feedback in history");
+  const group = run("get", "1");
+  assert.equal(group.status, "closed");
+  assert.equal(group.user_reviewed, false);
+  assert.equal(group.progress_percent, 100);
+  assert.equal(group.descendant_total, 3);
+  assert.equal(group.descendant_closed, 3);
+  assert.equal(group.events.filter((event: { type: string }) => event.type === "ticket.auto_closed").length, 1);
+  assert.equal(
+    db.prepare("SELECT descendant_progress_percent FROM tickets WHERE id = 1").get()?.descendant_progress_percent,
+    100,
+  );
+  run("move", "3", "--status", "open");
+  assert.equal(run("get", "2").status, "open");
+  assert.equal(run("get", "1").status, "open");
+  assert.equal(run("get", "1").progress_percent, 93);
+  const brief = run("brief", "3");
+  assert.deepEqual(
+    brief.branch_context.ancestors.map((ancestor: { progress_percent: number }) => ancestor.progress_percent),
+    [90, 93],
+  );
+  run("close", "1");
+  run("move", "5", "--status", "open");
+  assert.equal(run("get", "1").status, "closed");
 });

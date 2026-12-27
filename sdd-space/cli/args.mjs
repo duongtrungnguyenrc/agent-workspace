@@ -32,7 +32,7 @@ Commands:
   review <ticket-id> [--description <text|@file>] [--quiet]
   close <ticket-id> [--description <text|@file>] [--quiet]
   cancel <ticket-id> [--description <text|@file>] [--quiet]
-  move <ticket-id> --status <open|in_progress|hold|cancelled|in_review|closed> [--description <text|@file>] [--quiet]
+  move <ticket-id> --status <open|ready_to_implement|in_progress|hold|cancelled|in_review|closed> [--description <text|@file>] [--quiet]
   add-commit <ticket-id> --commit-hash <hash> [--url <url>] [--parent-hash <hash>] [--branch <branch>] [--message <message>] [--author <author>] [--skip-local-review <reason>]
   pr <ticket-id> [--head-commit <hash>] [--pr-url <url>] [--pr-number <number>] [--pr-status <status>] [--description <text|@file>] [--skip-local-review <reason>] [--quiet]
   pipeline <ticket-id> [--pipeline-status <status>] [--pipeline-url <url>] [--description <text|@file>] [--quiet]
@@ -58,7 +58,7 @@ Options:
   --type <group|feature|task|requirement|decision|evidence>
   --evidence-kind <document|qa|review|verification>
   --kind <feature|bugfix|refactor|chore|docs|test>  (task kind; auto-detected on create when omitted)
-  --status <open|in_progress|hold|cancelled|in_review|closed>
+  --status <open|ready_to_implement|in_progress|hold|cancelled|in_review|closed>
   --parent-id <id>
   --source-type <type>
   --source-id <id>

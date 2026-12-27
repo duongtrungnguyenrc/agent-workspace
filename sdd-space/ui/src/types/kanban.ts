@@ -1,4 +1,5 @@
-export type TicketStatus = "open" | "in_progress" | "hold" | "cancelled" | "in_review" | "closed";
+export type TicketStatus =
+  "open" | "ready_to_implement" | "in_progress" | "hold" | "cancelled" | "in_review" | "closed";
 export type { TicketType } from "../../../tickets/application/ticket-types";
 import type { TicketType } from "../../../tickets/application/ticket-types";
 export type TicketKind = "feature" | "bugfix" | "refactor" | "chore" | "docs" | "test";
@@ -35,6 +36,8 @@ export interface TicketListItem {
   status: TicketStatus;
   user_reviewed: boolean;
   progress_percent: number | null;
+  descendant_total?: number;
+  descendant_closed?: number;
   raw_requirement: string;
   specification: string;
   execution_plan: string;

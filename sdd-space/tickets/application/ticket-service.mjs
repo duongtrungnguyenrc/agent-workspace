@@ -1045,7 +1045,11 @@ function updateProgress(db, id, args) {
 }
 
 function progressLog(db, id, args) {
-  requireTicket(db, id);
+  return writeTransaction(db, () => progressLogRecord(db, id, args));
+}
+
+function progressLogRecord(db, id, args) {
+  const ticket = requireTicket(db, id);
   const description = eventDescription(args);
   if (!description.trim()) fail("progress-log requires --description <text|@file>");
   let percent = normalizeProgress(args.percent ?? args.progress_percent);

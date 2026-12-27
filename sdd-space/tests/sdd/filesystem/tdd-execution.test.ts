@@ -102,7 +102,7 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
   await t.test("rejects Red when the named test failed at a different assertion", () => {
     const wrongAssertion = run({ ...config, expectedRedAssertion: "wrong-assertion" });
     assert.equal(wrongAssertion.status, 2);
-    assert.match(wrongAssertion.stdout, /Expected Red assertion was not observed/);
+    assert.match(wrongAssertion.stderr, /Expected Red assertion was not observed/);
   });
   assert.equal(run({ ...config, runs: output.runs }).status, 2);
   const fabricated = run({
@@ -110,12 +110,12 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
     args: ["-e", "console.log(JSON.stringify({cases:[{id:'returns zero',outcome:'passed'}]}))"],
   });
   assert.equal(fabricated.status, 2);
-  assert.match(fabricated.stdout, /Unexpected red test outcome/);
+  assert.match(fabricated.stderr, /Unexpected red test outcome/);
   assert.equal(run({ ...config, args: ["-e", "console.log(JSON.stringify({cases:[]}))"] }).status, 2);
   assert.equal(run({ ...config, testId: "nonexistent" }).status, 2);
   writeFileSync(testFile, 'import { test } from "node:test"; test("returns zero", () => {});\n');
   git("commit", "-qam", "weaken test");
   const changed = run(config);
   assert.equal(changed.status, 2);
-  assert.match(changed.stdout, /Test inputs changed/);
+  assert.match(changed.stderr, /Test inputs changed/);
 });

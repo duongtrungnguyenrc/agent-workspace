@@ -12,6 +12,7 @@ export function normalizeTicketRow(row) {
   return {
     ...row,
     user_reviewed: Boolean(row.user_reviewed),
+    progress_percent: row.descendant_progress_percent ?? row.progress_percent,
     kind: row.kind || null,
     raw_requirement: row.raw_requirement || "",
     specification: row.specification || "",
@@ -75,9 +76,9 @@ export function findTicket(db, id) {
   const latestReason = latestVersion?.reasons.at(-1);
   const latestPending = full.pending_feedback.at(-1);
   full.plan_version = latestVersion?.version ?? 0;
-  full.pending_feedback_count = full.pending_feedback.length;
+  full.pending_feedback_count = full.status === "closed" ? 0 : full.pending_feedback.length;
   full.latest_revision_reason = excerptText(latestReason?.text);
-  full.latest_pending_feedback = excerptText(latestPending?.text);
+  full.latest_pending_feedback = full.status === "closed" ? null : excerptText(latestPending?.text);
   return full;
 }
 
@@ -92,9 +93,9 @@ export function listTickets(db) {
       return {
         ...normalized,
         plan_version: summary?.plan_version ?? 0,
-        pending_feedback_count: summary?.pending_feedback_count ?? 0,
+        pending_feedback_count: normalized.status === "closed" ? 0 : (summary?.pending_feedback_count ?? 0),
         latest_revision_reason: summary?.latest_revision_reason ?? null,
-        latest_pending_feedback: summary?.latest_pending_feedback ?? null,
+        latest_pending_feedback: normalized.status === "closed" ? null : (summary?.latest_pending_feedback ?? null),
       };
     });
 }
@@ -195,7 +196,7 @@ export function readTicketsBranchHistory(db, ids) {
       status: normalized.status,
       user_reviewed: normalized.user_reviewed,
       plan_version: latestVersion?.version ?? 0,
-      pending_feedback_count: pendingFeedback.length,
+      pending_feedback_count: row.status === "closed" ? 0 : pendingFeedback.length,
       created_at: normalized.created_at,
       updated_at: normalized.updated_at,
       plan_history: planHistory,

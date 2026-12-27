@@ -157,7 +157,7 @@ export function Filters(props: FiltersProps) {
           className="h-8 pl-8"
           value={props.query}
           onChange={(event) => props.onQuery(event.target.value)}
-          placeholder="Search title, spec, plan, branch…"
+          placeholder="Search ID, title, spec, plan…"
           aria-label="Search tickets"
         />
         {props.query ? (

@@ -85,6 +85,7 @@ Supported statuses:
 
 ```text
 open
+ready_to_implement
 in_progress
 hold
 cancelled
@@ -95,8 +96,10 @@ closed
 Typical flow:
 
 ```text
-open -> in_progress -> in_review -> closed
+open -> ready_to_implement -> in_progress -> in_review -> closed
 ```
+
+Approving the plan of an open task moves it to Ready to implement. A plan revision or request for changes returns a queued task to Open for approval. A task on Hold stays on Hold when its plan is approved.
 
 Treat that flow as a convention, not a hard transition graph. The CLI, API, and drag-and-drop UI may move a ticket between any supported statuses because activity history records the previous status, next status, actor, timestamp, and description. Keep validation limited to whether the target status is one of the supported values.
 

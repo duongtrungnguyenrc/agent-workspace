@@ -42,6 +42,7 @@ import {
   TICKET_TYPES,
   KINDS,
   detectKind,
+  canAutoCloseTicket,
   listTickets,
   branchHistory,
   ticketBrief,
@@ -104,7 +105,7 @@ function dbPath() {
 }
 
 function openDb(path = dbPath()) {
-  return openWorkspaceDatabase(path);
+  return openWorkspaceDatabase(path, canAutoCloseTicket);
 }
 
 function readInstruction(name) {

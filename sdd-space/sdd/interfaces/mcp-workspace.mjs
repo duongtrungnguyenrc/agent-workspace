@@ -8,7 +8,6 @@ import * as tickets from "../../tickets/application/ticket-service.mjs";
 import { LiteralCommandValue } from "../../workspace/command-values.mjs";
 import { getSkill, listSkills } from "../../workspace/skills.mjs";
 import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
-import { writeTransaction } from "../persistence/transaction.ts";
 
 const id = z.int().positive();
 const text = z.string().max(500_000);
@@ -304,7 +303,7 @@ export function createWorkspaceMcp(db) {
     (id, args) => {
       if (args.step_status && (!args.step || args.percent !== undefined))
         throw new SddError("Set step and step_status together; omit percent on step updates");
-      return writeTransaction(db, () => tickets.progressLog(db, id, args));
+      return tickets.progressLog(db, id, args);
     },
   );
   register(

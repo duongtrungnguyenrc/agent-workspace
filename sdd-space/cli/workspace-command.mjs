@@ -5,9 +5,9 @@ import { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand } from "./commands.mjs";
 import { openDb, serve, warnWorkspaceDrift } from "./domain.mjs";
 import { SddError, fail } from "./errors.mjs";
 import { print } from "./output.mjs";
-import { configureCodexHook } from "./agent-hook-config.mjs";
-import { runAgentNativeHook } from "./agent-native-hook.mjs";
-import { agentAssignmentEnvironment } from "../sdd/runtime/agent-runtime.mjs";
+import { configureWorkspaceHook } from "./agent-hook-config.mjs";
+import { nativeHarnesses, runAgentNativeHook } from "./agent-native-hook.mjs";
+import { agentAssignmentEnvironment, confirmAgentIntake, resumeAgentIntake } from "../sdd/runtime/agent-runtime.mjs";
 import { workspaceRoot } from "../workspace/paths.mjs";
 import { validateWorkflowJson } from "../sdd/application/validate-workflow.ts";
 import { workflowValidationInterfaces } from "../sdd/interfaces/workflow-validation.ts";
@@ -16,19 +16,39 @@ function main(argv) {
   const args = parseArgs(argv);
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
+  if (command === "agent-intake") {
+    const [, action, handle, ticket] = args._;
+    if (!handle) usage(2);
+    if (action === "resume" && args._.length === 3) {
+      print(resumeAgentIntake(openDb(), handle), true);
+      return;
+    }
+    if (action === "confirm" && args._.length === 4) {
+      if (process.env.SDD_AGENT_WORKFLOW || process.env.SDD_AGENT_TICKET_ID || process.env.SDD_ASSIGNMENT_TOKEN) {
+        fail("Managed intake confirmation must be run by the local user outside the agent session");
+      }
+      if (!/^[1-9]\d*$/.test(ticket) || !Number.isSafeInteger(Number(ticket))) fail("Invalid scope ticket ID");
+      print(confirmAgentIntake(openDb(), handle, Number(ticket)), true);
+      return;
+    }
+    usage(2);
+  }
   if (command === "agent-hooks") {
     if (args._.length !== 2) usage(2);
     if (id === "dispatch") {
-      if (!["claude-code", "codex"].includes(args.harness)) fail("Unknown coding agent harness");
+      if (!nativeHarnesses.includes(args.harness)) fail("Unknown coding agent harness");
       const binding = agentAssignmentEnvironment(process.env);
       const workflow = process.env.SDD_AGENT_WORKFLOW;
-      if (workflow === "read-only" || (!binding && workflow !== "work")) return;
+      if (workflow === "read-only" || (!binding && workflow !== "work")) {
+        if (args.harness === "antigravity") print({}, true);
+        return;
+      }
       const result = runAgentNativeHook(openDb, binding?.id, args);
       if (result) print(result, true);
       return;
     }
-    if (!["install", "uninstall"].includes(id) || args.harness !== "codex") usage(2);
-    print(configureCodexHook(workspaceRoot, id === "install"), true);
+    if (!["install", "uninstall"].includes(id) || !["codex", "antigravity"].includes(args.harness)) usage(2);
+    print(configureWorkspaceHook(workspaceRoot, args.harness, id === "install"), true);
     return;
   }
   if (command === "serve") return serve(args);

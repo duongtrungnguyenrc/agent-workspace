@@ -18,7 +18,7 @@ Use this when the user asks to infer, collect, extract, refresh, or document a p
 
 ## How to Use
 
-Call `workspace_workflow_get` with `name: "design-extraction"`.
+Use the current `design-extraction` stage. Call `workspace_workflow_get` with `name: "design-extraction"` if guidance is missing or stale.
 
 Read that document and follow it stage by stage. Use the workflow maintained by the team on the SDD Space Workflows page as the source for execution steps.
 

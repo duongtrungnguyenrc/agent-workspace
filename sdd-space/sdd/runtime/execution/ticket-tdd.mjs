@@ -25,9 +25,16 @@ function binding(context) {
 export function requireTicketTdd(ticket, context) {
   if (!context?.policy.tdd) return;
   const expected = binding(context);
-  if (!ticket.events.some(({ type, payload }) => type === eventType &&
-    Object.entries(expected).every(([key, value]) => payload[key] === value))) {
-    throw new PolicyDenial("tdd-required", "Verification requires native TDD evidence for the current approved assignment and Git candidate");
+  if (
+    !ticket.events.some(
+      ({ type, payload }) =>
+        type === eventType && Object.entries(expected).every(([key, value]) => payload[key] === value),
+    )
+  ) {
+    throw new PolicyDenial(
+      "tdd-required",
+      "Verification requires native TDD evidence for the current approved assignment and Git candidate",
+    );
   }
 }
 
@@ -45,12 +52,23 @@ export async function runTicketTdd(db, id, token, input, signal) {
   const context = contextForCandidate();
   const expected = binding(context);
   const [executable, ...args] = JSON.parse(context.command);
-  const result = await executeTddCycle(resolve(workspaceRoot, context.checkout), {
-    ...snapshots, ...context.policy.tdd, baseCommit: context.baseCommit, executable, args,
-  }, signal);
+  const result = await executeTddCycle(
+    resolve(workspaceRoot, context.checkout),
+    {
+      ...snapshots,
+      ...context.policy.tdd,
+      baseCommit: context.baseCommit,
+      executable,
+      args,
+    },
+    signal,
+  );
   return writeTransaction(db, () => {
     const current = binding(contextForCandidate());
-    if (Object.entries(expected).some(([key, value]) => current[key] !== value) || result.snapshots[2].commit !== current.commit) {
+    if (
+      Object.entries(expected).some(([key, value]) => current[key] !== value) ||
+      result.snapshots[2].commit !== current.commit
+    ) {
       fail("Approved assignment or Git candidate changed during native TDD execution");
     }
     const event_id = appendTicketEvent(db, id, eventType, { ...result, ...current }, "runtime");

@@ -158,7 +158,7 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
       "--specification",
       "AC-1: Return zero for the value",
       "--execution-plan",
-      "- [ ] Add a regression test\n- [ ] Return zero",
+      "- [ ] Add a regression test\n  AC-1 assert zero. Bearer abcdefghijk\n- [ ] Return zero\n  Replace the constant.",
     );
     planning();
     ok("approve", String(id));
@@ -179,7 +179,27 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
     const implementation = assignment("implementation");
     const review = assignment("review", "--command", JSON.stringify([config.executable, ...config.args]));
     const resume = (token: string) => ok("agent-context", String(id), "--assignment-token", token);
-    resume(implementation);
+    const native = (harness: string, event: string, fields = {}) => {
+      const result = spawnSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", harness], {
+        cwd: directory,
+        env: { ...env, SDD_AGENT_TICKET_ID: id, SDD_ASSIGNMENT_TOKEN: implementation },
+        encoding: "utf8",
+        input: JSON.stringify(
+          harness === "antigravity"
+            ? { conversationId: "agy", hookEventName: event, invocationNum: 1, ...fields }
+            : { session_id: harness, hook_event_name: event, ...fields },
+        ),
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(!result.stdout.includes(implementation));
+      return JSON.parse(result.stdout);
+    };
+    const progress = (step: number) => ({
+      tool_name: "mcp__sdd_workspace__ticket_progress_log",
+      tool_input: { id: Number(id), step, step_status: "completed", description: "Checked" },
+    });
+    const hosts = ["claude-code", "codex"];
+    for (const host of [...hosts, "antigravity"]) native(host, "SessionStart");
     assert.match(
       ticket("agent-context", id, "--assignment-token", implementation, "--categories", "capability").stderr,
       /stage context/,
@@ -196,13 +216,58 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
       "Completed plan step",
     ];
     assert.match(ticket(...complete("1"), "--assignment-token", implementation).stderr, /stage context/);
-    assert.equal(resume(implementation).context.ticket.active_step.title, "Add a regression test");
+    const moved = {
+      tool_name: "mcp__sdd_workspace__ticket_move",
+      tool_input: { id: Number(id), status: "in_progress" },
+    };
+    for (const host of hosts) {
+      const injected = native(host, "PostToolUse", moved).hookSpecificOutput?.additionalContext;
+      assert.ok(injected, "Inject the active step after moving into implementation");
+      assert.equal(JSON.parse(injected).context.ticket.active_step.instructions, "AC-1 assert zero. [REDACTED]");
+      assert.doesNotMatch(injected, /abcdefghijk|Replace the constant/);
+      assert.deepEqual(native(host, "PostToolUse", moved), {});
+      assert.equal(native(host, "PreToolUse", progress(2)).hookSpecificOutput.permissionDecision, "deny");
+      assert.deepEqual(native(host, "PreToolUse", progress(1)), {});
+    }
+    const invocation = () => native("antigravity", "PreInvocation");
+    assert.equal(
+      JSON.parse(invocation().injectSteps[0].systemMessage.systemMessage).context.ticket.active_step.position,
+      1,
+    );
+    assert.deepEqual(invocation(), {});
+    const toolCall = { name: "mcp_sdd_workspace_ticket_progress_log", args: progress(2).tool_input };
+    assert.equal(native("antigravity", "PreToolUse", { toolCall }).decision, "deny");
+    const lazy = {
+      name: "call_mcp_tool",
+      args: { ServerName: "sdd_workspace", ToolName: "ticket_progress_log", Arguments: JSON.stringify(toolCall.args) },
+    };
+    assert.equal(native("antigravity", "PreToolUse", { toolCall: lazy }).decision, "deny");
+    assert.deepEqual(
+      native("codex", "PreToolUse", {
+        tool_name: progress(1).tool_name,
+        tool_input: { id: Number(id), description: "Note only" },
+      }),
+      {},
+    );
     assert.match(ticket(...complete("1")).stderr, /assignment/i);
     assert.match(ticket(...complete("2"), "--assignment-token", implementation).stderr, /active plan step/);
     ok(...complete("1"), "--assignment-token", implementation);
     assert.match(ticket(...complete("2"), "--assignment-token", implementation).stderr, /stale/);
-    assert.equal(resume(implementation).context.ticket.active_step.title, "Return zero");
+    const delivered = native("codex", "PostToolUse", progress(1)).hookSpecificOutput.additionalContext;
+    assert.equal(JSON.parse(delivered).context.ticket.active_step.instructions, "Replace the constant.");
+    assert.equal(native("claude-code", "PreToolUse", progress(2)).hookSpecificOutput.permissionDecision, "deny");
+    assert.equal(
+      JSON.parse(invocation().injectSteps[0].systemMessage.systemMessage).context.ticket.active_step.title,
+      "Return zero",
+    );
+    const restart = native("claude-code", "SessionStart", { source: "resume" });
+    assert.equal(
+      JSON.parse(restart.hookSpecificOutput.additionalContext).checkpoint.id,
+      JSON.parse(delivered).checkpoint.id,
+    );
+    assert.deepEqual(native("claude-code", "PreToolUse", progress(2)), {});
     ok(...complete("2"), "--assignment-token", implementation);
+    assert.equal(JSON.parse(invocation().injectSteps[0].systemMessage.systemMessage).context.ticket.active_step, null);
     resume(review);
     assert.match(ticket("verify", String(id), "--assignment-token", review).stderr, /TDD evidence/);
     const managed = (snapshots: object) => {
@@ -230,6 +295,58 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
         review,
       ).local_review,
       "requested",
+    );
+    const conflict = ok("create", "--type", "task", "--title", "Return one");
+    const current = ok("get", id);
+    ok(
+      "link-revision",
+      id,
+      "--from-revision-id",
+      String(current.knowledge_revisions[0].revision_id),
+      "--to-revision-id",
+      String(conflict.knowledge_revisions[0].revision_id),
+      "--link-type",
+      "contradicts",
+    );
+    const blocked = resume(review);
+    assert.equal(blocked.next_action, "resolve-conflict");
+    assert.equal(blocked.context.knowledge.check.state, "blocked");
+    assert.equal(blocked.context.knowledge.next.tool, "ticket_conflict_context");
+    assert.match(
+      ticket(
+        "local-review",
+        id,
+        "--status",
+        "confirmed",
+        "--verification-event-id",
+        String(current.verification_event_id),
+      ).stderr,
+      /unresolved.*conflict/i,
+    );
+    assert.match(ticket("verify", id, "--assignment-token", review).stderr, /unresolved.*conflict/i);
+    const pair = blocked.context.knowledge.next.arguments;
+    const keys = [id, "--conflict-id", String(pair.conflict_id), "--scope-digest", pair.scope_digest];
+    ok("conflict-context", ...keys);
+    ok("conflict-assess", ...keys, "--impact", "One would violate the verified zero behavior");
+    ok(
+      "conflict-resolve",
+      ...keys,
+      "--winner",
+      String(current.knowledge_revisions[0].revision_id),
+      "--reason",
+      "Keep approved zero behavior",
+    );
+    resume(review);
+    assert.match(
+      ticket(
+        "local-review",
+        id,
+        "--status",
+        "confirmed",
+        "--verification-event-id",
+        String(current.verification_event_id),
+      ).stderr,
+      /Graph changed since verification/,
     );
     writeFileSync(join(directory, "value.mjs"), "export const value = Number(0);\n");
     git("commit", "-qam", "another candidate");

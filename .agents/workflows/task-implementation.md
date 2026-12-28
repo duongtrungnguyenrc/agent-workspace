@@ -17,6 +17,7 @@ Holds for every stage:
 
 - Keep code changes inside this workflow's implementation scope. Go outside it only when the approved task explicitly requires a workspace-level supporting change.
 - Implement the approved plan and nothing else. Work that grows beyond it goes back to `task-planning` as a new or revised task.
+- Before editing on start or resume, and after checkout changes, run the [planning revision comparison](../skills/task-implement/references/git-workflow.md#planning-revision) in each implementation worktree. Record the diff assessment. If the approach no longer fits, pause affected steps and propose a plan revision for approval.
 - Keep unrelated user changes intact and commit only the files that belong to this task.
 - Record progress against the plan's checklist steps as you go, so the board and the floating monitor stay truthful.
 
@@ -28,11 +29,11 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 Before preparing the checkout, resolve each affected original source repository in `.agents/project-rules/README.md` and read its required `structure.md` and `conventions.md`. If missing, use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) to create them. Cite the applicable rules when recording checkout and setup decisions.
 
-Follow [git-workflow.md](../skills/task-implement/references/git-workflow.md) for naming and Git safety. Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) to inspect or create the isolated workspace before editing. For a source project, use `pnpm sdd:worktree --ticket SDD-<id> --branch <branch> --source-branch <base> <source/project>`. Inspect the resulting worktree and base before implementation. For the workspace repository, follow the general worktree procedure. Use the approved workflow base and perform setup and baseline verification from the resulting worktree.
+Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) for isolation. Use the workspace's ticket worktree helper where available. Verify the checkout, approved base and [branch naming](../skills/task-implement/references/git-workflow.md) before setup or edits.
 
 Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 
-Record the trace with `ticket_update` (`id`, `branch`, `base_commit`) and `ticket_progress_log` (`id`, `step: "Checkout branch"`, `description`, `percent: 5`).
+Record the trace with `ticket_update` (`id`, `branch`, `base_commit`) and `ticket_progress_log` (`id`, `step: <approved step number>`, `step_status: "in_progress"`, `description`).
 
 ## Establish the test baseline
 
@@ -44,21 +45,19 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 > key: `implement` · gate: `none` · next: `blocked` · skills: `task-understanding, extract-project-characteristics, parallel-execution` · capabilities: `code-exploration`
 
-Re-check the scopes named in the plan with the project's `code-exploration` provider. Follow [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md) for selection and fallback. Read `ticket_brief` before executing so `gates.pending_feedback`, `plan_history_deltas`, sibling context, and linked confirmed Engine KG decisions/invariants are understood in one call (use `ticket_branch_history` for deeper rework analysis and `ticket_get` when full raw revisions are needed). If exploration reveals a durable invariant, decision, or constraint, propose it back to the Engine KG as `inferred` via `space_propose_claim` or `space_propose_link` with verified provenance. If exploration proves the plan is materially wrong, update it through SDD Space with `revision_reason` (which creates a new version and invalidates approval), and let the task go back to `task-planning`.
+Follow [conflict checks](../skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks) on a blocked checkpoint or before changing a managed proposal.
 
-Read both registered rule files for every affected source project before editing, including when resuming directly at this stage. Resolve ticket worktrees to their original project key. Create missing rule files with the extraction skill before editing. Verify the applicable structure and conventions against the actual checkout and use their rule IDs in implementation decisions. Use the approved plan's feature implementation or maintenance entry point. Open its concrete precedent, registration and native tests. For features, follow the documented component and wiring sequence; for maintenance, trace the changed behavior and preserve applicable invariants and consumer contracts. Refresh incomplete guidance during planning when needed. Route material conflicts through planning or clarification before editing affected code.
+For [managed work](../skills/use-sdd-space/references/tickets.md#managed-planning-and-execution) reuse the current hook checkpoint. Call `ticket_assignment_context` when missing or stale. Refresh after each step or stage change. Inspect feedback and drift. Request only missing scope, source or knowledge. Preserve provenance for durable findings.
 
-When the approved plan and current code appear inconsistent, use [Task Understanding](../skills/task-understanding/SKILL.md) to compare the relevant inputs and identify whether the difference is the intended change or a decision requiring clarification. Carry unresolved decisions to `blocked` before editing affected code.
+On start or resume check both required project rule documents against the actual checkout. Resolve worktrees to the original project. Verify the plan's entry points, wiring, consumers and native tests. Use the configured [exploration capability](../skills/use-sdd-space/references/context-capabilities.md). For discrepancies use [Task Understanding](../skills/task-understanding/SKILL.md). Route open decisions to `blocked` before affected edits. For material plan changes return to planning with `revision_reason` and obtain fresh approval.
 
-Call `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"`, and `description`. Implement only the approved plan. When authorized parallel agents are available, use [Parallel Execution](../skills/parallel-execution/SKILL.md) for independent ready checklist items. Give each agent its scoped project rules, approved contracts and acceptance IDs, actual checkout, exclusive write ownership, native tests and checkpoint evidence requirements. Resolve shared interfaces before dependent work, and schedule shared registration according to its actual prerequisites, with its own TDD evidence when behavior changes. The coordinating agent manages worktree setup, progress records, integration and gates. If packages are dependent, schedule them after their prerequisites.
+Start approved work via `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"` and `description` when the current action permits. For [authorized parallel work](../skills/parallel-execution/SKILL.md), assign independent steps with scoped rules, acceptance IDs, contracts, exclusive paths, checkout and evidence requirements. Resolve shared interfaces first. The coordinator owns integration, progress and gates.
 
-Before writing or changing tests, read [test-driven implementation](../skills/task-implement/references/test-driven-implementation.md). For each small behavior change, repeat Red–Green–Refactor:
+Follow [native TDD](../skills/task-implement/references/test-driven-implementation.md) for each behavior.
 
-1. Red: select an acceptance criterion or invariant and write a native test for one observable behavior in the target project's native test source set for the affected module. Run it before changing the corresponding production behavior. Preserve a clean test-only Git checkpoint and record its stable test identity, test inputs, exact command and expected assertion failure. An empty selection, skip, timeout or setup error is inconclusive.
-2. Green: make the smallest production change that satisfies the test. Run the same test and relevant regression tests. Preserve a clean Green checkpoint and record the runner output. When the test inputs change, establish a fresh Red on the pre-implementation behavior.
-3. Refactor: improve structure with the tests green, running the relevant tests after each refactoring change. For behavior-preserving work, maintain the passing characterization baseline.
-
-Repeat until the approved acceptance criteria are covered. Use the project's native test framework and runner; for outcomes that require manual or specialized verification, document the applicable observable check and evidence in the approved plan. Use the existing verification executor's per-test command report when configured. See [test-driven implementation](../skills/task-implement/references/test-driven-implementation.md) for the adapter contract.
+1. Write one native case and run it before production changes. Preserve a clean test-only Red checkpoint, stable case and assertion IDs, inputs, command and actual failure. Skips, timeouts, setup failures and empty selections are inconclusive.
+2. Make the smallest passing change. Run the same case and regressions. Preserve the Green checkpoint and output. Re-establish Red if inputs change.
+3. Refactor only on green, rerun focused tests after each change and preserve passing characterization baselines. Execute planned manual or specialized checks where applicable.
 
 Treat every top-level checklist item as a monitorable step. The coordinating agent calls `ticket_progress_log` with `id`, `step`, `description`, and `step_status: "in_progress"` before executing or dispatching it and `step_status: "completed"` after verifying it. Omit `percent` on step updates; the tool derives it. If blocked on something the code cannot answer, use `ticket_move` with `status: "hold"` and the reason.
 
@@ -80,11 +79,9 @@ Hand over this ticket id and the situation, and stop coding until it is answered
 
 > key: `verify` · gate: `none` · next: `agent_review` · skills: `parallel-execution`
 
-Read both registered project rule files and compare the final diff with their mandatory rules, including component ownership, interfaces, naming, file placement and native tests. Record evidence and any approved deviations by rule ID in verification.
+Check the integrated candidate against both project rule files by ID. Record deviations. Use authorized independent checks where useful. Run all acceptance and regression suites, type checks, lint and build. Name every failure, including known failures. Match behavior to Red and Green evidence or a passing characterization baseline.
 
-Use independent agent checks or failure investigation where resources and dependencies allow. Integrate all accepted packages and verify their combined behavior on the final candidate before local review.
-
-Run the project's documented regression suites on the final candidate and record failing tests by name, including known failures. Run applicable type checks, lint and build. Re-run the acceptance tests and check that each approved behavior has corresponding Red and Green evidence, or a passing characterization baseline for refactoring. Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` with the planned Red assertion ID for every behavioral TDD cycle, or use the equivalent configured blocking managed verification check. Test code, executed results and a zero exit status are required before local review. A missing or failed check holds the ticket in verification. Record the exact commands, results and candidate snapshot on the verification step.
+For [runtime TDD](../skills/task-implement/references/test-driven-implementation.md#runtime-work-tickets) run `sdd tdd-check --ticket <id> --input <snapshots.json>` on the clean review assignment. Standalone `--root` replay cannot unlock this gate. Record commands, results and snapshot. Missing or failed checks hold verification.
 
 ## Agent worktree review
 

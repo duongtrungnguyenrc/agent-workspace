@@ -8,14 +8,14 @@ SDD Space is a local-first workspace for specification-driven development. Use i
 
 The application uses SQLite, Express, Socket.IO, React, Vite, TypeScript, and Tailwind CSS. The server binds to loopback by default. LAN mode requires explicit configuration and authentication. Connector credentials are encrypted in the workspace vault.
 
-Workspace MCP is the only agent integration. It reads and writes ticket revisions, evidence, graph links, verification records, and delivery history. The managed engine binds Git operations and verification evidence to approved revisions. The agent host owns model access and process, filesystem, and network isolation for actions outside those managed operations. Host containment needs separate verification for each deployed harness.
+Agents use workspace MCP for ticket operations. [Native hooks](../cli/agent-native-hook.mjs) deliver context and preflight selected operations through the CLI. The [runtime](../sdd/runtime/agent-runtime.mjs) rechecks managed operations even if the host skips a hook. The ticket service reads and writes ticket revisions, evidence, graph links, verification records, and delivery history. The managed engine binds Git operations and verification evidence to approved revisions. The agent host owns model access and process, filesystem, and network isolation for actions outside those managed operations. Host containment needs separate verification for each deployed harness.
 
 ## Local application architecture
 
 | Area                                                 | Responsibility                                                                                                                                                                                                  |
 | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and runs standalone native TDD checks.                                                                                                                    |
-| [Tickets](../tickets/application/ticket-service.mjs) | Shares ticket operations between the CLI and HTTP API. Ticket persistence lives under `tickets/persistence/`.                                                                                                   |
+| [CLI](../cli/sdd.mjs)                                | Routes `pnpm sdd ticket` to workspace ticket commands and runs standalone and assignment-bound native TDD checks.                                                                                                                    |
+| [Tickets](../tickets/application/ticket-service.mjs) | Shares ticket operations across MCP, CLI and HTTP. Ticket persistence lives under `tickets/persistence/`.                                                                                                   |
 | [Workspace](../workspace/)                           | Resolves workspace paths, settings, skills, capabilities, and workflow documents.                                                                                                                               |
 | [SDD engine](../sdd/)                                | Owns versioned contracts, workflow execution, knowledge, evidence, and managed Git operations.                                                                                                                  |
 | [Server](../server/index.ts)                         | Composes the HTTP and Socket.IO runtime. [API](../server/api.ts) owns workspace routes, [HTTP](../server/http.ts) serves the SPA and handles errors, and [watchers](../server/watchers.ts) handle file changes. |
@@ -58,6 +58,8 @@ test
 `kind` maps one-to-one to the Git branch prefix (`feat/`, `fix/`, `refactor/`, `chore/`, `docs/`, `test/`) and is a board filter and grouping. When a task is created without an explicit kind, the CLI and API detect it from weighted keyword signals in the title (double weight), raw requirement, specification, and source snapshot, and store the result together with `kind_source` and `kind_confidence` in the `ticket.created` event payload. Keep the detection heuristic small and transparent; the agent confirms low-confidence results with the user rather than adding more machinery.
 
 ### Free-Form Task Intake
+
+In work mode, a single explicit task ID selects planning context. A group or feature requires task selection. Resolve multiple IDs or inferred matches with the user. Ask for scope on missing or unknown references. A saved intake decision survives restart and grants no approval. See [managed planning and execution](../../.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution) for confirmation and resume commands.
 
 A task requested without a ticket id or parent should be linked to the feature it belongs to. `smart-search --parent-for task` returns `kind_detection`, a `parent_suggestion` with `confidence` (`high`, `medium`, `low`) and up to three candidates, and ranked results. Ranking prefers `feature` parents for tasks, adds a bonus when every query token appears in the title, and halves cancelled tickets. The agent presents the proposed kind and parent to the user for confirmation before creating the task; a top-level task is created only after the user accepts it.
 
@@ -109,9 +111,11 @@ Use [task planning](../../.agents/workflows/task-planning.md) to read the source
 
 [Task implementation](../../.agents/workflows/task-implementation.md) establishes the checkout and test baseline, records progress per plan step, verifies the candidate, and requests local review. Wait for confirmed local review before committing, pushing, or opening a pull request. Follow the current repository rules for worktree scope and delivery. [Contributor instructions](../../AGENTS.md)
 
+For runtime-managed tasks, start with a draft. Read all pages of `ticket_planning_context` before writing the specification, before writing the plan and again before approval. While `planning_evidence.complete` is false, send the previous `event_id` as `after_event_id` with the same inputs. Join document fragments by revision in contiguous offset order and parse the JSON. Restart on a stale cursor. The persisted check covers exact graph references, HEAD and the whole referenced file, including bytes outside the excerpt. Resolve conflicts and update parents separately before reloading context.
+
 After calling `ticket_request_review`, share its `review_path` on the workspace UI with the reviewer. If verification passed but review was not requested, the reviewer can select **Request local review** on the ticket. That action queues review for the verified candidate; it does not confirm it. The reviewer then selects **Confirm local review** after inspecting the candidate.
 
-For task candidates covered by the revision gate, run a native check on a clean Git checkout and request review of that exact commit. The check runs only from the local CLI and records its command, exit result, approval event, ticket revision, and Git commit. A failed or stale check blocks delivery, and the confirmation identifies the verification event shown on the review request. Existing tasks enter this gate when approved again.
+For manual verification of task candidates covered by the revision gate, run a native check on a clean Git checkout and request review of that exact commit. The check runs only from the local CLI and records its command, exit result, approval event, ticket revision, and Git commit. A failed or stale check blocks delivery, and the confirmation identifies the verification event shown on the review request. Existing tasks enter this gate when approved again.
 
 ```bash
 pnpm sdd ticket verify <id> --command '["pnpm","test"]' --json
@@ -179,7 +183,11 @@ Extend the sections when useful, but keep the format predictable.
 
 Create the execution plan only after the user asks for implementation and after exploring the current source code. Use the project's available code-exploration capability to understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, test coverage, and realistic implementation scope.
 
-Do not generate an implementation plan purely from the ticket description.
+Highlight the **inspected branch and full commit SHA** for each affected repository. At start and resume, [compare against the planning revision](../../.agents/skills/task-implement/references/git-workflow.md#planning-revision) including committed, staged, unstaged and untracked changes. Explain their effect on the proposed approach. If scope or contracts change, propose an updated plan and wait for approval.
+
+Trace each success, alternative, boundary and exception scenario to a stable acceptance ID. Specify preconditions, inputs, observable results, error responses, state changes and prohibited side effects. Define affected API, event and storage contracts, compatibility and retry behavior. See the [worked order submission plan](../../.agents/skills/write-product-specs/references/order-submission-plan.md) for duplicate requests and failure paths.
+
+For managed work, indent the acceptance IDs, exceptions, contract references and expected proof directly under each step. The runtime reads until the next unindented line. It delivers up to 1,500 characters as `active_step.instructions`. If `instructions_truncated` is set, consult the approved revision before acting. A null step means the checklist is complete. Verification and review remain separate gates.
 
 Use top-level Markdown checklist items (`- [ ]` at column 0) as ordered, monitorable steps; indented checklist items are supporting detail and are not tracked. The tool derives plan-step rows from those items, preserves status when an unchanged label remains after editing, and supports `pending`, `in_progress`, `completed`, and `blocked`. `approve` fails when a task plan has no top-level checklist item. The plan should reference the actual repository structure and explain:
 
@@ -230,6 +238,24 @@ Support explicit ticket deletion from the CLI (`delete <id> [--cascade]`), the A
 - Refuse to delete a ticket that still has child tickets unless cascade is requested; cascade removes the whole subtree, children first.
 - Before removing each ticket, record a `ticket.deleted` event whose payload snapshots `title`, `type`, `kind`, `status`, `parent_id`, `children_deleted`, and the optional description.
 - Delete the ticket row plus its revisions and commits, but keep `ticket_events` rows so the activity log remains a complete audit trail. Activity queries left-join `tickets` and expose `ticket_exists`; deleted entries fall back to the snapshot values for title, type, kind, and status.
+
+## Runtime logs
+
+The lazy `/runtime` view displays completed managed hook callbacks and workspace MCP ticket calls. In a work session, trigger a prompt or a managed preflight. A preflight can be allowed or denied. A conflict can return a blocked decision while still delivering recovery context. Use the ticket verification and review evidence for durable workflow decisions. Logging is best effort and runs outside business transactions. Errors that occur before dispatch and rejected MCP schemas may never reach a handler.
+
+```mermaid
+flowchart LR
+  H[Native hook dispatch] --> L[Record normalized metadata]
+  M[MCP ticket handler] --> L
+  L --> D[(SQLite last 10000)]
+  D --> P[Check latest ID every 500 ms with subscribers]
+  P --> S[Authenticated socket notification]
+  S --> A[Protected incremental GET]
+  D --> A
+  A --> V[Newest 2000 with virtual scrolling]
+```
+
+`GET /api/runtime/logs?after=123` returns `{events,truncated}` ordered by descending ID. The cursor is exclusive. A stale cursor yields the newest bounded window and a truncation flag. The socket transports a high-water ID. The view subscribes with `runtime:watch`, fetches again on reconnect and releases its listener on pause or unmount. Each draw uses 48 px rows and five additional rows on each side. Filters apply to the buffered window. Event times use UTC at rest and local clock time in the list. Measured duration covers the handler, excluding transport, external model time and browser rendering.
 
 ## Activity History
 
@@ -290,7 +316,7 @@ Store `parent_id` on `tickets` to link `group -> feature[] -> task[]` when that 
 
 ### Backup and migration rehearsal
 
-[E1.7](https://app.notion.com/p/ba35abba56b383f2a43581c175e56250) stores artifact metadata in workspace SQLite and immutable blobs in the adjacent `sdd-artifacts/` directory. The workspace bundle captures SQLite first and copies the blobs referenced by that snapshot. The restore command verifies both and places them side by side in a new private directory. The blob store verifies SHA-256 on reads. Trusted evidence requires a project-scoped verifier credential and its active workflow lease. Evidence lookup checks the pinned repository, commit, diff, context, and environment.
+The [backup utility](../../scripts/workspace-backup.mjs) snapshots SQLite and can include referenced blobs from the adjacent `sdd-artifacts/` directory. Restore to a fresh private directory and verify the recovered tickets before switching workspaces.
 
 Run the backup command from the repository root. It reads `SDD_DB` when set and otherwise uses `.sdd-space/workspace.sqlite`. Use an existing private destination directory. The snapshot includes committed data in the SQLite write-ahead log and the command refuses to replace an existing destination.
 
@@ -320,19 +346,11 @@ file when starting the restored workspace. For a secret-manager key, supply
 and SDD artifact blobs. Keep the project checkout, configuration files, and
 any separately configured attachment stores with your recovery materials.
 
-Run `sdd diagnostics` against the workspace API to inspect queued and running
-work, expired leases, human holds, and recently captured context blockers for
-the selected project. If the oldest runnable item keeps aging, check whether
-its local runner is active. Inspect a held run with `sdd status --run ID` and
-its current bundle with `sdd context --run ID`. A worker restart recovers
-eligible expired leases through the workflow policy. Use the approved
-cancellation or recovery path for effects whose outcome remains uncertain.
-
-SDD migrations live in `sdd/persistence/migrations.ts` and use an append-only ledger. Add new versions at the end of the list and preserve applied versions. Workspace startup applies legacy startup changes and pending SDD migrations in one SQLite write transaction. Repository transactions hold the write lock only for local reads and writes.
+Inspect [workspace database initialization](../sdd/persistence/workspace-database.ts) for the current SQLite schema. Rehearse changes against a copy. Keep the original backup for recovery.
 
 ## CLI and Agent Interface
 
-Run these commands from the repository root. Use `pnpm sdd --help` for project and run commands and `pnpm sdd ticket --help` for ticket commands.
+Run these commands from the repository root. Use `pnpm sdd --help` for workspace commands and `pnpm sdd ticket --help` for ticket commands.
 
 ```bash
 pnpm sdd ticket list
@@ -340,7 +358,7 @@ pnpm sdd ticket smart-search "<query>" --parent-for task --json
 pnpm sdd ticket smart-search "<query>" --type task --kind bugfix --json
 pnpm sdd ticket detect-kind "<text>" --json
 pnpm sdd ticket get <ticket-id>
-pnpm sdd ticket create --title "Implement approved behavior"
+pnpm sdd ticket create --type task --title "Implement approved behavior"
 pnpm sdd ticket create --title "Document the use case" --type feature --parent-id <group-ticket-id>
 pnpm sdd ticket create --title "Fix the reported behavior" --type task --kind bugfix --parent-id <feature-ticket-id>
 pnpm sdd ticket create --title "Implement the source requirement" --type task --source-type jira --source-id PROJ-123 --source-snapshot <text>
@@ -356,7 +374,7 @@ pnpm sdd ticket questions <ticket-id> --category <category> --question <number|e
 pnpm sdd ticket questions <ticket-id> --clear --category <category> --quiet
 pnpm sdd ticket start <ticket-id> --description <text> --quiet
 pnpm sdd ticket progress <ticket-id> --percent <0-100> --note <text> --description <text> --quiet
-pnpm sdd ticket progress-log <ticket-id> --step <name|number> --step-status <pending|in_progress|completed|blocked> --description <text> --percent <0-100> --quiet
+pnpm sdd ticket progress-log <ticket-id> --step <name|number> --step-status <pending|in_progress|completed|blocked> --description <text> --quiet
 pnpm sdd ticket hold <ticket-id> --description <text> --quiet
 pnpm sdd ticket local-review <ticket-id> --status <requested|changes_requested|confirmed> --description <text> --actor <name> --quiet
 pnpm sdd ticket review <ticket-id> --description <text> --quiet
@@ -392,12 +410,7 @@ The `comment` command appends a timestamped user comment and should not change a
 
 Status-changing commands should accept `--description <text|@file>` so agents can explain why a ticket moved. `progress-log` records implementation activity, optionally updates a derived checklist step, records `ticket.progress_logged`, and produces no CLI output by default unless `--json` is requested. When `--step-status` is given without `--percent`, `progress_percent` is recomputed as completed steps over total steps.
 
-Use `pnpm sdd api-schema` to inspect the project and run API contracts. Initialize a project in an isolated target directory and validate its versioned `.sdd/` configuration.
-
-```sh
-pnpm sdd init --root /path/to/workspace --project my-project
-pnpm sdd validate-config --root /path/to/workspace --json
-```
+For [agent setup](../../public/README.md#connect-an-ai-coding-agent), configure the workspace MCP server separately from native hooks. See the [Antigravity lifecycle](../../public/README.md#google-antigravity) for assignment, prompt and tool events. Hooks do not sandbox shell commands or file access.
 
 The local workspace MCP mode (`sdd-mcp --workspace`) exposes typed ticket and skill tools over stdio using the same ticket service and database as the CLI and UI. Agents use the workspace ticket tools. Approval, review confirmation and deletion remain human operations.
 
@@ -467,48 +480,60 @@ Expose a global activity endpoint and page from server-managed ticket events. Ag
 
 ## Current ticket-first flow and skill map
 
-Ticket tools own persisted execution and knowledge history. Skills guide agent actions, and Markdown workflow documents describe stages and gates. Skills shown on edges support the destination node. The human performs approval and local review confirmation.
+Ticket tools own persisted execution and knowledge history. Skills guide agent actions, and Markdown workflow documents describe stages and gates. The human selects ambiguous scope, approves the task revision and confirms local review separately.
 
 ```mermaid
 flowchart TD
-  A["User prompt, source issue, document, Q&A, change request"] -->|use-sdd-space| B["Find feature or task with ticket_search"]
-  B -->|write-product-specs| C["Create or update ticket and preserve provenance"]
-  C -->|use-sdd-space| D["ticket_get and ticket_brief"]
-  D -->|use-sdd-space| E["Traverse feature descendants, revisions and typed links"]
-  E -->|use-sdd-space| F["Read current and cited historical revisions"]
-  F -->|clarify-decisions| G{"Contradiction or missing decision?"}
-  G -->|yes| H["Ask scoped Q&A and create evidence ticket"]
-  H -->|write-product-specs| I["Record decision revision and link responds_to/supported_by"]
-  I --> D
-  G -->|no| J["Read AGENTS.md, project rules, code and native tests"]
-  J -->|task-understanding| K["Write task specification and acceptance criteria"]
-  K -->|task-implement| L["Write execution plan on task ticket"]
-  L -->|task-implement| M{"Approved exact task revision?"}
-  M -->|changes requested| K
-  M -->|approved| N["prepare-git-worktrees creates ticket worktree"]
-  N -->|task-implement| O["Implement one plan step"]
-  O -->|task-implement| P["ticket_progress_log and focused native test"]
-  P -->|task-implement| Q{"Focused test passes?"}
-  Q -->|no| O
-  Q -->|yes| R{"Scope still matches approved revision?"}
-  R -->|no| S["clarify-decisions creates change-request evidence"]
-  S --> K
-  R -->|yes| T["Run regression, typecheck, lint, build and smoke"]
-  T -->|task-implement| U["Create verification evidence with ticket revision and Git snapshot"]
-  U -->|review-worktree| V["Review complete diff and evidence"]
-  V -->|changes| O
-  V -->|scope change| K
-  V -->|pass| W["Local review exact revision and candidate commit"]
-  W -->|review-worktree| X{"Review confirmed?"}
-  X -->|no| O
-  X -->|yes| Y["Record commit, PR, pipeline and delivery evidence"]
-  Y -->|use-sdd-space| Z["Future agent retrieves the same ticket graph and history"]
-  Z --> D
+  A["Prompt or resumed intake"] --> B{"Existing task identified?"}
+  B -->|No| C["Clarify scope, select a child or confirm a draft"]
+  C --> D["Read ticket, graph, project rules, source and tests"]
+  B -->|Yes| D
+  D --> E{"Complete and fresh planning context?"}
+  E -->|More pages| F["Continue from last event ID"] --> E
+  E -->|Stale or conflicting| G["Resolve conflict or restart read"] --> D
+  E -->|Yes| H{"Next planning action"}
+  H -->|Specification| I["Write scenarios, contracts and acceptance criteria"] --> D
+  H -->|Plan| J["Write steps, Git references and expected test results"] --> D
+  H -->|Ready| K{"Human plan review"}
+  K -->|Revise| D
+  K -->|Approved| L["Prepare checkout and assignment"]
+  L --> M["Start or resume checkpoint and compare Git diff"]
+  M --> N{"Approved approach still fits?"}
+  N -->|No| D
+  N -->|Yes| O["Baseline, then Red, Green and refactor per behavior"]
+  O --> P["Log progress and refresh context"]
+  P -->|More steps| M
+  P -->|Steps complete| Q["Regression checks and review assignment on clean candidate"]
+  Q --> R{"Pinned verification and agent review pass?"}
+  R -->|Fix| M
+  R -->|Pass| S["Request local review of verified candidate"]
+  S --> T{"Human decision"}
+  T -->|Pending| U["Wait"] --> T
+  T -->|Changes| M
+  T -->|Confirmed| V["Authorized delivery, evidence and closure"]
 ```
+
+Use `use-sdd-space` for intake and recovery, `clarify-decisions` for open questions, `write-product-specs` for scenarios, `prepare-git-worktrees` for scoped checkouts, `task-implement` for execution and `review-worktree` for agent review. For enrolled implementation work, reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. Copilot refreshes on a prompt. A native session must receive its own current checkpoint before a step update. Send a fresh prompt or restart to recover a stale session. Without native hooks resume with `ticket_assignment_context` or `ticket_agent_hook` using `step-resume`. Inspect `ticket_agent_evidence` for persisted checkpoints. A preflight decision or successful post-tool observation cannot replace verification.
 
 ### Retrieval and budget behavior
 
-Search is feature-scoped lexical ranking shared by workspace MCP, HTTP API, CLI, and graph search. The current graph route selects its first feature. Search has no embeddings or semantic retrieval. Branch expansion currently considers only lexical matches. Its byte counter covers result items and permits one oversized first result. The continuation hint repeats the request. Use exact ticket reads for omitted context. The separate ticket brief packs context with its own omission manifest.
+Current search selects one head per ticket, checks scoped links independently of ranking and bounds the complete compact JSON response. Use the [conflict procedure](../../.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). A line such as `SDD constraint {"subject":"grid","attribute":"columns","unit":"count","min":960,"value":3}` declares an inclusive interval. Different values with identical subject, attribute, unit and condition on overlapping ranges require clarification. Free text requires human judgment.
+
+```mermaid
+flowchart TD
+  A[Current query or checkpoint] --> B[Check all scoped heads and links]
+  B -->|Open link| C[Read exact endpoints and current heads]
+  C --> D[Assess impact and obtain local user decision]
+  D --> B
+  B -->|Incomplete or uncertain| E[Clarify and correct scope or rules]
+  E --> B
+  B -->|Clear| F[Read required planning pages and compare proposal]
+  F --> G[Recheck scope and evidence in managed write]
+  G -->|Stale| B
+  G -->|Valid| H[Apply remaining workflow gates]
+```
+
+History search is feature-scoped lexical ranking shared by workspace MCP, HTTP API, CLI, and graph search. The current graph route selects its first feature. Search has no embeddings or semantic retrieval. Branch expansion currently considers only lexical matches. Its byte counter covers result items and permits one oversized first result. The continuation hint repeats the request. Use exact ticket reads for omitted context. The separate ticket brief packs context with its own omission manifest.
 
 ```mermaid
 flowchart LR
@@ -637,6 +662,14 @@ Define native tests during planning. Keep them in the target project's affected 
 
 For managed behavioral verification, the project-owned adapter must execute the selected native tests on the Red, Green, and final Git snapshots. The recorded execution input identifies the adapter, selected cases, test inputs, and expected Red assertion. The verifier rejects missing or skipped cases, a mismatched assertion, a runner failure, and inconsistent exit status.
 
+For a runtime ticket, use the review assignment environment and [pinned policy and reporter](../../public/README.md#start-or-resume-a-managed-session). Supply absolute paths to clean Red and Green checkouts in the snapshot JSON.
+
+```sh
+pnpm sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+```
+
+For standalone replay use the execution contract below. It cannot unlock runtime review.
+
 ```sh
 pnpm sdd tdd-check --root <final-checkout> --input <execution.json>
 ```
@@ -648,6 +681,7 @@ pnpm install --frozen-lockfile
 pnpm sdd:check
 pnpm --filter sdd-space test:workspace
 pnpm sdd:test:contracts
+node --test benchmark/run-retrieval.test.mjs
 pnpm sdd:build
 pnpm sdd:test:local
 ```
@@ -655,7 +689,7 @@ pnpm sdd:test:local
 Tests live under `sdd-space/tests/`, organized by the source modules they exercise. Test-only fixtures live in `tests/fixtures/`. The production build and release consume runtime entry points and assets.
 
 - Workspace coverage includes ticket approval and invalidation, SQLite migration, snapshot recovery, workflow round-tripping, and LAN authentication. [Workspace migration regression](../tests/cli/database-baseline.test.ts)
-- Evaluation checks use a synthetic corpus to exercise retrieval and advisory conflict scoring. [Evaluation suites](../sdd/evaluation/)
+- [Benchmark runner tests](../../benchmark/run-retrieval.test.mjs) exercise retrieval, intake and planning. See [three-profile replay](../../benchmark/README.md) for thresholds, repeated runs and limitations.
 - The local smoke test starts the built application with private temporary SQLite state and exercises CLI, HTTP, MCP, and the Kanban shell. [Local smoke test](../tests/scripts/local-smoke.test.mjs)
 
 Record the exact candidate snapshot, configuration and input revisions, commands, and outcomes. Include every failure by name and distinguish host restrictions from observed application failures. Use the production build for UI checks and the release build to verify distribution packaging.

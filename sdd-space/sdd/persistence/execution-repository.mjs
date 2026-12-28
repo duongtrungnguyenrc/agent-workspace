@@ -1,3 +1,19 @@
+export function insertRuntimeIntake(db, id, context) {
+  db.prepare("INSERT INTO runtime_intakes (id, pending_context) VALUES (?, ?)").run(id, JSON.stringify(context));
+}
+
+export function findRuntimeIntake(db, id) {
+  return db.prepare("SELECT * FROM runtime_intakes WHERE id = ?").get(id);
+}
+
+export function confirmRuntimeIntake(db, id, ticket) {
+  db.prepare("UPDATE runtime_intakes SET confirmed_ticket_id = ?, confirmed_type = ? WHERE id = ?").run(
+    ticket.id,
+    ticket.type,
+    id,
+  );
+}
+
 export function findExecution(db, ticketId, approvalEventId) {
   return (
     db
@@ -173,7 +189,13 @@ export function listSourceDeliveries(db, executionId, limit) {
     .map((row) => ({ ...row, omissions: JSON.parse(row.omissions) }));
 }
 
-export function insertKnowledgeDelivery(db, executionId, { assignment_id, results, truncated }, budget, bytes) {
+export function insertKnowledgeDelivery(
+  db,
+  executionId,
+  { assignment_id, heads, cursor, results = heads, truncated = Boolean(cursor) },
+  budget,
+  bytes,
+) {
   db.prepare(
     `INSERT INTO ticket_knowledge_deliveries
        (execution_id, assignment_id, revision_ids, max_bytes, response_bytes, truncated)
@@ -226,7 +248,7 @@ export function findExecutionSession(db, executionId, assignmentId, { harness, h
   return db
     .prepare(
       `
-    SELECT id, last_event FROM ticket_execution_sessions
+    SELECT id, checkpoint_id, last_event FROM ticket_execution_sessions
     WHERE execution_id = ? AND assignment_id = ? AND harness = ? AND session_hash = ?
   `,
     )

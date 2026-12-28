@@ -1,3 +1,4 @@
+import { initializeRuntimeLogs } from "./runtime-logs.ts";
 import { backfillApprovedTicketQueue } from "../../tickets/persistence/ticket-approval.ts";
 import { reconcileTicketHierarchy } from "../../tickets/persistence/ticket-hierarchy.ts";
 import { initializeTicketKnowledge } from "../../tickets/persistence/ticket-knowledge.ts";
@@ -71,6 +72,7 @@ function migrateWorkspaceSecurity(db: DatabaseSync) {
 }
 
 function initializeSchema(db: DatabaseSync) {
+  initializeRuntimeLogs(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -121,6 +123,14 @@ function initializeSchema(db: DatabaseSync) {
       verifier_command TEXT,
       scope_paths TEXT NOT NULL,
       UNIQUE(ticket_id, role)
+    );
+
+    CREATE TABLE IF NOT EXISTS runtime_intakes (
+      id TEXT PRIMARY KEY,
+      pending_context TEXT NOT NULL,
+      confirmed_ticket_id INTEGER REFERENCES tickets(id) ON DELETE CASCADE,
+      confirmed_type TEXT,
+      CHECK ((confirmed_ticket_id IS NULL) = (confirmed_type IS NULL))
     );
 
     CREATE TABLE IF NOT EXISTS ticket_executions (

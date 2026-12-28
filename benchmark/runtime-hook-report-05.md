@@ -1,0 +1,7 @@
+# RT-09 iteration 05 — Document completion
+
+The same expanded evaluator used in [iteration 04](runtime-hook-report-04.md) now passes 14/14 clean, 14/14 dense-resolved and 4/4 dense-unresolved. The first resolved handoffs took three and four pages respectively. The 12,288-byte gate held at 10,864 and 10,816 bytes. Both recovered all three expected snapshots plus the oversized Unicode decision. The unresolved profile returned a 99-byte conflict denial and blocked both operations. Prior streamed-digest scores were 10/14, 10/14 and 4/4.
+
+Each continuation uses the last delivered event on the same task. The service recomputes the bound graph, task revision and source fingerprint inside the write transaction. A fresh CLI process using another query and replay of the initial consumed cursor both failed. The CLI test reconstructed a long Unicode document and approved only after completion. The original implementation returned no completion field (red-d.log). See green-d.log and pages-* in the session evidence directory.
+
+Review identified two follow-ups. The evaluator must check every seeded document on the initial pass, including same-feature distractors, and valid recovery must be scored independently from a stale approval attempt. Explicit prompt intake also needs direct measurement. The previous four named prompts exercised only inferred selection. No token or host conclusions follow from these deterministic checks.

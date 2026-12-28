@@ -153,6 +153,14 @@ Create this only after enough source exploration to produce a grounded plan. Gro
 ```markdown
 # Execution Plan
 
+## Planning revision
+
+| Repository | **Inspected branch** | **Full commit hash** | Relevant local changes |
+| --- | --- | --- | --- |
+| source/<project> | **`<branch or detached HEAD>`** | **`<full hash>`** | <clean or paths and evidence> |
+
+Before edits on start or resume, compare each implementation checkout with its recorded revision. Log whether the approach still fits and propose a plan update if needed.
+
 ## Scenario and contract coverage
 
 | Scenario | Acceptance criteria | Contracts | Checklist step | Verification |
@@ -175,7 +183,7 @@ Create this only after enough source exploration to produce a grounded plan. Gro
   - Record <candidate revision, results and manual evidence if applicable>.
 ```
 
-Each checklist item starts at column 0 so the ticket can track it. Use indented plain bullets for supporting detail. Include dependencies and ownership across projects. For small tasks, inline the coverage mapping under the relevant checklist item.
+Each checklist item starts at column 0 so the ticket can track it. Indent supporting bullets directly below the item. The runtime injects up to 1,500 characters until the next unindented line. Put the acceptance IDs, critical exceptions, contract references and expected evidence first. Include dependencies and ownership across projects. For small tasks, inline the coverage mapping under the relevant checklist item.
 
 ## Scenario and Contract Writing Standard
 

@@ -58,6 +58,109 @@ function localServer(t, workspace, env) {
   };
 }
 
+test("managed prompt intake provides compact candidates without binding inferred scope", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "sdd-hook-intake-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const env = {
+    PATH: process.env.PATH,
+    HOME: workspace,
+    SDD_WORKSPACE: workspace,
+    SDD_AGENT_WORKFLOW: "work",
+    NODE_NO_WARNINGS: "1",
+  };
+  const run = (args, options = {}) =>
+    execFileSync(process.execPath, [cli, ...args], { cwd: workspace, env, encoding: "utf8", ...options });
+  const group = JSON.parse(run(["ticket", "create", "--title", "Margin", "--type", "group", "--json"]));
+  const feature = JSON.parse(
+    run([
+      "ticket",
+      "create",
+      "--title",
+      "Margin public blog homepage",
+      "--type",
+      "feature",
+      "--parent-id",
+      String(group.id),
+      "--json",
+    ]),
+  );
+  const intake = (prompt) => {
+    const output = JSON.parse(
+      run(["agent-hooks", "dispatch", "--harness", "codex"], {
+        input: JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt }),
+      }),
+    ).hookSpecificOutput.additionalContext;
+    assert.ok(Buffer.byteLength(output) <= 4096);
+    return JSON.parse(output);
+  };
+  const inferred = intake("Build the public blog homepage");
+  assert.deepEqual(inferred.decision, { version: 1, stage: "scope-pending", action: "confirm-scope" });
+  assert.equal(inferred.ticket_id, undefined);
+  assert.equal(inferred.context, undefined);
+  assert.ok(inferred.candidates.some(({ id }) => id === feature.id));
+
+  const empty = intake("zxq-bridge-perturbation-8197");
+  assert.deepEqual(empty.decision, { version: 1, stage: "scope-pending", action: "request-scope" });
+  assert.deepEqual(empty.candidates, []);
+  assert.equal(empty.ticket_id, undefined);
+
+  const references = Array.from({ length: 400 }, (_, index) => `SDD-${9_000_000 + index}`);
+  const ambiguous = intake(`Check ${references.join(" ")}`);
+  assert.deepEqual(ambiguous.decision, inferred.decision);
+  assert.equal(ambiguous.candidate_count, references.length);
+  assert.deepEqual(
+    ambiguous.candidates.map(({ id }) => id),
+    [9_000_000, 9_000_001, 9_000_002, 9_000_003, 9_000_004],
+  );
+  assert.equal(ambiguous.ticket_id, undefined);
+});
+
+test("managed intake recovers and confirms only the selected scope across processes", async (t) => {
+  const workspace = await mkdtemp(join(tmpdir(), "sdd-intake-recovery-"));
+  t.after(() => rm(workspace, { recursive: true, force: true }));
+  const env = { PATH: process.env.PATH, HOME: workspace, SDD_WORKSPACE: workspace, NODE_NO_WARNINGS: "1" };
+  const run = (args, options = {}) =>
+    spawnSync(process.execPath, [cli, ...args], { cwd: workspace, env, encoding: "utf8", ...options });
+  const json = (args, options) => {
+    const result = run(args, options);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const group = json(["ticket", "create", "--title", "Margin", "--type", "group", "--json"]);
+  const feature = (title) =>
+    json(["ticket", "create", "--title", title, "--type", "feature", "--parent-id", String(group.id), "--json"]);
+  const blog = feature("Margin blog homepage");
+  const archive = feature("Margin archive search");
+  const work = { env: { ...env, SDD_AGENT_WORKFLOW: "work" } };
+  const intake = (prompt) =>
+    JSON.parse(
+      json(["agent-hooks", "dispatch", "--harness", "codex"], {
+        ...work,
+        input: JSON.stringify({ hook_event_name: "UserPromptSubmit", prompt }),
+      }).hookSpecificOutput.additionalContext,
+    );
+  const first = intake("Build the Margin blog homepage");
+  const second = intake("Build the Margin archive search");
+  assert.match(first.intake_id ?? "", /^[a-f0-9-]{36}$/, "RH-04: pending intake must have a durable handle");
+  assert.notEqual(first.intake_id, second.intake_id);
+  const resume = ({ intake_id }) => json(["agent-intake", "resume", intake_id], work);
+  assert.deepEqual(resume(first), first);
+  assert.deepEqual(resume(second), second);
+
+  const confirm = (id) => ["agent-intake", "confirm", first.intake_id, String(id)];
+  assert.match(run(confirm(blog.id), work).stderr, /local user/);
+  assert.match(run(confirm(999999)).stderr, /candidate/);
+  assert.deepEqual(resume(first), first);
+  const confirmed = json(confirm(blog.id));
+  assert.equal(confirmed.decision.stage, "scope-confirmed");
+  assert.deepEqual(confirmed.scope, { id: blog.id, type: "feature" });
+  assert.equal(confirmed.ticket_id, undefined);
+  assert.deepEqual(resume(first), confirmed);
+  assert.deepEqual(json(confirm(blog.id)), confirmed);
+  assert.match(run(confirm(archive.id)).stderr, /already confirmed/);
+  assert.deepEqual(resume(second), second);
+});
+
 test("workspace MCP shares tickets with the CLI and keeps human review gates", { timeout: 60_000 }, async (t) => {
   const workspace = await mkdtemp(join(tmpdir(), "sdd-ticket-mcp-"));
   const env = { ...process.env, SDD_WORKSPACE: workspace, SDD_DB: join(workspace, "workspace.sqlite") };
@@ -105,6 +208,11 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
 
   const title = "Keep workspace events visible";
   const task = await get("ticket_create", { title, type: "task", parent_id: parent.id });
+  const compact = await get("ticket_knowledge_search", { id: task.id, query: "workspace", view: "current" });
+  assert.equal(compact.heads[0].id, task.id);
+  assert.equal(compact.check.state, "clear");
+  assert.ok(tools.some((t) => t.name === "ticket_conflict_assess"));
+  assert.ok(!tools.some((t) => t.name === "ticket_conflict_resolve"));
   const specification = "@not-a-file.md\n\nUse workspace events.";
   await get("ticket_update", { id: task.id, specification, execution_plan: "- [ ] Check the event stream" });
   assert.equal(run("get", task.id).specification, specification);
@@ -499,7 +607,7 @@ test(
 
 test(
   "simulated agent queries linked decisions and live implementation or review context",
-  { timeout: 60_000 },
+  { timeout: 90_000 },
   async (t) => {
     const workspace = await mkdtemp(join(tmpdir(), "sdd-agent-context-"));
     const env = { ...process.env, SDD_WORKSPACE: workspace, SDD_DB: join(workspace, "workspace.sqlite") };
@@ -968,7 +1076,10 @@ test(
     assert.equal(invalidCategory.isError, true);
 
     execFileSync(process.execPath, [cli, "agent-hooks", "install", "--harness", "codex"], { cwd: workspace, env });
-    const codexHooks = JSON.parse(await readFile(join(workspace, ".codex", "hooks.json"), "utf8"));
+    const codexHooks = JSON.parse(
+      await readFile(new URL("../../integrations/codex/runtime/hooks/hooks.json", import.meta.url), "utf8"),
+    );
+    assert.deepEqual(codexHooks, JSON.parse(await readFile(join(workspace, ".codex", "hooks.json"), "utf8")));
     const claudeHooks = JSON.parse(
       await readFile(new URL("../../integrations/claude-code/runtime/hooks/hooks.json", import.meta.url), "utf8"),
     );
@@ -1003,6 +1114,11 @@ test(
     }
     nativeHook("codex", "resume");
     const nativeEvidence = run("agent-evidence", task.id);
+    assert.equal(
+      nativeEvidence.context_deliveries.at(-1).requested_max_bytes,
+      null,
+      "Native context delivery should use the pinned assignment budget by default",
+    );
     assert.equal(nativeEvidence.sessions_truncated, false);
     assert.deepEqual(
       nativeEvidence.sessions.map(({ harness, assignment_id, checkpoint_id, first_event, last_event }) => ({
@@ -1068,6 +1184,108 @@ test(
     assert.equal(ended.native_events.at(-1).event, "session-end");
     const restart = nativeHook("codex", "resume", nativeSessionId);
     assert.equal(JSON.parse(restart.hookSpecificOutput.additionalContext).execution.id, ended.execution.id);
+
+    const copilotHooks = JSON.parse(
+      await readFile(new URL("../../integrations/copilot/runtime/hooks.json", import.meta.url), "utf8"),
+    ).hooks;
+    const copilotSession = { sessionId: "copilot-session-fixture" };
+    const copilotBinding = {
+      SDD_AGENT_TICKET_ID: String(task.id),
+      SDD_ASSIGNMENT_TOKEN: implementationAssignment.assignment_token,
+    };
+    const copilotEvent = (event, payload, overrides = copilotBinding) => {
+      const { command } = copilotHooks[event][0];
+      const output = execFileSync(process.execPath, [cli, ...command.split(" ").slice(1)], {
+        cwd: workspace,
+        env: { ...env, ...overrides },
+        input: JSON.stringify({ ...copilotSession, ...payload }),
+        encoding: "utf8",
+      });
+      return output ? JSON.parse(output) : undefined;
+    };
+    const prompt = `Plan SDD-${task.id}`;
+    const transformedPrompt = `Editor selection attached\n\n${prompt}`;
+    const intake = copilotEvent("userPromptTransformed", { prompt, transformedPrompt }, { SDD_AGENT_WORKFLOW: "work" });
+    assert.ok(intake.modifiedTransformedPrompt.startsWith(`${transformedPrompt}\n\n`));
+    assert.match(intake.modifiedTransformedPrompt, /Update stock controls/);
+    assert.equal(
+      copilotEvent("userPromptTransformed", { prompt, transformedPrompt }, { SDD_AGENT_WORKFLOW: "read-only" }),
+      undefined,
+    );
+
+    const copilotStarted = copilotEvent("sessionStart", { source: "startup" });
+    assert.equal(JSON.parse(copilotStarted.additionalContext).execution.id, ended.execution.id);
+    const managedName = "sdd_workspace-ticket_move";
+    for (const event of ["preToolUse", "postToolUse"]) {
+      const matcher = new RegExp(`^(?:${copilotHooks[event][0].matcher})$`);
+      assert.ok(matcher.test(managedName));
+      assert.ok(!matcher.test("bash") && !matcher.test(`unrelated-${managedName}`));
+    }
+    const managed = { toolName: managedName, toolArgs: { id: task.id, status: "in_progress" } };
+    const wrongCopilotTool = copilotEvent("preToolUse", {
+      ...managed,
+      toolArgs: { ...managed.toolArgs, id: feature.id },
+    });
+    assert.equal(wrongCopilotTool.permissionDecision, "deny");
+    assert.match(wrongCopilotTool.permissionDecisionReason, /must match/);
+    assert.deepEqual(copilotEvent("preToolUse", managed), {});
+    assert.deepEqual(copilotEvent("postToolUse", managed), {});
+    assert.deepEqual(copilotEvent("sessionEnd", {}), {});
+    const copilotResumed = copilotEvent("userPromptTransformed", {
+      sessionId: "copilot-restarted-fixture",
+      prompt,
+      transformedPrompt,
+    });
+    const copilotCheckpoint = JSON.parse(
+      copilotResumed.modifiedTransformedPrompt.slice(transformedPrompt.length).trim(),
+    );
+    assert.equal(copilotCheckpoint.execution.id, ended.execution.id);
+    assert.equal(copilotCheckpoint.checkpoint.id, recovered.checkpoint.id);
+    const copilotEvidence = run("agent-evidence", task.id);
+    assert.equal(copilotEvidence.execution.stage, ended.execution.stage);
+    assert.deepEqual(
+      copilotEvidence.native_events.slice(-2).map(({ event }) => event),
+      ["after-action", "session-end"],
+    );
+
+    const antigravity = (hookEventName, fields = {}) => {
+      const output = execFileSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "antigravity"], {
+        cwd: workspace,
+        env: { ...env, ...copilotBinding },
+        input: JSON.stringify({ hookEventName, conversationId: "agy-fixture", ...fields }),
+        encoding: "utf8",
+      });
+      assert.ok(!output.includes(implementationAssignment.assignment_token));
+      return JSON.parse(output);
+    };
+    const start = antigravity("SessionStart");
+    const session = JSON.parse(start.injectSteps[0].systemMessage.systemMessage);
+    assert.equal(session.execution.id, ended.execution.id);
+    const eager = { name: "mcp_sdd_workspace_ticket_move", args: managed.toolArgs };
+    const lazy = {
+      name: "call_mcp_tool",
+      args: {
+        ServerName: "sdd_workspace",
+        ToolName: "ticket_move",
+        Arguments: { ...managed.toolArgs, id: feature.id },
+      },
+    };
+    assert.equal(antigravity("PreToolUse", { toolCall: lazy }).decision, "deny");
+    assert.equal(antigravity("PreToolUse", { toolCall: { ...eager, args: lazy.args.Arguments } }).decision, "deny");
+    assert.deepEqual(antigravity("PreToolUse", { toolCall: eager }), {});
+    assert.deepEqual(antigravity("PostToolUse", { toolCall: eager, error: "failed" }), {});
+    assert.deepEqual(antigravity("PostToolUse", { toolCall: eager }), {});
+    const observed = run("agent-evidence", task.id);
+    assert.equal(observed.execution.stage, ended.execution.stage);
+    assert.equal(
+      observed.native_events.filter((row) => row.event === "after-action").length,
+      copilotEvidence.native_events.filter((row) => row.event === "after-action").length + 1,
+    );
+    const agyResumed = antigravity("SessionStart", { conversationId: "agy-restarted" });
+    assert.equal(
+      JSON.parse(agyResumed.injectSteps[0].systemMessage.systemMessage).checkpoint.id,
+      recovered.checkpoint.id,
+    );
 
     await nativeClient.connect(
       new StdioClientTransport({
@@ -1442,5 +1660,158 @@ test(
     assert.equal(truncated.skill_deliveries_truncated, true);
     assert.equal(truncated.skill_deliveries.length, 100);
     assert.deepEqual(truncated.skill_deliveries[0], skill_deliveries[1]);
+  },
+);
+
+test("HTTP and MCP keep managed progress blocked on a zero-hit query without hooks", async (t) => {
+  const { openWorkspaceDatabase } = await import("../../sdd/persistence/workspace-database.ts");
+  const { createTicket, linkRevision, ticketWithGuidance } =
+    await import("../../tickets/application/ticket-service.mjs");
+  const { graphPromptContext } = await import("../../sdd/runtime/agent-runtime.mjs");
+  const workspace = await mkdtemp(join(tmpdir(), "sdd-conflict-smoke-"));
+  const env = {
+    PATH: process.env.PATH,
+    HOME: workspace,
+    SDD_WORKSPACE: workspace,
+    SDD_DB: join(workspace, "workspace.sqlite"),
+    SDD_AGENT_WORKFLOW: "work",
+    SDD_AGENT_CONTEXT: "current",
+  };
+  const db = openWorkspaceDatabase(env.SDD_DB);
+  const server = localServer(t, workspace, env);
+  const client = new Client({ name: "conflict-smoke", version: "1" });
+  t.after(async () => {
+    await client.close();
+    await server.stop();
+    db.close();
+    await rm(workspace, { recursive: true, force: true });
+  });
+  const url = await server.ready;
+  const group = createTicket(db, { type: "group", title: "Website" });
+  const feature = createTicket(db, { type: "feature", title: "Articles", parent_id: group.id });
+  const child = (type, title) => createTicket(db, { type, title, parent_id: feature.id });
+  const task = child("task", "Layout");
+  graphPromptContext(db, "Build SDD-" + task.id);
+  const a = child("decision", "Grid");
+  const b = child("decision", "Carousel");
+  linkRevision(db, a.id, {
+    from_revision_id: a.knowledge_revisions[0].revision_id,
+    to_revision_id: b.knowledge_revisions[0].revision_id,
+    link_type: "contradicts",
+  });
+  const base = new URL("/api/tickets/" + task.id + "/", url);
+  const page = await (await request(new URL("knowledge-search?view=current&q=zxqnever&limit=1", base))).json();
+  assert.deepEqual(page.heads, []);
+  assert.equal(page.check.state, "blocked");
+  const denied = await request(new URL("progress", base), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ percent: 100 }),
+  });
+  assert.equal(denied.ok, false);
+  assert.match(await denied.text(), /conflict/i);
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [mcp, "--workspace"], cwd: workspace, env }),
+  );
+  const query = await client.callTool({
+    name: "ticket_knowledge_search",
+    arguments: { id: task.id, query: "zxqnever" },
+  });
+  assert.deepEqual(JSON.parse(query.content[0].text).check, page.check);
+  const change = await client.callTool({
+    name: "ticket_progress_log",
+    arguments: { id: task.id, description: "Skip check", percent: 100 },
+  });
+  assert.equal(change.isError, true);
+  assert.match(change.content[0].text, /conflict/i);
+  assert.equal(ticketWithGuidance(db, task.id).progress_percent, task.progress_percent);
+  const log = await (await request(new URL("/api/runtime/logs", url))).json();
+  assert.deepEqual(
+    log.events.map(({ event, outcome, reason }) => [event, outcome, reason]),
+    [
+      ["ticket_progress_log", "denied", "conflict-open"],
+      ["ticket_knowledge_search", "blocked", "blocked"],
+    ],
+  );
+});
+
+test(
+  "runtime feed observes isolated native and MCP decisions without exposing inputs",
+  { timeout: 30000 },
+  async (t) => {
+    const workspace = await mkdtemp(join(tmpdir(), "sdd-log-"));
+    const env = {
+      PATH: process.env.PATH,
+      HOME: workspace,
+      SDD_WORKSPACE: workspace,
+      SDD_DB: join(workspace, "test.sqlite"),
+      SDD_AGENT_WORKFLOW: "work",
+    };
+    const server = localServer(t, workspace, env);
+    const client = new Client({ name: "log-test", version: "1" });
+    const url = await server.ready;
+    const socket = io(url, { transports: ["websocket"] });
+    t.after(async () => {
+      socket.close();
+      await client.close();
+      await server.stop();
+      await rm(workspace, { recursive: true, force: true });
+    });
+    const endpoint = new URL("/api/runtime/logs", url);
+    assert.equal((await request(new URL("/runtime", url))).status, 200);
+    const initial = await request(endpoint);
+    assert.equal(initial.status, 200);
+    assert.deepEqual((await initial.json()).events, []);
+    assert.equal((await request(new URL("?after=-1", endpoint))).status, 400);
+    if (!socket.connected) await once(socket, "connect", { signal: AbortSignal.timeout(4000) });
+    socket.emit("runtime:watch", true);
+    const changed = once(socket, "runtime:changed", { signal: AbortSignal.timeout(10000) });
+    const secret = "private-canary-never-log";
+    const hook = (payload, binding = {}) =>
+      JSON.parse(
+        execFileSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "codex"], {
+          cwd: workspace,
+          env: { ...env, ...binding },
+          input: JSON.stringify({ ...payload, session_id: secret }),
+          encoding: "utf8",
+        }),
+      );
+    assert.ok(hook({ hook_event_name: "UserPromptSubmit", prompt: secret }).hookSpecificOutput);
+    await changed;
+    const first = (await (await request(endpoint)).json()).events[0];
+    assert.equal(first.source, "codex");
+    assert.equal(first.event, "prompt");
+    assert.equal(first.outcome, "injected");
+    const binding = { SDD_AGENT_TICKET_ID: "42", SDD_ASSIGNMENT_TOKEN: "A".repeat(43) };
+    const denial = hook(
+      {
+        hook_event_name: "PreToolUse",
+        tool_name: "mcp__sdd_workspace__ticket_move",
+        tool_input: { id: 43, status: "in_progress" },
+      },
+      binding,
+    );
+    assert.equal(denial.hookSpecificOutput.permissionDecision, "deny");
+    await client.connect(
+      new StdioClientTransport({ command: process.execPath, args: [mcp, "--workspace"], cwd: workspace, env }),
+    );
+    const result = await client.callTool({ name: "ticket_knowledge_search", arguments: { id: 42, query: secret } });
+    assert.ok(!result.isError);
+    const missing = await client.callTool({ name: "ticket_get", arguments: { id: 42 } });
+    assert.ok(missing.isError);
+    const { events } = await (await request(new URL("?after=" + first.id, endpoint))).json();
+    assert.deepEqual(
+      events.map((e) => [e.source, e.event, e.outcome, e.ticket_id]),
+      [
+        ["mcp", "ticket_get", "denied", 42],
+        ["mcp", "ticket_knowledge_search", "ok", 42],
+        ["codex", "before-action", "denied", 42],
+      ],
+    );
+    assert.equal(events[2].action, "start-implementation");
+    for (const e of [first, ...events]) {
+      assert.ok(e.duration_ms >= 0);
+      assert.doesNotMatch(JSON.stringify(e), /private-canary|AAAAAAA|assignment_token/);
+    }
   },
 );

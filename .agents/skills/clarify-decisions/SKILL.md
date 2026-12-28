@@ -20,7 +20,7 @@ Before a work ticket exists, use the same question-writing method in the current
 
 ## How to Use
 
-Call `workspace_workflow_get` with `name: "clarification"`.
+Use the current `clarification` stage. Call `workspace_workflow_get` with `name: "clarification"` if guidance is missing or stale.
 
 Read the workflow maintained by the team on the SDD Space Workflows page and follow it stage by stage. At `reason`, use [Task Understanding](../task-understanding/SKILL.md) to compare the relevant inputs and identify any unresolved decision. At `answerable`, return the evidence to the caller when it settles the issue.
 

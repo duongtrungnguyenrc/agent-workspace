@@ -38,16 +38,16 @@ flowchart TB
     end
 
     subgraph SDD2["SDD · 2. SPECIFICATION AND APPROVAL"]
-        SPEC["Write versioned specification"]
+        SPEC["Write scenarios, exceptions and contracts"]
         AC["Define observable, independently verifiable Acceptance Criteria"]
-        PLAN["Create implementation plan and identify dependencies"]
+        PLAN["Plan steps and dependencies against a branch and full commit SHA"]
         TESTPLAN["Map each behavioral AC to native test cases, fixtures and expected outcomes"]
         APPROVAL{"Human approves this exact specification and plan revision?"}
         REVISE["Revise scope, requirements or plan"]
     end
 
     subgraph SDD3["SDD · 3. CONTROLLED IMPLEMENTATION"]
-        PREPARE["Prepare checkout / worktree and establish baseline"]
+        PREPARE["Compare checkout to planned SHA and establish baseline"]
         STEP["Select next approved implementation step"]
         CHANGE{"Does this step change observable behavior?"}
 
@@ -321,6 +321,8 @@ pnpm sdd ticket seed
 
 ## Connect an AI coding agent
 
+For agent-assisted setup, ask the agent to use the `setup-sdd-runtime` skill from `.agents/skills/`. It is only needed for installation and troubleshooting, not everyday ticket work.
+
 MCP gives the agent access to workspace tools. Native hooks connect agent sessions to the runtime; the runtime owns workflow checks and stores execution state in SQLite.
 
 After installing production dependencies, link the release's executables from the release directory:
@@ -343,11 +345,16 @@ claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
 
 ### Codex CLI
 
+Use the native plugin. If you previously installed standalone SDD hooks, first run `sdd agent-hooks uninstall --harness codex` in the workspace. Codex combines plugin and project hooks rather than replacing one with the other.
+
 ```bash
-sdd agent-hooks install --harness codex
+codex plugin marketplace add /absolute/path/to/sdd-space/integrations/codex
+codex plugin add sdd-space-runtime@sdd-space-local
 ```
 
-Trust the workspace and review the SDD definitions in `/hooks`. Installation does not grant hook trust or change global Codex settings. Merge this MCP entry into `.codex/config.toml` without overwriting existing settings:
+Trust the workspace and review the plugin definitions in `/hooks`. Installing the plugin does not grant hook trust. The plugin is installed in the selected `CODEX_HOME`; hooks remain inactive unless the session opts into SDD work or receives an assignment. If plugin installation is unavailable, use `sdd agent-hooks install --harness codex` **instead of** the plugin and review those hooks in `/hooks`. To uninstall the plugin, run `codex plugin remove sdd-space-runtime@sdd-space-local`. To uninstall the standalone fallback, run `sdd agent-hooks uninstall --harness codex` in the workspace.
+
+Merge this MCP entry into `.codex/config.toml` without overwriting existing settings:
 
 ```toml
 [mcp_servers.sdd_workspace]
@@ -356,11 +363,91 @@ args = ["--workspace"]
 env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_ID", "SDD_ASSIGNMENT_TOKEN"]
 ```
 
+### GitHub Copilot CLI and VS Code
+
+From the workspace, load the bundled native plugin for this CLI launch:
+
+```bash
+copilot --plugin-dir /absolute/path/to/sdd-space/integrations/copilot/runtime
+```
+
+Add a local stdio MCP server named `sdd_workspace` with command `sdd-mcp` and argument `--workspace` (use `/mcp` in the CLI). Both `sdd` and `sdd-mcp` must be on the harness's PATH.
+
+In VS Code, select the **Copilot** session target, not **Local**, **Claude**, or **Codex**. Open **Agent Customizations**, use **Install a plugin from source**, and select the same `runtime` directory. Add the MCP server through **MCP: Add Server**. Review the plugin and hook permissions before starting a session. Launch the harness in an environment that provides the SDD variables described below; do not store assignment tokens in editor settings or MCP JSON. To disconnect, omit `--plugin-dir` or disable the plugin in VS Code, and remove the MCP entry if no longer needed.
+
+The plugin requires `userPromptTransformed` support (tested on Copilot CLI 1.0.120). It retains the original transformed prompt and appends graph or active-step context. That hook cannot block a model turn; if it fails, use the MCP context commands below. This package does not integrate Copilot Cloud or its remote state, and does not register Copilot subagent hooks.
+
+### Google Antigravity
+
+Run from the workspace root with the current release on PATH. Merge this server into `.agents/mcp_config.json`.
+
+```json
+{
+  "mcpServers": {
+    "sdd_workspace": { "command": "sdd-mcp", "args": ["--workspace"] }
+  }
+}
+```
+
+```bash
+sdd agent-hooks install --harness antigravity
+SDD_WORKSPACE="$PWD" SDD_AGENT_WORKFLOW=work agy
+```
+
+The installer manages the `sdd-space` entry in `.agents/hooks.json`. Check it with `/hooks` in the CLI. Start a fresh session with the same workspace and environment for hooks and MCP. In work mode, PreInvocation injects intake on the first model call of a user turn. SessionStart restores an existing assignment. Assigned PreInvocation refreshes only when the checkpoint changes. PreToolUse checks managed start, step updates and review requests through both lazy and eager MCP calls. PostToolUse records successful observations. Antigravity ignores failed hook commands, so the SDD service also validates each operation. Remove the hook with `sdd agent-hooks uninstall --harness antigravity`. [Hooks](https://antigravity.google/docs/hooks) · [MCP](https://antigravity.google/docs/mcp)
+
+```mermaid
+flowchart TD
+  A{"Assignment?"} -->|Yes| B["SessionStart restores checkpoint"]
+  A -->|No| C{"Work mode, invocationNum = 0 and nonempty lastUserInput?"}
+  C -->|Yes| D["PreInvocation injects intake"]
+  C -->|No| E["No intake"]
+  B --> F["PreToolUse for start, step update or review"]
+  F -->|Denied| G["Return deny and reason"]
+  F -->|Allowed| H["SDD checks the operation again"]
+  H -->|Tool returned without error| I["PostToolUse records observation"]
+  I --> J["PreInvocation injects context if checkpoint changed"]
+  J --> F
+```
+
+Isolated tests exercised native JSON through the CLI and SQLite. Live Antigravity discovery and injection remain unverified. PostToolUse alone never advances the step.
+
+### Runtime logs
+
+Open **Runtime** at `/runtime` to follow managed hook decisions and workspace MCP ticket calls. Use the same SQLite workspace for the server and agents. Restart existing server and MCP processes after updating. Filter by source, outcome or ticket such as `SDD-42`. Select a row to see the reason code and duration. Scrolling pauses the tail. **Resume** returns to the newest events.
+
+The UI keeps up to 2,000 recent entries and renders the visible rows plus a small margin. SQLite retains 10,000 entries. Diagnostics exclude prompts, tool arguments, replies, assignment tokens and session IDs. Read-only sessions and unrelated tools are skipped. A successful preflight indicates permission to proceed. Verify execution separately in the ticket evidence.
+
+### Load context for the current step
+
+Use `view: "current"` for focused knowledge and briefs. Check `check.state` even with zero hits. On a non-clear result stop managed work and follow [conflict checks](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). Set `SDD_AGENT_CONTEXT=current` on workspace MCP to opt into current reads and compact update, move and progress replies. Keep history for explicit investigation.
+
+Start with [agent instructions](AGENTS.md). This README is for operators. Use `setup-sdd-runtime` for installation or troubleshooting. During ticket work, reuse fresh hook context and fetch only missing information.
+
+| Situation | Context to use |
+| --- | --- |
+| Q&A | Use `read-only` and query just the relevant record. |
+| No assignment | Use intake results. For a known task with missing details, call `ticket_brief` with `max_bytes: 4096` and inspect `manifest.omitted`. |
+| Planning | Complete the required pages below even when a summary is available. |
+| Assigned work | Continue from the checkpoint. Call `ticket_assignment_context` if missing or stale. Refresh on step or stage changes. |
+
+Runtime work tickets select context by stage. Use `ticket_assignment_source`, `ticket_assignment_knowledge` or `ticket_assignment_skill` for specific gaps. These reads leave the checkpoint unchanged. The pinned policy must allow the skill in `context_skills`. Only `SKILL.md` is delivered and the entire response must fit 8,192 bytes or the lower `context_max_bytes`. Read individual reference sections locally when needed and permitted.
+
 ### Start with graph and specification
 
-Launch the agent with `SDD_WORKSPACE` pointing at the workspace and `SDD_AGENT_WORKFLOW=work`. The prompt hook resolves an explicit `SDD-<id>` or presents possible matches from the ticket graph. Confirm ambiguous matches instead of automatically creating a duplicate. When nothing matches, create a draft task before drafting its spec.
+Set `SDD_WORKSPACE` to the workspace and `SDD_AGENT_WORKFLOW=work` for intake. Use `read-only` for Q&A. A single valid task ID leads to planning context. For a group or feature select a child task. Clarify scope before creating a draft task if the ID is unknown or nothing matches. Ask the user to choose among multiple IDs or inferred matches.
 
-Use `ticket_planning_context` with a tracked source or test path to record graph and source context. A runtime work ticket requires current context before editing its spec or plan. Reload context for the new revision after editing, then request human approval. Use `SDD_AGENT_WORKFLOW=read-only` for Q&A without work intake. These gates apply to SDD ticket operations, not arbitrary shell commands or file edits.
+When managed intake returns `scope-pending`, it includes an `intake_id`. To choose one of its listed candidates, run `sdd agent-intake confirm <handle> <ticket-id>` yourself from a separate local terminal in the same workspace. An agent can read the saved decision after restart with `sdd agent-intake resume <handle>`. Confirmation selects scope only; it does not approve a plan or authorize implementation. The command rejects confirmation from marked agent sessions; it is not a sandbox for processes with direct workspace access.
+
+For a runtime-managed task, load `ticket_planning_context` before editing the specification or plan, then refresh it before approval. The runtime checks the exact graph revision references and tracked source against the saved context. Resolve graph conflicts before proceeding. Change the task's parent separately and reload context for the new scope before editing the plan.
+
+When `planning_evidence.complete` is false, repeat the request with the same task, query, checkout and path, passing the last `event_id` as `after_event_id` (CLI `--after-event-id`). Concatenate the text fragments for each revision in offset order and parse the JSON. A stale continuation requires a fresh read. The runtime compares the full tracked file even when the displayed excerpt is truncated.
+
+Example `ticket_planning_context` input for a tracked file. Highlight the **branch and full SHA**, inspect the diff before implementation and seek reapproval if the approach changes.
+
+```json
+{"id":42,"query":"inventory limit","path":"src/inventory.ts"}
+```
 
 ### Start or resume a managed session
 
@@ -373,11 +460,13 @@ sdd ticket agent-assign 42 --role implementation --query "inventory limit" --pat
 
 Launch the agent from the workspace or its assigned checkout. In the agent process environment, set `SDD_WORKSPACE` to the same path, `SDD_AGENT_TICKET_ID` to the numeric ticket ID, and `SDD_ASSIGNMENT_TOKEN` to the returned `assignment_token`. Set `SDD_DB` if the workspace uses a custom database. Keep the token out of prompts, source control, and agent settings; local MCP supplies it from the process environment.
 
-Without an assignment or explicit workflow mode, ordinary MCP tools remain available and hooks stay inactive. Hooks track session and subagent lifecycle and observe selected MCP start and review calls. Post-tool observations do not prove success; the runtime still checks managed actions when hooks do not run. Forced exit may omit the session-end event without deleting the stored checkpoint.
+Without an assignment or explicit workflow mode, ordinary MCP tools remain available and hooks stay inactive. Hooks track session lifecycle, observe MCP start, step updates and review calls, and track subagents on Claude Code and Codex. Post-tool observations do not prove success; the runtime still checks managed actions when hooks do not run. Forced exit may omit the session-end event without deleting the stored checkpoint.
+
+Native prompt delivery was tested with Claude Code 2.1.181, Codex CLI 0.178.0, and Copilot CLI 1.0.120. VS Code setup uses the Copilot harness's plugin format; editor execution has not been verified. SDD preflight can deny a managed MCP call, but a permitted call still follows the harness's own approval settings. If hooks are unavailable, use `ticket_planning_context` for graph and source discovery and `ticket_agent_hook` with `step-resume` for the current assigned step. A Copilot Cloud job cannot read the developer's local SQLite database.
 
 For a runtime work ticket, configure `tdd` in the checkout's `.sdd-agent-policy.json` (`version: 1`) before issuing the assignment. It pins `criterionId`, `testId`, `expectedRedAssertion`, and `testFiles`; list the test, fixtures, configuration and structured reporter inputs needed to reproduce the result. The review assignment's `--command` must use an absolute executable and the arguments for the native runner that emits the structured case report. A local coordinator should review these inputs before assignment.
 
-Resume context after a stage change or after completing a plan step. After implementation, resume the review assignment on the clean candidate. Create an input JSON with `red` and `green` set to absolute paths of the two clean Git snapshots. With the review assignment's ticket ID and token in the environment, run:
+Rerun hook installation to upgrade existing registrations. For runtime tickets reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. If a stale native session blocks a step, send a fresh prompt or restart the session. Copilot refreshes on the next prompt. After implementation, resume the review assignment on the clean candidate. Create an input JSON with `red` and `green` set to absolute paths of the two clean Git snapshots. With the review assignment's ticket ID and token in the environment, run:
 
 ```bash
 sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
@@ -385,7 +474,7 @@ sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
 
 The runtime executes the pinned test on Red, Green and the assigned final candidate. Only the runtime's own result can unlock verification and review for that approved execution and candidate. A standalone `tdd-check` does not unlock the managed gate.
 
-To disconnect, run `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local` or `sdd agent-hooks uninstall --harness codex` from the workspace. Remove the MCP entry separately if no longer needed.
+Use the removal instructions for your harness above. For Claude Code run `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local`. Remove the MCP entry separately if no longer needed.
 
 ### Install agent skills
 
@@ -462,8 +551,8 @@ pnpm sdd ticket events <ticket-id>
 ### Planning and progress
 
 ```bash
-pnpm sdd ticket create --title "<title>"
-pnpm sdd ticket update <ticket-id>
+pnpm sdd ticket create --type task --title "<title>"
+pnpm sdd ticket update <ticket-id> --specification @specification.md
 pnpm sdd ticket approve <ticket-id>
 pnpm sdd ticket progress <ticket-id> --percent 50 --note "<progress>"
 pnpm sdd ticket hold <ticket-id>
@@ -471,17 +560,20 @@ pnpm sdd ticket hold <ticket-id>
 
 ### Review and delivery
 
+Request review after verification. Only the human reviewer confirms the verification event before delivery.
+
 ```bash
-pnpm sdd ticket local-review <ticket-id>
+pnpm sdd ticket local-review <ticket-id> --status requested --description "<review notes>"
+pnpm sdd ticket local-review <ticket-id> --status confirmed --actor user --verification-event-id <event-id>
 pnpm sdd ticket add-commit <ticket-id> --commit-hash <sha>
-pnpm sdd ticket pr <ticket-id>
-pnpm sdd ticket pipeline <ticket-id>
+pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status>
+pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url>
 pnpm sdd ticket close <ticket-id>
 ```
 
 ### TDD verification
 
-For a managed standalone TDD check:
+For standalone TDD verification outside the managed review gate, run the following command.
 
 ```bash
 pnpm sdd tdd-check --root <final-checkout> --input <execution.json>

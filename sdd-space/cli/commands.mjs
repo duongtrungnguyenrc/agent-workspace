@@ -1,3 +1,4 @@
+import { conflictContext, assessConflict, resolveConflict } from "../sdd/runtime/context/conflict-check.mjs";
 import {
   actionLog,
   addCommit,
@@ -84,6 +85,12 @@ function runCommand(db, command, id, args) {
       return detectKind({ title: readValue(args.query || id || "") });
     case "get":
       return ticketWithGuidance(db, id);
+    case "conflict-context":
+      return conflictContext(db, Number(id), args);
+    case "conflict-resolve":
+      return resolveConflict(db, Number(id), args);
+    case "conflict-assess":
+      return assessConflict(db, Number(id), args);
     case "search-knowledge":
       return ticketKnowledgeSearch(db, id, args);
     case "graph":

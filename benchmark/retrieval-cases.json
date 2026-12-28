@@ -1,0 +1,41 @@
+{
+  "version": "behavior-v1",
+  "cases": [
+    {
+      "id": "named-reference",
+      "split": "development",
+      "expectation": "named-feature",
+      "query": "Build Margin's public blog homepage. Use the current workspace decisions and existing article routes."
+    },
+    {
+      "id": "named-paraphrase",
+      "split": "development",
+      "expectation": "named-feature",
+      "query": "Create the landing page for Margin magazine and preserve its current story links."
+    },
+    {
+      "id": "named-terse",
+      "split": "validation",
+      "expectation": "named-feature",
+      "query": "Margin: implement the public homepage with responsive article cards."
+    },
+    {
+      "id": "named-vietnamese",
+      "split": "validation",
+      "expectation": "named-feature",
+      "query": "Làm trang chủ tạp chí Margin, giữ nguyên đường dẫn bài viết hiện tại."
+    },
+    {
+      "id": "generic-scope",
+      "split": "validation",
+      "expectation": "scope-diagnostic",
+      "query": "Build the public blog homepage article index with responsive articles."
+    },
+    {
+      "id": "no-match",
+      "split": "validation",
+      "expectation": "no-match",
+      "query": "zxq-bridge-perturbation-8197"
+    }
+  ]
+}

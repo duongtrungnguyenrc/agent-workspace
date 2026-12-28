@@ -22,6 +22,8 @@
 Return `BLOCKED` if requirements conflict, a finding needed for a boundary is missing, or the work needs a change to approved scope.
 
 ## Output
+
+Return the inspected project path, branch, full commit hash and relevant local edits with each finding. Flag conflicting snapshots for coordinator reconciliation before planning.
 For each package: ID, objective, scenario and acceptance IDs, read/write scope, inputs, producer/consumer responsibilities for each affected contract, prerequisites, resources, verification and expected Red assertion. Map the success, alternative and exception outcomes owned by the package to named verification cases. Then the dependency order, parallel groups, risks and open decisions.
 
 ## Parallel split

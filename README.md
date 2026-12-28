@@ -19,29 +19,21 @@ This repository is for development. For installation and agent setup from the co
 
 ## Architecture
 
-```text
-Developer / Reviewer
-        |
-        +--> Web UI (React/Vite)
-        |
-        +--> Coding agent (Claude Code/Codex)
-                    |
-                    +--> sdd CLI
-                    +--> MCP server
-
-Express API + Socket.IO
-        |
-        +--> Ticket service
-        +--> Workspace services
-        +--> SDD workflow engine
-        +--> Knowledge Core
-        |
-        +--> SQLite
-        +--> Artifact store
-        +--> Git worktrees
+```mermaid
+flowchart LR
+  Agent["Claude Code / Codex / Copilot / Antigravity"] --> Hooks["Native hooks"]
+  Agent --> MCP["sdd-mcp --workspace"]
+  Hooks --> CLI["sdd CLI"]
+  Human["Reviewer"] --> UI["Web UI"] --> HTTP["HTTP API"]
+  Human --> CLI
+  MCP --> Service["Ticket service and runtime gates"]
+  CLI --> Service
+  HTTP --> Service
+  Service --> DB[("SQLite")]
+  Service --> Git["Git checkout and native tests"]
 ```
 
-The server and CLI run on the local machine. External connectors use their configured source services.
+See the [end-to-end flow](sdd-space/docs/implementation-guide.md#current-ticket-first-flow-and-skill-map), [hook setup](.agents/skills/setup-sdd-runtime/SKILL.md), [Google Antigravity](public/README.md#google-antigravity) and [benchmark](benchmark/README.md).
 
 ## Requirements
 
@@ -113,6 +105,12 @@ agent-workspace/
 └── source/
 ```
 
+## Runtime logs
+
+Open **Runtime** at `/runtime` to follow managed hook decisions and workspace MCP ticket calls. Use the same SQLite workspace for the server and agents. Restart existing server and MCP processes after updating. Filter by source, outcome or ticket such as `SDD-42`. Select a row to see the reason code and duration. Scrolling pauses the tail. **Resume** returns to the newest events.
+
+The UI keeps up to 2,000 recent entries and renders the visible rows plus a small margin. SQLite retains 10,000 entries. Diagnostics exclude prompts, tool arguments, replies, assignment tokens and session IDs. Read-only sessions and unrelated tools are skipped. A successful preflight indicates permission to proceed. Verify execution separately in the ticket evidence.
+
 ## Working with tickets
 
 Ticket types form a hierarchy:
@@ -121,10 +119,10 @@ Ticket types form a hierarchy:
 - **Feature:** use case and acceptance criteria
 - **Task:** implementation scope and evidence
 
-Create and inspect a task:
+Manual example. Replace `1` with the created task ID. The user approves the plan before the agent starts.
 
 ```bash
-pnpm sdd ticket create --type task --kind feature --title "Add status filter"
+pnpm sdd ticket create --type task --title "Add status filter"
 pnpm sdd ticket list --json
 pnpm sdd ticket get 1 --json
 ```
@@ -146,14 +144,11 @@ pnpm sdd ticket progress-log 1 \
   --step 1 \
   --step-status completed \
   --description "Checked the API and UI"
-pnpm sdd ticket local-review 1 \
-  --status confirmed \
-  --actor user
-pnpm sdd ticket review 1
-pnpm sdd ticket close 1
 ```
 
 Use `pnpm sdd ticket --help` for the complete command reference.
+
+After all steps, [verify and request review](sdd-space/docs/implementation-guide.md#approval-gate) of the exact candidate. Wait for human confirmation before delivery.
 
 ### Agent access through workspace MCP
 
@@ -170,7 +165,7 @@ Configure a trusted local MCP client with a stdio server:
 }
 ```
 
-For a release installation, use the installed `cli/sdd-mcp.mjs` instead. Agents discover `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move`, and other ticket, workflow and skill tools. The CLI and board continue to share the same database. Approval, local review confirmation and deletion remain human operations. Workspace MCP is local stdio, not the authenticated project or run MCP mode. See the [agent ticket reference](.agents/skills/use-sdd-space/references/tickets.md).
+For a release installation, use the installed `cli/sdd-mcp.mjs` instead. Agents discover `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move`, and other ticket, workflow and skill tools. The CLI and board continue to share the same database. Approval, local review confirmation and deletion remain human operations. Workspace MCP is local stdio. See the [agent ticket reference](.agents/skills/use-sdd-space/references/tickets.md).
 
 ## Project workspaces
 
@@ -182,6 +177,16 @@ export SDD_DB="/absolute/path/to/project/.sdd-space/workspace.sqlite"
 
 pnpm sdd:serve
 ```
+
+### Managed planning
+
+Follow [managed planning and execution](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). For a draft task, finish all pages before each specification or plan write and refresh before approval. Example for a tracked file in the current checkout.
+
+```bash
+pnpm sdd ticket agent-context 42 --role planning --query "inventory limit" --path src/inventory.ts --json
+```
+
+While `planning_evidence.complete` is false, repeat with `--after-event-id` set to the latest `event_id`. Record the **branch and full SHA** per repository and reassess the diff at start and resume. Propose a revision if the approach no longer fits.
 
 ### Query task context from an agent
 
@@ -203,10 +208,9 @@ assignment with its native verifier pinned:
 
 ```bash
 pnpm sdd ticket agent-assign 42 --role implementation --query "inventory limit" --path src/inventory.ts --json
-pnpm sdd ticket agent-assign 42 --role review --query "inventory limit" --path src/inventory.ts --scope '["test/inventory.test.mjs"]' --command '["node","--test","test/inventory.test.mjs"]' --json
 ```
 
-The primary file supplies the code excerpt. List additional allowed candidate paths with `--scope`. Pass only the appropriate assignment token to each agent. A harness maps its start and resume events to
+For runtime work, pin the TDD policy before assignment and follow the [managed verifier instructions](public/README.md#start-or-resume-a-managed-session) for the structured reporter and review assignment. The primary file supplies the code excerpt. List additional allowed candidate paths with `--scope`. Pass only the appropriate assignment token to each agent. A harness maps its start and resume events to
 `ticket_agent_hook` with `step-start` or `step-resume`. A tools-only agent uses
 `ticket_assignment_context`. Both take the ticket ID and assignment token. The CLI equivalent is
 `agent-hook`. A harness can also send `before-action` with `start-implementation`, `verify` or
@@ -239,7 +243,7 @@ Call `ticket_assignment_knowledge` with the ticket ID, assignment token and a qu
 without reading source or refreshing the checkpoint. It returns up to five redacted results within `max_bytes`
 (8,192 by default, capped by the pinned execution policy). `knowledge_deliveries` lists the latest 100 successful
 reads with delivered revision IDs, effective budget, response size and truncation, not queries or snapshots.
-`knowledge_deliveries_truncated` indicates older records. General `ticket_knowledge_search` is unchanged.
+`knowledge_deliveries_truncated` indicates older records. Use `view: "current"` for focused knowledge and briefs. Check `check.state` even with zero hits. On a non-clear result stop managed work and follow [conflict checks](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). Set `SDD_AGENT_CONTEXT=current` on workspace MCP to opt into current reads and compact update, move and progress replies. Keep history for explicit investigation.
 Use `sdd ticket agent-evidence <id> --json` or the read-only `ticket_agent_evidence` MCP tool
 to inspect the active execution, the native verification reference, and up to 100 recent checkpoints across both
 roles. `transitions` returns the
@@ -272,7 +276,7 @@ older records. No skill text or assignment token is stored in this history. Cata
 
 #### Test agent sessions
 
-For Claude Code plugin and Codex hook setup in a compiled workspace, see [Connect an AI coding agent](public/README.md#connect-an-ai-coding-agent).
+For Claude Code, Codex, Copilot and Antigravity setup in a compiled workspace, see [Connect an AI coding agent](public/README.md#connect-an-ai-coding-agent).
 
 Run the agent simulation with:
 
@@ -298,6 +302,8 @@ pnpm sdd skills
 ```bash
 pnpm sdd:check
 pnpm --filter sdd-space test:workspace
+pnpm sdd:test:contracts
+node --test benchmark/run-retrieval.test.mjs
 pnpm sdd:build
 pnpm sdd:test:local
 ```

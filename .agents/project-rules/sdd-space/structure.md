@@ -2,7 +2,7 @@
 
 ## Start here
 
-- Workspace root: `/Users/sugar/Documents/agent-workspace`
+- Workspace root: repository root (`.`)
 - Inspected revision: `8c21f03`
 - Project: `sdd-space`
 - Stack: Node.js ES modules, TypeScript application modules, SQLite, Express/HTTP, MCP SDK, React/Vite UI.

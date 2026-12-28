@@ -133,9 +133,27 @@ export function startServer(args: Record<string, any>, deps: Record<string, any>
   });
   io.on("connection", (socket) => {
     socket.emit("tickets:ready", { connected: true });
+    socket.on("runtime:watch", (enabled) => {
+      if (enabled === true) socket.join("runtime-logs");
+      else socket.leave("runtime-logs");
+    });
   });
 
-  const poll = setInterval(() => emitNewEvents("sqlite"), 500);
+  const latestLog = db.prepare("SELECT max(id) AS id FROM runtime_logs");
+  let observed = 0;
+  const poll = setInterval(() => {
+    emitNewEvents("sqlite");
+    if (!io.sockets.adapter.rooms.has("runtime-logs")) return;
+    try {
+      const id = Number(latestLog.get()?.id);
+      if (id !== observed) {
+        observed = id;
+        io.to("runtime-logs").emit("runtime:changed", id);
+      }
+    } catch {
+      logger.error("runtime log poll failed");
+    }
+  }, 500);
   const closeWatchers = watchWorkspaceFiles({
     agentsDir: deps.agentsDir,
     workspaceRoot: deps.workspaceRoot,

@@ -1,3 +1,6 @@
+import { recordRuntimeLog } from "../persistence/runtime-logs.ts";
+import { PolicyDenial } from "../runtime/workflow/policy-denial.mjs";
+import { conflictContext, assessConflict } from "../runtime/context/conflict-check.mjs";
 import { EVIDENCE_KINDS } from "../../tickets/application/ticket-types.ts";
 import { REVISION_LINK_TYPES } from "../../tickets/persistence/ticket-knowledge.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -99,6 +102,11 @@ export function createWorkspaceMcp(db, binding = null) {
         annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, openWorldHint: false },
       },
       (raw) => {
+        const start = performance.now();
+        const observe = (outcome, reason, ticket = raw.id) => {
+          if (process.env.SDD_AGENT_WORKFLOW !== "read-only" && tool.startsWith("ticket_"))
+            recordRuntimeLog(db, start, { source: "mcp", event: tool, ticket, outcome, reason });
+        };
         try {
           if (!readOnly && process.env.SDD_AGENT_WORKFLOW === "read-only") {
             throw new SddError("This SDD workspace MCP session is read-only");
@@ -106,6 +114,8 @@ export function createWorkspaceMcp(db, binding = null) {
           const input = schema.parse(raw);
           if (Buffer.byteLength(JSON.stringify(input)) > 1024 * 1024)
             throw new SddError("MCP input exceeds its byte limit");
+          if (binding && tool.startsWith("ticket_conflict_") && input.id !== binding.id)
+            throw new SddError("Conflict ticket must match the assignment");
           if (bound) {
             if (
               input.id !== binding.id ||
@@ -115,9 +125,33 @@ export function createWorkspaceMcp(db, binding = null) {
             }
             input.assignment_token = binding.token;
           }
-          return { content: [json(handler(input))] };
+          const output = handler(input);
+          const blocked = output?.check?.state ?? output?.context?.knowledge?.check?.state;
+          observe(
+            blocked && blocked !== "clear" ? "blocked" : "ok",
+            blocked !== "clear" ? blocked : undefined,
+            input.id ?? output?.id,
+          );
+          if (
+            process.env.SDD_AGENT_CONTEXT === "current" &&
+            ["ticket_progress_log", "ticket_move", "ticket_update"].includes(tool)
+          ) {
+            return {
+              content: [
+                json({
+                  id: output.id,
+                  status: output.status,
+                  revision_id: output.knowledge_revisions?.[0]?.revision_id,
+                  progress: output.progress_percent,
+                }),
+              ],
+            };
+          }
+          return { content: [json(output)] };
         } catch (error) {
-          if (error instanceof SddError || error instanceof z.ZodError) {
+          const rejected = error instanceof SddError || error instanceof z.ZodError;
+          observe(rejected ? "denied" : "error", error instanceof PolicyDenial ? error.reason : undefined);
+          if (rejected) {
             return { isError: true, content: [json({ error: error.message })] };
           }
           console.error(`[sdd-workspace] ${tool} failed`, error instanceof Error ? error.name : "unknown error");
@@ -174,15 +208,52 @@ export function createWorkspaceMcp(db, binding = null) {
         ),
     true,
   );
-  mutation(
+  const projection = { view: z.enum(["current", "history"]).optional(), cursor: z.string().max(160).optional() };
+  const view = (input) => input.view ?? (process.env.SDD_AGENT_CONTEXT === "current" ? "current" : "history");
+  register(
     "ticket_knowledge_search",
-    "Search ticket revisions and linked knowledge within a byte budget.",
+    "Use view=current for relevant heads and mandatory scope check. Repeat inputs with cursor for more.",
     {
+      id,
+      ...projection,
       query: requiredText,
       limit: z.int().min(1).max(100).optional(),
       max_bytes: z.int().min(4096).max(65536).optional(),
     },
-    (id, args) => tickets.ticketKnowledgeSearch(db, id, args),
+    (input) => tickets.ticketKnowledgeSearch(db, input.id, { ...input, view: view(input) }),
+    true,
+  );
+  const conflictKey = { conflict_id: id, scope_digest: z.string().length(64) };
+  register(
+    "ticket_conflict_context",
+    "Read both sides. Repeat with next_offset until null before assessing impact.",
+    { id, ...conflictKey, offset: z.int().nonnegative().optional() },
+    (input) => conflictContext(db, input.id, input),
+  );
+  register(
+    "ticket_conflict_assess",
+    "Submit conflict impact for local review, or compare the exact proposed specification and execution_plan with every planning constraint.",
+    {
+      id,
+      conflict_id: id.optional(),
+      scope_digest: z.string().length(64).optional(),
+      impact: requiredText.optional(),
+      specification: text.optional(),
+      execution_plan: text.optional(),
+      checks: z
+        .array(
+          z.strictObject({
+            revision_id: id,
+            field: requiredText,
+            quote: requiredText,
+            proposal_quote: requiredText,
+            outcome: z.enum(["compatible", "conflict", "uncertain"]),
+            reason: requiredText,
+          }),
+        )
+        .optional(),
+    },
+    (input) => assessConflict(db, input.id, input),
   );
   register(
     "ticket_graph",
@@ -193,8 +264,14 @@ export function createWorkspaceMcp(db, binding = null) {
   );
   register(
     "ticket_planning_context",
-    "Load graph and tracked source context for specification and plan work and record its delivery.",
-    { id, query: z.string().min(1).max(1000), path: requiredText, checkout: requiredText.optional() },
+    "Load graph and tracked source context for planning. While planning_evidence.complete is false, repeat the same inputs with after_event_id set to the last event_id. Join document text by revision_id in offset order, then parse JSON.",
+    {
+      id,
+      query: z.string().min(1).max(1000),
+      path: requiredText,
+      checkout: requiredText.optional(),
+      after_event_id: id.optional(),
+    },
     (input) => loadAgentContext(db, input.id, { ...input, role: "planning" }),
   );
   register(
@@ -253,10 +330,11 @@ export function createWorkspaceMcp(db, binding = null) {
     {
       id,
       assignment_token: assignmentToken,
+      ...projection,
       query: z.string().min(1).max(1000),
       max_bytes: z.int().min(1024).max(32768).optional(),
     },
-    (input) => ticketAssignmentKnowledge(db, input.id, input),
+    (input) => ticketAssignmentKnowledge(db, input.id, { ...input, view: view(input) }),
   );
   register(
     "ticket_assignment_skill",
@@ -270,9 +348,10 @@ export function createWorkspaceMcp(db, binding = null) {
     {
       id,
       max_bytes: z.int().min(4096).max(65536).optional(),
+      view: projection.view,
       include_siblings: z.boolean().optional(),
     },
-    (input) => tickets.ticketBrief(db, input.id, input),
+    (input) => tickets.ticketBrief(db, input.id, { ...input, view: view(input) }),
     true,
   );
   register(

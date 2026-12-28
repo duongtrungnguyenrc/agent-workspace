@@ -1,3 +1,4 @@
+import { currentGraph } from "./current-graph.ts";
 import type { DatabaseSync } from "node:sqlite";
 import { readKnowledgeRevisions, readRevisionLinks } from "../../persistence/ticket-knowledge.ts";
 import type { TicketForBrief } from "./collectors.ts";
@@ -33,15 +34,8 @@ export function collectFeatureKnowledge(db: DatabaseSync, ticket: Pick<TicketFor
   const allIds = [...new Set([...ids, ...referencedIds])];
   const revisions = allIds.flatMap((id) => readKnowledgeRevisions(db, id));
   const cited = new Set(links.flatMap((link) => [link.from.revision_id, link.to.revision_id]));
-  const superseded = new Set(
-    links.filter((link) => link.link_type === "supersedes" && !link.from.stale).map((link) => link.to.revision_id),
-  );
-  const contradictions = links.filter(
-    (link) =>
-      link.link_type === "contradicts" &&
-      !superseded.has(link.from.revision_id) &&
-      !superseded.has(link.to.revision_id),
-  );
+  const open = new Set(currentGraph(db, ticket.id).conflicts.map((edge) => edge.id));
+  const contradictions = links.filter((link) => open.has(link.id));
   const feedback = ids.flatMap((id) =>
     db
       .prepare(

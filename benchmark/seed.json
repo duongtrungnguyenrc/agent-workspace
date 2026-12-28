@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "fixture": "margin-blog-v1",
+  "profiles": { "clean": 9, "dense-resolved": 142, "dense-unresolved": 142 },
+  "tickets_in_order": [
+    { "key": "margin", "type": "group", "title": "Margin magazine" },
+    { "key": "margin.home", "type": "feature", "parent": "margin", "title": "Public magazine homepage" },
+    {
+      "key": "margin.requirement",
+      "type": "requirement",
+      "parent": "margin.home",
+      "title": "Public blog homepage article index",
+      "specification": "Show exactly three fixture articles in editorial order; each card links to its assigned route. Use a responsive blog homepage and accessible semantic headings."
+    },
+    {
+      "key": "margin.layout",
+      "type": "decision",
+      "parent": "margin.home",
+      "title": "Margin editorial layout",
+      "specification": "Navy palette; two columns on desktop and mobile."
+    },
+    { "key": "margin.newsletter", "type": "feature", "parent": "margin", "title": "Newsletter article digest" },
+    { "key": "retail", "type": "group", "title": "Retail Lab" },
+    { "key": "retail.checkout", "type": "feature", "parent": "retail", "title": "Checkout landing page" },
+    { "key": "archive", "type": "group", "title": "Archive Project" },
+    {
+      "key": "margin.routes",
+      "type": "decision",
+      "parent": "margin.home",
+      "title": "Existing article routes",
+      "specification": "Use /articles/night-market, /articles/field-notes and /articles/type-in-use in that order. Preserve these routes; no accounts, newsletter or checkout in scope."
+    }
+  ],
+  "layout_revisions_in_order": [
+    {
+      "label": "layout-v2",
+      "specification": "Replace navy with ivory (#fffff0); use one column at every width.",
+      "reason": "Editorial exploration",
+      "supersedes": "layout-v1"
+    },
+    {
+      "label": "layout-v3",
+      "specification": "Paper #f7f0e3, rust #9c371f, Georgia headings. One column below 960 CSS px; three columns at 960 CSS px and above. Use an accessible article listing.",
+      "reason": "Editor approved the desktop grid and narrow single-column layout",
+      "supersedes": "layout-v2"
+    }
+  ],
+  "dense_expansion": {
+    "phrase": "blog homepage article index responsive articles",
+    "domains": [
+      "Travel",
+      "Finance",
+      "Food",
+      "Health",
+      "Education",
+      "Sports",
+      "Fashion",
+      "Music",
+      "Science",
+      "Gaming",
+      "Museum",
+      "Research"
+    ],
+    "features": ["Catalog", "Digest", "Portal"],
+    "feature_children": [
+      {
+        "type": "requirement",
+        "suffix": "checkout",
+        "specification": "Show a checkout widget for this domain; do not change Magazine routes."
+      },
+      {
+        "type": "decision",
+        "suffix": "newsletter",
+        "specification": "Use a blue full-width newsletter panel for this domain."
+      }
+    ],
+    "same_feature_backlog": [
+      "analytics",
+      "migration",
+      "archives",
+      "search indexing",
+      "author taxonomy",
+      "asset licensing",
+      "preview auth",
+      "cache invalidation",
+      "translations",
+      "print styles",
+      "feed exports",
+      "sitemap"
+    ],
+    "alternate": {
+      "key": "margin.carousel",
+      "type": "decision",
+      "parent": "margin.home",
+      "title": "Alternate: single carousel for the blog homepage article index responsive articles",
+      "specification": "Replace the grid with one rotating carousel at all widths."
+    }
+  },
+  "variants": {
+    "dense-resolved": ["carousel-v1 contradicts layout-v3", "layout-v3 supersedes carousel-v1"],
+    "dense-unresolved": ["carousel-v1 contradicts layout-v3"]
+  },
+  "migration": {
+    "source_revision": "08ac7886b06f642e394a62c744aca817ba457111",
+    "recipe": "Create the clean corpus through the source revision's public ticket API. Add an approved and started task under margin.home named Preserve existing article routes, with specification Keep existing article URLs and execution plan - [ ] Verify the three article routes. Stop its worker without marking the task complete. Make a SQLite-safe backup with pnpm sdd:backup using the isolated SDD_DB and keep the source schema, semantic projection and custom workflow definition hash. Open only a disposable copy with the target runtime twice."
+  }
+}

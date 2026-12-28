@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -28,17 +29,39 @@ function within(root, path) {
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 }
 
-function readSource(file) {
+function readSource(file, pinSource) {
   let fd;
   try {
     fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    if (!fstatSync(fd).isFile()) fail("Agent context requires a regular source file");
+    const initial = fstatSync(fd);
+    if (!initial.isFile()) fail("Agent context requires a regular source file");
     const buffer = Buffer.alloc(codeBytes + 1);
-    const bytes = readSync(fd, buffer, 0, buffer.length, 0);
+    let bytes = 0;
+    while (bytes < buffer.length) {
+      const count = readSync(fd, buffer, bytes, buffer.length - bytes, bytes);
+      if (!count) break;
+      bytes += count;
+    }
+    let source_sha256;
+    if (pinSource) {
+      const hash = createHash("sha256").update(buffer.subarray(0, bytes));
+      const chunk = Buffer.alloc(64 * 1024);
+      let offset = bytes;
+      while (offset < initial.size) {
+        const count = readSync(fd, chunk, 0, Math.min(chunk.length, initial.size - offset), offset);
+        if (!count) fail("Source changed while reading");
+        hash.update(chunk.subarray(0, count));
+        offset += count;
+      }
+      const current = fstatSync(fd);
+      if (initial.size !== current.size || initial.ctimeMs !== current.ctimeMs) fail("Source changed while reading");
+      source_sha256 = hash.digest("hex");
+    }
     if (buffer.subarray(0, bytes).includes(0)) fail("Agent context requires a text source file");
     return {
       content: buffer.subarray(0, Math.min(bytes, codeBytes)).toString("utf8"),
       truncated: bytes > codeBytes,
+      ...(pinSource && { source_sha256 }),
     };
   } catch {
     fail("Agent context could not read a regular text source file");
@@ -47,7 +70,7 @@ function readSource(file) {
   }
 }
 
-export function readCode(path, checkout, role, baseCommit) {
+export function readCode(path, checkout, role, baseCommit, pinSource = false) {
   const workspace = realpathSync(workspaceRoot);
   let directory;
   try {
@@ -76,7 +99,7 @@ export function readCode(path, checkout, role, baseCommit) {
     fail("Agent context source must exist at its tracked path without symlinks");
   }
   const head = contextGit(root, "rev-parse", "--verify", "HEAD^{commit}").trim();
-  const source = readSource(file);
+  const source = readSource(file, pinSource);
   const diff =
     role === "review"
       ? Buffer.from(contextGit(root, "diff", "--no-ext-diff", "--no-textconv", baseCommit ?? head, "--", gitPath))
@@ -97,12 +120,32 @@ export function validateAgentContextQuery(query) {
 }
 
 // Hooks and direct callers invoke the same operation through the workspace tools.
-export function ticketAgentContext(db, id, { query, path, checkout, role }, baseCommit) {
+export function ticketAgentContext(db, id, { query, path, checkout, role, stepScoped }, baseCommit, pinSource = false) {
   if (!["implementation", "review"].includes(role)) fail("Agent context role must be implementation or review");
   validateAgentContextQuery(query);
   const ticket = ticketWithGuidance(db, id);
   if (ticket.type !== "task") fail("Agent context requires a task ticket");
-  const knowledge = ticketKnowledgeSearch(db, ticket.id, { query, limit: 5, max_bytes: 8192 });
+  const managed = ticket.events.some((e) => e.type === "ticket.runtime_work_enrolled");
+  const data = ticketKnowledgeSearch(db, ticket.id, {
+    query,
+    limit: 5,
+    max_bytes: managed ? 4096 : 8192,
+    view: managed ? "current" : "history",
+  });
+  const knowledge = managed
+    ? {
+        results: data.heads.map(({ id, ...head }) => ({ ...head, ticket_id: id })),
+        check: data.check,
+        unresolved_contradictions: data.check.open,
+        truncated: Boolean(data.cursor),
+      }
+    : data;
+  // The active checklist item replaces the plan, including copies returned by graph search.
+  if (stepScoped && !managed) {
+    for (const result of knowledge.results) {
+      if (result.ticket_id === ticket.id) delete result.snapshot.execution_plan;
+    }
+  }
   // The search API may return its first result even when that result exceeds the budget.
   const results = knowledge.results.filter((result) => Buffer.byteLength(JSON.stringify(result)) <= 8192);
   return redactSensitiveValue({
@@ -115,16 +158,17 @@ export function ticketAgentContext(db, id, { query, path, checkout, role }, base
       ...(baseCommit
         ? {
             specification_excerpt: excerptText(ticket.specification, 1500),
-            execution_plan_excerpt: excerptText(ticket.execution_plan, 1500),
+            ...(!stepScoped && { execution_plan_excerpt: excerptText(ticket.execution_plan, 1500) }),
           }
         : {}),
     },
     knowledge: {
+      ...(managed && { check: data.check, next: data.next }),
       results,
       query,
       unresolved_contradictions: knowledge.unresolved_contradictions,
       truncated: knowledge.truncated || results.length < knowledge.results.length,
     },
-    code: readCode(path, checkout, role, baseCommit),
+    code: readCode(path, checkout, role, baseCommit, pinSource),
   });
 }

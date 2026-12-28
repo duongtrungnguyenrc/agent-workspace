@@ -1,0 +1,33 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sdd agent-hooks dispatch --harness codex", "additionalContextLimit": 0 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "sdd agent-hooks dispatch --harness codex", "additionalContextLimit": 0 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
+        "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex" }]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
+        "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex", "additionalContextLimit": 0 }]
+      }
+    ],
+    "SubagentStart": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex" }] }],
+    "SubagentStop": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex" }] }],
+    "SessionEnd": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex" }] }]
+  }
+}

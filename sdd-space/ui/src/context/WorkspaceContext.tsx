@@ -14,6 +14,7 @@ import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { RotateCwIcon } from "lucide-react";
 import { toast } from "sonner";
 import { FloatingPlanStepper } from "@/components/FloatingPlanStepper";
+import { Button } from "@/components/ui/button";
 import { LoginPage } from "@/components/LoginPage";
 import { useSocketTickets } from "@/hooks/useSocketTickets";
 import { api } from "@/lib/api";
@@ -295,18 +296,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const authenticated = Boolean(securityStatus?.authenticated);
   useSocketTickets(stableOnTicketChanged, stableOnWorkspaceChanged, authenticated);
 
+  const [connectionFailed, setConnectionFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    api
-      .securityStatus()
-      .then(setSecurityStatus)
-      .catch(() =>
-        setSecurityStatus({
-          lanEnabled: true,
-          authenticationRequired: true,
-          authenticated: false,
-        }),
-      );
-  }, []);
+    let active = true;
+    api.securityStatus().then(
+      (status) => {
+        if (active) setSecurityStatus(status);
+      },
+      () => {
+        if (active) setConnectionFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
 
   useEffect(() => {
     const handleUnauthorized = () =>
@@ -426,6 +431,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     () => ({ composerOpen, monitoredTickets, dismissMonitor }),
     [composerOpen, dismissMonitor, monitoredTickets],
   );
+
+  if (!securityStatus && connectionFailed) {
+    return (
+      <main className="grid min-h-screen place-content-center justify-items-center gap-4 px-6 text-center">
+        <h1 className="text-xl font-semibold">Workspace unavailable</h1>
+        <p role="alert" className="text-sm text-muted-foreground">
+          Cannot reach the workspace API. Check that the SDD Space server is running, then retry.
+        </p>
+        <Button
+          onClick={() => {
+            setConnectionFailed(false);
+            setAttempt((value) => value + 1);
+          }}
+        >
+          <RotateCwIcon /> Retry
+        </Button>
+      </main>
+    );
+  }
 
   if (!securityStatus) {
     return (

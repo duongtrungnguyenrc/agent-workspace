@@ -1,32 +1,30 @@
 ---
 name: use-sdd-space
-description: Retrieve ticket-based context, preserve evidence and coordinate specification, implementation and review through SDD Space workspace MCP.
+description: Resolve missing ticket context, evidence or workflow state through workspace MCP.
 ---
 
 # Use SDD Space
 
 ## Overview
 
-Tickets, immutable knowledge revisions, source provenance and exact revision links hold workspace knowledge and execution history.
+Start with the current runtime decision. Preserve the ticket revision, scope and human gates.
 
 ## When to Use
 
-Use for project intake, planning, implementation, knowledge search and review.
+Use for a specific ticket operation or missing context. Read only the relevant section.
 
 ## How to Use
 
-1. Connect to workspace MCP with `node /path/to/sdd-space/sdd/mcp.mjs --workspace`. Set `SDD_WORKSPACE` and `SDD_DB` for the project.
-2. Find the existing task or feature with `ticket_search`. Read `ticket_get` and `ticket_brief` before drafting a specification.
-3. Call `ticket_knowledge_search` with `id`, `query`, `limit` and `max_bytes`. Search currently ranks lexical matches within the feature. Inspect `ticket_graph` for exact links, current and historical revisions, source provenance and unresolved contradictions. Retrieve omitted records with `ticket_get` using full revisions or `ticket_branch_history` with snapshots.
-4. Capture inputs on their existing ticket. Create requirement, decision or evidence tickets when independent history or reuse is needed. Q&A supplies evidence for an explicit decision. Link exact revisions through `ticket_link_revision`.
-5. Use task-understanding and write-product-specs to draft the specification before the execution plan. Use clarify-decisions for unresolved product choices. Follow the selected workflow document and wait for approval of the current task revision.
-6. Use prepare-git-worktrees and task-implement for implementation. Record checklist progress through `ticket_progress_log`. Run native checks and record their actual output and Git candidate.
-7. Run review-worktree, fix findings and verify again. Request human review with `ticket_request_review`. Record delivery against the confirmed candidate.
+- **Conflict** — Stop on non-clear checks. Follow [conflict checks](references/knowledge-and-workflow.md#conflict-checks) for recovery and proposal evidence.
+- **Assigned** — Reuse the current checkpoint. If absent or stale, call `ticket_assignment_context`. Use injected step changes. Resume a stale native session before retrying. Fetch only needed source, knowledge or allowed skills with the corresponding `ticket_assignment_*` tool. These supplemental reads do not refresh the checkpoint.
+- **Unassigned** — Use intake first. Search only for unresolved scope. If details are missing for a known ticket, start with `ticket_brief` at 4096 bytes. Follow relevant omissions or [revision links](references/knowledge-and-workflow.md#retrieve-and-maintain-knowledge).
+- **Planning** — Follow [scope, required pages and approval](references/tickets.md#managed-planning-and-execution). A summary cannot satisfy planning evidence.
+- **Execution** — Log each step and blocker. Use [lifecycle operations](references/tickets.md#lifecycle) for feedback and review.
 
 ## How to Verify
 
-Validate citations against exact revisions. Check unresolved contradictions and truncation. Search byte accounting currently permits an oversized first result and provides a repeated-request continuation hint. Fetch individual records when further context is needed. Report actual test execution and review status.
+Check exact revisions, pending feedback and unresolved conflicts. Tie results to the verified candidate.
 
 ## Do and Don't
 
-Keep credentials out of evidence. Record stakeholder attribution and original source snapshots. Use the project-owned capability bindings for external sources. Approval and local-review confirmation belong to the human reviewer.
+Keep tokens private. Preserve human approval and review. Avoid bulk workflow, graph, history and skill reads when the current stage is sufficient.

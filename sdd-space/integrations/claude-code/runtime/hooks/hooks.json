@@ -4,13 +4,13 @@
     "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }] }],
     "PreToolUse": [
       {
-        "matcher": "^mcp__sdd_workspace__ticket_(move|request_review)$",
+        "matcher": "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
         "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "^mcp__sdd_workspace__ticket_(move|request_review)$",
+        "matcher": "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
         "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }]
       }
     ],

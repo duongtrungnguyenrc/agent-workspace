@@ -17,7 +17,9 @@ const codexCommand = "sdd agent-hooks dispatch --harness codex";
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 const antigravityHandler = { type: "command", command: "sdd agent-hooks dispatch --harness antigravity" };
-const startReviewMatcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
+const legacyStartReviewMatcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
+const startReviewMatcher =
+  "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review|run_command|shell|shell_command|bash|terminal|execute_command|local_shell";
 function antigravityDefinition(matcher) {
   const tools = [{ matcher, hooks: [antigravityHandler] }];
   return {
@@ -32,7 +34,7 @@ const antigravityHooks = antigravityDefinition(startReviewMatcher + "|mcp_sdd_wo
 function updateAntigravity(config, install, path) {
   const key = "sdd-space";
   const registered = Object.hasOwn(config, key);
-  const upgrade = registered && isDeepStrictEqual(config[key], antigravityDefinition(startReviewMatcher));
+  const upgrade = registered && isDeepStrictEqual(config[key], antigravityDefinition(legacyStartReviewMatcher));
   if (registered && !upgrade && !isDeepStrictEqual(config[key], antigravityHooks)) {
     fail(`A different ${key} definition already exists in ${path}`);
   }

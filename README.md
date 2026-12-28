@@ -216,7 +216,10 @@ For runtime work, pin the TDD policy before assignment and follow the [managed v
 `ticket_agent_hook` with `step-start` or `step-resume`. A tools-only agent uses
 `ticket_assignment_context`. Both take the ticket ID and assignment token. The CLI equivalent is
 `agent-hook`. A harness can also send `before-action` with `start-implementation`, `verify` or
-`request-review` for a preflight decision. SDD repeats the checks when executing the action. The token gates starting implementation, executing the pinned verifier and requesting review according
+`request-review` for a preflight decision. Shell invocations of lifecycle commands and managed
+`sdd tdd-check --ticket <id> --input <snapshots.json>` are classified by the same hook. Standalone
+`--root` replay cannot unlock a managed ticket. SDD repeats the checks when executing the action. The token gates
+starting implementation, running the pinned TDD cycle, executing the verifier and requesting review according
 to its role. Keep it out of logs and the ticket body. A local process with write access to the checkout or database
 shares the coordinator's trust boundary. Enforcement covers SDD operations and the reviewed Git candidate.
 

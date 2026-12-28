@@ -16,14 +16,16 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
+        "matcher": "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
         "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex" }]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
-        "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex", "additionalContextLimit": 0 }]
+        "matcher": "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
+        "hooks": [
+          { "type": "command", "command": "sdd agent-hooks dispatch --harness codex", "additionalContextLimit": 0 }
+        ]
       }
     ],
     "SubagentStart": [{ "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness codex" }] }],

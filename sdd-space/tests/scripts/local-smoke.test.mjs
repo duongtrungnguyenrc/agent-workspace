@@ -1219,7 +1219,8 @@ test(
     for (const event of ["preToolUse", "postToolUse"]) {
       const matcher = new RegExp(`^(?:${copilotHooks[event][0].matcher})$`);
       assert.ok(matcher.test(managedName));
-      assert.ok(!matcher.test("bash") && !matcher.test(`unrelated-${managedName}`));
+      assert.ok(matcher.test("bash"));
+      assert.ok(!matcher.test(`unrelated-${managedName}`));
     }
     const managed = { toolName: managedName, toolArgs: { id: task.id, status: "in_progress" } };
     const wrongCopilotTool = copilotEvent("preToolUse", {

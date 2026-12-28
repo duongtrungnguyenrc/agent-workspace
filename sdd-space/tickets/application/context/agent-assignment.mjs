@@ -244,7 +244,7 @@ export function recordAgentNativeEvent(db, id, token, identity, { event, action 
     if (["subagent-start", "subagent-stop"].includes(event)) {
       if (!validNativeId(child) || action !== null) fail("Invalid native subagent event");
     } else if (event === "after-action") {
-      if (!["start-implementation", "update-step", "request-review"].includes(action) || child !== null)
+      if (!["start-implementation", "update-step", "run-tdd", "request-review"].includes(action) || child !== null)
         fail("Invalid native tool event");
     } else if (event !== "session-end" || child !== null || action !== null) {
       fail("Unknown native lifecycle event");
@@ -265,7 +265,7 @@ export function ticketAgentHook(
     if (categories !== undefined) fail("Context categories require step-start or step-resume");
     if (
       !(nativeSession && action === "update-step") &&
-      !["start-implementation", "verify", "request-review"].includes(action)
+      !["start-implementation", "run-tdd", "verify", "request-review"].includes(action)
     )
       fail("Unknown agent hook action");
     const outcome = writeTransaction(db, () => {

@@ -51,7 +51,7 @@ import {
   questionItems,
 } from "./ticket-questions.mjs";
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
-import { requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
+import { checkTicketTddPreflight, requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
 import { activePlanStep, checkApprovalContext, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
 import { fail, SddError } from "../../cli/errors.mjs";
 
@@ -1351,6 +1351,7 @@ function reviewReadiness(db, ticket, args, verification) {
 }
 
 export function checkAssignedTicketAction(db, ticket, args) {
+  if (args.action === "run-tdd") return checkTicketTddPreflight(db, ticket.id, args.assignment_token);
   if (args.action === "request-review") return reviewReadiness(db, ticket, args, currentVerification(ticket));
   const context = requireAgentContext(db, ticket, args, args.action === "verify" ? "review" : "implementation");
   if (context?.execution) executionTransition(context.execution, args.action === "verify" ? "verified" : "start");

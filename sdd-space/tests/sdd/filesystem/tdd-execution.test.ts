@@ -151,7 +151,7 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
     assert.equal(draft.status, 0, draft.stderr);
     const id = String(intake(`Plan SDD-${JSON.parse(draft.stdout).id}`).ticket_id);
     const planning = () => ok("agent-context", id, "--role", "planning", "--query", "value", "--path", "value.mjs");
-    planning();
+    assert.equal(planning().code.checkout, ".");
     ok(
       "update",
       id,

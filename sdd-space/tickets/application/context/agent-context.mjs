@@ -71,15 +71,15 @@ function readSource(file, pinSource) {
 }
 
 export function readCode(path, checkout, role, baseCommit, pinSource = false) {
-  const workspace = realpathSync(workspaceRoot);
+  const workspace = realpathSync.native(workspaceRoot);
   let directory;
   try {
-    directory = realpathSync(resolve(workspace, checkout ?? "."));
+    directory = realpathSync.native(resolve(workspace, checkout ?? "."));
   } catch {
     fail("Agent context checkout does not exist");
   }
   if (!within(workspace, directory)) fail("Agent context checkout must be inside the workspace");
-  const root = realpathSync(contextGit(directory, "rev-parse", "--show-toplevel").trim());
+  const root = realpathSync.native(contextGit(directory, "rev-parse", "--show-toplevel").trim());
   if (!within(workspace, root)) fail("Agent context Git root must be inside the workspace");
   if (typeof path !== "string" || !path || path.includes("\0") || path.includes("\\") || isAbsolute(path)) {
     fail("Agent context requires a repository-relative source path");
@@ -94,7 +94,7 @@ export function readCode(path, checkout, role, baseCommit, pinSource = false) {
     fail("Agent context requires a tracked regular file inside the checkout");
   }
   try {
-    if (realpathSync(file) !== file) fail("Symlink paths are outside the agent context scope");
+    if (realpathSync.native(file) !== file) fail("Symlink paths are outside the agent context scope");
   } catch {
     fail("Agent context source must exist at its tracked path without symlinks");
   }

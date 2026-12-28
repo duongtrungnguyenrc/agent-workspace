@@ -48,7 +48,7 @@ function readNativePayload(limit) {
   }
 }
 
-function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes) {
+function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes, format) {
   if (!id && event !== "prompt") return undefined;
   if (!event) fail("Unsupported native hook event");
   const action = tool && managedToolAction(tool.name, tool.input);
@@ -60,13 +60,18 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
     (tool.input?.id !== Number(id) ||
       (Object.hasOwn(tool.input, "assignment_token") && tool.input.assignment_token !== token))
   ) {
-    recordRuntimeLog(database, start, { ...log, outcome: "denied", reason: "assignment-mismatch" });
-    if (event === "before-action") return { denial: "Tool ticket and assignment must match the SDD session" };
+    const output =
+      event === "before-action"
+        ? format({ denial: "Tool ticket and assignment must match the SDD session" })
+        : undefined;
+    recordRuntimeLog(database, start, { ...log, outcome: "denied", reason: "assignment-mismatch", output });
+    if (output) return output;
     fail("Native tool observation does not match the SDD session assignment");
   }
   const db = typeof database === "function" ? database() : database;
   try {
     const result = handleEvent(db, id, { event, session, source, child, prompt, tool, action }, token, max_bytes);
+    const output = format(result);
     const context = result.context;
     const decision = context?.decision?.action ?? context?.next_action;
     recordRuntimeLog(db, start, {
@@ -83,8 +88,9 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
               ? "allowed"
               : "ok",
       reason: result.reason,
+      output,
     });
-    return result;
+    return output;
   } catch (error) {
     recordRuntimeLog(db, start, {
       ...log,
@@ -171,20 +177,24 @@ function runAntigravityHook(database, id, payload, maxBytes) {
   const session = { harness: "antigravity", id: payload?.conversationId };
   const eventName = payload?.hookEventName;
   const dispatch = (event, fields) =>
-    dispatchRuntimeEvent(database, id, { event, session, ...fields }, process.env.SDD_ASSIGNMENT_TOKEN, maxBytes);
+    dispatchRuntimeEvent(
+      database,
+      id,
+      { event, session, ...fields },
+      process.env.SDD_ASSIGNMENT_TOKEN,
+      maxBytes,
+      antigravityOutput,
+    );
 
   if (eventName === "SessionStart" || eventName === "PreInvocation") {
     const start = eventName === "SessionStart";
     if (start && !id) return {};
     if (!start && !id && (payload.invocationNum !== 0 || !payload.lastUserInput?.trim())) return {};
-    const result = start
+    return start
       ? dispatch("session-start", { source: "startup" })
       : id
         ? dispatch("refresh")
         : dispatch("prompt", { prompt: payload.lastUserInput });
-    if (!result.context) return {};
-    const systemMessage = JSON.stringify(redactSensitiveValue(result.context));
-    return { injectSteps: [{ systemMessage: { systemMessage } }] };
   }
 
   if (!id || !["PreToolUse", "PostToolUse"].includes(eventName)) return {};
@@ -192,8 +202,14 @@ function runAntigravityHook(database, id, payload, maxBytes) {
   if (!before && payload.error) return {};
   const tool = antigravityTool(payload.toolCall);
   if (!tool) return {};
-  const result = dispatch(before ? "before-action" : "after-action", { tool });
-  return result.denial ? { decision: "deny", reason: result.denial } : {};
+  return dispatch(before ? "before-action" : "after-action", { tool });
+}
+
+function antigravityOutput(result) {
+  if (result.denial) return { decision: "deny", reason: result.denial };
+  if (!result.context) return {};
+  const systemMessage = JSON.stringify(redactSensitiveValue(result.context));
+  return { injectSteps: [{ systemMessage: { systemMessage } }] };
 }
 
 export function runAgentNativeHook(database, id, { harness, event: hookEvent, max_bytes }) {
@@ -214,7 +230,7 @@ export function runAgentNativeHook(database, id, { harness, event: hookEvent, ma
     copilot && toolName?.startsWith("sdd_workspace-")
       ? `mcp__sdd_workspace__${toolName.slice("sdd_workspace-".length)}`
       : toolName;
-  const result = dispatchRuntimeEvent(
+  return dispatchRuntimeEvent(
     database,
     id,
     {
@@ -227,7 +243,11 @@ export function runAgentNativeHook(database, id, { harness, event: hookEvent, ma
     },
     process.env.SDD_ASSIGNMENT_TOKEN,
     max_bytes,
+    (result) => nativeOutput(result, copilot, name, event, payload),
   );
+}
+
+function nativeOutput(result, copilot, name, event, payload) {
   if (result?.denial) {
     if (copilot) return { permissionDecision: "deny", permissionDecisionReason: result.denial };
     return {

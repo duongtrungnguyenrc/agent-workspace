@@ -21,3 +21,9 @@ test("overlapping runtime replies keep a bounded newest-first tail", () => {
   assert.equal(logs.at(-1)?.id, 3);
   assert.deepEqual(mergeLogs(logs, [{ id: 2001 }]), logs);
 });
+
+test("inline output shifts later rows without dropping the expanded item or the tail", () => {
+  assert.deepEqual(logWindow(100, 480, 96, 9, 288), [4, 15]);
+  assert.deepEqual(logWindow(100, 5088, 96, 9, 288), [93, 100]);
+  assert.deepEqual(logWindow(100, 4992, 96, 99, 288), [94, 100]);
+});

@@ -73,6 +73,7 @@ function migrateWorkspaceSecurity(db: DatabaseSync) {
 
 function initializeSchema(db: DatabaseSync) {
   initializeRuntimeLogs(db);
+  ensureColumn(db, "runtime_logs", "output", "TEXT");
   db.exec(`
     CREATE TABLE IF NOT EXISTS tickets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,

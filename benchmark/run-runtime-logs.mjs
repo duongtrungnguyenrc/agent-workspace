@@ -51,7 +51,7 @@ try {
   const feed = page.getByRole("list", { name: "Runtime events" });
   const rows = feed.getByRole("listitem");
   const first = rows.first();
-  execFileSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "antigravity"], {
+  const reply = execFileSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "antigravity"], {
     cwd: root,
     env,
     input: JSON.stringify({
@@ -63,6 +63,17 @@ try {
   });
   await first.getByText("antigravity", { exact: true }).waitFor();
   assert(!/private/.test(await feed.innerText()));
+  const toggle = first.getByRole("button").first();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+  await toggle.click();
+  await first.locator("pre").waitFor();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "-inline.png" });
+  await first.getByRole("button", { name: "Raw" }).click();
+  await first.locator("pre").waitFor();
+  assert.deepEqual(JSON.parse(await first.locator("pre").innerText()), JSON.parse(reply));
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await toggle.click();
+  await page.getByText("Live", { exact: true }).waitFor();
   const insert = db.prepare(
     "INSERT INTO runtime_logs(source,event,ticket_id,outcome,action,duration_ms) VALUES(?,?,?,?,?,?)",
   );
@@ -111,7 +122,9 @@ try {
   assert.equal(await rows.count(), 1);
   await first.getByRole("button").click();
   await page.getByRole("link", { name: "Open SDD-11991" }).waitFor();
+  await first.getByText("No output was recorded for this event.").waitFor();
   await page.keyboard.press("Escape");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   await search.fill("");
   await page.getByLabel("Source", { exact: true }).selectOption("");
   await page.getByLabel("Outcome", { exact: true }).selectOption("");
@@ -129,6 +142,31 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const footer = await page.locator("section footer").last().boundingBox();
   assert(footer.y + footer.height <= 844, "runtime footer falls below the mobile viewport");
+  const large = { text: "output".repeat(6000) + " end-marker" };
+  db.prepare("UPDATE runtime_logs SET output = ? WHERE id = (SELECT max(id) FROM runtime_logs)").run(JSON.stringify(large));
+  await toggle.click();
+  await first.locator("pre").waitFor();
+  assert((await first.locator("pre").innerText()).includes("end-marker"));
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert(await first.locator("pre").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  }));
+  const next = await rows.nth(1).boundingBox();
+  const panel = await first.getByRole("region").boundingBox();
+  assert(Math.abs(next.y - panel.y - panel.height) < 1);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT + "-expanded-mobile.png" });
+  await feed.evaluate((el) => (el.scrollTop = el.scrollHeight));
+  const last = rows.filter({ hasText: "SDD-10013" }).last();
+  await last.getByRole("button").click();
+  await last.getByRole("region").waitFor();
+  await page.waitForFunction(() => {
+    const list = document.querySelector('[aria-label="Runtime events"]');
+    return list.scrollTop + list.clientHeight >= list.scrollHeight - 1;
+  });
+  assert(await rows.count() <= 40);
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByText("Live", { exact: true }).waitFor();
   await stop();
   await page.getByText("Reconnecting",{exact:true}).waitFor();
   emit(12013);

@@ -1776,7 +1776,8 @@ test(
           encoding: "utf8",
         }),
       );
-    assert.ok(hook({ hook_event_name: "UserPromptSubmit", prompt: secret }).hookSpecificOutput);
+    const injected = hook({ hook_event_name: "UserPromptSubmit", prompt: secret });
+    assert.ok(injected.hookSpecificOutput);
     await changed;
     const first = (await (await request(endpoint)).json()).events[0];
     assert.equal(first.source, "codex");
@@ -1809,6 +1810,14 @@ test(
       ],
     );
     assert.equal(events[2].action, "start-implementation");
+    for (const [index, event] of [first, ...events].entries()) {
+      assert.equal(Object.hasOwn(event, "output"), false);
+      const detail = await request(new URL(endpoint + "/" + event.id));
+      assert.equal(detail.status, 200);
+      assert.equal(detail.headers.get("cache-control"), "no-store");
+      assert.deepEqual((await detail.json()).output, [injected, missing, result, denial][index]);
+    }
+    assert.equal((await request(new URL(endpoint + "/99999"))).status, 404);
     for (const e of [first, ...events]) {
       assert.ok(e.duration_ms >= 0);
       assert.doesNotMatch(JSON.stringify(e), /private-canary|AAAAAAA|assignment_token/);

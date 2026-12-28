@@ -103,9 +103,10 @@ export function createWorkspaceMcp(db, binding = null) {
       },
       (raw) => {
         const start = performance.now();
-        const observe = (outcome, reason, ticket = raw.id) => {
+        const respond = (output, outcome, reason, ticket = raw.id) => {
           if (process.env.SDD_AGENT_WORKFLOW !== "read-only" && tool.startsWith("ticket_"))
-            recordRuntimeLog(db, start, { source: "mcp", event: tool, ticket, outcome, reason });
+            recordRuntimeLog(db, start, { source: "mcp", event: tool, ticket, outcome, reason, output });
+          return output;
         };
         try {
           if (!readOnly && process.env.SDD_AGENT_WORKFLOW === "read-only") {
@@ -127,38 +128,33 @@ export function createWorkspaceMcp(db, binding = null) {
           }
           const output = handler(input);
           const blocked = output?.check?.state ?? output?.context?.knowledge?.check?.state;
-          observe(
+          const compact =
+            process.env.SDD_AGENT_CONTEXT === "current" &&
+            ["ticket_progress_log", "ticket_move", "ticket_update"].includes(tool);
+          const body = compact
+            ? {
+                id: output.id,
+                status: output.status,
+                revision_id: output.knowledge_revisions?.[0]?.revision_id,
+                progress: output.progress_percent,
+              }
+            : output;
+          return respond(
+            { content: [json(body)] },
             blocked && blocked !== "clear" ? "blocked" : "ok",
             blocked !== "clear" ? blocked : undefined,
             input.id ?? output?.id,
           );
-          if (
-            process.env.SDD_AGENT_CONTEXT === "current" &&
-            ["ticket_progress_log", "ticket_move", "ticket_update"].includes(tool)
-          ) {
-            return {
-              content: [
-                json({
-                  id: output.id,
-                  status: output.status,
-                  revision_id: output.knowledge_revisions?.[0]?.revision_id,
-                  progress: output.progress_percent,
-                }),
-              ],
-            };
-          }
-          return { content: [json(output)] };
         } catch (error) {
           const rejected = error instanceof SddError || error instanceof z.ZodError;
-          observe(rejected ? "denied" : "error", error instanceof PolicyDenial ? error.reason : undefined);
-          if (rejected) {
-            return { isError: true, content: [json({ error: error.message })] };
-          }
-          console.error(`[sdd-workspace] ${tool} failed`, error instanceof Error ? error.name : "unknown error");
-          return {
-            isError: true,
-            content: [json({ error: "Workspace operation failed; inspect the MCP process logs." })],
-          };
+          if (!rejected)
+            console.error(`[sdd-workspace] ${tool} failed`, error instanceof Error ? error.name : "unknown error");
+          const message = rejected ? error.message : "Workspace operation failed; inspect the MCP process logs.";
+          return respond(
+            { isError: true, content: [json({ error: message })] },
+            rejected ? "denied" : "error",
+            error instanceof PolicyDenial ? error.reason : undefined,
+          );
         }
       },
     );

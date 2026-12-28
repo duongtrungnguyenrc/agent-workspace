@@ -14,11 +14,14 @@ export const rowHeight = 48;
 export const bufferSize = 2000;
 const overscan = 5;
 
-export function logWindow(count: number, scroll: number, height: number) {
-  const top = Math.max(0, Math.min(scroll, count * rowHeight - height));
+export function logWindow(count: number, scroll: number, height: number, expanded = -1, extra = 0) {
+  const top = Math.max(0, Math.min(scroll, count * rowHeight + extra - height));
+  // Map the detail panel back onto the last pixel of its owning row.
+  const boundary = (expanded + 1) * rowHeight;
+  const offset = (y: number) => (y < boundary ? y : Math.max(boundary - 1, y - extra));
   return [
-    Math.max(0, Math.floor(top / rowHeight) - overscan),
-    Math.min(count, Math.ceil((top + height) / rowHeight) + overscan),
+    Math.max(0, Math.floor(offset(top) / rowHeight) - overscan),
+    Math.min(count, Math.ceil(offset(top + height) / rowHeight) + overscan),
   ] as const;
 }
 

@@ -5,8 +5,40 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { antigravityTool, classifyManagedAction } from "../../cli/agent-native-hook.mjs";
 
 const cli = fileURLToPath(new URL("../../cli/sdd.mjs", import.meta.url));
+
+test("managed command classification identifies TDD checks and rejects standalone replay", () => {
+  assert.deepEqual(
+    classifyManagedAction({ name: "shell", input: { command: "sdd tdd-check --ticket 42 --input /tmp/run.json" } }),
+    { action: "run-tdd", ticketId: 42, managed: true },
+  );
+  assert.deepEqual(
+    classifyManagedAction({ name: "shell", input: { command: "sdd tdd-check --root . --input /tmp/run.json" } }),
+    { action: "run-tdd", managed: false, reason: "standalone-tdd" },
+  );
+  assert.deepEqual(
+    classifyManagedAction({ name: "shell", input: { command: "sdd tdd-check --ticket 7 --input /tmp/run.json" } }),
+    { action: "run-tdd", ticketId: 7, managed: true },
+  );
+  assert.deepEqual(classifyManagedAction({ name: "shell", input: { command: "sdd ticket verify 7 --json" } }), {
+    action: "verify",
+    ticketId: 7,
+    managed: true,
+  });
+  assert.deepEqual(
+    classifyManagedAction({ name: "shell", input: { command: "sdd ticket move 7 --status in_progress" } }),
+    { action: "start-implementation", ticketId: 7, managed: true },
+  );
+});
+
+test("Antigravity normalizes command tools into the shared managed action contract", () => {
+  assert.deepEqual(antigravityTool({ name: "run_command", args: { command: "sdd tdd-check --ticket 7" } }), {
+    name: "run_command",
+    input: { command: "sdd tdd-check --ticket 7" },
+  });
+});
 
 test("workspace hook setup preserves other Codex hooks and leaves unmanaged sessions alone", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "sdd-agent-hooks-"));
@@ -334,9 +366,9 @@ test("Antigravity workspace hooks install once, inject intake and preserve unrel
       "mcp_sdd_workspace_ticket_move",
       "mcp_sdd_workspace_ticket_request_review",
       "mcp_sdd_workspace_ticket_progress_log",
+      "run_command",
     ])
       assert.ok(matcher.test(tool));
-    assert.ok(!matcher.test("run_command"));
   }
   for (const event of ["PreToolUse", "PostToolUse"]) {
     hooks[event][0].matcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
@@ -376,7 +408,8 @@ test("plugin matchers include managed progress updates on both tool events", () 
     for (const event of events) {
       const matcher = new RegExp("^(?:" + hooks[event][0].matcher + ")$");
       assert.match(tool, matcher);
-      assert.doesNotMatch("bash", matcher);
+      assert.doesNotMatch("write_file", matcher);
+      assert.match("shell", matcher);
     }
   }
 });

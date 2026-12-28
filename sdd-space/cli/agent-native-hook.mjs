@@ -25,11 +25,41 @@ const copilotEvents = new Map([
 
 export const nativeHarnesses = ["claude-code", "codex", "copilot", "antigravity"];
 
-function managedToolAction(name, input) {
-  if (name === "mcp__sdd_workspace__ticket_move" && input?.status === "in_progress") return "start-implementation";
-  if (name === "mcp__sdd_workspace__ticket_progress_log" && input?.step_status) return "update-step";
-  if (name === "mcp__sdd_workspace__ticket_request_review") return "request-review";
-  return null;
+export function classifyManagedAction(tool) {
+  const { name, input } = tool ?? {};
+  if (name === "mcp__sdd_workspace__ticket_move" && input?.status === "in_progress") {
+    return { action: "start-implementation", managed: true };
+  }
+  if (name === "mcp__sdd_workspace__ticket_progress_log" && input?.step_status) {
+    return { action: "update-step", managed: true };
+  }
+  if (name === "mcp__sdd_workspace__ticket_request_review") {
+    return { action: "request-review", managed: true };
+  }
+  if (!/^(shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$/.test(String(name))) return null;
+  const command = String(input?.command ?? input?.cmd ?? "").trim();
+  const ticketCommand = command.match(
+    /(?:^|\s)sdd(?:\.mjs)?\s+ticket\s+(move|progress-log|verify|local-review|review)\s+(\d+)(?:\s|$)/,
+  );
+  if (ticketCommand) {
+    const [, commandName, ticketId] = ticketCommand;
+    if (commandName === "move" && /(?:^|\s)--status\s+in_progress(?:\s|$)/.test(command)) {
+      return { action: "start-implementation", ticketId: Number(ticketId), managed: true };
+    }
+    if (commandName === "progress-log" && /(?:^|\s)--step-status\s+\S+/.test(command)) {
+      return { action: "update-step", ticketId: Number(ticketId), managed: true };
+    }
+    if (commandName === "verify") return { action: "verify", ticketId: Number(ticketId), managed: true };
+    if (commandName === "local-review" || commandName === "review") {
+      return { action: "request-review", ticketId: Number(ticketId), managed: true };
+    }
+  }
+  if (!/(?:^|\s)sdd(?:\.mjs)?\s+tdd-check(?:\s|$)/.test(command)) return null;
+  const ticket = command.match(/(?:^|\s)--ticket\s+(\d+)(?:\s|$)/)?.[1];
+  if (command.match(/(?:^|\s)--root(?:\s|$)/) || !ticket) {
+    return { action: "run-tdd", managed: false, reason: "standalone-tdd" };
+  }
+  return { action: "run-tdd", ticketId: Number(ticket), managed: true };
 }
 
 function readNativePayload(limit) {
@@ -51,14 +81,16 @@ function readNativePayload(limit) {
 function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes, format) {
   if (!id && event !== "prompt") return undefined;
   if (!event) fail("Unsupported native hook event");
-  const action = tool && managedToolAction(tool.name, tool.input);
+  const classification = tool && classifyManagedAction(tool);
+  const action = classification?.action;
   if (tool && !action) return {};
   const start = performance.now();
   const log = { source: session.harness, event, ticket: Number(id), action };
   if (
     tool &&
-    (tool.input?.id !== Number(id) ||
-      (Object.hasOwn(tool.input, "assignment_token") && tool.input.assignment_token !== token))
+    ((classification?.ticketId !== undefined && classification.ticketId !== Number(id)) ||
+      (tool.input?.id !== undefined && tool.input.id !== Number(id)) ||
+      (Object.hasOwn(tool.input ?? {}, "assignment_token") && tool.input.assignment_token !== token))
   ) {
     const output =
       event === "before-action"
@@ -70,6 +102,13 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
   }
   const db = typeof database === "function" ? database() : database;
   try {
+    if (classification?.managed === false && event === "before-action") {
+      const output = format({
+        denial: "Managed runtime TDD requires --ticket <id> and the assigned execution input",
+      });
+      recordRuntimeLog(db, start, { ...log, action, outcome: "denied", reason: classification.reason, output });
+      return output;
+    }
     const result = handleEvent(db, id, { event, session, source, child, prompt, tool, action }, token, max_bytes);
     const output = format(result);
     const context = result.context;
@@ -154,7 +193,7 @@ function handleEvent(db, id, { event, session, source, child, prompt, tool, acti
   }
 }
 
-function antigravityTool(call) {
+export function antigravityTool(call) {
   if (call?.name === "call_mcp_tool") {
     const args = call.args;
     if (args?.ServerName !== "sdd_workspace") return null;
@@ -167,6 +206,9 @@ function antigravityTool(call) {
       }
     }
     return { name: `mcp__sdd_workspace__${args.ToolName}`, input };
+  }
+  if (["run_command", "shell", "shell_command", "bash", "terminal", "execute_command", "local_shell"].includes(call?.name)) {
+    return { name: call.name, input: call.args };
   }
   const prefix = "mcp_sdd_workspace_";
   if (typeof call?.name !== "string" || !call.name.startsWith(prefix)) return null;

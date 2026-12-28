@@ -10,14 +10,14 @@
     "preToolUse": [
       {
         "type": "command",
-        "matcher": "sdd_workspace-ticket_(move|progress_log|request_review)",
+        "matcher": "^(sdd_workspace-ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
         "command": "sdd agent-hooks dispatch --harness copilot --event preToolUse"
       }
     ],
     "postToolUse": [
       {
         "type": "command",
-        "matcher": "sdd_workspace-ticket_(move|progress_log|request_review)",
+        "matcher": "^(sdd_workspace-ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
         "command": "sdd agent-hooks dispatch --harness copilot --event postToolUse"
       }
     ],

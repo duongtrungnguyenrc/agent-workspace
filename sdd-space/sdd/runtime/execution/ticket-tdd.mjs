@@ -38,17 +38,19 @@ export function requireTicketTdd(ticket, context) {
   }
 }
 
+export function checkTicketTddPreflight(db, id, token) {
+  const ticket = ticketWithGuidance(db, id);
+  const context = requireAgentContext(db, ticket, { assignment_token: token }, "review");
+  if (!context?.policy.tdd || context.execution.stage !== "implementing") {
+    fail("Native TDD execution requires an implementing ticket with a pinned TDD policy");
+  }
+  if (cleanCandidate(resolve(workspaceRoot, context.checkout)) !== context.head) fail("Git candidate changed");
+  return context;
+}
+
 export async function runTicketTdd(db, id, token, input, signal) {
   const snapshots = snapshotPaths.parse(input);
-  const contextForCandidate = () => {
-    const ticket = ticketWithGuidance(db, id);
-    const context = requireAgentContext(db, ticket, { assignment_token: token }, "review");
-    if (!context?.policy.tdd || context.execution.stage !== "implementing") {
-      fail("Native TDD execution requires an implementing ticket with a pinned TDD policy");
-    }
-    if (cleanCandidate(resolve(workspaceRoot, context.checkout)) !== context.head) fail("Git candidate changed");
-    return context;
-  };
+  const contextForCandidate = () => checkTicketTddPreflight(db, id, token);
   const context = contextForCandidate();
   const expected = binding(context);
   const [executable, ...args] = JSON.parse(context.command);

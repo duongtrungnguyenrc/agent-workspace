@@ -33,6 +33,16 @@ test("managed command classification identifies TDD checks and rejects standalon
   );
 });
 
+test("wrapped and chained commands cannot hide delivery or writes in managed sessions", () => {
+  const shell = (command: string) => classifyManagedAction({ name: "Bash", input: { command } });
+  assert.equal(shell("git -C ./app push origin main")?.action, "deliver");
+  assert.equal(shell("cd app && git push")?.managed, false);
+  assert.equal(shell("printf x>value.mjs")?.action, "edit");
+  assert.equal(shell("git status && git diff"), null);
+  assert.equal(shell("echo 'a && git push'"), null);
+  assert.equal(shell("sdd tdd-check --ticket 1 --input x --phase bogus")?.managed, false);
+});
+
 test("Antigravity normalizes command tools into the shared managed action contract", () => {
   assert.deepEqual(antigravityTool({ name: "run_command", args: { command: "sdd tdd-check --ticket 7" } }), {
     name: "run_command",
@@ -63,12 +73,13 @@ test("workspace hook setup preserves other Codex hooks and leaves unmanaged sess
   assert.equal(installed.hooks.UserPromptSubmit[0].hooks[0].command, "sdd agent-hooks dispatch --harness codex");
   for (const event of ["PreToolUse", "PostToolUse"]) {
     assert.match("mcp__sdd_workspace__ticket_progress_log", new RegExp(installed.hooks[event][0].matcher));
-    installed.hooks[event][0].matcher = "^mcp__sdd_workspace__ticket_(move|request_review)$";
+    installed.hooks[event][0].matcher = "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$";
   }
   writeFileSync(config, JSON.stringify(installed));
   run("install", "--harness", "codex");
   const upgraded = JSON.parse(readFileSync(config, "utf8"));
   assert.match("mcp__sdd_workspace__ticket_progress_log", new RegExp(upgraded.hooks.PreToolUse[0].matcher));
+  for (const e of ["PreToolUse", "PostToolUse"]) assert.match("exec_command", new RegExp(upgraded.hooks[e][0].matcher));
   assert.equal(run("dispatch", "--harness", "codex"), "");
   assert.equal(existsSync(env.SDD_DB), false);
   run("uninstall", "--harness", "codex");
@@ -110,6 +121,22 @@ test("runtime work tickets require delivered graph and tracked source before pla
       mode,
     );
   const { id } = child("task", "Inventory capacity", "Increase inventory capacity", "work");
+  const before = (cmd: string) => {
+    const result = spawnSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "codex"], {
+      cwd,
+      env: { ...env, SDD_AGENT_WORKFLOW: "work" },
+      encoding: "utf8",
+      input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "exec_command", tool_input: { cmd } }),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout || "{}").hookSpecificOutput;
+  };
+  {
+    assert.equal(before("touch inventory.mjs")?.permissionDecision, "deny", "work needs assignment");
+    assert.match(run(["pipeline", String(id), "--pipeline-status", "success"]).stderr, /review|verification/i);
+    assert.match(run(["approve", String(id)], "work").stderr, /local user/i);
+    assert.match(run(["update", String(id), "--pipeline-status", "success"]).stderr, /delivery/i);
+  }
   const policy = child("decision", "Fulfillment rules", "Limit bulk orders to existing slots");
   const plan = [
     "update",
@@ -129,6 +156,10 @@ test("runtime work tickets require delivered graph and tracked source before pla
     delivered.planning_evidence?.graph_revisions,
     [{ ticket_id: policy.id, revision_id: policy.knowledge_revisions[0].revision_id }],
     "RH-02: exact graph evidence must include relevant revisions outside ranked search",
+  );
+  assert.match(
+    before(`sdd ticket update ${id} --specification "Increase inventory capacity"`)?.permissionDecisionReason ?? "",
+    /conflict assessment/i,
   );
   const source = join(cwd, "inventory.mjs");
   const prefix = "//" + "x".repeat(9000);
@@ -371,7 +402,8 @@ test("Antigravity workspace hooks install once, inject intake and preserve unrel
       assert.ok(matcher.test(tool));
   }
   for (const event of ["PreToolUse", "PostToolUse"]) {
-    hooks[event][0].matcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
+    hooks[event][0].matcher =
+      "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review|mcp_sdd_workspace_ticket_progress_log";
   }
   writeFileSync(config, JSON.stringify(installed));
   assert.equal(ok("install").changed, true);
@@ -408,8 +440,78 @@ test("plugin matchers include managed progress updates on both tool events", () 
     for (const event of events) {
       const matcher = new RegExp("^(?:" + hooks[event][0].matcher + ")$");
       assert.match(tool, matcher);
-      assert.doesNotMatch("write_file", matcher);
+      assert.match("write_file", matcher);
+      assert.doesNotMatch("read_file", matcher);
       assert.match("shell", matcher);
     }
   }
+});
+
+test("native dispatch denies standalone replay in assigned sessions on all hosts", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-command-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const command = "sdd tdd-check --root=. --input snapshots.json";
+  for (const [host, event] of Object.entries({
+    codex: { hook_event_name: "PreToolUse", tool_name: "exec_command", tool_input: { cmd: command } },
+    "claude-code": { hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command } },
+    copilot: { toolName: "bash", toolArgs: JSON.stringify({ command }) },
+    antigravity: { hookEventName: "PreToolUse", toolCall: { name: "run_command", args: { CommandLine: command } } },
+  })) {
+    const r = spawnSync(
+      process.execPath,
+      [cli, "agent-hooks", "dispatch", "--harness", host, ...(host === "copilot" ? ["--event", "preToolUse"] : [])],
+      {
+        cwd,
+        env: {
+          PATH: process.env.PATH,
+          SDD_WORKSPACE: cwd,
+          SDD_DB: join(cwd, "db"),
+          SDD_AGENT_TICKET_ID: "7",
+          SDD_ASSIGNMENT_TOKEN: "a".repeat(43),
+        },
+        input: JSON.stringify(event),
+        encoding: "utf8",
+      },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.hookSpecificOutput?.permissionDecision ?? out.permissionDecision ?? out.decision, "deny", host);
+  }
+  assert.equal(classifyManagedAction({ name: "bash", input: { command: "echo sdd ticket verify 42" } }), null);
+});
+
+test("bound CLI rejects mismatched verify, standalone TDD and agent confirmation before reading files", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-bound-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  for (const args of [
+    ["ticket", "verify", "8"],
+    ["tdd-check", "--ticket", "8", "--input", "missing.json"],
+    ["ticket", "approve", "7"],
+    ["ticket", "local-review", "7", "--status", "confirmed"],
+    ["tdd-check", "--root", ".", "--input", "missing.json"],
+  ]) {
+    const r = spawnSync(process.execPath, [cli, ...args], {
+      cwd,
+      env: {
+        PATH: process.env.PATH,
+        SDD_WORKSPACE: cwd,
+        SDD_DB: join(cwd, "db"),
+        SDD_AGENT_TICKET_ID: "7",
+        SDD_ASSIGNMENT_TOKEN: "a".repeat(43),
+      },
+      encoding: "utf8",
+    });
+    assert.equal(r.status, 2, r.stderr);
+    assert.match(r.stderr, /assignment|local user|requires --ticket/i);
+    assert.equal(existsSync(join(cwd, "db")), false);
+  }
+});
+
+test("direct commands reject ambiguous TDD arguments and separate output redirects from delivery", () => {
+  const classify = (command: string) => classifyManagedAction({ name: "Bash", input: { command } });
+  assert.equal(classify("sdd tdd-check --ticket 7")?.managed, false, "missing-input-denied");
+  assert.equal(classify("sdd tdd-check --ticket 7 --ticket 8 --input input.json")?.managed, false);
+  assert.equal(classify("git push > /dev/null")?.action, "deliver");
+  assert.equal(classify("git status > /dev/null"), null);
+  assert.equal(classify("sdd ticket progress-log 7 --step 3 --step-status completed")?.step, "3");
 });

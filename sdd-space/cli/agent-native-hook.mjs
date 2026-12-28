@@ -1,9 +1,7 @@
 import { recordRuntimeLog } from "../sdd/persistence/runtime-logs.ts";
 import { readSync } from "node:fs";
-import { graphPromptContext, recordAgentNativeEvent, ticketAgentHook } from "../sdd/runtime/agent-runtime.mjs";
 import { redactSensitiveValue } from "../server/security/redaction.ts";
-import { PolicyDenial } from "../sdd/runtime/workflow/policy-denial.mjs";
-import { fail, SddError } from "./errors.mjs";
+import { fail } from "./errors.mjs";
 
 const nativeEvents = new Map([
   ["UserPromptSubmit", "prompt"],
@@ -25,42 +23,8 @@ const copilotEvents = new Map([
 
 export const nativeHarnesses = ["claude-code", "codex", "copilot", "antigravity"];
 
-export function classifyManagedAction(tool) {
-  const { name, input } = tool ?? {};
-  if (name === "mcp__sdd_workspace__ticket_move" && input?.status === "in_progress") {
-    return { action: "start-implementation", managed: true };
-  }
-  if (name === "mcp__sdd_workspace__ticket_progress_log" && input?.step_status) {
-    return { action: "update-step", managed: true };
-  }
-  if (name === "mcp__sdd_workspace__ticket_request_review") {
-    return { action: "request-review", managed: true };
-  }
-  if (!/^(shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$/.test(String(name))) return null;
-  const command = String(input?.command ?? input?.cmd ?? "").trim();
-  const ticketCommand = command.match(
-    /(?:^|\s)sdd(?:\.mjs)?\s+ticket\s+(move|progress-log|verify|local-review|review)\s+(\d+)(?:\s|$)/,
-  );
-  if (ticketCommand) {
-    const [, commandName, ticketId] = ticketCommand;
-    if (commandName === "move" && /(?:^|\s)--status\s+in_progress(?:\s|$)/.test(command)) {
-      return { action: "start-implementation", ticketId: Number(ticketId), managed: true };
-    }
-    if (commandName === "progress-log" && /(?:^|\s)--step-status\s+\S+/.test(command)) {
-      return { action: "update-step", ticketId: Number(ticketId), managed: true };
-    }
-    if (commandName === "verify") return { action: "verify", ticketId: Number(ticketId), managed: true };
-    if (commandName === "local-review" || commandName === "review") {
-      return { action: "request-review", ticketId: Number(ticketId), managed: true };
-    }
-  }
-  if (!/(?:^|\s)sdd(?:\.mjs)?\s+tdd-check(?:\s|$)/.test(command)) return null;
-  const ticket = command.match(/(?:^|\s)--ticket\s+(\d+)(?:\s|$)/)?.[1];
-  if (command.match(/(?:^|\s)--root(?:\s|$)/) || !ticket) {
-    return { action: "run-tdd", managed: false, reason: "standalone-tdd" };
-  }
-  return { action: "run-tdd", ticketId: Number(ticket), managed: true };
-}
+import { classifyManagedAction, shellTool, editTool } from "./managed-action.mjs";
+export { classifyManagedAction };
 
 function readNativePayload(limit) {
   const buffer = Buffer.alloc(limit + 1);
@@ -79,118 +43,69 @@ function readNativePayload(limit) {
 }
 
 function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes, format) {
-  if (!id && event !== "prompt") return undefined;
-  if (!event) fail("Unsupported native hook event");
   const classification = tool && classifyManagedAction(tool);
   const action = classification?.action;
+  const planning = ["planning", "write-plan", "conflict"].includes(action);
+  if (!id && event !== "prompt") {
+    if (planning) id = classification.ticketId ?? tool.input?.id;
+    else if (event === "before-action" && action)
+      return format({
+        denial: "Use the local coordinator for human decisions and obtain a ticket assignment before managed actions",
+      });
+    else return undefined;
+  }
+  if (!event) fail("Unsupported native hook event");
+
   if (tool && !action) return {};
   const start = performance.now();
   const log = { source: session.harness, event, ticket: Number(id), action };
   if (
     tool &&
-    ((classification?.ticketId !== undefined && classification.ticketId !== Number(id)) ||
-      (tool.input?.id !== undefined && tool.input.id !== Number(id)) ||
+    ((classification.managed &&
+      !classification.external &&
+      (classification.ticketId ?? tool.input?.id) !== Number(id)) ||
+      (classification.token !== undefined && classification.token !== token) ||
       (Object.hasOwn(tool.input ?? {}, "assignment_token") && tool.input.assignment_token !== token))
   ) {
     const output =
       event === "before-action"
         ? format({ denial: "Tool ticket and assignment must match the SDD session" })
         : undefined;
-    recordRuntimeLog(database, start, { ...log, outcome: "denied", reason: "assignment-mismatch", output });
+    recordRuntimeLog(database.open, start, { ...log, outcome: "denied", reason: "assignment-mismatch", output });
     if (output) return output;
     fail("Native tool observation does not match the SDD session assignment");
   }
-  const db = typeof database === "function" ? database() : database;
-  try {
-    if (classification?.managed === false && event === "before-action") {
-      const output = format({
-        denial: "Managed runtime TDD requires --ticket <id> and the assigned execution input",
-      });
-      recordRuntimeLog(db, start, { ...log, action, outcome: "denied", reason: classification.reason, output });
-      return output;
-    }
-    const result = handleEvent(db, id, { event, session, source, child, prompt, tool, action }, token, max_bytes);
-    const output = format(result);
-    const context = result.context;
-    const decision = context?.decision?.action ?? context?.next_action;
-    recordRuntimeLog(db, start, {
-      ...log,
-      ticket: Number(id ?? context?.ticket_id),
-      action: action ?? decision,
-      outcome: result.denial
-        ? "denied"
-        : decision === "resolve-conflict"
-          ? "blocked"
-          : context
-            ? "injected"
-            : event === "before-action"
-              ? "allowed"
-              : "ok",
-      reason: result.reason,
-      output,
+  if (event === "before-action" && (classification?.managed === false || action === "human-only")) {
+    const reason = classification.reason ?? action;
+    const output = format({
+      denial:
+        reason === "compound-command"
+          ? "Run managed actions individually so each checkpoint can be checked"
+          : action === "human-only"
+            ? "Ask the local user to confirm this decision"
+            : "Run sdd tdd-check --ticket " + id + " --input <snapshots.json> on the review assignment",
     });
+    recordRuntimeLog(database.open, start, { ...log, outcome: "denied", reason, output });
     return output;
-  } catch (error) {
-    recordRuntimeLog(db, start, {
-      ...log,
-      outcome: error instanceof SddError ? "denied" : "error",
-      reason: error instanceof PolicyDenial ? error.reason : undefined,
-    });
-    throw error;
   }
-}
-
-function handleEvent(db, id, { event, session, source, child, prompt, tool, action }, token, max_bytes) {
-  if (event === "prompt" && !id) return { context: graphPromptContext(db, prompt) };
-  const refresh = () => ({
-    context: ticketAgentHook(db, id, { assignment_token: token, event: "step-resume", max_bytes }, session, true),
-  });
-  switch (event) {
-    case "refresh":
-      return refresh();
-    case "prompt":
-    case "session-start":
-      return {
-        context: ticketAgentHook(
-          db,
-          id,
-          {
-            assignment_token: token,
-            event: event === "session-start" && source === "startup" ? "step-start" : "step-resume",
-            max_bytes,
-          },
-          session.id === undefined ? undefined : session,
-        ),
-      };
-    case "before-action":
-      try {
-        ticketAgentHook(
-          db,
-          id,
-          { assignment_token: token, event: "before-action", action, step: tool.input?.step },
-          session,
-        );
-      } catch (error) {
-        if (!(error instanceof SddError)) throw error;
-        return {
-          reason: error instanceof PolicyDenial ? error.reason : "preflight-rejected",
-          denial:
-            error instanceof PolicyDenial
-              ? `SDD policy denied ${action}: ${error.reason}`
-              : "SDD preflight rejected the managed action",
-        };
-      }
-      return {};
-    case "after-action":
-      recordAgentNativeEvent(db, id, token, session, { event, action });
-      return ["claude-code", "codex"].includes(session.harness) ? refresh() : {};
-    case "session-end":
-      recordAgentNativeEvent(db, id, token, session, { event });
-      return {};
-    default:
-      recordAgentNativeEvent(db, id, token, session, { event, child });
-      return {};
-  }
+  const request = {
+    id,
+    event,
+    session,
+    source,
+    child,
+    prompt,
+    tool,
+    token,
+    max_bytes,
+    format,
+    start,
+    log,
+    planning,
+    action,
+    classification,
+  };
+  return database.dispatch(request);
 }
 
 export function antigravityTool(call) {
@@ -207,7 +122,7 @@ export function antigravityTool(call) {
     }
     return { name: `mcp__sdd_workspace__${args.ToolName}`, input };
   }
-  if (["run_command", "shell", "shell_command", "bash", "terminal", "execute_command", "local_shell"].includes(call?.name)) {
+  if (shellTool.test(call?.name) || editTool.test(call?.name)) {
     return { name: call.name, input: call.args };
   }
   const prefix = "mcp_sdd_workspace_";
@@ -239,7 +154,7 @@ function runAntigravityHook(database, id, payload, maxBytes) {
         : dispatch("prompt", { prompt: payload.lastUserInput });
   }
 
-  if (!id || !["PreToolUse", "PostToolUse"].includes(eventName)) return {};
+  if (!["PreToolUse", "PostToolUse"].includes(eventName)) return {};
   const before = eventName === "PreToolUse";
   if (!before && payload.error) return {};
   const tool = antigravityTool(payload.toolCall);
@@ -266,7 +181,14 @@ export function runAgentNativeHook(database, id, { harness, event: hookEvent, ma
   if (copilot && event === "prompt" && typeof payload?.transformedPrompt !== "string") {
     fail("Copilot prompt hook requires transformedPrompt");
   }
-  const input = copilot ? payload?.toolArgs : payload?.tool_input;
+  let input = copilot ? payload?.toolArgs : payload?.tool_input;
+  if (copilot && typeof input === "string") {
+    try {
+      input = JSON.parse(input);
+    } catch {
+      input = null;
+    }
+  }
   const toolName = copilot ? payload?.toolName : payload?.tool_name;
   const normalizedName =
     copilot && toolName?.startsWith("sdd_workspace-")

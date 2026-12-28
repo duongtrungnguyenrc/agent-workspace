@@ -215,8 +215,8 @@ pnpm sdd ticket agent-assign 42 --role implementation --query "inventory limit" 
 For runtime work, pin the TDD policy before assignment and follow the [managed verifier instructions](public/README.md#start-or-resume-a-managed-session) for the structured reporter and review assignment. The primary file supplies the code excerpt. List additional allowed candidate paths with `--scope`. Pass only the appropriate assignment token to each agent. A harness maps its start and resume events to
 `ticket_agent_hook` with `step-start` or `step-resume`. A tools-only agent uses
 `ticket_assignment_context`. Both take the ticket ID and assignment token. The CLI equivalent is
-`agent-hook`. A harness can also send `before-action` with `start-implementation`, `verify` or
-`request-review` for a preflight decision. Shell invocations of lifecycle commands and managed
+`agent-hook`. A harness can also send `before-action` with `start-implementation`, `run-tdd`, `verify` or
+`request-review` for a preflight decision. Direct shell invocations of lifecycle commands and managed
 `sdd tdd-check --ticket <id> --input <snapshots.json>` are classified by the same hook. Standalone
 `--root` replay cannot unlock a managed ticket. SDD repeats the checks when executing the action. The token gates
 starting implementation, running the pinned TDD cycle, executing the verifier and requesting review according

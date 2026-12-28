@@ -1,3 +1,4 @@
+import { dispatchManagedEvent } from "./hook-runtime.mjs";
 import { conflictContext, assessConflict, resolveConflict } from "../sdd/runtime/context/conflict-check.mjs";
 import {
   actionLog,
@@ -100,7 +101,7 @@ function runCommand(db, command, id, args) {
     case "agent-evidence":
       return readAgentEvidence(db, id);
     case "agent-native-hook":
-      return runAgentNativeHook(db, id, args);
+      return runAgentNativeHook({ open: db, dispatch: (request) => dispatchManagedEvent(db, request) }, id, args);
     case "agent-hook":
       return ticketAgentHook(db, id, args);
     case "agent-context":

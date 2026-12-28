@@ -44,6 +44,7 @@ const definitions = new Map([
       contextByAction: {
         "start-implementation": ["task", "knowledge", "capability"],
         implement: ["task", "knowledge", "source", "capability"],
+        "run-tdd": ["task", "source", "capability"],
         verify: ["task", "source", "capability"],
         "request-review": ["task", "knowledge"],
         "await-implementation": [],

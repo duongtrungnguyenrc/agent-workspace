@@ -299,7 +299,7 @@ export function createWorkspaceMcp(db, binding = null) {
       event: z.enum(["step-start", "step-resume", "before-action"]),
       max_bytes: z.int().min(1024).max(32768).optional(),
       categories: contextCategories,
-      action: z.enum(["start-implementation", "verify", "request-review"]).optional(),
+      action: z.enum(["start-implementation", "run-tdd", "verify", "request-review"]).optional(),
     },
     (input) => ticketAgentHook(db, input.id, input),
   );

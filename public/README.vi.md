@@ -474,6 +474,10 @@ Với task runtime, khai báo `tdd` trong `.sdd-agent-policy.json` (`version: 1`
 
 Chạy lại lệnh cài hook nếu đang dùng cấu hình cũ. Với ticket runtime, dùng checkpoint mới từ PostToolUse của Claude Code hoặc Codex, hoặc PreInvocation của Antigravity. Nếu phiên bị chặn do checkpoint cũ, gửi lượt nhắc mới hoặc mở lại phiên. Copilot làm mới ở lượt nhắc tiếp theo. Sau implementation, nạp context của review assignment trên Git candidate sạch. Tạo JSON với `red` và `green` là đường dẫn tuyệt đối đến hai Git snapshot sạch. Với ID ticket và token của review assignment đã đặt trong môi trường, chạy:
 
+Khi sửa mã trong phiên có assignment, khai báo đường dẫn test trong cả scope triển khai và policy. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` với nội dung `{"red":"/absolute/path/to/red"}`. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong scope qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Điều phối viên tạo snapshot tạm ngoài phiên agent đã gán. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
+
+Dùng lệnh trực tiếp. Hook có thể bỏ sót script, wrapper và thao tác ngoài IDE. Hook không cách ly Git hay hệ thống file. Chỉ bằng chứng runtime mới mở bước xác minh. Sau khi cập nhật, cài lại plugin hoặc nâng cấp matcher của cả hai sự kiện trong cấu hình cục bộ.
+
 ```bash
 sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
 ```

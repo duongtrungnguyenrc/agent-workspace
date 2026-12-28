@@ -194,6 +194,10 @@ pnpm sdd ticket agent-context 42 --role planning --query "inventory limit" --pat
 
 Nếu `planning_evidence.complete` là false, lặp lại lệnh với `--after-event-id` lấy từ `event_id` mới nhất. Ghi rõ **branch và commit SHA đầy đủ** từng repo. Kiểm tra lại diff khi bắt đầu hoặc tiếp tục, đề xuất sửa plan nếu hướng cũ không còn phù hợp. Sau khi duyệt, [cấp assignment và chạy TDD](public/README.vi.md#bắt-đầu-hoặc-tiếp-tục-phiên-có-assignment) trên đúng ứng viên.
 
+Khi sửa mã trong phiên có assignment, khai báo đường dẫn test trong cả scope triển khai và policy. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` với nội dung `{"red":"/absolute/path/to/red"}`. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong scope qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Điều phối viên tạo snapshot tạm ngoài phiên agent đã gán. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
+
+Dùng lệnh trực tiếp. Hook có thể bỏ sót script, wrapper và thao tác ngoài IDE. Hook không cách ly Git hay hệ thống file. Chỉ bằng chứng runtime mới mở bước xác minh. Sau khi cập nhật, cài lại plugin hoặc nâng cấp matcher của cả hai sự kiện trong cấu hình cục bộ.
+
 ## Workflow và skill
 
 Hành vi workflow được lưu bằng Markdown tại `.agents/workflows/`. Metadata khám phá skill được lưu tại `.agents/skills/`. Có thể chỉnh hai khu vực này mà không cần thay đổi server binary.

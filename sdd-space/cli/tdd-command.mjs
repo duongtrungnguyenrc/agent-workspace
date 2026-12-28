@@ -4,12 +4,30 @@ import { parseArgs } from "node:util";
 import { executeTddCycle } from "../sdd/filesystem/tdd-execution.ts";
 import { runTicketTdd } from "../sdd/runtime/execution/ticket-tdd.mjs";
 import { agentAssignmentEnvironment } from "../sdd/runtime/agent-runtime.mjs";
+import { recordRuntimeLog } from "../sdd/persistence/runtime-logs.ts";
 import { openDb } from "./domain.mjs";
 
 export async function runTddCommand(args) {
-  const { values } = parseArgs({ args, options: {
-    root: { type: "string" }, input: { type: "string" }, json: { type: "boolean" }, ticket: { type: "string" },
-  } });
+  const { values } = parseArgs({
+    args,
+    options: {
+      phase: { type: "string" },
+      root: { type: "string" },
+      input: { type: "string" },
+      json: { type: "boolean" },
+      ticket: { type: "string" },
+    },
+  });
+  for (const option of ["--ticket", "--input", "--phase"]) {
+    if (args.filter((arg) => arg === option || arg.startsWith(option + "=")).length > 1)
+      throw new Error("Duplicate " + option);
+  }
+  if (values.phase !== undefined && (values.phase !== "red" || !values.ticket))
+    throw new Error("Use --phase red with --ticket");
+  const binding = agentAssignmentEnvironment(process.env);
+  if (values.ticket !== undefined && (!binding || values.ticket !== String(binding.id) || values.root !== undefined))
+    throw new Error("Managed TDD requires the matching review assignment environment and does not accept --root");
+  if (!values.ticket && binding) throw new Error("Managed TDD requires --ticket");
   if (!values.input) throw new Error("Use --input with a JSON file");
   const input = JSON.parse(readFileSync(values.input, "utf8"));
   const controller = new AbortController();
@@ -18,18 +36,28 @@ export async function runTddCommand(args) {
   process.once("SIGTERM", cancel);
   try {
     if (values.ticket !== undefined) {
-      const binding = agentAssignmentEnvironment(process.env);
-      if (!binding || values.ticket !== String(binding.id) || values.root !== undefined) {
-        throw new Error("Managed TDD requires the matching review assignment environment and does not accept --root");
-      }
       const db = openDb();
+      const start = performance.now();
+      const log = {
+        source: "cli",
+        ticket: binding.id,
+        action: "run-tdd",
+        event: values.phase === "red" ? "tdd.red" : "tdd.cycle",
+      };
       try {
-        console.log(JSON.stringify(await runTicketTdd(db, binding.id, binding.token, input, controller.signal), null, 2));
+        const output = await runTicketTdd(db, binding.id, binding.token, input, controller.signal, values.phase);
+        recordRuntimeLog(db, start, { ...log, outcome: "ok", output });
+        console.log(JSON.stringify(output, null, 2));
+      } catch (error) {
+        recordRuntimeLog(db, start, { ...log, outcome: "error", reason: "tdd-failed" });
+        throw error;
       } finally {
         db.close();
       }
     } else {
-      console.log(JSON.stringify(await executeTddCycle(resolve(values.root ?? process.cwd()), input, controller.signal), null, 2));
+      console.log(
+        JSON.stringify(await executeTddCycle(resolve(values.root ?? process.cwd()), input, controller.signal), null, 2),
+      );
     }
   } finally {
     process.removeListener("SIGINT", cancel);

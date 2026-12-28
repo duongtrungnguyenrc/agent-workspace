@@ -6,13 +6,13 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
+        "matcher": "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review|update|add_commit|pr|pipeline|planning_context|conflict_context|conflict_assess)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell|Bash|exec_command|powershell|Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch)$",
         "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
+        "matcher": "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review|update|add_commit|pr|pipeline|planning_context|conflict_context|conflict_assess)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell|Bash|exec_command|powershell|Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch)$",
         "hooks": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness claude-code" }]
       }
     ],

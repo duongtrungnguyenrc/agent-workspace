@@ -139,7 +139,7 @@ export default function RuntimeRoute() {
             }}
           >
             <option value="">All sources</option>
-            {["antigravity", "claude-code", "codex", "copilot", "mcp"].map((name) => (
+            {["antigravity", "claude-code", "codex", "copilot", "mcp", "cli"].map((name) => (
               <option key={name} value={name}>
                 {name}
               </option>

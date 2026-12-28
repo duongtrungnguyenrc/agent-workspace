@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+import { dispatchManagedEvent } from "./hook-runtime.mjs";
 import { readFileSync } from "node:fs";
 import { parseArgs, usage } from "./args.mjs";
 import { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand } from "./commands.mjs";
@@ -43,7 +43,11 @@ function main(argv) {
         if (args.harness === "antigravity") print({}, true);
         return;
       }
-      const result = runAgentNativeHook(openDb, binding?.id, args);
+      const result = runAgentNativeHook(
+        { open: openDb, dispatch: (request) => dispatchManagedEvent(openDb, request) },
+        binding?.id,
+        args,
+      );
       if (result) print(result, true);
       return;
     }
@@ -64,6 +68,37 @@ function main(argv) {
     return;
   }
 
+  if (
+    [
+      "start",
+      "move",
+      "progress-log",
+      "verify",
+      "local-review",
+      "approve",
+      "review",
+      "add-commit",
+      "pr",
+      "pipeline",
+      "close",
+      "update",
+      "conflict-resolve",
+      "conflict-assess",
+    ].includes(command)
+  ) {
+    const binding = agentAssignmentEnvironment(process.env);
+    if (
+      (binding || process.env.SDD_AGENT_WORKFLOW === "work") &&
+      (["approve", "conflict-resolve"].includes(command) || (command === "local-review" && args.status !== "requested"))
+    )
+      fail("Only the local user can confirm this decision");
+    if (binding) {
+      if (String(binding.id) !== id || (args.assignment_token !== undefined && args.assignment_token !== binding.token))
+        fail("Command must match the assignment");
+      if (["start", "move", "progress-log", "verify", "local-review"].includes(command))
+        args.assignment_token = binding.token;
+    }
+  }
   const db = openDb();
   const result = runCommand(db, command, id, args);
   if (result === undefined) usage(2);
@@ -80,9 +115,9 @@ function main(argv) {
   if (TICKET_MUTATIONS.has(command) && id) warnWorkspaceDrift(db, id);
 }
 
-export function runWorkspaceCli(argv) {
+export async function runWorkspaceCli(argv) {
   try {
-    main(argv);
+    await main(argv);
   } catch (error) {
     if (error instanceof SddError) {
       console.error(error.message);

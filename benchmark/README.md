@@ -80,3 +80,9 @@ Expander chỉ xuất JSON, không kết nối DB. Runner [run-retrieval.mjs](ru
 | 5. Capability/evidence | B05/B08: role/scope, candidate-bound evidence, kết quả song song                  | Không xác nhận mọi capability provider hoặc CI integration         |
 | 6. Distribution        | Pin digest, cài và chạy gói trong home trống, so registry/capability với manifest | Không đo kênh cập nhật hoặc các phiên bản chưa chạy                |
 | 7. Migration/benchmark | B06 và A/B ghép cặp; ghi coverage còn thiếu                                       | Không thay thế nghiệm thu migration dữ liệu thật                   |
+
+## Native hook dispatch
+
+Build the distribution and run `node benchmark/run-interception.mjs sdd-space/release/cli/sdd.mjs /tmp/interception`. The JSON and Markdown reports measure cold CLI wall time for four simulated harnesses. Each harness gets five passes over standalone TDD, wrong-ticket verification, Git inspection and quoted command text. The command fails on a wrong decision, p50 ≥ 100 ms or p95 ≥ 250 ms. Run on an idle machine. Use the filesystem TDD tests for real assignments and native replay. This benchmark excludes valid-assignment Git checks, IDE startup and runner time.
+
+For the assigned path run `SDD_BENCHMARK_INTERCEPTION=1 node --test sdd-space/tests/sdd/filesystem/tdd-execution.test.ts` after packaging. The fixture establishes a real approval, reviewer, clean Git candidate and execution policy. The `assigned-tdd-preflight` diagnostic lists twenty cold timings in milliseconds, cycling through the four hosts five times. Compare its nearest-rank p95 to 300 ms separately. The test checks each decision and each postflight context against the 12 KiB limit. Startup, native replay and runner time outside the preflight calls are excluded from this metric.

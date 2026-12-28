@@ -1,70 +1,52 @@
 #!/usr/bin/env node
-import { runTddCommand } from "./tdd-command.mjs";
-import { runWorkspaceCli } from "./workspace-command.mjs";
+import { parseArgs } from "./args.mjs";
+import { agentAssignmentEnvironment } from "../sdd/runtime/assignment-environment.mjs";
+import { runAgentNativeHook, nativeHarnesses } from "./agent-native-hook.mjs";
+import { workspaceRoot } from "../workspace/paths.mjs";
+import { workspaceDatabasePath } from "../workspace/storage.ts";
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
 
-const workspaceCommands = new Set([
-  "serve",
-  "skills",
-  "marketplace",
-  "workflows",
-  "workflow",
-  "sdd-workflow-schema",
-  "sdd-validate-workflow",
-]);
-const ticketCommands = new Set([
-  "list",
-  "smart-search",
-  "detect-kind",
-  "get",
-  "brief",
-  "branch-history",
-  "link-revision",
-  "create",
-  "update",
-  "delete",
-  "activity",
-  "comment",
-  "request-changes",
-  "questions",
-  "start",
-  "progress",
-  "progress-log",
-  "hold",
-  "local-review",
-  "close",
-  "move",
-  "add-commit",
-  "pr",
-  "pipeline",
-  "action-log",
-  "events",
-  "reload",
-  "seed",
-]);
-const sharedCommands = new Set(["approve", "review", "cancel"]);
-const args = process.argv.slice(2);
-const [command, ...rest] = args;
-
-if (!command || command === "--help" || command === "-h") {
-  console.log(
-    "SDD Space CLI\n\n  sdd ticket <command>    Ticket lifecycle and review\n  sdd serve               Start the workspace server\n  sdd workflow            Agent workflows\n  sdd skills              Installed skills\n\nRun sdd ticket --help for ticket and workspace commands.\n",
-  );
-  runWorkspaceCli(["--help"]);
-} else if (command === "tdd-check") {
+// Dispatch unrelated tools without initializing the workspace or loading the application.
+async function dispatch(args) {
+  const binding = agentAssignmentEnvironment(process.env);
+  const mode = process.env.SDD_AGENT_WORKFLOW;
+  if (mode === "read-only" || (!binding && mode !== "work")) return args.harness === "antigravity" ? {} : undefined;
+  let diagnostic;
   try {
-    await runTddCommand(rest);
+    return await runAgentNativeHook(
+      {
+        open() {
+          const path = workspaceDatabasePath(workspaceRoot);
+          if (!existsSync(path)) throw new Error("Workspace database unavailable");
+          const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite");
+          diagnostic = new DatabaseSync(path);
+          return diagnostic;
+        },
+        async dispatch(request) {
+          const { dispatchManagedEvent, openHookDatabase } = await import("./hook-runtime.mjs");
+          return dispatchManagedEvent(
+            () => (diagnostic = openHookDatabase(workspaceDatabasePath(workspaceRoot))),
+            request,
+          );
+        },
+      },
+      binding?.id,
+      args,
+    );
+  } finally {
+    diagnostic?.close();
+  }
+}
+
+if (process.argv[2] === "agent-hooks" && process.argv[3] === "dispatch") {
+  try {
+    const args = parseArgs(process.argv.slice(2));
+    if (args._.length !== 2 || !nativeHarnesses.includes(args.harness)) throw new Error("Invalid native hook dispatch");
+    const output = await dispatch(args);
+    if (output) console.log(JSON.stringify(output));
   } catch (error) {
     console.error(error.message);
     process.exitCode = 2;
   }
-} else if (command === "ticket") {
-  runWorkspaceCli(rest);
-} else if (
-  workspaceCommands.has(command) ||
-  ticketCommands.has(command) ||
-  (sharedCommands.has(command) && /^\d+$/.test(rest[0] ?? ""))
-) {
-  runWorkspaceCli(args);
-} else {
-  runWorkspaceCli(args);
-}
+} else await import("./workspace-main.mjs");

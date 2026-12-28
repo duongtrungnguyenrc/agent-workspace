@@ -1,3 +1,6 @@
+import { lstatSync, realpathSync } from "node:fs";
+import { testInputFingerprint } from "../../../sdd/filesystem/tdd-execution.ts";
+import { hasTicketTdd } from "../../../sdd/runtime/execution/ticket-tdd.mjs";
 import { currentKnowledge } from "./current-knowledge.mjs";
 import { guardConflict } from "../../../sdd/runtime/context/conflict-check.mjs";
 import { boundedAgentContext } from "../../../sdd/runtime/context/agent-context-budget.mjs";
@@ -20,7 +23,7 @@ import {
   openAgentExecution,
 } from "../../../sdd/runtime/execution/agent-execution.mjs";
 import { createHash, randomBytes } from "node:crypto";
-import { resolve } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { fail } from "../../../cli/errors.mjs";
 import { writeTransaction } from "../../../sdd/persistence/transaction.ts";
 import {
@@ -172,19 +175,51 @@ function assignment(db, ticket, token, role) {
   return row;
 }
 
-function assignedSnapshot(db, ticket, row) {
+function assignedSnapshot(db, ticket, row, includeExcerpt = true) {
   const step = isRuntimeWork(ticket) ? activePlanStep(ticket) : undefined;
   const stepScoped = step !== undefined && row.role === "implementation";
-  const context = ticketAgentContext(db, ticket.id, { ...row, stepScoped }, row.base_commit);
+  const context = ticketAgentContext(db, ticket.id, { ...row, stepScoped, includeExcerpt }, row.base_commit);
   if (!context.knowledge.results.length && (!context.knowledge.check || context.knowledge.check.state === "clear"))
     fail("Agent context is missing matching knowledge evidence for the assigned query");
   const plugins = selectedPlugins(row.checkout);
   const root = resolve(workspaceRoot, row.checkout);
-  const diff = contextGit(root, "diff", "--no-ext-diff", "--no-textconv", "--binary", row.base_commit, "--");
-  const changed = [
-    ...contextGit(root, "diff", "--name-only", "--no-renames", "-z", row.base_commit, "--").split("\0"),
-    ...contextGit(root, "ls-files", "--others", "--exclude-standard", "-z").split("\0"),
-  ].filter(Boolean);
+  const status = contextGit(
+    root,
+    "status",
+    "--porcelain=v1",
+    "-z",
+    "--no-renames",
+    "--untracked-files=all",
+    "--ignore-submodules=none",
+  );
+  const diff = contextGit(
+    root,
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-renames",
+    "--raw",
+    "-z",
+    "--binary",
+    "--patch",
+    row.base_commit,
+    "--",
+  );
+  // With renames disabled each raw record has a header and a single NUL-delimited path.
+  const changed = diff
+    .split("\0\0", 1)[0]
+    .split("\0")
+    .filter((_, index) => index % 2 === 1);
+  const untracked = status
+    .split("\0")
+    .filter((line) => line.startsWith("?? "))
+    .map((line) => line.slice(3));
+  changed.push(...untracked);
+  // Recreating the same file must preserve its checkpoint. Only read files
+  // assigned to this agent. Other untracked paths still count against review scope.
+  const scope = new Set(JSON.parse(row.scope_paths));
+  const inputs = untracked.filter((path) => scope.has(path));
+  const untrackedDigest = inputs.length ? testInputFingerprint(realpathSync(root), inputs) : null;
   const { revisions, links, contradictions } = context.knowledge.check
     ? { revisions: context.knowledge.check.scope_digest }
     : ticketGraph(db, ticket.id);
@@ -203,8 +238,12 @@ function assignedSnapshot(db, ticket, row) {
   const hash = fingerprint(
     JSON.stringify([
       context.code.head,
+      context.code.branch,
+      untrackedDigest,
       context.code.content,
-      diff,
+      // Raw headers can contain index-dependent abbreviated object IDs.
+      // Bind the complete binary patch and paths instead.
+      diff.slice(diff.indexOf("\0\0") + 2),
       changed,
       plugins,
       revisions,
@@ -213,7 +252,7 @@ function assignedSnapshot(db, ticket, row) {
       ...(step === undefined ? [] : [row.token_hash, context.ticket.active_step]),
     ]),
   );
-  return { context, plugins, changed, hash };
+  return { context, plugins, changed, hash, clean: status === "" };
 }
 
 const validNativeId = (value) => typeof value === "string" && /^[!-~]{1,256}$/.test(value);
@@ -244,7 +283,12 @@ export function recordAgentNativeEvent(db, id, token, identity, { event, action 
     if (["subagent-start", "subagent-stop"].includes(event)) {
       if (!validNativeId(child) || action !== null) fail("Invalid native subagent event");
     } else if (event === "after-action") {
-      if (!["start-implementation", "update-step", "run-tdd", "request-review"].includes(action) || child !== null)
+      if (
+        !["start-implementation", "update-step", "edit", "run-tdd", "verify", "deliver", "request-review"].includes(
+          action,
+        ) ||
+        child !== null
+      )
         fail("Invalid native tool event");
     } else if (event !== "session-end" || child !== null || action !== null) {
       fail("Unknown native lifecycle event");
@@ -257,14 +301,14 @@ export function recordAgentNativeEvent(db, id, token, identity, { event, action 
 export function ticketAgentHook(
   db,
   id,
-  { assignment_token, event, action, max_bytes, categories, step },
+  { assignment_token, event, action, max_bytes, categories, step, commit, paths },
   nativeSession,
   changesOnly = false,
 ) {
   if (event === "before-action") {
     if (categories !== undefined) fail("Context categories require step-start or step-resume");
     if (
-      !(nativeSession && action === "update-step") &&
+      !(nativeSession && ["edit", "update-step", "deliver"].includes(action)) &&
       !["start-implementation", "run-tdd", "verify", "request-review"].includes(action)
     )
       fail("Unknown agent hook action");
@@ -272,11 +316,54 @@ export function ticketAgentHook(
       const ticket = ticketWithGuidance(db, id);
       const session = nativeSession && requireNativeSession(db, ticket, assignment_token, nativeSession);
       try {
+        if (action === "edit") {
+          const row = assignment(db, ticket, assignment_token, "implementation");
+          const context = requireAgentContext(db, ticket, { assignment_token }, "implementation", session);
+          if (context.execution.stage !== "implementing") fail("Start implementation before editing");
+          const root = resolve(workspaceRoot, row.checkout);
+          const scope = new Set(JSON.parse(row.scope_paths));
+          if (!paths?.length) fail("Missing file paths");
+          for (const path of paths) {
+            const file = typeof path === "string" ? relative(root, resolve(root, path)).split(sep).join("/") : "";
+            if (!scope.has(file)) throw new PolicyDenial("candidate-out-of-scope", "Edit only assigned paths");
+            let segment = root;
+            for (const part of file.split("/")) {
+              segment = resolve(segment, part);
+              if (lstatSync(segment, { throwIfNoEntry: false })?.isSymbolicLink())
+                fail("Symbolic links are outside edit scope");
+            }
+            const tdd = context.policy.tdd;
+            if (!tdd || tdd.testFiles.includes(file)) continue;
+            const proof = ticket.events.findLast(
+              (e) =>
+                (e.type === "ticket.tdd_red" || (e.type === "ticket.tdd_started" && e.payload.phase === "red")) &&
+                e.payload.execution_id === context.execution.id,
+            )?.payload;
+            const reviewer = db
+              .prepare("SELECT * FROM ticket_agent_assignments WHERE ticket_id=? AND role='review'")
+              .get(ticket.id);
+            if (
+              !proof ||
+              !reviewer ||
+              reviewer.checkout !== row.checkout ||
+              proof.review_binding !== fingerprint(reviewer.token_hash) ||
+              proof.commit !== context.head ||
+              proof.branch !== context.branch ||
+              proof.snapshot.baseCommit !== context.baseCommit ||
+              proof.run.testFingerprint !== testInputFingerprint(root, [...new Set(tdd.testFiles)].sort())
+            )
+              throw new PolicyDenial(
+                "red-required",
+                "Run sdd tdd-check --ticket " + ticket.id + " --phase red --input <red.json> on the review assignment",
+              );
+          }
+          return { allowed: true, action };
+        }
         if (action === "update-step") {
           resolveProgressStep(db, ticket, { assignment_token, step }, session);
           return { allowed: true, action };
         }
-        const context = checkAssignedTicketAction(db, ticket, { assignment_token, action });
+        const context = checkAssignedTicketAction(db, ticket, { assignment_token, action, commit });
         if (!context) fail("Before-action requires a managed ticket assignment");
         return { allowed: true, action, candidate: context.head };
       } catch (error) {
@@ -325,11 +412,27 @@ export function ticketAgentHook(
       plugins: snapshot.plugins,
       next_action: nextWorkflowAction(execution, row.role),
     };
+    if (
+      result.next_action === "verify" &&
+      policy.tdd &&
+      !hasTicketTdd(ticket, {
+        execution,
+        assignmentId: row.id,
+        fingerprint: snapshot.hash,
+        head: snapshot.context.code.head,
+      })
+    ) {
+      result.next_action = "run-tdd";
+    }
     const requestedBudget = max_bytes === undefined ? null : Number(max_bytes);
     if (requestedBudget !== null && (!/^\d+$/.test(String(max_bytes)) || !Number.isSafeInteger(requestedBudget))) {
       fail("Context budget must be a whole number");
     }
-    const budget = Math.min(requestedBudget ?? policy.context_max_bytes, policy.context_max_bytes);
+    const budget = Math.min(
+      requestedBudget ?? policy.context_max_bytes,
+      policy.context_max_bytes,
+      nativeSession ? 12288 : Infinity,
+    );
     const runtimeWork = isRuntimeWork(ticket);
     const stageSelection =
       policy.context_by_stage || runtimeWork ? workflowContextCategories(execution, result.next_action) : undefined;
@@ -438,7 +541,7 @@ export function requireAgentContext(db, ticket, args, role, session) {
   if (!hasAgentAssignments(db, ticket.id)) return null;
   const row = assignment(db, ticket, args.assignment_token, role);
   guardConflict(db, ticket, "assignment-" + role, {}, { assignment: row.id });
-  const snapshot = assignedSnapshot(db, ticket, row);
+  const snapshot = assignedSnapshot(db, ticket, row, false);
   if (row.context_fingerprint !== snapshot.hash) {
     throw new PolicyDenial("stale-context", "Agent context is missing or stale; call step-resume");
   }
@@ -457,7 +560,7 @@ export function requireAgentContext(db, ticket, args, role, session) {
       "Execution policy requires resolving linked knowledge contradictions",
     );
   }
-  if (role === "implementation" && policy.require_clean_start) {
+  if (role === "implementation" && execution.stage === "ready" && policy.require_clean_start) {
     cleanCandidate(resolve(workspaceRoot, row.checkout));
   }
   const scope = new Set(JSON.parse(row.scope_paths));
@@ -466,8 +569,11 @@ export function requireAgentContext(db, ticket, args, role, session) {
   }
   return {
     head: snapshot.context.code.head,
+    clean: snapshot.clean,
+    branch: snapshot.context.code.branch,
     checkout: row.checkout,
     assignmentId: row.id,
+    reviewBinding: fingerprint(row.token_hash),
     fingerprint: snapshot.hash,
     command: row.verifier_command,
     baseCommit: row.base_commit,

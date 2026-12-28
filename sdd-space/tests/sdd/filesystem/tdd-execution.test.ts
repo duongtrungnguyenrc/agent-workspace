@@ -38,10 +38,26 @@ export default async function* (events) {
   yield JSON.stringify({ cases });
 }`,
   );
+  writeFileSync(join(directory, ".gitignore"), "workspace.sqlite*\n");
+  writeFileSync(
+    join(directory, ".sdd-agent-policy.json"),
+    JSON.stringify({
+      version: 1,
+      tdd: {
+        criterionId: "AC-1",
+        testId: "returns zero",
+        expectedRedAssertion: "expected-zero",
+        testFiles: ["value.test.mjs", "reporter.mjs"],
+      },
+    }),
+  );
   git("add", ".");
   git("commit", "-qm", "base");
   const baseCommit = git("rev-parse", "HEAD");
-  const cli = fileURLToPath(new URL("../../../cli/sdd.mjs", import.meta.url));
+  const benchmark = process.env.SDD_BENCHMARK_INTERCEPTION === "1";
+  const cli = fileURLToPath(
+    new URL(benchmark ? "../../../release/cli/sdd.mjs" : "../../../cli/sdd.mjs", import.meta.url),
+  );
   const env = { ...process.env, SDD_WORKSPACE: directory, SDD_DB: join(directory, "workspace.sqlite") };
   const ticket = (...args: string[]) =>
     spawnSync(process.execPath, [cli, "ticket", ...args, "--json"], {
@@ -80,19 +96,9 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
   const input = join(parent, "run.json");
   const run = (config: unknown) => {
     writeFileSync(input, JSON.stringify(config));
-    return spawnSync(
-      process.execPath,
-      [
-        fileURLToPath(new URL("../../../cli/sdd.mjs", import.meta.url)),
-        "tdd-check",
-        "--input",
-        input,
-        "--root",
-        directory,
-        "--json",
-      ],
-      { encoding: "utf8" },
-    );
+    return spawnSync(process.execPath, [cli, "tdd-check", "--input", input, "--root", directory, "--json"], {
+      encoding: "utf8",
+    });
   };
   const config = {
     criterionId: "AC-1",
@@ -113,21 +119,9 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
     ["failed", "passed", "passed"],
   );
   await t.test("a managed ticket requires its pinned native cycle before verification and review", () => {
-    writeFileSync(join(directory, ".gitignore"), "workspace.sqlite*\n");
-    writeFileSync(
-      join(directory, ".sdd-agent-policy.json"),
-      JSON.stringify({
-        version: 1,
-        tdd: {
-          criterionId: "AC-1",
-          testId: "returns zero",
-          expectedRedAssertion: "expected-zero",
-          testFiles: ["value.test.mjs", "reporter.mjs"],
-        },
-      }),
-    );
-    git("add", ".gitignore", ".sdd-agent-policy.json");
-    git("commit", "-qm", "pin policy");
+    const finalCommit = git("rev-parse", "HEAD");
+    const redCommit = git("rev-parse", "HEAD~2");
+    git("switch", "-qc", "implementation", redCommit);
     const intake = (prompt: string) => {
       const result = spawnSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "claude-code"], {
         cwd: directory,
@@ -177,17 +171,21 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
         ...args,
       ).assignment_token;
     const implementation = assignment("implementation");
-    const review = assignment("review", "--command", JSON.stringify([config.executable, ...config.args]));
+    let review = assignment("review", "--command", JSON.stringify([config.executable, ...config.args]));
     const resume = (token: string) => ok("agent-context", String(id), "--assignment-token", token);
-    const native = (harness: string, event: string, fields = {}) => {
-      const result = spawnSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", harness], {
+    const native = (harness: string, event: string, fields = {}, token = implementation) => {
+      const args = [cli, "agent-hooks", "dispatch", "--harness", harness];
+      if (harness === "copilot") args.push("--event", event[0].toLowerCase() + event.slice(1));
+      const result = spawnSync(process.execPath, args, {
         cwd: directory,
-        env: { ...env, SDD_AGENT_TICKET_ID: id, SDD_ASSIGNMENT_TOKEN: implementation },
+        env: { ...env, SDD_AGENT_TICKET_ID: id, SDD_ASSIGNMENT_TOKEN: token },
         encoding: "utf8",
         input: JSON.stringify(
           harness === "antigravity"
             ? { conversationId: "agy", hookEventName: event, invocationNum: 1, ...fields }
-            : { session_id: harness, hook_event_name: event, ...fields },
+            : harness === "copilot"
+              ? { sessionId: "copilot", ...fields }
+              : { session_id: harness, hook_event_name: event, ...fields },
         ),
       });
       assert.equal(result.status, 0, result.stderr);
@@ -229,6 +227,42 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
       assert.equal(native(host, "PreToolUse", progress(2)).hookSpecificOutput.permissionDecision, "deny");
       assert.deepEqual(native(host, "PreToolUse", progress(1)), {});
     }
+    native("codex", "SessionStart");
+    const edit = (file_path: string) =>
+      native("codex", "PreToolUse", { tool_name: "Edit", tool_input: { file_path: join(directory, file_path) } });
+    assert.equal(edit("value.mjs").hookSpecificOutput?.permissionDecision, "deny", "production requires observed Red");
+    assert.deepEqual(edit("value.test.mjs"), {});
+    assert.equal(edit("../outside").hookSpecificOutput?.permissionDecision, "deny");
+    resume(review);
+    writeFileSync(input, JSON.stringify({ red }));
+    const executeRed = () =>
+      spawnSync(process.execPath, [cli, "tdd-check", "--ticket", id, "--phase", "red", "--input", input], {
+        cwd: directory,
+        env: { ...env, SDD_AGENT_TICKET_ID: id, SDD_ASSIGNMENT_TOKEN: review },
+        encoding: "utf8",
+      });
+    const redCheck = executeRed();
+    assert.equal(redCheck.status, 0, redCheck.stderr);
+    assert.equal(JSON.parse(redCheck.stdout).run.report.cases[0].assertionId, "expected-zero");
+    assert.deepEqual(edit("value.mjs"), {});
+    {
+      review = assignment("review", "--command", JSON.stringify([config.executable, ...config.args]));
+      resume(review);
+      assert.equal(
+        edit("value.mjs").hookSpecificOutput?.permissionDecision,
+        "deny",
+        "rotated reviewer invalidates Red",
+      );
+    }
+    assert.equal(executeRed().status, 0);
+    git("merge", "--ff-only", finalCommit);
+    resume(review);
+    assert.match(
+      executeRed().stderr,
+      /Red snapshot must match/,
+      "cannot use an earlier Red snapshot to authorize a later HEAD",
+    );
+    native("codex", "SessionStart");
     const invocation = () => native("antigravity", "PreInvocation");
     assert.equal(
       JSON.parse(invocation().injectSteps[0].systemMessage.systemMessage).context.ticket.active_step.position,
@@ -279,9 +313,68 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
       });
     };
     assert.notEqual(managed({ red: green, green }).status, 0);
+    const session = native("codex", "SessionStart", {}, review);
+    assert.equal(JSON.parse(session.hookSpecificOutput.additionalContext).next_action, "run-tdd");
+    const command = (cmd: string) => ({ tool_name: "exec_command", tool_input: { cmd } });
+    const cycle = command(`pnpm sdd tdd-check --ticket ${id} --input "${input}"`);
+    const verify = command(`sdd ticket verify ${id}`);
+    const pre = (tool: object) => native("codex", "PreToolUse", tool, review);
+    const post = (tool: object) => native("codex", "PostToolUse", tool, review);
+    assert.equal(pre(verify).hookSpecificOutput.permissionDecision, "deny");
+    assert.equal(pre(command("git push")).hookSpecificOutput.permissionDecision, "deny");
+    assert.equal(pre(command("sdd tdd-check --root .")).hookSpecificOutput.permissionDecision, "deny");
+    assert.match(post(cycle).hookSpecificOutput.additionalContext, /run-tdd/);
+    writeFileSync(input, JSON.stringify({ red, green }));
+    const tools = [
+      ["codex", cycle],
+      ["claude-code", { tool_name: "Bash", tool_input: { command: cycle.tool_input.cmd } }],
+      ["antigravity", { toolCall: { name: "run_command", args: { CommandLine: cycle.tool_input.cmd } } }],
+      ["copilot", { toolName: "bash", toolArgs: JSON.stringify({ command: cycle.tool_input.cmd }) }],
+    ] as const;
+    for (const [host] of tools) if (host !== "codex") native(host, "SessionStart", {}, review);
+    const samples: number[] = [];
+    for (let round = 0; round < (benchmark ? 5 : 1); round++) {
+      for (const [host, tool] of tools) {
+        const start = performance.now();
+        assert.deepEqual(native(host, "PreToolUse", tool, review), {});
+        samples.push(performance.now() - start);
+      }
+    }
+    if (benchmark) {
+      const sorted = [...samples].sort((a, b) => a - b);
+      t.diagnostic(
+        JSON.stringify({
+          metric: "assigned-tdd-preflight",
+          hosts: tools.map(([host]) => host),
+          samples,
+          p50: sorted[9],
+          p95: sorted[18],
+        }),
+      );
+    }
     const verified = managed({ red, green });
     assert.equal(verified.status, 0, verified.stderr);
+    assert.match(post(cycle).hookSpecificOutput.additionalContext, /verify/);
+    for (const [host, tool] of tools) {
+      const response = native(host, "PostToolUse", tool, review);
+      const body =
+        response.hookSpecificOutput?.additionalContext ??
+        response.additionalContext ??
+        response.injectSteps?.[0].systemMessage.systemMessage;
+      assert.ok(Buffer.byteLength(body) <= 12288);
+      assert.equal(JSON.parse(body).next_action, "verify");
+    }
+    assert.equal(ok("get", id).events.filter((e: { type: string }) => e.type === "ticket.tdd_executed").length, 1);
+    const originalBranch = git("branch", "--show-current");
+    git("switch", "-qc", "other-branch");
+    assert.equal(pre(verify).hookSpecificOutput?.permissionDecision, "deny", "same commit on another branch");
+    git("switch", "-q", originalBranch);
+    assert.deepEqual(pre(verify), {});
+    assert.notEqual(managed({ red: green, green }).status, 0);
+    assert.equal(pre(verify).hookSpecificOutput?.permissionDecision, "deny", "failed replay invalidates prior proof");
+    assert.equal(managed({ red, green }).status, 0);
     assert.equal(ok("verify", String(id), "--assignment-token", review).passed, true);
+    assert.match(post(verify).hookSpecificOutput.additionalContext, /request-review/);
     resume(review);
     assert.equal(
       ok(

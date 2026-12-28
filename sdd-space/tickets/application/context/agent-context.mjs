@@ -79,7 +79,11 @@ export function readCode(path, checkout, role, baseCommit, pinSource = false) {
     fail("Agent context checkout does not exist");
   }
   if (!within(workspace, directory)) fail("Agent context checkout must be inside the workspace");
-  const root = realpathSync.native(contextGit(directory, "rev-parse", "--show-toplevel").trim());
+  const [rootPath, head, branch] = contextGit(directory, "rev-parse", "--show-toplevel", "HEAD", "--abbrev-ref", "HEAD")
+    .trimEnd()
+    .split(/\r?\n/);
+  if (!head || !branch) fail("Missing Git branch or commit");
+  const root = realpathSync.native(rootPath);
   if (!within(workspace, root)) fail("Agent context Git root must be inside the workspace");
   if (typeof path !== "string" || !path || path.includes("\0") || path.includes("\\") || isAbsolute(path)) {
     fail("Agent context requires a repository-relative source path");
@@ -98,7 +102,6 @@ export function readCode(path, checkout, role, baseCommit, pinSource = false) {
   } catch {
     fail("Agent context source must exist at its tracked path without symlinks");
   }
-  const head = contextGit(root, "rev-parse", "--verify", "HEAD^{commit}").trim();
   const source = readSource(file, pinSource);
   const diff =
     role === "review"
@@ -107,6 +110,7 @@ export function readCode(path, checkout, role, baseCommit, pinSource = false) {
   return {
     checkout: relative(workspace, root).split(sep).join("/") || ".",
     head,
+    branch,
     path: gitPath,
     ...source,
     ...(diff ? { diff: diff.subarray(0, codeBytes).toString("utf8"), diff_truncated: diff.length > codeBytes } : {}),
@@ -120,7 +124,7 @@ export function validateAgentContextQuery(query) {
 }
 
 // Hooks and direct callers invoke the same operation through the workspace tools.
-export function ticketAgentContext(db, id, { query, path, checkout, role, stepScoped }, baseCommit, pinSource = false) {
+export function ticketAgentContext(db, id, { query, path, checkout, role, stepScoped, includeExcerpt = true }, baseCommit, pinSource = false) {
   if (!["implementation", "review"].includes(role)) fail("Agent context role must be implementation or review");
   validateAgentContextQuery(query);
   const ticket = ticketWithGuidance(db, id);
@@ -169,6 +173,6 @@ export function ticketAgentContext(db, id, { query, path, checkout, role, stepSc
       unresolved_contradictions: knowledge.unresolved_contradictions,
       truncated: knowledge.truncated || results.length < knowledge.results.length,
     },
-    code: readCode(path, checkout, role, baseCommit, pinSource),
+    code: readCode(path, checkout, includeExcerpt ? role : undefined, baseCommit, pinSource),
   });
 }

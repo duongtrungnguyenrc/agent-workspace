@@ -2,7 +2,6 @@ import { workspaceDatabasePath } from "../workspace/storage.ts";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startServer } from "../server/index.ts";
 import { moveTicket, startImplementation as start } from "../sdd/runtime/agent-runtime.mjs";
 import { workspaceRoot, agentsDir, skillsDir, toPosix } from "../workspace/paths.mjs";
 import {
@@ -215,7 +214,8 @@ function knownWorkspaceEntries() {
   return known;
 }
 
-function serve(args) {
+async function serve(args) {
+  const { startServer } = await import("../server/index.ts");
   return startServer(args, {
     STATUSES,
     TICKET_TYPES,

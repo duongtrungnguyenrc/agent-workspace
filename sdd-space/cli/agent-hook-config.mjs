@@ -17,9 +17,9 @@ const codexCommand = "sdd agent-hooks dispatch --harness codex";
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 const antigravityHandler = { type: "command", command: "sdd agent-hooks dispatch --harness antigravity" };
-const legacyStartReviewMatcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
-const startReviewMatcher =
-  "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review|run_command|shell|shell_command|bash|terminal|execute_command|local_shell";
+const startMatcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
+const progressMatcher = startMatcher + "|mcp_sdd_workspace_ticket_progress_log";
+const commandMatcher = startMatcher + "|run_command|shell|shell_command|bash|terminal|execute_command|local_shell";
 function antigravityDefinition(matcher) {
   const tools = [{ matcher, hooks: [antigravityHandler] }];
   return {
@@ -29,12 +29,19 @@ function antigravityDefinition(matcher) {
     PostToolUse: tools,
   };
 }
-const antigravityHooks = antigravityDefinition(startReviewMatcher + "|mcp_sdd_workspace_ticket_progress_log");
+const antigravityHooks = antigravityDefinition(
+  commandMatcher +
+    "|mcp_sdd_workspace_ticket_(progress_log|update|add_commit|pr|pipeline|planning_context|conflict_context|conflict_assess)|Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch",
+);
 
 function updateAntigravity(config, install, path) {
   const key = "sdd-space";
   const registered = Object.hasOwn(config, key);
-  const upgrade = registered && isDeepStrictEqual(config[key], antigravityDefinition(legacyStartReviewMatcher));
+  const upgrade =
+    registered &&
+    [startMatcher, progressMatcher, commandMatcher + "|mcp_sdd_workspace_ticket_progress_log"].some((m) =>
+      isDeepStrictEqual(config[key], antigravityDefinition(m)),
+    );
   if (registered && !upgrade && !isDeepStrictEqual(config[key], antigravityHooks)) {
     fail(`A different ${key} definition already exists in ${path}`);
   }
@@ -92,12 +99,14 @@ function updateCodex(config, install, path) {
     }
     const registered = groups.some((group) => group.hooks.some(isSdd));
     if (install && registered && ["PreToolUse", "PostToolUse"].includes(event)) {
-      const previous = {
-        matcher: "^mcp__sdd_workspace__ticket_(move|request_review)$",
-        hooks: [{ type: "command", command: codexCommand }],
-      };
+      const previous = [
+        "^mcp__sdd_workspace__ticket_(move|request_review)$",
+        "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
+        "^(mcp__sdd_workspace__ticket_(move|progress_log|request_review)|shell|shell_command|bash|terminal|run_command|execute_command|local_shell)$",
+      ];
       hooks[event] = groups.map((group) => {
-        if (!isDeepStrictEqual(group, previous)) return group;
+        if (!previous.includes(group.matcher) || !isDeepStrictEqual(group, { ...handlers[0], matcher: group.matcher }))
+          return group;
         changed = true;
         return handlers[0];
       });

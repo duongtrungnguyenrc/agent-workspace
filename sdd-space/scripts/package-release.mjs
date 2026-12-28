@@ -30,14 +30,27 @@ function bundle(entry, outfile, extraArgs = []) {
       "--minify",
       "--legal-comments=none",
       ...extraArgs,
-      `--outfile=${outfile}`,
+      ...(outfile === cliOutput
+        ? [
+            "--banner:js=import {createRequire as makeRequire} from 'node:module'; const require=makeRequire(import.meta.url);",
+            "--splitting",
+            "--out-extension:.js=.mjs",
+            "--outdir=" + dirname(outfile),
+          ]
+        : [`--outfile=${outfile}`]),
     ],
     { cwd: projectRoot, stdio: "inherit" },
   );
   chmodSync(outfile, 0o755);
 }
 
-bundle(resolve(projectRoot, "cli", "sdd.mjs"), cliOutput, ["--packages=external"]);
+bundle(
+  resolve(projectRoot, "cli", "sdd.mjs"),
+  cliOutput,
+  Object.keys(sourcePackage.dependencies)
+    .filter((name) => !["zod", "yaml"].includes(name))
+    .map((name) => "--external:" + name),
+);
 bundle(resolve(projectRoot, "sdd", "mcp.mjs"), resolve(releaseRoot, "cli", "sdd-mcp.mjs"), ["--packages=external"]);
 bundle(resolve(projectRoot, "..", "scripts", "update-workspace.mjs"), updaterOutput);
 

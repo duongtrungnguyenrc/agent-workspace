@@ -603,6 +603,9 @@ function updateTicketRecord(db, id, args) {
     );
     guardConflict(db, ticket, intake ? "intake" : "metadata");
   }
+  const deliveryFields = ["head_commit", "pr_url", "pr_number", "pr_status", "pipeline_status", "pipeline_url"];
+  if (isRuntimeWork(ticket) && deliveryFields.some((key) => fields[key] !== undefined))
+    fail("Use the reviewed delivery commands for commit, PR or pipeline changes");
   if (fields.progress_percent !== undefined) guardConflict(db, ticket, "progress");
   if (isRuntimeWork(ticket) && nextType !== "task") fail("A runtime work ticket must remain a task");
   if (impact.specChanged || impact.planChanged) {
@@ -1351,11 +1354,22 @@ function reviewReadiness(db, ticket, args, verification) {
 }
 
 export function checkAssignedTicketAction(db, ticket, args) {
+  if (args.action === "deliver") {
+    const context = requireAgentContext(db, ticket, args, "review");
+    if (!context || context.execution.stage !== "reviewed")
+      throw new PolicyDenial("review-required", "Confirm local review first");
+    const head = cleanCandidate(resolve(workspaceRoot, context.checkout));
+    if (args.commit !== undefined && args.commit !== head) fail("Wrong delivery candidate");
+    requireTicketTdd(ticket, context);
+    requireLocalReview(db, ticket.id, { commit_hash: head }, "delivery");
+    return context;
+  }
   if (args.action === "run-tdd") return checkTicketTddPreflight(db, ticket.id, args.assignment_token);
   if (args.action === "request-review") return reviewReadiness(db, ticket, args, currentVerification(ticket));
   const context = requireAgentContext(db, ticket, args, args.action === "verify" ? "review" : "implementation");
   if (context?.execution) executionTransition(context.execution, args.action === "verify" ? "verified" : "start");
   if (context && args.action === "verify") {
+    if (isRuntimeWork(ticket) && activePlanStep(ticket)) fail("Complete active plan steps first");
     requireTicketTdd(ticket, context);
     cleanCandidate(resolve(workspaceRoot, context.checkout));
   }
@@ -1508,7 +1522,13 @@ function updatePipeline(db, id, args) {
   return writeTransaction(db, () => pipelineRecord(db, id, args));
 }
 function pipelineRecord(db, id, args) {
-  guardConflict(db, requireTicket(db, id), "pipeline");
+  const ticket = requireTicket(db, id);
+  if (isRuntimeWork(ticket) && ticket.candidate_gate_required) {
+    requireLocalReview(db, id, { head_commit: ticket.head_commit }, "pipeline");
+  } else {
+    guardConflict(db, ticket, "pipeline");
+    if (isRuntimeWork(ticket)) fail("Pipeline requires confirmed local review");
+  }
   const fields = {};
   for (const key of ["pipeline_status", "pipeline_url"]) {
     if (args[key] !== undefined) fields[key] = args[key] || null;

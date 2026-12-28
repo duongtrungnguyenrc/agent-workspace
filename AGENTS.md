@@ -38,7 +38,7 @@ Apply Red–Green–Refactor to every feature, bug fix, behavior change, and ref
 5. Refactor only while tests are green. Run the focused test after each refactoring change.
 6. Run the complete documented regression suite before local review. Report every failure by name, including pre-existing failures.
 
-For managed verification, use the thin test contract and project-owned polyglot adapter. `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` must execute native test code on Red, Green, and final Git snapshots. Test inputs, fixtures, configuration, adapter, expected Red assertion, and selected cases must be traceable. A fabricated report, changed assertion, missing case, skipped case, empty suite, runner failure, or inconsistent exit status cannot satisfy verification.
+For runtime-managed tickets use the review assignment and `pnpm sdd tdd-check --ticket <id> --input <snapshots.json>`. For standalone verification, use the thin test contract and project-owned polyglot adapter. `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>` must execute native test code on Red, Green, and final Git snapshots. Test inputs, fixtures, configuration, adapter, expected Red assertion, and selected cases must be traceable. A fabricated report, changed assertion, missing case, skipped case, empty suite, runner failure, or inconsistent exit status cannot satisfy verification.
 
 Test documents and workflows by executing their consumer behavior. Do not prove behavior by grepping source text. Add a regression test for every bug fixed. Keep test-only helpers and cleanup in test code.
 
@@ -46,9 +46,13 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 
 ### Planning
 
+- Use `view: "current"` for knowledge. Stop on non-clear checks and follow [conflict checks](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks).
+For runtime work follow [managed planning and execution](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). Complete the planning context read before each content write and refresh it again before approval.
+
 - Read source requirements, parent context, project knowledge, decisions, constraints, current implementation, and existing tests.
 - Assign stable IDs to acceptance criteria. Identify the target project's native test path, fixtures, expected Red assertion, regression command, and final evidence.
 - Follow the [ticket and plan templates](.agents/skills/write-product-specs/references/ticket-templates.md) when creating or revising a ticket. Define applicable success, alternative, and exception scenarios with observable outcomes, state changes, and recovery. Identify affected contracts and trace each scoped scenario through acceptance criteria to a plan step and verification case. See the [worked order submission plan](.agents/skills/write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
+- Highlight the **inspected branch and full commit hash per repository** at the top of each implementation plan. On start or resume, [compare the actual checkout with the planning revision](.agents/skills/task-implement/references/git-workflow.md#planning-revision). Record whether the approach still fits. Propose changes and obtain renewed approval for a revised plan before affected work continues.
 - Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
 - Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
 
@@ -76,7 +80,7 @@ pnpm install --frozen-lockfile
 pnpm sdd:check
 pnpm --filter sdd-space test:workspace
 pnpm sdd:test:contracts
-pnpm sdd:test:evaluation
+node --test benchmark/run-retrieval.test.mjs
 pnpm sdd:build
 pnpm sdd:test:local
 ```

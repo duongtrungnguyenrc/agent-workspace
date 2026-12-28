@@ -1,3 +1,4 @@
+import { runtimeLogPage } from "../sdd/persistence/runtime-logs.ts";
 import { collectFeatureKnowledge } from "../tickets/application/context/feature-knowledge.ts";
 import { Router, type Request, type Response } from "express";
 import { validateWorkflow } from "../sdd/application/validate-workflow.ts";
@@ -75,6 +76,13 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   const { db, notify, notifyWorkspace } = context;
   const options = context;
   const router = Router();
+  router.get("/runtime/logs", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const after = req.query.after ?? "0";
+    if (typeof after !== "string" || !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after)))
+      return res.status(400).json({ error: "Invalid runtime cursor" });
+    res.json(runtimeLogPage(db, Number(after)));
+  });
   router.post(workflowValidationPath, (req, res) => {
     const result = validateWorkflow(req.body);
     res.status(result.valid ? 200 : 400).json(result);
@@ -241,6 +249,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     res.json(
       ticketBrief(db, Number(req.params.id), {
         max_bytes: req.query.max_bytes !== undefined ? Number(req.query.max_bytes) : undefined,
+        view: req.query.view,
         include_siblings: req.query.include_siblings !== "false",
       }),
     ),
@@ -258,6 +267,8 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     res.json(
       deps.ticketKnowledgeSearch(db, Number(req.params.id), {
         query: req.query.q || req.query.query || "",
+        view: req.query.view,
+        cursor: req.query.cursor,
         limit: req.query.limit ? Number(req.query.limit) : undefined,
         max_bytes: req.query.max_bytes ? Number(req.query.max_bytes) : undefined,
       }),

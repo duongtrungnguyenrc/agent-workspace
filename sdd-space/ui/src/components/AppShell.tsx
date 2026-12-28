@@ -4,6 +4,7 @@ import {
   AlertCircleIcon,
   BlocksIcon,
   HistoryIcon,
+  ActivityIcon,
   KanbanSquareIcon,
   MenuIcon,
   NetworkIcon,
@@ -33,6 +34,7 @@ const navItems = [
     icon: KanbanSquareIcon,
     match: (path: string) => path === "/" || path.startsWith("/tickets/"),
   },
+  { to: "/runtime", label: "Runtime", icon: ActivityIcon, match: (path: string) => path === "/runtime" },
   { to: "/activity", label: "Activity", icon: HistoryIcon, match: (path: string) => path === "/activity" },
   {
     to: "/instructions",

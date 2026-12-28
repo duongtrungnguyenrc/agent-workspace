@@ -1,3 +1,6 @@
+import { recordRuntimeLog } from "../persistence/runtime-logs.ts";
+import { PolicyDenial } from "../runtime/workflow/policy-denial.mjs";
+import { conflictContext, assessConflict } from "../runtime/context/conflict-check.mjs";
 import { EVIDENCE_KINDS } from "../../tickets/application/ticket-types.ts";
 import { REVISION_LINK_TYPES } from "../../tickets/persistence/ticket-knowledge.ts";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -8,8 +11,24 @@ import * as tickets from "../../tickets/application/ticket-service.mjs";
 import { LiteralCommandValue } from "../../workspace/command-values.mjs";
 import { getSkill, listSkills } from "../../workspace/skills.mjs";
 import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
+import {
+  assignmentContextCategories,
+  loadAgentContext,
+  moveAgentTicket,
+  readAgentEvidence,
+  ticketAgentHook,
+  ticketAssignmentKnowledge,
+  ticketAssignmentSkill,
+  ticketAssignmentSource,
+} from "../runtime/agent-runtime.mjs";
 
 const id = z.int().positive();
+const assignmentToken = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const contextCategories = z
+  .array(z.enum(assignmentContextCategories))
+  .min(1)
+  .max(assignmentContextCategories.length)
+  .optional();
 const text = z.string().max(500_000);
 const requiredText = text.refine((value) => value.trim().length > 0, "Text is required");
 const name = z.string().regex(/^[a-z0-9-]+$/);
@@ -66,27 +85,73 @@ function serviceArgs(input) {
   return { ...args, actor: "agent" };
 }
 
-export function createWorkspaceMcp(db) {
+export function createWorkspaceMcp(db, binding = null) {
   const server = new McpServer({ name: "sdd-workspace", version: "0.1.0" });
   const json = (value) => ({ type: "text", text: JSON.stringify(redactSensitiveValue(value)) });
 
   function register(tool, description, shape, handler, readOnly = false) {
-    const schema = z.strictObject(shape);
+    const bound = binding && Object.hasOwn(shape, "assignment_token");
+    const schema = z.strictObject(bound ? { ...shape, assignment_token: assignmentToken.optional() } : shape);
     server.registerTool(
       tool,
       {
-        description,
+        description: bound
+          ? `${description} Use the assigned ticket ID without providing an assignment token.`
+          : description,
         inputSchema: schema,
         annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, openWorldHint: false },
       },
       (raw) => {
+        const start = performance.now();
+        const observe = (outcome, reason, ticket = raw.id) => {
+          if (process.env.SDD_AGENT_WORKFLOW !== "read-only" && tool.startsWith("ticket_"))
+            recordRuntimeLog(db, start, { source: "mcp", event: tool, ticket, outcome, reason });
+        };
         try {
+          if (!readOnly && process.env.SDD_AGENT_WORKFLOW === "read-only") {
+            throw new SddError("This SDD workspace MCP session is read-only");
+          }
           const input = schema.parse(raw);
           if (Buffer.byteLength(JSON.stringify(input)) > 1024 * 1024)
             throw new SddError("MCP input exceeds its byte limit");
-          return { content: [json(handler(input))] };
+          if (binding && tool.startsWith("ticket_conflict_") && input.id !== binding.id)
+            throw new SddError("Conflict ticket must match the assignment");
+          if (bound) {
+            if (
+              input.id !== binding.id ||
+              (input.assignment_token !== undefined && input.assignment_token !== binding.token)
+            ) {
+              throw new SddError("MCP request does not match the workspace session assignment");
+            }
+            input.assignment_token = binding.token;
+          }
+          const output = handler(input);
+          const blocked = output?.check?.state ?? output?.context?.knowledge?.check?.state;
+          observe(
+            blocked && blocked !== "clear" ? "blocked" : "ok",
+            blocked !== "clear" ? blocked : undefined,
+            input.id ?? output?.id,
+          );
+          if (
+            process.env.SDD_AGENT_CONTEXT === "current" &&
+            ["ticket_progress_log", "ticket_move", "ticket_update"].includes(tool)
+          ) {
+            return {
+              content: [
+                json({
+                  id: output.id,
+                  status: output.status,
+                  revision_id: output.knowledge_revisions?.[0]?.revision_id,
+                  progress: output.progress_percent,
+                }),
+              ],
+            };
+          }
+          return { content: [json(output)] };
         } catch (error) {
-          if (error instanceof SddError || error instanceof z.ZodError) {
+          const rejected = error instanceof SddError || error instanceof z.ZodError;
+          observe(rejected ? "denied" : "error", error instanceof PolicyDenial ? error.reason : undefined);
+          if (rejected) {
             return { isError: true, content: [json({ error: error.message })] };
           }
           console.error(`[sdd-workspace] ${tool} failed`, error instanceof Error ? error.name : "unknown error");
@@ -143,15 +208,52 @@ export function createWorkspaceMcp(db) {
         ),
     true,
   );
-  mutation(
+  const projection = { view: z.enum(["current", "history"]).optional(), cursor: z.string().max(160).optional() };
+  const view = (input) => input.view ?? (process.env.SDD_AGENT_CONTEXT === "current" ? "current" : "history");
+  register(
     "ticket_knowledge_search",
-    "Search ticket revisions and linked knowledge within a byte budget.",
+    "Use view=current for relevant heads and mandatory scope check. Repeat inputs with cursor for more.",
     {
+      id,
+      ...projection,
       query: requiredText,
       limit: z.int().min(1).max(100).optional(),
       max_bytes: z.int().min(4096).max(65536).optional(),
     },
-    (id, args) => tickets.ticketKnowledgeSearch(db, id, args),
+    (input) => tickets.ticketKnowledgeSearch(db, input.id, { ...input, view: view(input) }),
+    true,
+  );
+  const conflictKey = { conflict_id: id, scope_digest: z.string().length(64) };
+  register(
+    "ticket_conflict_context",
+    "Read both sides. Repeat with next_offset until null before assessing impact.",
+    { id, ...conflictKey, offset: z.int().nonnegative().optional() },
+    (input) => conflictContext(db, input.id, input),
+  );
+  register(
+    "ticket_conflict_assess",
+    "Submit conflict impact for local review, or compare the exact proposed specification and execution_plan with every planning constraint.",
+    {
+      id,
+      conflict_id: id.optional(),
+      scope_digest: z.string().length(64).optional(),
+      impact: requiredText.optional(),
+      specification: text.optional(),
+      execution_plan: text.optional(),
+      checks: z
+        .array(
+          z.strictObject({
+            revision_id: id,
+            field: requiredText,
+            quote: requiredText,
+            proposal_quote: requiredText,
+            outcome: z.enum(["compatible", "conflict", "uncertain"]),
+            reason: requiredText,
+          }),
+        )
+        .optional(),
+    },
+    (input) => assessConflict(db, input.id, input),
   );
   register(
     "ticket_graph",
@@ -161,14 +263,95 @@ export function createWorkspaceMcp(db) {
     true,
   );
   register(
+    "ticket_planning_context",
+    "Load graph and tracked source context for planning. While planning_evidence.complete is false, repeat the same inputs with after_event_id set to the last event_id. Join document text by revision_id in offset order, then parse JSON.",
+    {
+      id,
+      query: z.string().min(1).max(1000),
+      path: requiredText,
+      checkout: requiredText.optional(),
+      after_event_id: id.optional(),
+    },
+    (input) => loadAgentContext(db, input.id, { ...input, role: "planning" }),
+  );
+  register(
+    "ticket_agent_context",
+    "Query linked ticket knowledge with live tracked source for an implementation or review step.",
+    {
+      id,
+      query: z.string().min(1).max(1000),
+      path: requiredText,
+      checkout: requiredText.optional(),
+      role: z.enum(["implementation", "review"]),
+    },
+    (input) => loadAgentContext(db, input.id, input),
+    true,
+  );
+  register(
+    "ticket_agent_evidence",
+    "Read the current approval's execution, verification, checkpoints, transitions, and preflight policy denials.",
+    { id },
+    (input) => readAgentEvidence(db, input.id),
+    true,
+  );
+  register(
+    "ticket_agent_hook",
+    "Start or resume a scoped agent assignment and record the returned context checkpoint.",
+    {
+      id,
+      assignment_token: assignmentToken,
+      event: z.enum(["step-start", "step-resume", "before-action"]),
+      max_bytes: z.int().min(1024).max(32768).optional(),
+      categories: contextCategories,
+      action: z.enum(["start-implementation", "verify", "request-review"]).optional(),
+    },
+    (input) => ticketAgentHook(db, input.id, input),
+  );
+  register(
+    "ticket_assignment_context",
+    "Load and checkpoint the current context for an assigned agent.",
+    {
+      id,
+      assignment_token: assignmentToken,
+      max_bytes: z.int().min(1024).max(32768).optional(),
+      categories: contextCategories,
+    },
+    (input) => loadAgentContext(db, input.id, input),
+  );
+  register(
+    "ticket_assignment_source",
+    "Read scoped tracked source and record managed delivery metadata without refreshing the checkpoint.",
+    { id, assignment_token: assignmentToken, path: requiredText, max_bytes: z.int().min(512).max(32768).optional() },
+    (input) => ticketAssignmentSource(db, input.id, input),
+  );
+  register(
+    "ticket_assignment_knowledge",
+    "Search linked ticket knowledge within the assignment budget and record delivered revisions without refreshing the checkpoint.",
+    {
+      id,
+      assignment_token: assignmentToken,
+      ...projection,
+      query: z.string().min(1).max(1000),
+      max_bytes: z.int().min(1024).max(32768).optional(),
+    },
+    (input) => ticketAssignmentKnowledge(db, input.id, { ...input, view: view(input) }),
+  );
+  register(
+    "ticket_assignment_skill",
+    "Read one allowed skill document and record delivery metadata without changing the execution checkpoint.",
+    { id, assignment_token: assignmentToken, name: requiredText },
+    (input) => ticketAssignmentSkill(db, input.id, input),
+  );
+  register(
     "ticket_brief",
     "Read budgeted planning context with gates, task revisions, feature evidence, contradictions, and an omission manifest.",
     {
       id,
       max_bytes: z.int().min(4096).max(65536).optional(),
+      view: projection.view,
       include_siblings: z.boolean().optional(),
     },
-    (input) => tickets.ticketBrief(db, input.id, input),
+    (input) => tickets.ticketBrief(db, input.id, { ...input, view: view(input) }),
     true,
   );
   register(
@@ -285,8 +468,9 @@ export function createWorkspaceMcp(db) {
       status,
       description: requiredText,
       workflow: name.optional(),
+      assignment_token: assignmentToken.optional(),
     },
-    (id, args) => tickets.moveAgentTicket(db, id, args.status, args),
+    (id, args) => moveAgentTicket(db, id, args.status, args),
   );
   mutation("ticket_comment", "Append an agent comment to the ticket.", { comment: requiredText }, (id, args) =>
     tickets.commentTicket(db, id, args),
@@ -299,6 +483,7 @@ export function createWorkspaceMcp(db) {
       step: z.union([id, requiredText]).optional(),
       step_status: z.enum(["pending", "in_progress", "completed", "blocked"]).optional(),
       percent: z.int().min(0).max(100).optional(),
+      assignment_token: assignmentToken.optional(),
     },
     (id, args) => {
       if (args.step_status && (!args.step || args.percent !== undefined))
@@ -333,7 +518,7 @@ export function createWorkspaceMcp(db) {
   mutation(
     "ticket_request_review",
     "Request human local review and share the returned review_path in the workspace UI with the reviewer. This tool cannot confirm or skip review.",
-    { description: requiredText },
+    { description: requiredText, assignment_token: assignmentToken.optional() },
     (id, args) => ({
       ...tickets.localReview(db, id, { ...args, status: "requested" }),
       review_path: `/tickets/${id}`,

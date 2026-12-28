@@ -4,7 +4,7 @@
 
 SDD Space là workspace phát triển phần mềm local-first, kết hợp quản lý ticket, coding agent, tri thức dự án và quy trình phát triển dựa trên đặc tả. Workspace cung cấp một góc nhìn thống nhất cho IDE, terminal, coding agent và giao diện web local.
 
-Repository này chứa mã nguồn và công cụ phát triển. Hướng dẫn cho bản phân phối đã biên dịch nằm trong [PUBLIC_README.md](PUBLIC_README.md).
+Repository này dành cho phát triển. Xem [README bản phát hành](public/README.vi.md) để cài đặt workspace đã biên dịch và kết nối agent từ repository phát hành.
 
 ## Khả năng chính
 
@@ -19,29 +19,21 @@ Repository này chứa mã nguồn và công cụ phát triển. Hướng dẫn 
 
 ## Kiến trúc
 
-```text
-Developer / Reviewer
-        |
-        +--> Web UI (React/Vite)
-        |
-        +--> Coding agent (Claude Code/Codex)
-                    |
-                    +--> sdd CLI
-                    +--> MCP server
-
-Express API + Socket.IO
-        |
-        +--> Ticket service
-        +--> Workspace services
-        +--> SDD workflow engine
-        +--> Knowledge Core
-        |
-        +--> SQLite
-        +--> Artifact store
-        +--> Git worktrees
+```mermaid
+flowchart LR
+  Agent["Claude Code / Codex / Copilot / Antigravity"] --> Hooks["Native hooks"]
+  Agent --> MCP["sdd-mcp --workspace"]
+  Hooks --> CLI["sdd CLI"]
+  Human["Reviewer"] --> UI["Web UI"] --> HTTP["HTTP API"]
+  Human --> CLI
+  MCP --> Service["Ticket service and runtime gates"]
+  CLI --> Service
+  HTTP --> Service
+  Service --> DB[("SQLite")]
+  Service --> Git["Git checkout and native tests"]
 ```
 
-Server và CLI chạy trên máy local. Các connector ngoài sử dụng dịch vụ nguồn đã được cấu hình.
+Xem [luồng đầy đủ](sdd-space/docs/implementation-guide.md#current-ticket-first-flow-and-skill-map), [cài đặt hook](.agents/skills/setup-sdd-runtime/SKILL.md), [Google Antigravity](public/README.vi.md#google-antigravity) và [benchmark](benchmark/README.md).
 
 ## Yêu cầu
 
@@ -59,7 +51,7 @@ pnpm --version
 git --version
 ```
 
-## Cài đặt và khởi động
+## Thiết lập môi trường phát triển
 
 Từ thư mục gốc repository:
 
@@ -99,7 +91,7 @@ Mở `http://127.0.0.1:5173`. Vite proxy API và Socket.IO đến backend cổng
 agent-workspace/
 ├── README.md
 ├── README.vi.md
-├── PUBLIC_README.md
+├── public/
 ├── scripts/
 ├── sdd-space/
 │   ├── cli/
@@ -113,6 +105,12 @@ agent-workspace/
 └── source/
 ```
 
+## Nhật ký runtime
+
+Mở **Runtime** tại `/runtime` để theo dõi quyết định của hook và các lệnh ticket qua workspace MCP. Server và agent cần dùng chung cơ sở dữ liệu SQLite. Khởi động lại server và tiến trình MCP đang chạy sau khi cập nhật. Lọc theo nguồn, kết quả hoặc ticket như `SDD-42`. Chọn một dòng để xem mã lý do và thời gian xử lý. Cuộn xuống để tạm dừng, chọn **Resume** để trở về sự kiện mới nhất.
+
+UI giữ tối đa 2.000 sự kiện gần nhất và chỉ render vùng đang xem cùng vài dòng lân cận. SQLite giữ 10.000 sự kiện. Log không lưu prompt, tham số, phản hồi tool, token hay ID phiên. Phiên chỉ đọc và tool ngoài phạm vi được bỏ qua. Khi hook cho phép một thao tác, hãy xem thêm bằng chứng trong ticket để xác nhận kết quả thực thi.
+
 ## Làm việc với ticket
 
 Ticket được tổ chức theo ba cấp:
@@ -121,10 +119,10 @@ Ticket được tổ chức theo ba cấp:
 - **Feature:** use case và acceptance criteria
 - **Task:** phạm vi triển khai và evidence
 
-Tạo và xem một task:
+Ví dụ thao tác thủ công. Thay `1` bằng ID task vừa tạo. Người dùng duyệt plan trước khi agent bắt đầu.
 
 ```bash
-pnpm sdd ticket create --type task --kind feature --title "Thêm bộ lọc trạng thái"
+pnpm sdd ticket create --type task --title "Thêm bộ lọc trạng thái"
 pnpm sdd ticket list --json
 pnpm sdd ticket get 1 --json
 ```
@@ -146,16 +144,15 @@ pnpm sdd ticket progress-log 1 \
   --step 1 \
   --step-status completed \
   --description "Đã kiểm tra API và UI"
-pnpm sdd ticket local-review 1 \
-  --status confirmed \
-  --actor user
-pnpm sdd ticket review 1
-pnpm sdd ticket close 1
 ```
 
 Dùng `pnpm sdd ticket --help` để xem toàn bộ lệnh.
 
+Sau khi hoàn tất các bước, [kiểm thử và yêu cầu review](sdd-space/docs/implementation-guide.md#approval-gate) đúng phiên bản. Chờ người dùng xác nhận trước khi bàn giao.
+
 ### Agent tương tác qua workspace MCP
+
+Dùng `view: "current"` khi tìm kiến thức hoặc lấy brief. Đọc `check.state` kể cả khi không có kết quả. Nếu khác `clear`, dừng thao tác và làm theo [hướng dẫn xử lý xung đột](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). Đặt `SDD_AGENT_CONTEXT=current` cho workspace MCP để mặc định đọc bản hiện hành và rút gọn phản hồi khi sửa, chuyển trạng thái hoặc ghi tiến độ. Chỉ truy hồi lịch sử khi cần điều tra.
 
 Cấu hình MCP client cục bộ với server stdio:
 
@@ -170,7 +167,7 @@ Cấu hình MCP client cục bộ với server stdio:
 }
 ```
 
-Với bản phân phối, dùng file `cli/sdd-mcp.mjs` đã cài đặt thay thế. Agent sử dụng `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move` và các tool ticket, workflow, skill khác. CLI và bảng ticket vẫn dùng chung cơ sở dữ liệu. Phê duyệt, xác nhận local review và xóa ticket thuộc về người dùng. Workspace MCP chạy qua stdio cục bộ, khác với project MCP và run MCP có xác thực. Xem [hướng dẫn ticket cho agent](.agents/skills/use-sdd-space/references/tickets.md).
+Với bản phân phối, dùng file `cli/sdd-mcp.mjs` đã cài đặt thay thế. Agent sử dụng `ticket_create`, `ticket_get`, `ticket_search`, `ticket_update`, `ticket_move` và các tool ticket, workflow, skill khác. CLI và bảng ticket vẫn dùng chung cơ sở dữ liệu. Phê duyệt, xác nhận local review và xóa ticket thuộc về người dùng. Workspace MCP chạy qua stdio cục bộ. Xem [hướng dẫn ticket cho agent](.agents/skills/use-sdd-space/references/tickets.md).
 
 ## Workspace theo project
 
@@ -184,6 +181,16 @@ pnpm sdd:serve
 ```
 
 Dùng cùng các biến môi trường trong mọi terminal thao tác với project đó.
+
+### Phiên do runtime quản lý
+
+Dùng [quy trình lập kế hoạch và triển khai](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). Với task nháp, đọc đủ các trang trước khi ghi đặc tả, trước khi ghi plan và trước khi duyệt. Ví dụ với file do Git theo dõi trong checkout hiện tại.
+
+```bash
+pnpm sdd ticket agent-context 42 --role planning --query "inventory limit" --path src/inventory.ts --json
+```
+
+Nếu `planning_evidence.complete` là false, lặp lại lệnh với `--after-event-id` lấy từ `event_id` mới nhất. Ghi rõ **branch và commit SHA đầy đủ** từng repo. Kiểm tra lại diff khi bắt đầu hoặc tiếp tục, đề xuất sửa plan nếu hướng cũ không còn phù hợp. Sau khi duyệt, [cấp assignment và chạy TDD](public/README.vi.md#bắt-đầu-hoặc-tiếp-tục-phiên-có-assignment) trên đúng ứng viên.
 
 ## Workflow và skill
 
@@ -200,6 +207,8 @@ pnpm sdd skills
 ```bash
 pnpm sdd:check
 pnpm --filter sdd-space test:workspace
+pnpm sdd:test:contracts
+node --test benchmark/run-retrieval.test.mjs
 pnpm sdd:build
 pnpm sdd:test:local
 ```
@@ -214,7 +223,7 @@ Biên dịch bản phân phối:
 pnpm --filter sdd-space run build:release
 ```
 
-Kết quả được ghi vào `sdd-space/release/`. Chi tiết cài đặt và tổ chức workspace cho package phân phối nằm trong [PUBLIC_README.md](PUBLIC_README.md).
+Kết quả được ghi vào `sdd-space/release/`. [Workflow phát hành](.github/workflows/publish-public-release.yml) chép nội dung `public/` vào bản build trước khi xuất bản sang repository phát hành. [public/README.vi.md](public/README.vi.md) là hướng dẫn tiếng Việt đi kèm bản phát hành.
 
 ## Tài liệu kỹ thuật
 

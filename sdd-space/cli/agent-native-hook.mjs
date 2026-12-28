@@ -1,0 +1,252 @@
+import { recordRuntimeLog } from "../sdd/persistence/runtime-logs.ts";
+import { readSync } from "node:fs";
+import { graphPromptContext, recordAgentNativeEvent, ticketAgentHook } from "../sdd/runtime/agent-runtime.mjs";
+import { redactSensitiveValue } from "../server/security/redaction.ts";
+import { PolicyDenial } from "../sdd/runtime/workflow/policy-denial.mjs";
+import { fail, SddError } from "./errors.mjs";
+
+const nativeEvents = new Map([
+  ["UserPromptSubmit", "prompt"],
+  ["SessionStart", "session-start"],
+  ["SessionEnd", "session-end"],
+  ["SubagentStart", "subagent-start"],
+  ["SubagentStop", "subagent-stop"],
+  ["PreToolUse", "before-action"],
+  ["PostToolUse", "after-action"],
+]);
+
+const copilotEvents = new Map([
+  ["userPromptTransformed", "prompt"],
+  ["sessionStart", "session-start"],
+  ["sessionEnd", "session-end"],
+  ["preToolUse", "before-action"],
+  ["postToolUse", "after-action"],
+]);
+
+export const nativeHarnesses = ["claude-code", "codex", "copilot", "antigravity"];
+
+function managedToolAction(name, input) {
+  if (name === "mcp__sdd_workspace__ticket_move" && input?.status === "in_progress") return "start-implementation";
+  if (name === "mcp__sdd_workspace__ticket_progress_log" && input?.step_status) return "update-step";
+  if (name === "mcp__sdd_workspace__ticket_request_review") return "request-review";
+  return null;
+}
+
+function readNativePayload(limit) {
+  const buffer = Buffer.alloc(limit + 1);
+  let bytes = 0;
+  while (bytes < buffer.length) {
+    const read = readSync(0, buffer, bytes, buffer.length - bytes, null);
+    if (!read) break;
+    bytes += read;
+  }
+  if (bytes === buffer.length) fail(`Native hook event exceeds ${limit} bytes`);
+  try {
+    return JSON.parse(buffer.subarray(0, bytes).toString("utf8"));
+  } catch {
+    fail("Native hook expects a JSON event on standard input");
+  }
+}
+
+function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes) {
+  if (!id && event !== "prompt") return undefined;
+  if (!event) fail("Unsupported native hook event");
+  const action = tool && managedToolAction(tool.name, tool.input);
+  if (tool && !action) return {};
+  const start = performance.now();
+  const log = { source: session.harness, event, ticket: Number(id), action };
+  if (
+    tool &&
+    (tool.input?.id !== Number(id) ||
+      (Object.hasOwn(tool.input, "assignment_token") && tool.input.assignment_token !== token))
+  ) {
+    recordRuntimeLog(database, start, { ...log, outcome: "denied", reason: "assignment-mismatch" });
+    if (event === "before-action") return { denial: "Tool ticket and assignment must match the SDD session" };
+    fail("Native tool observation does not match the SDD session assignment");
+  }
+  const db = typeof database === "function" ? database() : database;
+  try {
+    const result = handleEvent(db, id, { event, session, source, child, prompt, tool, action }, token, max_bytes);
+    const context = result.context;
+    const decision = context?.decision?.action ?? context?.next_action;
+    recordRuntimeLog(db, start, {
+      ...log,
+      ticket: Number(id ?? context?.ticket_id),
+      action: action ?? decision,
+      outcome: result.denial
+        ? "denied"
+        : decision === "resolve-conflict"
+          ? "blocked"
+          : context
+            ? "injected"
+            : event === "before-action"
+              ? "allowed"
+              : "ok",
+      reason: result.reason,
+    });
+    return result;
+  } catch (error) {
+    recordRuntimeLog(db, start, {
+      ...log,
+      outcome: error instanceof SddError ? "denied" : "error",
+      reason: error instanceof PolicyDenial ? error.reason : undefined,
+    });
+    throw error;
+  }
+}
+
+function handleEvent(db, id, { event, session, source, child, prompt, tool, action }, token, max_bytes) {
+  if (event === "prompt" && !id) return { context: graphPromptContext(db, prompt) };
+  const refresh = () => ({
+    context: ticketAgentHook(db, id, { assignment_token: token, event: "step-resume", max_bytes }, session, true),
+  });
+  switch (event) {
+    case "refresh":
+      return refresh();
+    case "prompt":
+    case "session-start":
+      return {
+        context: ticketAgentHook(
+          db,
+          id,
+          {
+            assignment_token: token,
+            event: event === "session-start" && source === "startup" ? "step-start" : "step-resume",
+            max_bytes,
+          },
+          session.id === undefined ? undefined : session,
+        ),
+      };
+    case "before-action":
+      try {
+        ticketAgentHook(
+          db,
+          id,
+          { assignment_token: token, event: "before-action", action, step: tool.input?.step },
+          session,
+        );
+      } catch (error) {
+        if (!(error instanceof SddError)) throw error;
+        return {
+          reason: error instanceof PolicyDenial ? error.reason : "preflight-rejected",
+          denial:
+            error instanceof PolicyDenial
+              ? `SDD policy denied ${action}: ${error.reason}`
+              : "SDD preflight rejected the managed action",
+        };
+      }
+      return {};
+    case "after-action":
+      recordAgentNativeEvent(db, id, token, session, { event, action });
+      return ["claude-code", "codex"].includes(session.harness) ? refresh() : {};
+    case "session-end":
+      recordAgentNativeEvent(db, id, token, session, { event });
+      return {};
+    default:
+      recordAgentNativeEvent(db, id, token, session, { event, child });
+      return {};
+  }
+}
+
+function antigravityTool(call) {
+  if (call?.name === "call_mcp_tool") {
+    const args = call.args;
+    if (args?.ServerName !== "sdd_workspace") return null;
+    let input = args.Arguments;
+    if (typeof input === "string") {
+      try {
+        input = JSON.parse(input);
+      } catch {
+        input = null;
+      }
+    }
+    return { name: `mcp__sdd_workspace__${args.ToolName}`, input };
+  }
+  const prefix = "mcp_sdd_workspace_";
+  if (typeof call?.name !== "string" || !call.name.startsWith(prefix)) return null;
+  return { name: `mcp__sdd_workspace__${call.name.slice(prefix.length)}`, input: call.args };
+}
+
+function runAntigravityHook(database, id, payload, maxBytes) {
+  const session = { harness: "antigravity", id: payload?.conversationId };
+  const eventName = payload?.hookEventName;
+  const dispatch = (event, fields) =>
+    dispatchRuntimeEvent(database, id, { event, session, ...fields }, process.env.SDD_ASSIGNMENT_TOKEN, maxBytes);
+
+  if (eventName === "SessionStart" || eventName === "PreInvocation") {
+    const start = eventName === "SessionStart";
+    if (start && !id) return {};
+    if (!start && !id && (payload.invocationNum !== 0 || !payload.lastUserInput?.trim())) return {};
+    const result = start
+      ? dispatch("session-start", { source: "startup" })
+      : id
+        ? dispatch("refresh")
+        : dispatch("prompt", { prompt: payload.lastUserInput });
+    if (!result.context) return {};
+    const systemMessage = JSON.stringify(redactSensitiveValue(result.context));
+    return { injectSteps: [{ systemMessage: { systemMessage } }] };
+  }
+
+  if (!id || !["PreToolUse", "PostToolUse"].includes(eventName)) return {};
+  const before = eventName === "PreToolUse";
+  if (!before && payload.error) return {};
+  const tool = antigravityTool(payload.toolCall);
+  if (!tool) return {};
+  const result = dispatch(before ? "before-action" : "after-action", { tool });
+  return result.denial ? { decision: "deny", reason: result.denial } : {};
+}
+
+export function runAgentNativeHook(database, id, { harness, event: hookEvent, max_bytes }) {
+  if (!nativeHarnesses.includes(harness)) fail("Unknown coding agent harness");
+  if (harness === "antigravity")
+    return runAntigravityHook(database, id, readNativePayload(10 * 1024 * 1024), max_bytes);
+  const copilot = harness === "copilot";
+  const payload = readNativePayload(copilot ? 10 * 1024 * 1024 : 65536);
+  const name = copilot ? hookEvent : payload?.hook_event_name;
+  const event = (copilot ? copilotEvents : nativeEvents).get(name);
+  if (copilot && !event) fail("Unsupported Copilot hook event");
+  if (copilot && event === "prompt" && typeof payload?.transformedPrompt !== "string") {
+    fail("Copilot prompt hook requires transformedPrompt");
+  }
+  const input = copilot ? payload?.toolArgs : payload?.tool_input;
+  const toolName = copilot ? payload?.toolName : payload?.tool_name;
+  const normalizedName =
+    copilot && toolName?.startsWith("sdd_workspace-")
+      ? `mcp__sdd_workspace__${toolName.slice("sdd_workspace-".length)}`
+      : toolName;
+  const result = dispatchRuntimeEvent(
+    database,
+    id,
+    {
+      event,
+      session: { harness, id: copilot ? payload?.sessionId : payload?.session_id },
+      source: copilot && payload?.source === "new" ? "startup" : payload?.source,
+      child: payload?.agent_id,
+      prompt: payload?.prompt,
+      tool: event === "before-action" || event === "after-action" ? { name: normalizedName, input } : undefined,
+    },
+    process.env.SDD_ASSIGNMENT_TOKEN,
+    max_bytes,
+  );
+  if (result?.denial) {
+    if (copilot) return { permissionDecision: "deny", permissionDecisionReason: result.denial };
+    return {
+      hookSpecificOutput: { hookEventName: name, permissionDecision: "deny", permissionDecisionReason: result.denial },
+    };
+  }
+  if (result?.context) {
+    const additionalContext = JSON.stringify(redactSensitiveValue(result.context));
+    if (copilot) {
+      return event === "prompt"
+        ? { modifiedTransformedPrompt: `${payload.transformedPrompt}\n\n${additionalContext}` }
+        : { additionalContext };
+    }
+    return {
+      hookSpecificOutput: {
+        hookEventName: name,
+        additionalContext,
+      },
+    };
+  }
+  return result;
+}

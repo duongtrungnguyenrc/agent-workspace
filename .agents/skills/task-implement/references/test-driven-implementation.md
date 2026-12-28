@@ -15,22 +15,7 @@ The coordinating agent records the criterion, stable case ID, command, test and 
 
 ## Polyglot verification
 
-An existing technology-profile command check can opt in to the per-test result contract:
-
-```yaml
-verification:
-  - id: focused-tests
-    kind: command
-    enforcement: block
-    program: project-test-adapter
-    args: ["focused"]
-    cwd: "."
-    timeoutMs: 30000
-    report: test-cases
-    expectedTestIds: ["registration.rejects-empty-email"]
-```
-
-Register the adapter executable outside the workspace using the project's existing verifier configuration. The adapter invokes the native runner, emits one JSON object on stdout and maps the exit status to 0 or 1. The report contains stable, unique IDs and case outcomes. Failed cases include the failure category.
+Use a project-owned runner that emits structured case results. Example output follows.
 
 ```json
 {
@@ -55,7 +40,20 @@ Translate native JSON or JUnit XML through a project-owned adapter. The verifica
 
 Write test code and run the native test before changing production behavior. Preserve a clean Git checkpoint containing only test inputs relative to the cycle base. Preserve a second checkpoint after the minimal implementation. Use disposable verification worktrees to replay those Git snapshots, not as a separate home for test files. The delivery branch follows its normal local review and commit workflow.
 
-Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>`:
+### Runtime work tickets
+
+Before assignment, configure `tdd` in the checkout’s version 1 `.sdd-agent-policy.json` with `criterionId`, `testId`, `expectedRedAssertion` and `testFiles`. Pin the absolute executable and native reporter arguments in the review assignment. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the real ticket ID, assignment environment and this input shape.
+
+```json
+{"red":"/absolute/path/to/test-only-worktree","green":"/absolute/path/to/green-worktree"}
+```
+
+The runtime checks the expected failure, the passing Green and final results, and the candidate binding. A missing or failed check blocks review.
+
+### Standalone verification
+
+Use `sdd tdd-check --root <final-checkout> --input <execution.json>` for independent replay. It cannot unlock the runtime ticket gate. In a development checkout prefix the command with `pnpm`.
+
 
 ```json
 {
@@ -72,5 +70,3 @@ Run `pnpm sdd tdd-check --root <final-checkout> --input <execution.json>`:
 ```
 
 Include all test code, fixtures, test configuration and project-owned adapter files in `testFiles`. The command hashes these files, checks Git ancestry and the test-only diff, and runs the selected native test at all three snapshots. For concurrent cycles in one repository, retain the Red-to-Green commit histories and integrate them in the authorized disposable verification checkout so its clean final candidate descends from every relevant Green. Replay every cycle on the same final candidate and preserve the identical test-input fingerprints. A shared test, fixture, runner or adapter change requires fresh applicable cycle evidence. Verify the final evidence remains bound to the delivery candidate's tree and required ancestry before delivery. Use the Green checkpoint as the final candidate if no refactoring is needed. A nonzero exit blocks verification. Save actual runner results as evidence.
-
-For managed runtime runs, configure `tdd: {criterionId, testId, expectedRedAssertion, testFiles}` on a blocking `test-cases` command check. Supply `tddSnapshots` in the `sdd verify` input, keyed by check ID with `baseCommit`, `red` and `green`. The executor uses the pinned check and registered adapter, replays the cycle against the actual delivery candidate and stores cycle evidence in its test report. Missing snapshots or unsuccessful replay hold verification. The adapter must report outcomes from actual native test execution.

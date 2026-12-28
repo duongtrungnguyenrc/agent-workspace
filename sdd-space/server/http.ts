@@ -4,7 +4,7 @@ import express, { type ErrorRequestHandler, type Express } from "express";
 import { redactSensitiveValue } from "./security/redaction.ts";
 import { logger } from "./logging.ts";
 
-const SPA_ROUTES = ["/", "/index.html", "/activity", "/sdd/knowledge", "/instructions", "/workflows", "/skills"];
+const SPA_ROUTES = ["/", "/index.html", "/activity", "/runtime", "/sdd/knowledge", "/instructions", "/workflows", "/skills"];
 
 export function configureHttp(app: Express, dist: string) {
   app.use(express.static(dist, { index: false, fallthrough: true }));

@@ -21,10 +21,27 @@ export function reviewImpact(
   };
 }
 
+const checklistItem = /^-\s*\[([ xX])\]\s+(.+?)\s*$/;
+
+export function planStepInstructions(plan: string, position: number) {
+  const lines = plan.split("\n");
+  let index = 0;
+  for (const [offset, line] of lines.entries()) {
+    if (!checklistItem.test(line) || ++index !== position) continue;
+    const body = [];
+    for (let i = offset + 1; i < lines.length; i++) {
+      if (/^\S/.test(lines[i])) break;
+      body.push(lines[i]);
+    }
+    return body.join("\n").trim();
+  }
+  return "";
+}
+
 export function parsePlanSteps(plan: unknown) {
   return String(plan || "")
     .split("\n")
-    .map((line) => line.match(/^-\s*\[([ xX])\]\s+(.+?)\s*$/))
+    .map((line) => line.match(checklistItem))
     .filter((match) => match !== null)
     .map((match, index) => ({
       position: index + 1,

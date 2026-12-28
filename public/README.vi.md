@@ -1,5 +1,7 @@
 # SDD Space
 
+[English](README.md)
+
 **Không gian phát triển phần mềm theo đặc tả (Specification-Driven Development), kết nối quyết định của con người, AI coding agents và quy trình triển khai dựa trên kiểm thử (Test-Driven Development) thành một vòng đời phát triển hoàn chỉnh, có thể kiểm chứng.**
 
 SDD Space cung cấp một control plane bền vững cho quá trình phát triển phần mềm với AI coding agents.
@@ -36,16 +38,16 @@ flowchart TB
     end
 
     subgraph SDD2["SDD · 2. SPECIFICATION AND APPROVAL"]
-        SPEC["Tạo specification có version"]
+        SPEC["Ghi kịch bản, ngoại lệ và hợp đồng vào đặc tả"]
         AC["Xác định Acceptance Criteria có thể quan sát và kiểm chứng độc lập"]
-        PLAN["Lập implementation plan và xác định dependencies"]
+        PLAN["Lập kế hoạch từng bước, ghi phụ thuộc, branch và commit SHA đầy đủ"]
         TESTPLAN["Ánh xạ từng behavioral AC sang test cases, fixtures và expected outcomes"]
         APPROVAL{"Human phê duyệt chính xác revision của specification và plan?"}
         REVISE["Điều chỉnh scope, requirements hoặc plan"]
     end
 
     subgraph SDD3["SDD · 3. CONTROLLED IMPLEMENTATION"]
-        PREPARE["Chuẩn bị checkout / worktree và xác lập baseline"]
+        PREPARE["Đối chiếu checkout với SHA trong plan và xác lập baseline"]
         STEP["Chọn implementation step tiếp theo đã được phê duyệt"]
         CHANGE{"Step này có thay đổi observable behavior?"}
 
@@ -278,6 +280,8 @@ Group
 
 ### 1. Clone release repository
 
+Dùng repository phát hành, không dùng repository phát triển. Bản phát hành đã có CLI, giao diện web và tích hợp agent; không cần build mã nguồn.
+
 ```bash
 git clone <repository-url> sdd-space
 cd sdd-space
@@ -321,31 +325,160 @@ pnpm sdd ticket seed
 
 ## Kết nối AI coding agent
 
-SDD Space cung cấp workspace capabilities thông qua MCP, đồng thời có các workflows và skills có thể tái sử dụng.
+Để agent tự thiết lập, yêu cầu nó dùng skill `setup-sdd-runtime` trong `.agents/skills/`. Chỉ cần skill này khi cài đặt hoặc xử lý lỗi, không cần khi làm ticket hằng ngày.
 
-Integration gồm ba thành phần:
+MCP cho agent truy cập công cụ workspace. Native hooks nối phiên agent với runtime; runtime kiểm tra các điều kiện workflow và lưu trạng thái thực thi trong SQLite.
 
-- **AGENTS.md:** operating contract dành cho agent — hướng dẫn cách làm việc với workspace và duy trì trạng thái.
-- **Workflows:** hướng dẫn lifecycle và các gates cho planning, implementation, verification, review và delivery.
-- **Skills:** các capabilities có thể tái sử dụng cho từng hoạt động cụ thể như context retrieval, task understanding, implementation và code review.
-
-### Kết nối workspace MCP
-
-Cấu hình một local stdio MCP server trong coding agent:
-
-```text
-Command: node
-Arguments: /absolute/path/to/cli/sdd-mcp.mjs --workspace
-```
-
-Thiết lập workspace environment variables khi cần:
+Sau khi cài production dependencies, chạy trong thư mục release để đưa hai lệnh lên `PATH`:
 
 ```bash
-SDD_WORKSPACE=/absolute/path/to/your-project
-SDD_DB=/absolute/path/to/your-project/.sdd-space/workspace.sqlite
+npm link
+command -v sdd
+command -v sdd-mcp
 ```
 
-Sau khi kết nối, agent có thể truy cập các workspace ticket và knowledge operations thông qua MCP.
+Thư mục cài lệnh global của npm phải nằm trên `PATH` của agent. Chạy các bước sau tại thư mục SDD workspace. Nếu workspace là một project riêng, vẫn dùng đường dẫn tuyệt đối tới **bản clone của release** để đăng ký marketplace.
+
+### Claude Code
+
+```bash
+claude plugin marketplace add /absolute/path/to/sdd-space/integrations/claude-code --scope local
+claude plugin install sdd-space-runtime@sdd-space-local --scope local
+claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
+```
+
+### Codex CLI
+
+Dùng native plugin. Nếu đã cài hook SDD dạng standalone, chạy `sdd agent-hooks uninstall --harness codex` tại workspace trước để Codex không chạy cùng một hook từ cả hai nguồn.
+
+```bash
+codex plugin marketplace add /absolute/path/to/sdd-space/integrations/codex
+codex plugin add sdd-space-runtime@sdd-space-local
+```
+
+Đánh dấu workspace là đáng tin cậy và duyệt các hook của plugin trong `/hooks`. Cài plugin không tự cấp quyền cho hook. Plugin được cài trong `CODEX_HOME` đang sử dụng, nhưng hook chỉ hoạt động khi phiên bật chế độ SDD work hoặc nhận assignment. Nếu không cài được plugin, dùng `sdd agent-hooks install --harness codex` **thay cho** plugin rồi duyệt hook trong `/hooks`. Để gỡ plugin, chạy `codex plugin remove sdd-space-runtime@sdd-space-local`. Để gỡ hook standalone, chạy `sdd agent-hooks uninstall --harness codex` tại workspace.
+
+Thêm cấu hình MCP vào `.codex/config.toml`, giữ nguyên các cấu hình có sẵn:
+
+```toml
+[mcp_servers.sdd_workspace]
+command = "sdd-mcp"
+args = ["--workspace"]
+env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_ID", "SDD_ASSIGNMENT_TOKEN"]
+```
+
+### GitHub Copilot CLI và VS Code
+
+Từ workspace, nạp native plugin trong bản phát hành cho lần chạy CLI này:
+
+```bash
+copilot --plugin-dir /absolute/path/to/sdd-space/integrations/copilot/runtime
+```
+
+Thêm MCP server stdio cục bộ tên `sdd_workspace`, lệnh `sdd-mcp`, tham số `--workspace` (dùng `/mcp` trong CLI). Tiến trình Copilot cần tìm được cả `sdd` và `sdd-mcp` qua PATH.
+
+Trong VS Code, chọn session target **Copilot**, không chọn **Local**, **Claude** hoặc **Codex**. Mở **Agent Customizations**, chọn **Install a plugin from source**, rồi chọn thư mục `runtime` ở trên. Thêm MCP server qua **MCP: Add Server**. Kiểm tra quyền của plugin và hook trước khi mở phiên. Khởi động harness với các biến môi trường SDD bên dưới; không lưu assignment token trong cấu hình editor hoặc MCP JSON. Để ngắt kết nối, bỏ `--plugin-dir` hoặc tắt plugin trong VS Code, rồi xóa cấu hình MCP nếu không còn dùng.
+
+Plugin cần hỗ trợ `userPromptTransformed` (đã kiểm thử trên Copilot CLI 1.0.120). Hook giữ nguyên prompt đã biến đổi rồi nối thêm context từ graph hoặc bước hiện hành. Hook này không chặn được lượt gọi model; nếu hook lỗi, dùng các lệnh MCP lấy context bên dưới. Gói này không tích hợp Copilot Cloud hay trạng thái từ xa và không đăng ký hook subagent cho Copilot.
+
+### Google Antigravity
+
+Chạy tại thư mục gốc workspace với bản phát hành hiện tại trên PATH. Thêm server sau vào `.agents/mcp_config.json`.
+
+```json
+{
+  "mcpServers": {
+    "sdd_workspace": { "command": "sdd-mcp", "args": ["--workspace"] }
+  }
+}
+```
+
+```bash
+sdd agent-hooks install --harness antigravity
+SDD_WORKSPACE="$PWD" SDD_AGENT_WORKFLOW=work agy
+```
+
+Lệnh cài quản lý mục `sdd-space` trong `.agents/hooks.json`. Kiểm tra bằng `/hooks` trong CLI. Mở phiên mới với cùng workspace và biến môi trường cho hook và MCP. Ở chế độ work, PreInvocation nạp ngữ cảnh ở lần gọi model đầu tiên của mỗi lượt người dùng. SessionStart khôi phục assignment hiện có. PreInvocation chỉ nạp lại khi checkpoint thay đổi. PreToolUse kiểm tra yêu cầu bắt đầu triển khai, cập nhật bước và yêu cầu review qua cả MCP lazy và eager. PostToolUse ghi nhận thao tác thành công. Antigravity bỏ qua lỗi chạy hook nên dịch vụ SDD cũng kiểm tra từng thao tác. Gỡ hook bằng `sdd agent-hooks uninstall --harness antigravity`. [Hooks](https://antigravity.google/docs/hooks) · [MCP](https://antigravity.google/docs/mcp)
+
+```mermaid
+flowchart TD
+  A{"Assignment?"} -->|Yes| B["SessionStart restores checkpoint"]
+  A -->|No| C{"Work mode, invocationNum = 0 and nonempty lastUserInput?"}
+  C -->|Yes| D["PreInvocation injects intake"]
+  C -->|No| E["No intake"]
+  B --> F["PreToolUse for start, step update or review"]
+  F -->|Denied| G["Return deny and reason"]
+  F -->|Allowed| H["SDD checks the operation again"]
+  H -->|Tool returned without error| I["PostToolUse records observation"]
+  I --> J["PreInvocation injects context if checkpoint changed"]
+  J --> F
+```
+
+Đã kiểm thử payload JSON qua CLI và SQLite trong workspace tạm. Chưa xác minh trên ứng dụng Antigravity thật. PostToolUse không tự chuyển bước.
+
+### Nhật ký runtime
+
+Mở **Runtime** tại `/runtime` để theo dõi quyết định của hook và các lệnh ticket qua workspace MCP. Server và agent cần dùng chung cơ sở dữ liệu SQLite. Khởi động lại server và tiến trình MCP đang chạy sau khi cập nhật. Lọc theo nguồn, kết quả hoặc ticket như `SDD-42`. Chọn một dòng để xem mã lý do và thời gian xử lý. Cuộn xuống để tạm dừng, chọn **Resume** để trở về sự kiện mới nhất.
+
+UI giữ tối đa 2.000 sự kiện gần nhất và chỉ render vùng đang xem cùng vài dòng lân cận. SQLite giữ 10.000 sự kiện. Log không lưu prompt, tham số, phản hồi tool, token hay ID phiên. Phiên chỉ đọc và tool ngoài phạm vi được bỏ qua. Khi hook cho phép một thao tác, hãy xem thêm bằng chứng trong ticket để xác nhận kết quả thực thi.
+
+### Chỉ nạp ngữ cảnh cần cho bước hiện tại
+
+Dùng `view: "current"` khi tìm kiến thức hoặc lấy brief. Đọc `check.state` kể cả khi không có kết quả. Nếu khác `clear`, dừng thao tác và làm theo [hướng dẫn xử lý xung đột](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). Đặt `SDD_AGENT_CONTEXT=current` cho workspace MCP để mặc định đọc bản hiện hành và rút gọn phản hồi khi sửa, chuyển trạng thái hoặc ghi tiến độ. Chỉ truy hồi lịch sử khi cần điều tra.
+
+[Chỉ dẫn agent](AGENTS.md) là điểm bắt đầu. README dành cho người vận hành. Dùng `setup-sdd-runtime` khi cài đặt hoặc sửa kết nối. Khi làm ticket, dùng dữ liệu hook còn hiệu lực và chỉ đọc thêm phần thiếu.
+
+| Tình huống | Cách lấy ngữ cảnh |
+| --- | --- |
+| Hỏi đáp | Dùng `read-only` và truy vấn đúng nội dung cần tra. |
+| Chưa có assignment | Dùng kết quả intake. Khi thiếu thông tin về task đã biết, gọi `ticket_brief` với `max_bytes: 4096` và kiểm tra `manifest.omitted`. |
+| Lập kế hoạch | Đọc đủ các trang bắt buộc bên dưới, kể cả khi đã có bản tóm tắt. |
+| Đã có assignment | Tiếp tục từ checkpoint. Nếu thiếu hoặc đã cũ, gọi `ticket_assignment_context`. Khi đổi bước hoặc giai đoạn, lấy checkpoint mới. |
+
+Runtime chọn dữ liệu theo giai đoạn cho task do runtime quản lý. Dùng `ticket_assignment_source`, `ticket_assignment_knowledge` hoặc `ticket_assignment_skill` khi cần bổ sung. Các lệnh này không làm mới checkpoint. Skill phải nằm trong `context_skills` của policy đã ghim. Chỉ `SKILL.md` được trả về, với giới hạn toàn bộ phản hồi là 8.192 byte hoặc `context_max_bytes` nếu thấp hơn. Đọc riêng mục tham chiếu cần dùng trong workspace khi được phép.
+
+### Bắt đầu từ knowledge graph và đặc tả
+
+Mở phiên với `SDD_WORKSPACE` trỏ đến workspace và `SDD_AGENT_WORKFLOW=work`. Dùng `read-only` cho hỏi đáp. Một ID task hợp lệ dẫn đến bước đọc context. Với group hoặc feature, chọn task con. Nếu ID sai hoặc không có kết quả, làm rõ phạm vi trước khi tạo task nháp. Với nhiều ID hoặc kết quả suy đoán, chờ người dùng chọn.
+
+Khi bước tiếp nhận trả về `scope-pending`, kết quả có `intake_id`. Để chọn một ứng viên trong danh sách, người dùng chạy `sdd agent-intake confirm <handle> <ticket-id>` từ terminal riêng trong cùng workspace. Agent có thể đọc lại quyết định sau khi khởi động lại bằng `sdd agent-intake resume <handle>`. Xác nhận chỉ chọn phạm vi, không duyệt kế hoạch hay cấp quyền triển khai. Lệnh từ chối xác nhận trong phiên được đánh dấu là agent; đây không phải sandbox cho tiến trình có quyền truy cập trực tiếp workspace.
+
+Với task do runtime quản lý, gọi `ticket_planning_context` trước khi sửa đặc tả hoặc kế hoạch, rồi nạp lại trước khi duyệt. Runtime đối chiếu revision chính xác trong đồ thị và mã nguồn được Git theo dõi với context đã lưu. Cần giải quyết xung đột trong đồ thị trước khi tiếp tục. Đổi ticket cha bằng thao tác riêng, sau đó nạp lại context theo phạm vi mới trước khi sửa kế hoạch.
+
+Khi `planning_evidence.complete` là false, gọi lại với cùng task, truy vấn, checkout và đường dẫn. Truyền `event_id` vừa nhận vào `after_event_id` (CLI `--after-event-id`). Ghép các đoạn văn bản của từng revision theo thứ tự offset rồi đọc JSON. Nếu mốc đọc đã cũ, hãy đọc lại từ đầu. Runtime đối chiếu toàn bộ file kể cả khi chỉ hiển thị một đoạn.
+
+Ví dụ gọi `ticket_planning_context` cho một file do Git theo dõi. Ghi rõ **branch và SHA đầy đủ**, kiểm tra diff trước khi triển khai và xin duyệt lại nếu phải đổi hướng.
+
+```json
+{"id":42,"query":"inventory limit","path":"src/inventory.ts"}
+```
+
+### Bắt đầu hoặc tiếp tục phiên có assignment
+
+Giữ tên MCP server là `sdd_workspace` để hook nhận diện đúng công cụ. Sau khi plan được duyệt, người điều phối tạo assignment. Thay `42`, truy vấn và đường dẫn file được Git theo dõi bằng thông tin của task:
+
+```bash
+export SDD_WORKSPACE="/absolute/path/to/workspace"
+sdd ticket agent-assign 42 --role implementation --query "inventory limit" --path src/inventory.ts --json
+```
+
+Khởi động agent từ workspace hoặc checkout được giao. Trong môi trường tiến trình của agent, đặt `SDD_WORKSPACE` cùng đường dẫn, `SDD_AGENT_TICKET_ID` bằng ID số của ticket và `SDD_ASSIGNMENT_TOKEN` bằng `assignment_token` trả về. Chỉ đặt `SDD_DB` khi dùng cơ sở dữ liệu ở đường dẫn tùy chỉnh. Không đưa token vào prompt, cấu hình agent hay Git; MCP cục bộ đọc token từ môi trường tiến trình.
+
+Nếu không có assignment hoặc workflow mode, các công cụ MCP thông thường vẫn dùng được và hook không hoạt động. Hook theo dõi vòng đời phiên và các lệnh MCP bắt đầu triển khai, cập nhật bước hoặc yêu cầu review; Claude Code và Codex có thêm hook subagent. Sự kiện sau khi gọi tool không chứng minh tác vụ thành công; runtime vẫn kiểm tra thao tác kể cả khi hook không chạy. Thoát cưỡng bức có thể không phát sự kiện kết thúc phiên, nhưng checkpoint đã lưu vẫn còn.
+
+Đã kiểm thử việc truyền context qua native hook trên Claude Code 2.1.181, Codex CLI 0.178.0 và Copilot CLI 1.0.120. Cấu hình VS Code dùng định dạng plugin của Copilot harness; chưa kiểm thử thực thi trong editor. SDD có thể chặn thao tác MCP được quản lý, nhưng thao tác được SDD cho phép vẫn phải tuân theo cấu hình phê duyệt riêng của harness. Khi hook không khả dụng, dùng `ticket_planning_context` để đọc graph và mã nguồn, và `ticket_agent_hook` với `step-resume` để nạp bước hiện hành của assignment. Phiên Copilot Cloud không đọc được SQLite cục bộ trên máy lập trình viên.
+
+Với task runtime, khai báo `tdd` trong `.sdd-agent-policy.json` (`version: 1`) trước khi cấp assignment. Policy chốt `criterionId`, `testId`, `expectedRedAssertion` và `testFiles`, gồm test, fixture, cấu hình và reporter cần thiết. `--command` của review assignment phải chỉ định đường dẫn tuyệt đối của chương trình chạy test và các tham số tạo báo cáo có cấu trúc. Người điều phối kiểm tra các đầu vào này trước khi cấp assignment.
+
+Chạy lại lệnh cài hook nếu đang dùng cấu hình cũ. Với ticket runtime, dùng checkpoint mới từ PostToolUse của Claude Code hoặc Codex, hoặc PreInvocation của Antigravity. Nếu phiên bị chặn do checkpoint cũ, gửi lượt nhắc mới hoặc mở lại phiên. Copilot làm mới ở lượt nhắc tiếp theo. Sau implementation, nạp context của review assignment trên Git candidate sạch. Tạo JSON với `red` và `green` là đường dẫn tuyệt đối đến hai Git snapshot sạch. Với ID ticket và token của review assignment đã đặt trong môi trường, chạy:
+
+```bash
+sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+```
+
+Runtime chạy native test đã chốt trên Red, Green và candidate cuối. Chỉ kết quả runtime gắn với execution đã được duyệt và đúng candidate mới cho phép xác minh và yêu cầu review. Lệnh `tdd-check` chạy riêng không mở gate của ticket.
+
+Gỡ hook hoặc plugin theo hướng dẫn của từng công cụ ở trên. Với Claude Code, chạy `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local`. Xóa cấu hình MCP riêng nếu không còn dùng.
 
 ### Cài đặt agent skills
 
@@ -422,8 +555,8 @@ pnpm sdd ticket events <ticket-id>
 ### Planning và progress
 
 ```bash
-pnpm sdd ticket create --title "<title>"
-pnpm sdd ticket update <ticket-id>
+pnpm sdd ticket create --type task --title "<title>"
+pnpm sdd ticket update <ticket-id> --specification @specification.md
 pnpm sdd ticket approve <ticket-id>
 pnpm sdd ticket progress <ticket-id> --percent 50 --note "<progress>"
 pnpm sdd ticket hold <ticket-id>
@@ -432,10 +565,11 @@ pnpm sdd ticket hold <ticket-id>
 ### Review và delivery
 
 ```bash
-pnpm sdd ticket local-review <ticket-id>
+pnpm sdd ticket local-review <ticket-id> --status requested --description "<review notes>"
+pnpm sdd ticket local-review <ticket-id> --status confirmed --actor user --verification-event-id <event-id>
 pnpm sdd ticket add-commit <ticket-id> --commit-hash <sha>
-pnpm sdd ticket pr <ticket-id>
-pnpm sdd ticket pipeline <ticket-id>
+pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status>
+pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url>
 pnpm sdd ticket close <ticket-id>
 ```
 

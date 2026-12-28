@@ -18,24 +18,16 @@ Use this when the user asks to implement a SDD Space `group`, `feature`, `task`,
 
 ## How to Use
 
-Call `workspace_workflow_get` with `name: "task-planning"`.
-
-The work is two documents. `task-planning` reads the request, explores the code, and produces the specification and execution plan the user approves. It hands the approved task to `task-implementation`, which prepares the workspace, implements, verifies, passes local review, and delivers. For a request that needs planning, start at planning. For an assigned approved task, inspect its current workflow stage and resume there, preserving its approved revision.
-
-Read the document before writing a specification or an execution plan, and follow it stage by stage: start at its `start` stage, follow each stage's `next`, and at a branch pick the condition that matches. Gates decide where you stop, and they apply across the pair, so a task on `task-planning` still cannot be committed before the local review that lives in `task-implementation`. `base_branch` and `implementation_scope` decide where you work, and stages link to the references they need. Use the workflows maintained by the team on the SDD Space Workflows page as the source for execution steps.
-
-Resolve the project's `requirement-source`, `project-knowledge`, `project-memory`, and `code-exploration` capabilities where the workflow requests them. [Context capabilities](../use-sdd-space/references/context-capabilities.md) defines selection, evidence, and fallbacks. Use [Task Understanding](../task-understanding/SKILL.md) to reconcile the sources and [Clarify Decisions](../clarify-decisions/SKILL.md) for unresolved decisions that materially affect the plan.
-
-Read each affected source project's mandatory `structure.md` and `conventions.md` through the workspace index `.agents/project-rules/README.md` before implementation. Use [Extract Project Characteristics](../extract-project-characteristics/SKILL.md) to create missing rules during planning or checkout. Use the documented feature implementation or maintenance entry point to find the closest working example, required wiring, affected consumers and native tests. Cite rule IDs and the concrete source/test paths in the plan and verify compliance against the final diff.
-
-Use [Parallel Execution](../parallel-execution/SKILL.md) at the workflow's exploration, implementation and verification stages when independent work packages exist and delegation is authorized. Record dependencies and ownership in the plan; give agents the project rules, acceptance IDs and evidence requirements. The coordinating agent integrates their results and owns ticket state and review gates.
-
-This skill carries the lookup material the workflow points at: [references/git-workflow.md](references/git-workflow.md) for branch naming, commit and PR contents, the local review gate and the review stance.
+1. Resume the assigned stage or start `task-planning` for unplanned work. Reuse current guidance. Fetch `workspace_workflow_get` only if the required stage, scope, gates or transitions are missing or stale. Follow `next` and the applicable branch.
+2. Read affected project instructions, `structure.md` and `conventions.md` via `.agents/project-rules/README.md`. Create missing rules with `extract-project-characteristics`. Check the actual entry points, wiring and native tests. Cite paths and rule IDs.
+3. Resolve only [capabilities](../use-sdd-space/references/context-capabilities.md) needed now. For managed planning [complete document delivery](../use-sdd-space/references/tickets.md#managed-planning-and-execution) before each write. Specify scenarios and contracts before planning. Record **branch and full SHA per repository**, ordered steps, dependencies, acceptance IDs and expected tests. Clarify blocking decisions.
+4. After human approval, follow `task-implementation` within the approved base and scope. [Compare the checkout](references/git-workflow.md#planning-revision) on start, resume and checkout changes. Propose revisions for material drift and wait for reapproval.
+5. Use `parallel-execution` only for authorized independent work. Keep ownership, integration, progress and gates with the coordinator. Run [native TDD](references/test-driven-implementation.md) and log each step.
 
 ## How to Verify
 
-Check the implementation against the approved specification. After verification run [Review Worktree](../review-worktree/SKILL.md). Fix in-scope findings, then repeat verification and agent review on the integrated candidate. Request local user review after the loop passes. Git delivery follows user confirmation of that candidate.
+Verify the integrated candidate, then run [agent review](../review-worktree/SKILL.md). Fix findings and repeat both checks before requesting local review.
 
 ## Do and Don’t
 
-Start with planning and stay within the approved base branch and implementation scope. Honor each gate and load references when the workflow asks for them.
+Deliver only the human-confirmed candidate. Resume approved tasks without replaying planning.

@@ -18,9 +18,7 @@ Use this when the user asks to create, organize, or update product documentation
 
 ## How to Use
 
-Call `workspace_workflow_get` with `name: "documentation"`.
-
-Read that document and follow it stage by stage. Use the workflow maintained by the team on the SDD Space Workflows page as the source for execution steps.
+For product documentation, follow `documentation`. When called by task planning or bootstrap, stay in the calling stage. Fetch `workspace_workflow_get` only for missing or stale stage guidance.
 
 This skill carries [references/ticket-templates.md](references/ticket-templates.md): the `group`, `feature`, and `task` specification shapes, the execution plan shape, and the use case writing standard. The `codebase-bootstrap` workflow uses the same file. See the [worked order submission plan](references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 

@@ -1,3 +1,4 @@
+import { conflictContext, assessConflict, resolveConflict } from "../sdd/runtime/context/conflict-check.mjs";
 import {
   actionLog,
   addCommit,
@@ -25,7 +26,6 @@ import {
   loadWorkflow,
   localReview,
   migrateJsonWorkflow,
-  moveTicket,
   progressLog,
   readSkill,
   readValue,
@@ -35,7 +35,6 @@ import {
   seedTickets,
   setOpenQuestions,
   smartSearch,
-  start,
   ticketEvents,
   ticketWithGuidance,
   transition,
@@ -44,6 +43,15 @@ import {
   updateProgress,
   updateTicket,
 } from "./domain.mjs";
+import {
+  assignTicketAgent,
+  loadAgentContext,
+  moveTicket,
+  readAgentEvidence,
+  startImplementation,
+  ticketAgentHook,
+} from "../sdd/runtime/agent-runtime.mjs";
+import { runAgentNativeHook } from "./agent-native-hook.mjs";
 import { fail } from "./errors.mjs";
 
 const QUIET_BY_DEFAULT = new Set(["progress-log", "local-review", "action-log"]);
@@ -77,10 +85,26 @@ function runCommand(db, command, id, args) {
       return detectKind({ title: readValue(args.query || id || "") });
     case "get":
       return ticketWithGuidance(db, id);
+    case "conflict-context":
+      return conflictContext(db, Number(id), args);
+    case "conflict-resolve":
+      return resolveConflict(db, Number(id), args);
+    case "conflict-assess":
+      return assessConflict(db, Number(id), args);
     case "search-knowledge":
       return ticketKnowledgeSearch(db, id, args);
     case "graph":
       return ticketGraph(db, id);
+    case "agent-assign":
+      return assignTicketAgent(db, id, args);
+    case "agent-evidence":
+      return readAgentEvidence(db, id);
+    case "agent-native-hook":
+      return runAgentNativeHook(db, id, args);
+    case "agent-hook":
+      return ticketAgentHook(db, id, args);
+    case "agent-context":
+      return loadAgentContext(db, id, args);
     case "brief":
       return ticketBrief(db, id, args);
     case "branch-history":
@@ -104,7 +128,7 @@ function runCommand(db, command, id, args) {
     case "questions":
       return setOpenQuestions(db, id, args);
     case "start":
-      return start(db, id, args);
+      return startImplementation(db, id, args);
     case "progress":
       return updateProgress(db, id, args);
     case "progress-log":

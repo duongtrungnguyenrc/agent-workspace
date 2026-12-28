@@ -1,3 +1,4 @@
+import type { RuntimeLog } from "./runtime-logs";
 import type {
   ActivityCollection,
   BranchHistoryResponse,
@@ -25,12 +26,20 @@ import type {
 } from "../types/workspace";
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
   const response = await fetch(path, options);
-  const data = await response.json();
+  let data;
+  try {
+    data = await response.json();
+  } catch (error) {
+    if (options?.signal?.aborted) throw error;
+    throw new Error(
+      `Workspace API returned an invalid response (HTTP ${response.status}). Check that the server is running.`,
+    );
+  }
   if (!response.ok) {
     if (response.status === 401 && path !== "/api/security/status" && path !== "/api/security/login") {
       window.dispatchEvent(new Event("sdd-space:unauthorized"));
     }
-    throw new Error(data.error || response.statusText);
+    throw new Error(data?.error || response.statusText);
   }
   return data as T;
 }
@@ -44,9 +53,24 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
-  securityStatus: () => request<SecurityStatus>("/api/security/status"),
-  login: (password: string) =>
-    post<{ authenticated: boolean; expiresAt?: string }>("/api/security/login", { password }),
+  runtimeLogs: (after: number, signal: AbortSignal) =>
+    request<{ events: RuntimeLog[]; truncated: boolean }>(`/api/runtime/logs?after=${after}`, { signal }),
+  securityStatus: async () => {
+    const status = await request<SecurityStatus>("/api/security/status");
+    if (
+      typeof status?.authenticated !== "boolean" ||
+      typeof status.authenticationRequired !== "boolean" ||
+      typeof status.lanEnabled !== "boolean" ||
+      status.authenticated === status.authenticationRequired
+    )
+      throw new Error("Workspace API returned an invalid security status.");
+    return status;
+  },
+  login: async (password: string) => {
+    const session = await post<{ authenticated: boolean; expiresAt?: string }>("/api/security/login", { password });
+    if (session?.authenticated !== true) throw new Error("Workspace API did not confirm authentication.");
+    return session;
+  },
   tickets: () => request<TicketCollection>("/api/tickets"),
   ticketHistory: (ids: readonly number[], signal?: AbortSignal) =>
     request<BranchHistoryResponse>(`/api/tickets/history?ids=${ids.join(",")}`, { signal }),

@@ -70,6 +70,32 @@ export function initializeTicketKnowledge(db: DatabaseSync) {
       CHECK (from_revision_id <> to_revision_id),
       UNIQUE(from_revision_id, to_revision_id, link_type)
     );
+    CREATE INDEX IF NOT EXISTS ticket_approval_history ON ticket_events(ticket_id,id) WHERE type='ticket.approved';
+    CREATE TABLE IF NOT EXISTS ticket_graph_identity (
+      id INTEGER PRIMARY KEY CHECK(id=1), workspace TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO ticket_graph_identity(id,workspace) VALUES(1,hex(randomblob(16)));
+    CREATE TABLE IF NOT EXISTS ticket_conflict_reads (
+      ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      link_id INTEGER NOT NULL REFERENCES ticket_revision_links(id) ON DELETE CASCADE,
+      digest TEXT NOT NULL, next_offset INTEGER NOT NULL, impact TEXT,
+      PRIMARY KEY(ticket_id,link_id,digest)
+    );
+    CREATE TABLE IF NOT EXISTS ticket_conflict_checks (
+      id INTEGER PRIMARY KEY, ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      revision_id INTEGER NOT NULL REFERENCES ticket_knowledge_revisions(id) ON DELETE CASCADE,
+      action TEXT NOT NULL, scope_digest TEXT NOT NULL, candidate TEXT NOT NULL,
+      evidence TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(ticket_id,revision_id,action,scope_digest,candidate,evidence)
+    );
+    CREATE TABLE IF NOT EXISTS ticket_conflict_resolutions (
+      id INTEGER PRIMARY KEY, link_id INTEGER NOT NULL REFERENCES ticket_revision_links(id) ON DELETE CASCADE,
+      source_head INTEGER NOT NULL REFERENCES ticket_knowledge_revisions(id) ON DELETE CASCADE,
+      target_head INTEGER NOT NULL REFERENCES ticket_knowledge_revisions(id) ON DELETE CASCADE,
+      winner INTEGER NOT NULL REFERENCES ticket_knowledge_revisions(id) ON DELETE CASCADE,
+      reason TEXT NOT NULL, scope_digest TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(link_id, source_head, target_head)
+    );
     CREATE INDEX IF NOT EXISTS ticket_revision_links_target ON ticket_revision_links(to_revision_id);
   `);
   const missing = db

@@ -7,6 +7,7 @@ const BoardRoute = lazy(() => import("@/routes/BoardRoute").then(({ BoardRoute }
 const TicketDetailRoute = lazy(() =>
   import("@/routes/TicketDetailRoute").then(({ TicketDetailRoute }) => ({ default: TicketDetailRoute })),
 );
+const RuntimeRoute = lazy(() => import("@/routes/RuntimeRoute"));
 const ActivityRoute = lazy(() =>
   import("@/routes/ActivityRoute").then(({ ActivityRoute }) => ({ default: ActivityRoute })),
 );
@@ -96,6 +97,7 @@ const sddKnowledgeRoute = createRoute({
 const routeTree = rootRoute.addChildren([
   boardRoute,
   ticketDetailRoute,
+  createRoute({ getParentRoute: () => rootRoute, path: "/runtime", component: RuntimeRoute }),
   activityRoute,
   instructionsRoute,
   skillsRoute,

@@ -1,0 +1,6 @@
+{
+  "name": "sdd-space-local",
+  "owner": { "name": "SDD Space" },
+  "metadata": { "description": "Local SDD Space agent integrations." },
+  "plugins": [{ "name": "sdd-space-runtime", "source": "./runtime" }]
+}

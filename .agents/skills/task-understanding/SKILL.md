@@ -1,6 +1,6 @@
 ---
 name: task-understanding
-description: The first step after receiving any request is to compare requirements, evidence, and options with 5W1H before choosing an approach or escalating an unresolved decision.
+description: Reconcile incomplete or conflicting evidence and compare material options using 5W1H.
 metadata:
   capabilities: decision-analysis
 ---

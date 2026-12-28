@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "hooks": {
+    "sessionStart": [
+      { "type": "command", "command": "sdd agent-hooks dispatch --harness copilot --event sessionStart" }
+    ],
+    "userPromptTransformed": [
+      { "type": "command", "command": "sdd agent-hooks dispatch --harness copilot --event userPromptTransformed" }
+    ],
+    "preToolUse": [
+      {
+        "type": "command",
+        "matcher": "sdd_workspace-ticket_(move|progress_log|request_review)",
+        "command": "sdd agent-hooks dispatch --harness copilot --event preToolUse"
+      }
+    ],
+    "postToolUse": [
+      {
+        "type": "command",
+        "matcher": "sdd_workspace-ticket_(move|progress_log|request_review)",
+        "command": "sdd agent-hooks dispatch --harness copilot --event postToolUse"
+      }
+    ],
+    "sessionEnd": [{ "type": "command", "command": "sdd agent-hooks dispatch --harness copilot --event sessionEnd" }]
+  }
+}

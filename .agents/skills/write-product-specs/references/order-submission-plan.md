@@ -10,6 +10,18 @@ Customer C7 owns editable cart K9 with two units of SKU A. Each test resets the 
 
 ## Execution plan
 
+### Planning revision
+
+| Repository | **Inspected branch** | **Full commit hash** | Local changes |
+| --- | --- | --- | --- |
+| source/backend | **`main`** | **`a56de893f42b7d821fc01944756abcde917201fe`** | Clean |
+| source/frontend | **`main`** | **`bd4ace21f701b8e9d2441e30940a710d3216ac52`** | Clean |
+
+These illustrative hashes belong to the fictional shop. Compare each ticket checkout against its row before editing and on resume. Two possible findings illustrate the decision.
+
+- **Continue P3.** Frontend branch `feat/checkout-retry` at `141a0cb3297fc54216d3b778fc32c18429f0dc37` differs only in README spelling. The checkout request and browser fixtures still match CT-001. Log the comparison and proceed.
+- **Propose a revision.** Backend branch `feat/order-replay` at `0328e8bfb7c1f4923cb2ad940cf62abf39c85322` already stores request keys in `db/014_requests.sql`. Its global uniqueness rule conflicts with CT-001's customer scope. Pause P2 and dependent verification. Propose reusing the table, migrating uniqueness to customer plus key, and testing two customers using k7 alongside SCN-002 and SCN-005. Check existing consumers and migration risks before requesting approval.
+
 ### CT-001 — Checkout submits a cart
 
 The browser sends the authenticated customer’s existing session, a required nonempty string header `Idempotency-Key: k7` and JSON `{"cartId":"K9"}` to `POST /orders`. The cart ID is a required nonempty string. Derive the customer from the session. The existing route validates both fields and ownership. Document the operation in `api/orders.yaml` with the following response examples. [OpenAPI operation and responses](https://spec.openapis.org/oas/v3.1.0.html#responses-object)

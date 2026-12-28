@@ -1,0 +1,382 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const cli = fileURLToPath(new URL("../../cli/sdd.mjs", import.meta.url));
+
+test("workspace hook setup preserves other Codex hooks and leaves unmanaged sessions alone", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-agent-hooks-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const config = join(cwd, ".codex", "hooks.json");
+  const original = { hooks: { SessionStart: [{ hooks: [{ type: "command", command: "existing-hook" }] }] } };
+  mkdirSync(join(cwd, ".codex"));
+  writeFileSync(config, JSON.stringify(original));
+  const env = { PATH: process.env.PATH, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "must-not-open.sqlite") };
+  const run = (...args: string[]) => {
+    const result = spawnSync(process.execPath, [cli, "agent-hooks", ...args], { cwd, env, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+
+  run("install", "--harness", "codex");
+  run("install", "--harness", "codex");
+  const installed = JSON.parse(readFileSync(config, "utf8"));
+  assert.deepEqual(installed.hooks.SessionStart.slice(0, 1), original.hooks.SessionStart);
+  assert.equal(installed.hooks.SessionStart.length, 2);
+  assert.equal(installed.hooks.SessionStart[1].hooks[0].command, "sdd agent-hooks dispatch --harness codex");
+  assert.equal(installed.hooks.UserPromptSubmit[0].hooks[0].command, "sdd agent-hooks dispatch --harness codex");
+  for (const event of ["PreToolUse", "PostToolUse"]) {
+    assert.match("mcp__sdd_workspace__ticket_progress_log", new RegExp(installed.hooks[event][0].matcher));
+    installed.hooks[event][0].matcher = "^mcp__sdd_workspace__ticket_(move|request_review)$";
+  }
+  writeFileSync(config, JSON.stringify(installed));
+  run("install", "--harness", "codex");
+  const upgraded = JSON.parse(readFileSync(config, "utf8"));
+  assert.match("mcp__sdd_workspace__ticket_progress_log", new RegExp(upgraded.hooks.PreToolUse[0].matcher));
+  assert.equal(run("dispatch", "--harness", "codex"), "");
+  assert.equal(existsSync(env.SDD_DB), false);
+  run("uninstall", "--harness", "codex");
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), original);
+});
+
+test("runtime work tickets require delivered graph and tracked source before planning and approval", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-plan-intake-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "workspace.sqlite") };
+  const run = (args: string[], mode?: string) =>
+    spawnSync(process.execPath, [cli, "ticket", ...args, "--json"], {
+      cwd,
+      env: { ...env, SDD_AGENT_WORKFLOW: mode },
+      encoding: "utf8",
+    });
+  const ok = (args: string[], mode?: string) => {
+    const result = run(args, mode);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const git = (...args: string[]) => {
+    const result = spawnSync(
+      "git",
+      ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgSign=false", ...args],
+      { cwd, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+  };
+  git("init", "-q");
+  writeFileSync(join(cwd, "inventory.mjs"), "export const capacity = 3;\n");
+  git("add", "inventory.mjs");
+  git("commit", "-qm", "base");
+  const group = ok(["create", "--type", "group", "--title", "Inventory"]);
+  const feature = ok(["create", "--type", "feature", "--title", "Stock control", "--parent-id", String(group.id)]);
+  const child = (type: string, title: string, text: string, mode?: string) =>
+    ok(
+      ["create", "--type", type, "--title", title, "--parent-id", String(feature.id), "--raw-requirement", text],
+      mode,
+    );
+  const { id } = child("task", "Inventory capacity", "Increase inventory capacity", "work");
+  const policy = child("decision", "Fulfillment rules", "Limit bulk orders to existing slots");
+  const plan = [
+    "update",
+    String(id),
+    "--specification",
+    "Increase inventory capacity",
+    "--execution-plan",
+    "- [ ] Verify increased capacity",
+  ];
+  assert.match(run(plan).stderr, /planning context/);
+  const context = () =>
+    ok(["agent-context", String(id), "--role", "planning", "--query", "capacity", "--path", "inventory.mjs"]);
+  const delivered = context();
+  assert.equal(delivered.code.content, "export const capacity = 3;\n");
+  assert.ok(!delivered.knowledge.results.some((row: { ticket_id: number }) => row.ticket_id === policy.id));
+  assert.deepEqual(
+    delivered.planning_evidence?.graph_revisions,
+    [{ ticket_id: policy.id, revision_id: policy.knowledge_revisions[0].revision_id }],
+    "RH-02: exact graph evidence must include relevant revisions outside ranked search",
+  );
+  const source = join(cwd, "inventory.mjs");
+  const prefix = "//" + "x".repeat(9000);
+  writeFileSync(source, prefix + "A");
+  assert.equal(context().code.content.length, 8192);
+  writeFileSync(source, prefix + "B");
+  assert.match(run(plan).stderr, /tracked source changed/i, "RH-02-F: a tail edit must invalidate planning");
+  assert.equal(ok(["get", String(id)]).specification, "");
+  writeFileSync(source, delivered.code.content);
+  context();
+  const changed = ok(["update", String(policy.id), "--raw-requirement", "Reserve two slots for fulfillment"]);
+  assert.match(run(plan).stderr, /graph evidence changed/i);
+  assert.equal(ok(["get", String(id)]).specification, "");
+  assert.deepEqual(context().planning_evidence.graph_revisions, [
+    { ticket_id: policy.id, revision_id: changed.knowledge_revisions[0].revision_id },
+  ]);
+  const destination = ok(["create", "--type", "feature", "--title", "Dispatch", "--parent-id", String(group.id)]);
+  assert.match(run([...plan, "--parent-id", String(destination.id)]).stderr, /change.*scope.*separately/i);
+  assert.equal(ok(["get", String(id)]).parent_id, feature.id);
+  assert.match(run(plan).stderr, /conflict assessment/i);
+  const assess = (items: (typeof policy)[]) =>
+    ok([
+      "conflict-assess",
+      String(id),
+      ...plan.slice(2),
+      "--checks",
+      JSON.stringify(
+        items.map((item) => ({
+          revision_id: item.knowledge_revisions[0].revision_id,
+          field: "raw_requirement",
+          quote: item.raw_requirement.slice(0, 30),
+          proposal_quote: "Increase inventory capacity",
+          outcome: "compatible",
+          reason: "Inventory capacity respects " + item.title,
+        })),
+      ),
+    ]);
+  const unsupported = {
+    revision_id: changed.knowledge_revisions[0].revision_id,
+    field: "raw_requirement",
+    outcome: "compatible",
+    reason: "Everything is compatible",
+    quote: "Made up evidence",
+    proposal_quote: "Inventory capacity",
+  };
+  const attempt = (check: typeof unsupported) =>
+    run(["conflict-assess", String(id), ...plan.slice(2), "--checks", JSON.stringify([check])]);
+  assert.match(attempt(unsupported).stderr, /citation/i);
+  assert.match(
+    attempt({ ...unsupported, quote: "Reserve two slots", proposal_quote: "Made up proposal" }).stderr,
+    /citation/i,
+  );
+  assess([changed]);
+  assert.match(run([...plan.slice(0, -1), "- [ ] Other candidate"]).stderr, /conflict assessment/i);
+  ok(plan);
+  assert.match(run(["approve", String(id)]).stderr, /planning context/);
+  const refreshed = context();
+  git("commit", "--allow-empty", "-qm", "move tracked HEAD");
+  assert.match(run(["approve", String(id)]).stderr, /tracked source changed/i);
+  assert.equal(ok(["get", String(id)]).user_reviewed, false);
+  assert.notEqual(context().code.head, refreshed.code.head);
+
+  const alternate = child("decision", "Overflow handling", "Reserve no slots for fulfillment");
+  const link = (from: typeof policy, to: typeof policy, type: string) =>
+    ok([
+      "link-revision",
+      String(from.id),
+      "--from-revision-id",
+      String(from.knowledge_revisions[0].revision_id),
+      "--to-revision-id",
+      String(to.knowledge_revisions[0].revision_id),
+      "--link-type",
+      type,
+    ]);
+  link(alternate, changed, "contradicts");
+  assert.match(run(["approve", String(id)]).stderr, /unresolved.*conflict/i);
+  assert.match(
+    run(["agent-context", String(id), "--role", "planning", "--query", "capacity", "--path", "inventory.mjs"]).stderr,
+    /unresolved.*conflict/i,
+  );
+  link(changed, alternate, "supersedes");
+  assert.match(
+    run(["agent-context", String(id), "--role", "planning", "--query", "capacity", "--path", "inventory.mjs"]).stderr,
+    /unresolved.*conflict/i,
+  );
+  const check = ok(["search-knowledge", String(id), "--view", "current", "--query", "capacity"]).check;
+  const conflictArgs = [
+    String(id),
+    "--conflict-id",
+    String(check.conflict_ids[0]),
+    "--scope-digest",
+    check.scope_digest,
+  ];
+  const resolve = [
+    "conflict-resolve",
+    ...conflictArgs,
+    "--winner",
+    String(changed.knowledge_revisions[0].revision_id),
+    "--reason",
+    "Confirmed reserved capacity",
+  ];
+  assert.notEqual(run(resolve).status, 0);
+  const pair = ok(["conflict-context", ...conflictArgs]);
+  assert.match(pair.text, /Reserve no slots/);
+  ok(["conflict-assess", ...conflictArgs, "--impact", "Overflow conflicts with reserved inventory"]);
+  assert.match(run(resolve, "work").stderr, /local user/i);
+  ok(resolve);
+  ok(resolve);
+  assert.deepEqual(context().planning_evidence.graph_revisions, [
+    { ticket_id: policy.id, revision_id: changed.knowledge_revisions[0].revision_id },
+  ]);
+  const unicode = "Điều chỉnh 📦".repeat(1500);
+  const large = child("requirement", "Shipping capacity", unicode);
+  const first = context();
+  assert.equal(first.planning_evidence.complete, false, "RH-02-D: oversized evidence requires continuation");
+  const next = (cursor: number, query = "capacity") => [
+    "agent-context",
+    String(id),
+    "--role",
+    "planning",
+    "--query",
+    query,
+    "--path",
+    "inventory.mjs",
+    "--after-event-id",
+    String(cursor),
+  ];
+  assert.match(run(["approve", String(id)]).stderr, /incomplete/i);
+  assert.match(run(next(first.event_id, "different")).stderr, /continuation/i);
+  let page = first;
+  let body = "";
+  for (let count = 0; count < 30; count++) {
+    assert.ok(Buffer.byteLength(JSON.stringify(page)) <= 12288);
+    for (const part of page.planning_evidence.documents) {
+      if (part.ticket_id !== large.id) continue;
+      assert.equal(part.revision_id, large.knowledge_revisions[0].revision_id);
+      assert.equal(part.offset, body.length);
+      body += part.text;
+    }
+    if (page.planning_evidence.complete) break;
+    page = ok(next(page.event_id));
+  }
+  assert.equal(page.planning_evidence.complete, true);
+  assert.equal(JSON.parse(body).raw_requirement, unicode);
+  assert.match(run(next(first.event_id)).stderr, /continuation/i);
+  assert.match(run(["approve", String(id)]).stderr, /conflict assessment/i);
+  assess([changed, large]);
+  ok(["approve", String(id)]);
+  assert.match(run(["move", String(id), "--status", "in_progress"]).stderr, /assignment/);
+});
+
+test("native work prompts receive graph intake without opening a database in read-only mode", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-agent-intake-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const db = join(cwd, "workspace.sqlite");
+  const env = { PATH: process.env.PATH, SDD_WORKSPACE: cwd, SDD_DB: db };
+  const run = (args: string[], mode?: string, input?: object) => {
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      cwd,
+      env: { ...env, SDD_AGENT_WORKFLOW: mode },
+      encoding: "utf8",
+      input: input && JSON.stringify(input),
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  };
+  const dispatch = (mode: string, prompt: string) =>
+    run(["agent-hooks", "dispatch", "--harness", "claude-code"], mode, {
+      hook_event_name: "UserPromptSubmit",
+      session_id: "native-intake-fixture",
+      prompt,
+    });
+  assert.equal(dispatch("read-only", "Explain inventory"), "");
+  assert.equal(existsSync(db), false);
+  const ticket = JSON.parse(run(["ticket", "create", "--type", "task", "--title", "Inventory capacity", "--json"]));
+  const intake = (prompt: string) =>
+    JSON.parse(JSON.parse(dispatch("work", prompt)).hookSpecificOutput.additionalContext);
+  const direct = intake(`Implement SDD-${ticket.id}`);
+  assert.equal(direct.ticket_id, ticket.id);
+  assert.equal(
+    direct.decision?.action,
+    "load-planning-context",
+    "RH-01-I: explicit task must carry a bounded decision",
+  );
+  const group = JSON.parse(run(["ticket", "create", "--type", "group", "--title", "Warehouse", "--json"]));
+  assert.equal(intake(`Plan SDD-${group.id}`).decision.action, "select-task");
+  const feature = JSON.parse(
+    run(["ticket", "create", "--type", "feature", "--parent-id", String(group.id), "--title", "Stock", "--json"]),
+  );
+  const parent = intake(`Implement SDD-${feature.id}`);
+  assert.equal(parent.scope.id, feature.id);
+  assert.equal(parent.decision.action, "select-task");
+  assert.equal(parent.ticket_id, undefined);
+  assert.ok(Buffer.byteLength(JSON.stringify(parent)) <= 4096);
+  const unknown = intake("Implement SDD-99999999 Inventory");
+  assert.equal(unknown.ticket_id, undefined);
+  assert.equal(unknown.decision.action, "request-scope");
+  assert.deepEqual(unknown.candidates, []);
+  assert.ok(intake("Inventory capacity").candidates.some((candidate: { id: number }) => candidate.id === ticket.id));
+  assert.deepEqual(intake("unrelated quartz satellites").candidates, []);
+});
+
+test("Antigravity workspace hooks install once, inject intake and preserve unrelated definitions", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-antigravity-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const config = join(cwd, ".agents", "hooks.json");
+  mkdirSync(join(cwd, ".agents"));
+  const original = { formatter: { PostToolUse: [{ matcher: "write_file", hooks: [{ command: "fmt" }] }] } };
+  writeFileSync(config, JSON.stringify(original));
+  const db = join(cwd, "workspace.sqlite");
+  const run = (action: string, input?: object, mode?: string) =>
+    spawnSync(process.execPath, [cli, "agent-hooks", action, "--harness", "antigravity"], {
+      cwd,
+      env: { PATH: process.env.PATH, SDD_WORKSPACE: cwd, SDD_DB: db, SDD_AGENT_WORKFLOW: mode },
+      input: input && JSON.stringify(input),
+      encoding: "utf8",
+    });
+  const ok = (action: string, input?: object, mode?: string) => {
+    const result = run(action, input, mode);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.equal(ok("install").changed, true);
+  assert.equal(ok("install").changed, false);
+  const installed = JSON.parse(readFileSync(config, "utf8"));
+  const hooks = installed["sdd-space"];
+  const command = "sdd agent-hooks dispatch --harness antigravity";
+  assert.equal(hooks.SessionStart[0].command, command);
+  assert.equal(hooks.PreInvocation[0].command, command);
+  for (const name of ["PreToolUse", "PostToolUse"]) {
+    assert.equal(hooks[name][0].hooks[0].command, command);
+    const matcher = new RegExp("^(?:" + hooks[name][0].matcher + ")$");
+    for (const tool of [
+      "call_mcp_tool",
+      "mcp_sdd_workspace_ticket_move",
+      "mcp_sdd_workspace_ticket_request_review",
+      "mcp_sdd_workspace_ticket_progress_log",
+    ])
+      assert.ok(matcher.test(tool));
+    assert.ok(!matcher.test("run_command"));
+  }
+  for (const event of ["PreToolUse", "PostToolUse"]) {
+    hooks[event][0].matcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
+  }
+  writeFileSync(config, JSON.stringify(installed));
+  assert.equal(ok("install").changed, true);
+  assert.equal(ok("install").changed, false);
+  const prompt = {
+    hookEventName: "PreInvocation",
+    conversationId: "agy-first",
+    invocationNum: 0,
+    lastUserInput: "Plan inventory",
+  };
+  assert.deepEqual(ok("dispatch", prompt), {});
+  assert.deepEqual(ok("dispatch", prompt, "read-only"), {});
+  assert.deepEqual(ok("dispatch", { ...prompt, invocationNum: 1 }, "work"), {});
+  assert.equal(existsSync(db), false);
+  const result = ok("dispatch", prompt, "work");
+  assert.equal(JSON.parse(result.injectSteps[0].systemMessage.systemMessage).decision.stage, "scope-pending");
+  assert.equal(ok("uninstall").changed, true);
+  assert.equal(ok("uninstall").changed, false);
+  assert.deepEqual(JSON.parse(readFileSync(config, "utf8")), original);
+  const custom = JSON.stringify({ ...original, "sdd-space": { enabled: false } });
+  writeFileSync(config, custom);
+  for (const action of ["install", "uninstall"]) {
+    assert.notEqual(run(action).status, 0);
+    assert.equal(readFileSync(config, "utf8"), custom);
+  }
+});
+
+test("plugin matchers include managed progress updates on both tool events", () => {
+  for (const [path, tool, events] of [
+    ["claude-code/runtime/hooks/hooks.json", "mcp__sdd_workspace__ticket_progress_log", ["PreToolUse", "PostToolUse"]],
+    ["copilot/runtime/hooks.json", "sdd_workspace-ticket_progress_log", ["preToolUse", "postToolUse"]],
+  ] as const) {
+    const { hooks } = JSON.parse(readFileSync(new URL("../../integrations/" + path, import.meta.url), "utf8"));
+    for (const event of events) {
+      const matcher = new RegExp("^(?:" + hooks[event][0].matcher + ")$");
+      assert.match(tool, matcher);
+      assert.doesNotMatch("bash", matcher);
+    }
+  }
+});

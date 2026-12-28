@@ -17,9 +17,11 @@ Write durable Markdown in the workspace. Use project-relative paths for code evi
 
 Index registered projects by their original path relative to `source/`. Preserve entries for other projects on refresh.
 
+```markdown
 | Project | Source            | Responsibilities | Required documents                                                       |
 | ------- | ----------------- | ---------------- | ------------------------------------------------------------------------ |
 | backend | `source/backend/` | Invoice API      | [Structure](backend/structure.md), [Conventions](backend/conventions.md) |
+```
 
 Require agents to read both linked files before implementing. Link the index from workspace instructions.
 

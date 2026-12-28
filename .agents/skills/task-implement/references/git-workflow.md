@@ -14,6 +14,29 @@ This file does not define the order of the work. The stages, the gates, and wher
 - Commit only files that belong to the task. Avoid a broad `git add .` unless the task intentionally changed everything visible.
 - Use the project's configured delivery capability or authorized forge tools for PR creation. Check authentication and repository scope before writing.
 
+## Planning revision
+
+During exploration, run the first three commands below in each repository actually inspected. Record its project path, **branch** and **full commit hash** at the top of the execution plan. For detached HEAD record `detached HEAD` and the known source ref if available. Capture any relevant local edits separately with paths and reproducible evidence. If the plan relies on them, confirm they are present in the implementation checkout. A commit alone identifies only committed content.
+
+Before the first edit, on resume and after a rebase or checkout change, repeat the inspection in each actual implementation worktree. Set `planned_sha` to that repository's full hash from the approved plan. Run the comparison even when the branch names match.
+
+```sh
+git branch --show-current
+git rev-parse --verify HEAD
+git status --short --untracked-files=all
+git cat-file -e "${planned_sha}^{commit}"
+git diff --name-status "$planned_sha" HEAD
+git diff "$planned_sha" HEAD
+git diff --cached HEAD
+git diff
+```
+
+Inspect relevant untracked files separately. Compare the two endpoints directly so a divergent checkout also shows changes lost since planning. Distinguish completed ticket work from outside edits using progress and test evidence. Check changed callers, dependencies, data, contracts and tests against the planned steps and acceptance criteria across repositories.
+
+- **Still applicable.** Log the planned and current branch and hash, relevant changes, affected steps and why the approach remains valid in `ticket_progress_log`. Continue at the current checkpoint. A branch rename or unrelated commit alone needs no plan revision.
+- **Revision needed.** Pause affected steps. Propose the revised approach with the old and current revisions, conflicting paths, impacted scenario and contract IDs, dependencies, tests and risks. Return to `task-planning`, clarify unresolved decisions and record the re-inspected snapshot and rationale in the revised plan and `revision_reason`. Resume affected work after approval and a fresh comparison.
+- **Missing evidence.** If an older plan lacks a revision or Git cannot resolve it, recover the exact reference from ticket history or the authorized repository. If it remains unavailable, re-explore the affected scope and propose a verified baseline through planning. Never substitute today's HEAD for the historical reference or treat a failed comparison as a clean diff.
+
 ## Branch Naming
 
 Husky/conventional-compatible prefixes, taken from the SDD Space task `kind`:

@@ -10,10 +10,21 @@ Commands:
   smart-search <query> [--json] [--type <type>] [--kind <kind>] [--status <status>] [--parent-for <type>] [--limit <n>]
   detect-kind <text> [--json]
   get <ticket-id> [--json]
+  agent-assign <ticket-id> --query <text> --path <file> --role <implementation|review> [--scope <json>] [--checkout <path>] [--command <json>] [--json]
+  agent-hook <ticket-id> --event <step-start|step-resume|before-action> --assignment-token <token> [--action <name>] [--max-bytes <n>] [--categories <list>] [--json]
+  agent-native-hook <ticket-id> --harness <claude-code|codex|copilot|antigravity> [--event <copilot-event>] [--max-bytes <n>]
+  agent-evidence <ticket-id> [--json]
+  agent-context <ticket-id> --query <text> --path <file> --role <planning|implementation|review> [--checkout <path>] [--after-event-id <id>] [--json]
+  agent-context <ticket-id> --assignment-token <token> [--max-bytes <n>] [--categories <list>] [--json]
   brief <ticket-id> [--max-bytes <n>] [--json]
   branch-history <ticket-id> [--depth <n>] [--filter <all|decisions|versions|feedback|delivery>] [--limit <n>] [--json]
+  search-knowledge <ticket-id> --query <text> --view current [--cursor <value>] [--json]
+  conflict-context <ticket-id> --conflict-id <id> --scope-digest <digest> [--offset <n>] --json
+  conflict-assess <ticket-id> --checks <json> [--specification <text>] [--execution-plan <text>]
+  conflict-assess <ticket-id> --conflict-id <id> --scope-digest <digest> --impact <text>
+  conflict-resolve <ticket-id> --conflict-id <id> --scope-digest <digest> --winner <revision-id> --reason <text>
   graph <ticket-id>
-  verify <ticket-id> --command '["executable","argument"]' [--json]
+  verify <ticket-id> [--command '["executable","argument"]'] [--assignment-token <token>] [--json]
   link-revision <ticket-id> --from-revision-id <id> --to-revision-id <id> --link-type <implements|supported_by|supersedes|contradicts|responds_to>
   create --title <title> [--kind <kind>] [--raw-requirement <text|@file>] [--specification <text|@file>] [--execution-plan <text|@file>]
   update <ticket-id> [--title <title>] [--type <group|feature|task|requirement|decision|evidence>] [--kind <kind>] [--parent-id <id>] [--specification <text|@file>] [--execution-plan <text|@file>]
@@ -50,6 +61,9 @@ Commands:
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
   sdd-validate-workflow <definition.json>
   sdd-workflow-schema
+  agent-hooks <install|uninstall> --harness <codex|antigravity>
+  agent-intake resume <handle>
+  agent-intake confirm <handle> <ticket-id>  (local user only)
   reload <ticket-id> [--json] [--quiet]
   seed [--json]
   serve [--host 127.0.0.1] [--port 8765]

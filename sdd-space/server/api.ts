@@ -1,4 +1,4 @@
-import { runtimeLogPage } from "../sdd/persistence/runtime-logs.ts";
+import { runtimeLogDetail, runtimeLogPage } from "../sdd/persistence/runtime-logs.ts";
 import { collectFeatureKnowledge } from "../tickets/application/context/feature-knowledge.ts";
 import { Router, type Request, type Response } from "express";
 import { validateWorkflow } from "../sdd/application/validate-workflow.ts";
@@ -82,6 +82,15 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
     if (typeof after !== "string" || !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after)))
       return res.status(400).json({ error: "Invalid runtime cursor" });
     res.json(runtimeLogPage(db, Number(after)));
+  });
+  router.get("/runtime/logs/:eventId", (req, res) => {
+    res.set("Cache-Control", "no-store");
+    const id = Number(req.params.eventId);
+    if (!/^[1-9]\d*$/.test(req.params.eventId) || !Number.isSafeInteger(id))
+      return res.status(400).json({ error: "Invalid runtime event ID" });
+    const detail = runtimeLogDetail(db, id);
+    if (!detail) return res.status(404).json({ error: "Runtime event no longer available" });
+    res.json(detail);
   });
   router.post(workflowValidationPath, (req, res) => {
     const result = validateWorkflow(req.body);

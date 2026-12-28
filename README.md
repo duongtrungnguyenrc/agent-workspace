@@ -107,9 +107,9 @@ agent-workspace/
 
 ## Runtime logs
 
-Open **Runtime** at `/runtime` to follow managed hook decisions and workspace MCP ticket calls. Use the same SQLite workspace for the server and agents. Restart existing server and MCP processes after updating. Filter by source, outcome or ticket such as `SDD-42`. Select a row to see the reason code and duration. Scrolling pauses the tail. **Resume** returns to the newest events.
+Open **Runtime** at `/runtime` to follow managed hook decisions and workspace MCP ticket calls. Use the same SQLite workspace for the server and agents. Restart existing server and MCP processes after updating. Filter by source, outcome or ticket such as `SDD-42`. Expand a row inline to inspect its duration, reason and full response. Switch between formatted and raw JSON. Press Escape to collapse. Scrolling pauses the tail. **Resume** returns to the newest events.
 
-The UI keeps up to 2,000 recent entries and renders the visible rows plus a small margin. SQLite retains 10,000 entries. Diagnostics exclude prompts, tool arguments, replies, assignment tokens and session IDs. Read-only sessions and unrelated tools are skipped. A successful preflight indicates permission to proceed. Verify execution separately in the ticket evidence.
+The UI keeps up to 2,000 recent entries and renders the visible rows plus a small margin. SQLite retains 10,000 entries. Only expanded rows fetch output. Older events may lack output. The log stores the full response as delivered, with no additional masking or length limit. Responses can include sensitive ticket content or an echoed prompt. Protect workspace access and backups. Storage size depends on response size. Read-only sessions and unrelated tools are skipped. A successful preflight indicates permission to proceed. Verify execution separately in the ticket evidence.
 
 ## Working with tickets
 

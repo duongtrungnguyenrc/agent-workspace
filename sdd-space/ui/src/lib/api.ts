@@ -53,6 +53,8 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
+  runtimeLogDetail: (id: number, signal: AbortSignal) =>
+    request<{ output: unknown }>(`/api/runtime/logs/${id}`, { signal }),
   runtimeLogs: (after: number, signal: AbortSignal) =>
     request<{ events: RuntimeLog[]; truncated: boolean }>(`/api/runtime/logs?after=${after}`, { signal }),
   securityStatus: async () => {

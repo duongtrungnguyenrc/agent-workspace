@@ -47,3 +47,20 @@ test("a mismatched native tool stays denied even if the log database cannot open
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, "deny");
 });
+
+test("a full runtime response stays out of the feed and expires with its event", async () => {
+  const logs = await import("../../sdd/persistence/runtime-logs.ts");
+  const db = openWorkspaceDatabase(":memory:");
+  try {
+    const output = { modifiedTransformedPrompt: "đ".repeat(20000) + " Bearer sample-test-value" };
+    logs.recordRuntimeLog(db, performance.now(), { source: "copilot", event: "prompt", outcome: "injected", output });
+    const [row] = logs.runtimeLogPage(db, 0).events;
+    assert.equal(Object.hasOwn(row, "output"), false);
+    assert.deepEqual(logs.runtimeLogDetail(db, Number(row.id)), { output });
+    db.exec("INSERT INTO runtime_logs(id,source,event,outcome,duration_ms) VALUES(10001,'mcp','ticket_get','ok',1)");
+    assert.equal(logs.runtimeLogDetail(db, Number(row.id)), undefined);
+    assert.deepEqual(logs.runtimeLogDetail(db, 10001), { output: null });
+  } finally {
+    db.close();
+  }
+});

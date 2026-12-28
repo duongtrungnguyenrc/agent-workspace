@@ -24,16 +24,17 @@ type Observation = {
   action?: string;
   outcome: "injected" | "allowed" | "denied" | "ok" | "error" | "blocked";
   reason?: string;
+  output?: unknown;
 };
 
-// Only keys from registered adapters and normalized decisions. Never persist payloads or thrown messages.
+// Capture only the final adapter response. Never serialize the invocation or internal exceptions.
 export function recordRuntimeLog(database: DatabaseSync | (() => DatabaseSync), start: number, row: Observation) {
   try {
     const db = typeof database === "function" ? database() : database;
     const duration = Math.max(0, Math.round(performance.now() - start));
     db.prepare(
-      `INSERT INTO runtime_logs(source,event,ticket_id,action,outcome,reason,duration_ms)
-      VALUES(?,?,?,?,?,?,?)`,
+      `INSERT INTO runtime_logs(source,event,ticket_id,action,outcome,reason,duration_ms,output)
+      VALUES(?,?,?,?,?,?,?,?)`,
     ).run(
       row.source,
       row.event,
@@ -42,6 +43,7 @@ export function recordRuntimeLog(database: DatabaseSync | (() => DatabaseSync), 
       row.outcome,
       row.reason ?? null,
       duration,
+      JSON.stringify(row.output) ?? null,
     );
   } catch {
     // Diagnostic failure must never replace a tool response or a policy denial.
@@ -50,9 +52,17 @@ export function recordRuntimeLog(database: DatabaseSync | (() => DatabaseSync), 
 
 export function runtimeLogPage(db: DatabaseSync, after: number) {
   const events = db
-    .prepare("SELECT * FROM runtime_logs WHERE id > ? ORDER BY id DESC LIMIT ?")
+    .prepare(
+      "SELECT id,created_at,source,event,action,ticket_id,outcome,reason,duration_ms FROM runtime_logs WHERE id > ? ORDER BY id DESC LIMIT ?",
+    )
     .all(after, runtimeLogLimit + 1);
   const truncated = events.length > runtimeLogLimit;
   if (truncated) events.pop();
   return { events, truncated };
+}
+
+export function runtimeLogDetail(db: DatabaseSync, id: number) {
+  const row = db.prepare("SELECT output FROM runtime_logs WHERE id = ?").get(id);
+  if (!row) return undefined;
+  return { output: typeof row.output === "string" ? JSON.parse(row.output) : null };
 }

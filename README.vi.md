@@ -107,9 +107,9 @@ agent-workspace/
 
 ## Nhật ký runtime
 
-Mở **Runtime** tại `/runtime` để theo dõi quyết định của hook và các lệnh ticket qua workspace MCP. Server và agent cần dùng chung cơ sở dữ liệu SQLite. Khởi động lại server và tiến trình MCP đang chạy sau khi cập nhật. Lọc theo nguồn, kết quả hoặc ticket như `SDD-42`. Chọn một dòng để xem mã lý do và thời gian xử lý. Cuộn xuống để tạm dừng, chọn **Resume** để trở về sự kiện mới nhất.
+Mở **Runtime** tại `/runtime` để theo dõi quyết định của hook và các lệnh ticket qua workspace MCP. Server và agent cần dùng chung cơ sở dữ liệu SQLite. Khởi động lại server và tiến trình MCP đang chạy sau khi cập nhật. Lọc theo nguồn, kết quả hoặc ticket như `SDD-42`. Mở rộng một dòng để xem lý do, thời gian xử lý và toàn bộ phản hồi ở dạng dễ đọc hoặc JSON gốc. Nhấn Escape để thu gọn. Cuộn xuống để tạm dừng, chọn **Resume** để trở về sự kiện mới nhất.
 
-UI giữ tối đa 2.000 sự kiện gần nhất và chỉ render vùng đang xem cùng vài dòng lân cận. SQLite giữ 10.000 sự kiện. Log không lưu prompt, tham số, phản hồi tool, token hay ID phiên. Phiên chỉ đọc và tool ngoài phạm vi được bỏ qua. Khi hook cho phép một thao tác, hãy xem thêm bằng chứng trong ticket để xác nhận kết quả thực thi.
+UI giữ tối đa 2.000 sự kiện gần nhất và chỉ render vùng đang xem cùng vài dòng lân cận. SQLite giữ 10.000 sự kiện. UI chỉ tải phản hồi khi mở dòng. Sự kiện cũ có thể thiếu phản hồi. Log lưu toàn bộ nội dung đã trả về, không che thêm hoặc cắt ngắn. Phản hồi có thể chứa thông tin nhạy cảm của ticket hoặc prompt được trả lại. Hãy giới hạn quyền truy cập workspace và bản sao lưu. Dung lượng lưu trữ phụ thuộc kích thước phản hồi. Phiên chỉ đọc và tool ngoài phạm vi được bỏ qua. Khi hook cho phép một thao tác, hãy xem thêm bằng chứng trong ticket để xác nhận kết quả thực thi.
 
 ## Làm việc với ticket
 

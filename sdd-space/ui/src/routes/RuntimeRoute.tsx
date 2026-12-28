@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "@tanstack/react-router";
-import { ActivityIcon, ArrowUpRightIcon, ChevronRightIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
+import { ActivityIcon, ChevronRightIcon, PauseIcon, PlayIcon, SearchIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { RuntimeOutput } from "@/components/RuntimeOutput";
 import { useRuntimeLogs } from "@/hooks/useRuntimeLogs";
 import { bufferSize, logWindow, rowHeight, type RuntimeLog } from "@/lib/runtime-logs";
 import { cn } from "@/lib/utils";
@@ -61,10 +60,21 @@ export default function RuntimeRoute() {
     );
   }, [query, source, outcome, rows]);
   function resetScroll() {
+    setSelected(null);
     viewport.current?.scrollTo(0, 0);
     setTop(0);
   }
-  const [first, end] = logWindow(filtered.length, top, height);
+  const expanded = selected ? filtered.indexOf(selected) : -1;
+  const extra = expanded < 0 ? 0 : Math.min(320, Math.max(180, height - rowHeight));
+  const [first, end] = logWindow(filtered.length, top, height, expanded, extra);
+  useEffect(() => {
+    if (expanded < 0) return;
+    const list = viewport.current!;
+    const start = expanded * rowHeight;
+    const bottom = start + rowHeight + extra;
+    if (start < list.scrollTop || bottom > list.scrollTop + list.clientHeight)
+      list.scrollTop = Math.min(start, Math.max(0, bottom - list.clientHeight));
+  }, [expanded, extra]);
   return (
     <section className="flex h-[calc(100dvh-var(--app-bar-height)-2.5rem)] min-h-[32rem] min-w-0 flex-col gap-4">
       <header className="flex items-center justify-between gap-3">
@@ -86,11 +96,11 @@ export default function RuntimeRoute() {
           variant="outline"
           size="sm"
           onClick={() => {
-            if (paused) resetScroll();
-            setPaused(!paused);
+            if (paused || selected) resetScroll();
+            setPaused(!paused && !selected);
           }}
         >
-          {paused ? (
+          {paused || selected ? (
             <>
               <PlayIcon />
               Resume
@@ -174,6 +184,12 @@ export default function RuntimeRoute() {
           aria-label="Runtime events"
           tabIndex={0}
           className="relative min-h-0 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && selected) {
+              viewport.current?.querySelector<HTMLButtonElement>('[aria-expanded="true"]')?.focus();
+              setSelected(null);
+            }
+          }}
           onScroll={(e) => {
             const y = e.currentTarget.scrollTop;
             setTop(y);
@@ -192,7 +208,7 @@ export default function RuntimeRoute() {
               </span>
             </div>
           ) : (
-            <div style={{ height: filtered.length * rowHeight }}>
+            <div style={{ height: filtered.length * rowHeight + extra }}>
               {filtered.slice(first, end).map((row, index) => (
                 <div
                   key={row.id}
@@ -200,14 +216,20 @@ export default function RuntimeRoute() {
                   aria-setsize={filtered.length}
                   aria-posinset={first + index + 1}
                   className="absolute inset-x-0 top-0"
-                  style={{ height: rowHeight, transform: `translateY(${(first + index) * rowHeight}px)` }}
+                  style={{
+                    transform: `translateY(${(first + index) * rowHeight + (first + index > expanded ? extra : 0)}px)`,
+                  }}
                 >
                   <button
                     type="button"
-                    onClick={() => setSelected(row)}
+                    aria-expanded={row === selected}
+                    aria-controls={row === selected ? "runtime-output" : undefined}
+                    style={{ height: rowHeight }}
+                    onClick={() => setSelected(row === selected ? null : row)}
                     className={cn(
                       grid,
-                      "h-full w-full border-b border-border/60 text-left text-xs hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
+                      row === selected && "bg-muted/60",
+                      "w-full border-b border-border/60 text-left text-xs hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary",
                     )}
                   >
                     <time className="hidden font-mono text-muted-foreground md:block">{clock(row.created_at)}</time>
@@ -229,8 +251,11 @@ export default function RuntimeRoute() {
                     <span className="hidden text-right font-mono text-muted-foreground md:block">
                       {row.duration_ms} ms
                     </span>
-                    <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                    <ChevronRightIcon
+                      className={cn("size-3.5 text-muted-foreground", row === selected && "rotate-90")}
+                    />
                   </button>
+                  {row === selected && <RuntimeOutput row={row} height={extra} />}
                 </div>
               ))}
             </div>
@@ -240,51 +265,6 @@ export default function RuntimeRoute() {
           Latest {bufferSize.toLocaleString()} events · Scrolling pauses live updates
         </footer>
       </div>
-      <Sheet
-        open={!!selected}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null);
-        }}
-      >
-        <SheetContent className="overflow-y-auto" aria-describedby={undefined}>
-          <SheetHeader>
-            <SheetTitle>Runtime event #{selected?.id}</SheetTitle>
-          </SheetHeader>
-          {selected && (
-            <div className="grid gap-4 px-5 pb-6 text-sm">
-              {badge(selected)}
-              <h2 className="break-all font-mono text-base font-semibold">{selected.event}</h2>
-              <dl className="grid gap-3">
-                {[
-                  ["Source", selected.source],
-                  ["Action", selected.action],
-                  ["Reason", selected.reason],
-                  ["Recorded", selected.created_at],
-                  ["Duration", selected.duration_ms + " ms"],
-                ].map(
-                  ([label, value]) =>
-                    value && (
-                      <div key={label} className="grid gap-1 border-t pt-3">
-                        <dt className="text-muted-foreground">{label}</dt>
-                        <dd className="break-words font-mono text-xs">{value}</dd>
-                      </div>
-                    ),
-                )}
-              </dl>
-              {selected.ticket_id && (
-                <Link
-                  className="flex items-center gap-1 text-primary underline"
-                  to="/tickets/$ticketId"
-                  params={{ ticketId: String(selected.ticket_id) }}
-                >
-                  Open SDD-{selected.ticket_id}
-                  <ArrowUpRightIcon className="size-4" />
-                </Link>
-              )}
-            </div>
-          )}
-        </SheetContent>
-      </Sheet>
     </section>
   );
 }

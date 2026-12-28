@@ -184,7 +184,9 @@ Dùng cùng các biến môi trường trong mọi terminal thao tác với proj
 
 ### Phiên do runtime quản lý
 
-Dùng [quy trình lập kế hoạch và triển khai](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). Với task nháp, đọc đủ các trang trước khi ghi đặc tả, trước khi ghi plan và trước khi duyệt. Ví dụ với file do Git theo dõi trong checkout hiện tại.
+Nút **Approve** trên bảng và trang ticket kiểm tra lại đồ thị và file nguồn cho phiên bản đang hiển thị, kể cả khi HEAD đã đổi. Nếu có phiên bản mới, hãy tải lại và xem trước khi duyệt. Vẫn chặn khi chưa đọc đủ bằng chứng, thiếu file nguồn, còn xung đột hoặc thiếu đánh giá bắt buộc. Duyệt qua CLI cần nạp lại context.
+
+Dùng [quy trình lập kế hoạch và triển khai](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). Với task nháp, đọc đủ các trang trước khi ghi đặc tả, trước khi ghi plan và trước khi bàn giao để review. Ví dụ với file do Git theo dõi trong checkout hiện tại.
 
 ```bash
 pnpm sdd ticket agent-context 42 --role planning --query "inventory limit" --path src/inventory.ts --json

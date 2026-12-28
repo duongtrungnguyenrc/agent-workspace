@@ -180,7 +180,9 @@ pnpm sdd:serve
 
 ### Managed planning
 
-Follow [managed planning and execution](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). For a draft task, finish all pages before each specification or plan write and refresh before approval. Example for a tracked file in the current checkout.
+In the board or ticket detail, **Approve** rechecks the graph and tracked source for the displayed plan version, even if HEAD changed. If the version changed, reload and review it. Incomplete evidence, unavailable source, unresolved conflicts and missing assessments still block approval. CLI approval requires a fresh planning context.
+
+Follow [managed planning and execution](.agents/skills/use-sdd-space/references/tickets.md#managed-planning-and-execution). For a draft task, finish all pages before each specification or plan write and refresh before handing off for review. Example for a tracked file in the current checkout.
 
 ```bash
 pnpm sdd ticket agent-context 42 --role planning --query "inventory limit" --path src/inventory.ts --json

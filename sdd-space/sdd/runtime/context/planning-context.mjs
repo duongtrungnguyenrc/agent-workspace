@@ -160,6 +160,42 @@ export function deliverPlanningContext(db, id, options) {
   });
 }
 
+function reloadContext(db, ticket, evidence) {
+  try {
+    return assemble(db, ticket.id, evidence, true);
+  } catch (error) {
+    if (!(error instanceof SddError)) throw error;
+    throw new PolicyDenial("planning-source-unavailable", `Planning provenance is unavailable: ${error.message}`);
+  }
+}
+
+// A human approving the displayed plan can refresh its inputs. This is not an
+// agent delivery and cannot authorize another plan edit or finish a partial read.
+export function checkApprovalContext(db, ticket, version) {
+  if (version === undefined) return requirePlanningContext(db, ticket);
+  if (version !== ticket.plan_version)
+    throw new PolicyDenial("plan-version-stale", "Plan version changed. Reload the ticket and review the latest plan.");
+  if (!isRuntimeWork(ticket)) return;
+  const delivery = ticket.events.findLast(({ type }) => type === delivered);
+  if (!delivery?.payload.graph_digest || delivery.payload.next !== null) return requirePlanningContext(db, ticket);
+  const graph = graphEvidence(db, ticket);
+  const context = reloadContext(db, ticket, delivery.payload);
+  appendTicketEvent(
+    db,
+    ticket.id,
+    "ticket.approval_context_checked",
+    {
+      plan_version: version,
+      planning_event_id: delivery.id,
+      head: context.code.head,
+      source_digest: hashJson(context.code),
+      graph_digest: graphDigest(graph),
+      digest: hashJson(context),
+    },
+    "runtime",
+  );
+}
+
 export function requirePlanningContext(db, ticket) {
   if (!isRuntimeWork(ticket)) return;
   const graph = graphEvidence(db, ticket);
@@ -182,13 +218,7 @@ export function requirePlanningContext(db, ticket) {
       "Planning evidence is incomplete. Continue with the last planning event ID",
     );
   }
-  let context;
-  try {
-    context = assemble(db, ticket.id, evidence, true);
-  } catch (error) {
-    if (!(error instanceof SddError)) throw error;
-    throw new PolicyDenial("planning-source-unavailable", `Planning provenance is unavailable: ${error.message}`);
-  }
+  const context = reloadContext(db, ticket, evidence);
   if (evidence.source_digest !== hashJson(context.code)) {
     throw new PolicyDenial(
       "planning-source-stale",

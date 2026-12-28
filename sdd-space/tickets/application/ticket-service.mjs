@@ -52,7 +52,7 @@ import {
 } from "./ticket-questions.mjs";
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
 import { requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
-import { activePlanStep, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
+import { activePlanStep, checkApprovalContext, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
 import { fail, SddError } from "../../cli/errors.mjs";
 
 import { execFileSync } from "node:child_process";
@@ -1047,7 +1047,7 @@ function moveAgentTicket(db, id, to, args) {
 function approve(db, id, actor = "user", args = {}) {
   return writeTransaction(db, () => {
     const ticket = requireTicket(db, id);
-    requirePlanningContext(db, ticket);
+    checkApprovalContext(db, ticket, args.plan_version);
     guardConflict(db, ticket, "approve");
     if (isRuntimeWork(ticket) && !ticket.specification.trim())
       fail("Runtime work requires a specification before approval");

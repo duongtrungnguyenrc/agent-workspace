@@ -251,7 +251,10 @@ export function TicketDetailPage({
             <Tooltip>
               <TooltipTrigger asChild>
                 <span>
-                  <Button disabled={!canApprove} onClick={() => onAction(ticket.id, "approve")}>
+                  <Button
+                    disabled={!canApprove}
+                    onClick={() => onAction(ticket.id, "approve", { plan_version: ticket.plan_version })}
+                  >
                     <CheckIcon /> Approve
                   </Button>
                 </span>

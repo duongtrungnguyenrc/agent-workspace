@@ -16,7 +16,7 @@ interface KanbanBoardProps {
   groupBy: GroupBy;
   onOpen: (id: number) => void;
   onMove: (id: number, status: TicketStatus) => void;
-  onAction: (id: number, action: string) => Promise<void>;
+  onAction: (id: number, action: string, body?: Record<string, unknown>) => Promise<void>;
 }
 
 interface Group {
@@ -144,7 +144,7 @@ interface KanbanGroupProps {
   allTickets: TicketListItem[];
   onOpen: (id: number) => void;
   onMove: (id: number, status: TicketStatus) => void;
-  onAction: (id: number, action: string) => Promise<void>;
+  onAction: (id: number, action: string, body?: Record<string, unknown>) => Promise<void>;
   onDragTarget: (key: string | null) => void;
 }
 

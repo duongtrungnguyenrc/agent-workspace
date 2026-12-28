@@ -439,7 +439,9 @@ Set `SDD_WORKSPACE` to the workspace and `SDD_AGENT_WORKFLOW=work` for intake. U
 
 When managed intake returns `scope-pending`, it includes an `intake_id`. To choose one of its listed candidates, run `sdd agent-intake confirm <handle> <ticket-id>` yourself from a separate local terminal in the same workspace. An agent can read the saved decision after restart with `sdd agent-intake resume <handle>`. Confirmation selects scope only; it does not approve a plan or authorize implementation. The command rejects confirmation from marked agent sessions; it is not a sandbox for processes with direct workspace access.
 
-For a runtime-managed task, load `ticket_planning_context` before editing the specification or plan, then refresh it before approval. The runtime checks the exact graph revision references and tracked source against the saved context. Resolve graph conflicts before proceeding. Change the task's parent separately and reload context for the new scope before editing the plan.
+In the board or ticket detail, **Approve** rechecks the graph and tracked source for the displayed plan version, even if HEAD changed. If the version changed, reload and review it. Incomplete evidence, unavailable source, unresolved conflicts and missing assessments still block approval. CLI approval requires a fresh planning context.
+
+For a runtime-managed task, load `ticket_planning_context` before editing the specification or plan, then refresh it before handing off for review. The runtime checks the exact graph revision references and tracked source against the saved context. Resolve graph conflicts before proceeding. Change the task's parent separately and reload context for the new scope before editing the plan.
 
 When `planning_evidence.complete` is false, repeat the request with the same task, query, checkout and path, passing the last `event_id` as `after_event_id` (CLI `--after-event-id`). Concatenate the text fragments for each revision in offset order and parse the JSON. A stale continuation requires a fresh read. The runtime compares the full tracked file even when the displayed excerpt is truncated.
 

@@ -443,7 +443,9 @@ Mở phiên với `SDD_WORKSPACE` trỏ đến workspace và `SDD_AGENT_WORKFLOW
 
 Khi bước tiếp nhận trả về `scope-pending`, kết quả có `intake_id`. Để chọn một ứng viên trong danh sách, người dùng chạy `sdd agent-intake confirm <handle> <ticket-id>` từ terminal riêng trong cùng workspace. Agent có thể đọc lại quyết định sau khi khởi động lại bằng `sdd agent-intake resume <handle>`. Xác nhận chỉ chọn phạm vi, không duyệt kế hoạch hay cấp quyền triển khai. Lệnh từ chối xác nhận trong phiên được đánh dấu là agent; đây không phải sandbox cho tiến trình có quyền truy cập trực tiếp workspace.
 
-Với task do runtime quản lý, gọi `ticket_planning_context` trước khi sửa đặc tả hoặc kế hoạch, rồi nạp lại trước khi duyệt. Runtime đối chiếu revision chính xác trong đồ thị và mã nguồn được Git theo dõi với context đã lưu. Cần giải quyết xung đột trong đồ thị trước khi tiếp tục. Đổi ticket cha bằng thao tác riêng, sau đó nạp lại context theo phạm vi mới trước khi sửa kế hoạch.
+Nút **Approve** trên bảng và trang ticket kiểm tra lại đồ thị và file nguồn cho phiên bản đang hiển thị, kể cả khi HEAD đã đổi. Nếu có phiên bản mới, hãy tải lại và xem trước khi duyệt. Vẫn chặn khi chưa đọc đủ bằng chứng, thiếu file nguồn, còn xung đột hoặc thiếu đánh giá bắt buộc. Duyệt qua CLI cần nạp lại context.
+
+Với task do runtime quản lý, gọi `ticket_planning_context` trước khi sửa đặc tả hoặc kế hoạch, rồi nạp lại trước khi bàn giao để review. Runtime đối chiếu revision chính xác trong đồ thị và mã nguồn được Git theo dõi với context đã lưu. Cần giải quyết xung đột trong đồ thị trước khi tiếp tục. Đổi ticket cha bằng thao tác riêng, sau đó nạp lại context theo phạm vi mới trước khi sửa kế hoạch.
 
 Khi `planning_evidence.complete` là false, gọi lại với cùng task, truy vấn, checkout và đường dẫn. Truyền `event_id` vừa nhận vào `after_event_id` (CLI `--after-event-id`). Ghép các đoạn văn bản của từng revision theo thứ tự offset rồi đọc JSON. Nếu mốc đọc đã cũ, hãy đọc lại từ đầu. Runtime đối chiếu toàn bộ file kể cả khi chỉ hiển thị một đoạn.
 

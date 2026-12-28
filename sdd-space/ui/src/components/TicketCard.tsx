@@ -23,7 +23,7 @@ interface TicketCardProps {
   ticket: TicketListItem;
   tickets: TicketListItem[];
   onOpen: (id: number) => void;
-  onAction: (id: number, action: string) => Promise<void>;
+  onAction: (id: number, action: string, body?: Record<string, unknown>) => Promise<void>;
 }
 
 export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProps) {
@@ -102,7 +102,7 @@ export function TicketCard({ ticket, tickets, onOpen, onAction }: TicketCardProp
                   disabled={!hasExecutionPlan}
                   onClick={(event) => {
                     event.stopPropagation();
-                    onAction(ticket.id, "approve");
+                    onAction(ticket.id, "approve", { plan_version: ticket.plan_version });
                   }}
                 >
                   <CheckIcon /> Approve

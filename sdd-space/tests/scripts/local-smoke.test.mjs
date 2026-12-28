@@ -1824,3 +1824,96 @@ test(
     }
   },
 );
+
+test("board approval refreshes the latest managed plan after a source change and rejects stale clicks", async (t) => {
+  const root = await mkdtemp(join(tmpdir(), "sdd-board-approval-"));
+  const env = { ...process.env, SDD_WORKSPACE: root, SDD_DB: join(root, "workspace.sqlite") };
+  const server = localServer(t, root, env);
+  t.after(async () => {
+    await server.stop();
+    await rm(root, { recursive: true, force: true });
+  });
+  const url = await server.ready;
+  const git = (...args) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Fixture", "-c", "user.email=test@example.org", "-c", "commit.gpgSign=false", ...args],
+      { cwd: root },
+    );
+  const source = join(root, "source.js");
+  git("init", "-q");
+  await writeFile(source, "export const max = 1;");
+  git("add", "source.js");
+  git("commit", "-qm", "base");
+  const run = (...args) =>
+    JSON.parse(
+      execFileSync(process.execPath, [cli, "ticket", ...args, "--json"], {
+        cwd: root,
+        env: { ...env, SDD_AGENT_WORKFLOW: "work" },
+        encoding: "utf8",
+      }),
+    );
+  const group = run("create", "--type", "group", "--title", "Inventory");
+  const feature = run("create", "--type", "feature", "--parent-id", String(group.id), "--title", "Limits");
+  const child = (...args) => run("create", "--parent-id", String(feature.id), ...args);
+  const id = String(child("--type", "task", "--title", "Increase limit").id);
+  const load = () => run("agent-context", id, "--role", "planning", "--query", "limit", "--path", "source.js");
+  load();
+  run("update", id, "--specification", "Increase the limit", "--execution-plan", "- [ ] Test limit");
+  load();
+  const latest = run("update", id, "--execution-plan", "- [ ] Test limit 2", "--revision-reason", "Specify limit");
+  assert.equal(latest.plan_version, 2);
+  await writeFile(source, "export const max = 2;");
+  git("commit", "-qam", "implementation");
+  const approve = (version) =>
+    request(new URL("/api/tickets/" + id + "/approve", url), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ plan_version: version }),
+    });
+  const stale = await approve(1);
+  assert.equal(stale.ok, false);
+  assert.match(await stale.text(), /plan version changed/i);
+  await rm(source);
+  const unavailable = await approve(2);
+  assert.equal(unavailable.ok, false);
+  assert.match(await unavailable.text(), /provenance is unavailable/i);
+  assert.equal(run("get", id).user_reviewed, false);
+  git("restore", "source.js");
+  const response = await approve(2);
+  const approved = await response.json();
+  assert.ok(response.ok, approved.error);
+  assert.equal(approved.user_reviewed, true);
+  assert.equal(approved.approved_knowledge_revision_id, latest.knowledge_revisions[0].revision_id);
+  const event = approved.events.find((e) => e.type === "ticket.approval_context_checked");
+  assert.equal(event.payload.head, git("rev-parse", "HEAD").toString().trim());
+  assert.equal(event.payload.knowledge_revision_id, approved.approved_knowledge_revision_id);
+
+  load();
+  const next = run("update", id, "--execution-plan", "- [ ] Test limit 3", "--revision-reason", "Increase again");
+  const constraint = child("--type", "decision", "--title", "Capacity policy", "--raw-requirement", "x".repeat(4000));
+  const link = (type) =>
+    run(
+      "link-revision",
+      id,
+      "--from-revision-id",
+      String(next.knowledge_revisions[0].revision_id),
+      "--to-revision-id",
+      String(constraint.knowledge_revisions[0].revision_id),
+      "--link-type",
+      type,
+    );
+  const denied = async (message) => {
+    const result = await approve(3);
+    assert.equal(result.ok, false);
+    assert.match(await result.text(), message);
+    const ticket = run("get", id);
+    assert.equal(ticket.user_reviewed, false);
+    assert.equal(ticket.events.filter((e) => e.type === "ticket.approval_context_checked").length, 1);
+  };
+  await denied(/conflict assessment/i);
+  assert.equal(load().planning_evidence.complete, false);
+  await denied(/incomplete/i);
+  link("contradicts");
+  await denied(/unresolved graph conflict/i);
+});

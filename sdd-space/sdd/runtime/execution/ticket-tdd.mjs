@@ -31,7 +31,7 @@ export function hasTicketTdd(ticket, context) {
 }
 
 export function requireTicketTdd(ticket, context) {
-  if (context?.policy.tdd && !hasTicketTdd(ticket, context)) {
+  if (context?.tdd && !hasTicketTdd(ticket, context)) {
     throw new PolicyDenial(
       "tdd-required",
       "Verification requires native TDD evidence for the current approved assignment and Git candidate",
@@ -42,8 +42,8 @@ export function requireTicketTdd(ticket, context) {
 export function checkTicketTddPreflight(db, id, token) {
   const ticket = ticketWithGuidance(db, id);
   const context = requireAgentContext(db, ticket, { assignment_token: token }, "review");
-  if (!context?.policy.tdd || context.execution.stage !== "implementing") {
-    fail("Native TDD execution requires an implementing ticket with a pinned TDD policy");
+  if (!context?.tdd || context.execution.stage !== "implementing") {
+    fail("Native TDD execution requires an implementing ticket with TDD inputs in the approved plan");
   }
   if (!context.clean) throw new PolicyDenial("dirty-candidate", "TDD requires a clean Git candidate");
   return context;
@@ -70,7 +70,7 @@ export async function runTicketTdd(db, id, token, input, signal, phase) {
   const [executable, ...args] = JSON.parse(context.command);
   const plan = {
     ...snapshots,
-    ...context.policy.tdd,
+    ...context.tdd,
     baseCommit: context.baseCommit,
     executable,
     args,

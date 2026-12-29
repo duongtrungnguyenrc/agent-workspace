@@ -35,8 +35,10 @@ import {
 } from "../../../sdd/persistence/execution-repository.mjs";
 import { projectCapabilityBindings } from "../../../workspace/skill-capabilities.mjs";
 import { workspaceRoot } from "../../../workspace/paths.mjs";
-import { pinAgentPolicy, pinnedAgentPolicy } from "../agent-policy.mjs";
-import { cleanCandidate, parseTicketCheck } from "../ticket-candidate.mjs";
+import { ticketWorkflowCheckout } from "../../../sdd/persistence/workflow-run-repository.ts";
+import { ticketPlanTdd } from "../ticket-plan-tdd.mjs";
+import { workflowForTicket } from "../../../workspace/workflows.mjs";
+import { parseTicketCheck } from "../ticket-candidate.mjs";
 import { planStepInstructions } from "../ticket-plan.ts";
 import { checkAssignedTicketAction, resolveProgressStep, ticketGraph, ticketWithGuidance } from "../ticket-service.mjs";
 import { redactSensitiveValue } from "../../../server/security/redaction.ts";
@@ -113,6 +115,11 @@ export function assignTicketAgent(db, id, options, automatic) {
     guardConflict(db, ticket, "assign");
     const approved = approval(ticket);
     const context = ticketAgentContext(db, id, options);
+    const expected = ticketWorkflowCheckout(db, ticket.id);
+    if (expected && (expected.checkout !== context.code.checkout || expected.branch !== context.code.branch ||
+      expected.knowledge_revision_id !== approved.revision)) {
+      fail("Use the provisioned ticket worktree and the approved workflow revision");
+    }
     selectedPlugins(context.code.checkout);
     const scope = JSON.stringify(parseScope(options.scope, context.code.path, automatic ? 256 : 16));
     const verifier = context.role === "review" ? JSON.stringify(parseTicketCheck(options.command)) : null;
@@ -123,7 +130,7 @@ export function assignTicketAgent(db, id, options, automatic) {
       )
       .get(Number(id), approved.event, context.code.checkout);
     const base =
-      previous?.base_commit ||
+      expected?.base_commit || previous?.base_commit ||
       (ticket.base_commit
         ? contextGit(root, "rev-parse", "--verify", "--end-of-options", `${ticket.base_commit}^{commit}`).trim()
         : context.code.head);
@@ -163,9 +170,6 @@ export function assignTicketAgent(db, id, options, automatic) {
       );
     db.prepare("UPDATE tickets SET candidate_gate_required = 1 WHERE id = ?").run(Number(id));
     const execution = openAgentExecution(db, ticket, approved);
-    const policy = pinAgentPolicy(db, execution, root);
-    if (isRuntimeWork(ticket) && !policy.tdd)
-      fail("Runtime work requires an execution policy with pinned native TDD inputs");
     if (automatic) {
       db.prepare(
         "INSERT OR REPLACE INTO runtime_auto_assignments(assignment_id,binding,owner,agent_type,session_id,branch,lease_expires) VALUES (?,?,?,?,?,?,?)",
@@ -225,6 +229,7 @@ function assignedSnapshot(db, ticket, row, includeExcerpt = true) {
     "--untracked-files=all",
     "--ignore-submodules=none",
   );
+  const pending = status.split("\0").filter(entry => entry && entry !== "?? sdd.workspace.json");
   const diff = contextGit(
     root,
     "diff",
@@ -243,11 +248,11 @@ function assignedSnapshot(db, ticket, row, includeExcerpt = true) {
     .split("\0\0", 1)[0]
     .split("\0")
     .filter((_, index) => index % 2 === 1);
-  const untracked = status
-    .split("\0")
+  const untracked = pending
     .filter((line) => line.startsWith("?? "))
     .map((line) => line.slice(3));
   changed.push(...untracked);
+  // Workspace configuration is runtime metadata and is not part of a source assignment candidate.
   // Recreating the same file must preserve its checkpoint. Only read files
   // assigned to this agent. Other untracked paths still count against review scope.
   const scope = new Set(JSON.parse(row.scope_paths));
@@ -285,7 +290,7 @@ function assignedSnapshot(db, ticket, row, includeExcerpt = true) {
       ...(step === undefined ? [] : [row.token_hash, context.ticket.active_step]),
     ]),
   );
-  return { context, plugins, changed, hash, clean: status === "" };
+  return { context, plugins, changed, hash, clean: pending.length === 0 };
 }
 
 const validNativeId = (value) => typeof value === "string" && /^[!-~]{1,256}$/.test(value);
@@ -365,7 +370,7 @@ export function ticketAgentHook(
               if (lstatSync(segment, { throwIfNoEntry: false })?.isSymbolicLink())
                 fail("Symbolic links are outside edit scope");
             }
-            const tdd = context.policy.tdd;
+            const { tdd } = context;
             if (!tdd || tdd.testFiles.includes(file)) continue;
             const proof = ticket.events.findLast(
               (e) =>
@@ -427,7 +432,6 @@ export function ticketAgentHook(
       findExecutionCheckpoint(db, execution, row.id, snapshot.hash)?.id === session.checkpoint_id
     )
       return undefined;
-    const policy = pinAgentPolicy(db, execution, resolve(workspaceRoot, row.checkout));
     const checkpoint = checkpointAgentExecution(db, execution, row, snapshot);
     db.prepare("UPDATE ticket_agent_assignments SET context_fingerprint = ? WHERE id = ?").run(snapshot.hash, row.id);
     const result = {
@@ -439,7 +443,6 @@ export function ticketAgentHook(
         scope: JSON.parse(row.scope_paths),
       },
       execution,
-      policy,
       checkpoint,
       context: snapshot.context,
       plugins: snapshot.plugins,
@@ -447,7 +450,7 @@ export function ticketAgentHook(
     };
     if (
       result.next_action === "verify" &&
-      policy.tdd &&
+      ticketPlanTdd(ticket.execution_plan) &&
       !hasTicketTdd(ticket, {
         execution,
         assignmentId: row.id,
@@ -461,14 +464,9 @@ export function ticketAgentHook(
     if (requestedBudget !== null && (!/^\d+$/.test(String(max_bytes)) || !Number.isSafeInteger(requestedBudget))) {
       fail("Context budget must be a whole number");
     }
-    const budget = Math.min(
-      requestedBudget ?? policy.context_max_bytes,
-      policy.context_max_bytes,
-      nativeSession ? 12288 : Infinity,
-    );
+    const budget = Math.min(requestedBudget ?? 32768, nativeSession ? 12288 : 32768);
     const runtimeWork = isRuntimeWork(ticket);
-    const stageSelection =
-      policy.context_by_stage || runtimeWork ? workflowContextCategories(execution, result.next_action) : undefined;
+    const stageSelection = runtimeWork ? workflowContextCategories(execution, result.next_action) : undefined;
     if (runtimeWork && selection && [...stageSelection].some((category) => !selection.has(category))) {
       fail("Context selection must include the required stage context categories");
     }
@@ -522,7 +520,7 @@ export function ticketAssignmentKnowledge(db, id, { assignment_token, query, vie
     if (!Number.isInteger(max_bytes) || max_bytes < 1024 || max_bytes > 32768) {
       fail("Knowledge budget must be an integer from 1024 to 32768 bytes");
     }
-    const budget = Math.min(max_bytes, pinnedAgentPolicy(db, execution).context_max_bytes);
+    const budget = max_bytes;
     if (view === "current") {
       const response = currentKnowledge(db, ticket.id, {
         query,
@@ -557,7 +555,8 @@ export function ticketAssignmentSkill(db, id, { assignment_token, name }) {
     const row = assignment(db, ticket, assignment_token);
     const execution = currentAgentExecution(db, ticket);
     if (!execution) fail("Agent execution is missing; request a current assignment");
-    const response = readAssignmentSkill(name, pinnedAgentPolicy(db, execution), {
+    const skills = new Set(workflowForTicket(ticket).nodes.flatMap((node) => node.skills ?? []));
+    const response = readAssignmentSkill(name, skills, {
       assignment_id: row.id,
       execution_id: execution.id,
     });
@@ -586,16 +585,6 @@ export function requireAgentContext(db, ticket, args, role, session) {
       throw new PolicyDenial("missing-stage-context", "Agent is missing current stage context; call step-resume");
     }
   }
-  const policy = pinnedAgentPolicy(db, execution);
-  if (policy.block_unresolved_contradictions && snapshot.context.knowledge.unresolved_contradictions) {
-    throw new PolicyDenial(
-      "unresolved-contradictions",
-      "Execution policy requires resolving linked knowledge contradictions",
-    );
-  }
-  if (role === "implementation" && execution.stage === "ready" && policy.require_clean_start) {
-    cleanCandidate(resolve(workspaceRoot, row.checkout));
-  }
   const scope = new Set(JSON.parse(row.scope_paths));
   if (role === "review" && snapshot.changed.some((path) => !scope.has(path))) {
     throw new PolicyDenial("candidate-out-of-scope", "Review candidate contains changes outside the assignment scope");
@@ -610,7 +599,7 @@ export function requireAgentContext(db, ticket, args, role, session) {
     fingerprint: snapshot.hash,
     command: row.verifier_command,
     baseCommit: row.base_commit,
-    policy,
+    tdd: ticketPlanTdd(ticket.execution_plan),
     execution,
   };
 }

@@ -42,6 +42,10 @@ In planning, map exploration findings and independent implementation packages to
 
 ### 2. Dispatch focused agents
 
+For a bound TDD run, use `run_id` and `expected_revision` with `workflow_parallel_execute` when `parallel.command` is configured. Otherwise use `workflow_parallel_prepare` for host dispatch. Give each worker only its returned task, scoped rules and interfaces. Submit the clean child commit with `workflow_parallel_integrate` using the same run fields plus `step_id` and `commit`. Use sequential execution when no wave is ready. Inspect failed worktrees before retrying. Repeat for remaining waves and verify the integrated parent through managed TDD.
+
+For other assignments follow the dispatch protocol below.
+
 Give each agent a self-contained assignment built from the [assignment template](references/dispatch-protocol.md#assignment-template) plus the role reference. Use isolated context when supported by the host. Agents follow the same rules and gates as the parent. Report a dependency or conflict promptly and wait for the affected assignment while independent work continues.
 
 Use the host's available agent dispatch mechanism to start independent packages before waiting for their results, respecting available concurrency. Dispatch dependent packages after their prerequisites are integrated and verified. Keep the coordinating agent's own work scoped to non-overlapping domains.
@@ -50,7 +54,7 @@ Use the host's available agent dispatch mechanism to start independent packages 
 
 The coordinator owns ticket specification/plan updates, approval and review transitions, progress records, shared registration, integration and delivery. Agents return evidence for the coordinator, unless assigned a distinct already-approved ticket with its own workflow.
 
-Review returned diffs and source citations; verify ownership and compatibility with the pinned inputs. Reconcile discoveries or necessary shared changes before subsequent packages start. Integrate only verified changes. Re-run focused checks on the integrated candidate, then execute complete project regression and cross-boundary acceptance checks. Preserve each package's Red/Green evidence for final managed verification. For concurrent same-repository TDD cycles, use isolated disposable verification worktrees with separate indexes and a clean common base. The coordinator integrates their histories into an authorized, clean verification candidate descending from each Green checkpoint, then replays each cycle against that candidate. Follow [Test-driven Implementation](../task-implement/references/test-driven-implementation.md) for test fingerprints and evidence binding. Review gates apply to delivery commits and publication.
+Review returned diffs and source citations; verify ownership and compatibility with the pinned inputs. Reconcile discoveries or necessary shared changes before subsequent packages start. Integrate only verified changes. Re-run focused checks on the integrated candidate, then execute complete project regression and cross-boundary acceptance checks. Preserve each package's Red/Green evidence for final managed verification. For ticket-only concurrent same-repository TDD cycles, use isolated disposable verification worktrees with separate indexes and a clean common base. The coordinator integrates their histories into an authorized, clean verification candidate descending from each Green checkpoint, then replays each cycle against that candidate. Follow [Test-driven Implementation](../task-implement/references/test-driven-implementation.md) for test fingerprints and evidence binding. Review gates apply to delivery commits and publication.
 
 ## How to Verify
 

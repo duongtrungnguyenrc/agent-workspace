@@ -6,6 +6,7 @@ node_modules/
 .claude/
 .codex/
 .sdd-space/
+sdd.workspace.json
 
 source/*
 

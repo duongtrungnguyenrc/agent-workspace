@@ -53,6 +53,12 @@ function post<T>(path: string, body?: unknown): Promise<T> {
 }
 
 export const api = {
+  ticketWorkflowRun: (id: number, signal: AbortSignal) =>
+    request<{ id: string } | null>(`/api/tickets/${id}/workflow-run`, { signal }),
+  decideWorkflowGate: (id: string, gate_id: number, target_ref: string, decision: "approve" | "reject") =>
+    post<{ id: number; name: string; state: string; target_ref: string }>(
+      `/api/workflow-runs/${id}/gates`, { gate_id, target_ref, decision },
+    ),
   runtimeLogDetail: (id: number, signal: AbortSignal) =>
     request<{ output: unknown }>(`/api/runtime/logs/${id}`, { signal }),
   runtimeLogs: (after: number, signal: AbortSignal) =>

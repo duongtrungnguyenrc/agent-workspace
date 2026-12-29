@@ -23,7 +23,9 @@ Use this before implementation that needs isolation, including ticketed work on 
 
 ### SDD Space source subprojects
 
-Before editing a subproject under the SDD Space workspace's `source/`, resolve the actual SDD implementation ticket (`SDD-<id>`) and the Git root of each affected subproject. Use `git -C "$project_path" rev-parse --show-toplevel` and confirm the root is an independent Git checkout under `source/`. If Git resolves to the workspace root, use the general workflow for the workspace repository. If the task lacks a ticket, resolve it through the SDD ticket workflow before creating a source worktree.
+For a bound run, read `workflow_run_get` after the SDD transition. Use the returned `artifact.payload.worktree` checkout, repository, branch and base commit. Verify identity and ancestry, then continue at Step 2. For a child use its assigned checkout. If provisioning failed, resolve the cause and retry the transition with the same command ID. Avoid creating a competing branch or worktree.
+
+For ticket-only work, before editing a subproject under the SDD Space workspace's `source/`, resolve the actual SDD implementation ticket (`SDD-<id>`) and the Git root of each affected subproject. Use `git -C "$project_path" rev-parse --show-toplevel` and confirm the root is an independent Git checkout under `source/`. If Git resolves to the workspace root, use the general workflow for the workspace repository. If the task lacks a ticket, resolve it through the SDD ticket workflow before creating a source worktree.
 
 Use one worktree per affected repository at `source/.worktrees/<ticket-id>/<repo-relative-path>`, where `<repo-relative-path>` is the original project checkout's path relative to `source/`. When resuming from a checkout beneath `source/.worktrees/`, resolve the original project from the ticket plan. For example, ticket `SDD-42` touching `source/backend` and `source/apps/web` uses `source/.worktrees/SDD-42/backend` and `source/.worktrees/SDD-42/apps/web`. Follow the implementation workflow for the branch name and base ref.
 

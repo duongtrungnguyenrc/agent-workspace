@@ -6,10 +6,10 @@ import { SKILL_NAME_PATTERN } from "../../../cli/workflow-document.mjs";
 import { redactSensitiveValue } from "../../../server/security/redaction.ts";
 import { skillsDir, workspaceRoot } from "../../../workspace/paths.mjs";
 
-export function readAssignmentSkill(name, policy, identity) {
+export function readAssignmentSkill(name, skills, identity) {
   if (typeof name !== "string" || !SKILL_NAME_PATTERN.test(name)) fail("Invalid skill name");
-  if (!policy.context_skills?.includes(name)) fail("Skill is not allowed by the execution policy");
-  const maxBytes = Math.min(8192, policy.context_max_bytes);
+  if (!skills.has(name)) fail("Skill is not listed in the ticket workflow");
+  const maxBytes = 8192;
   const bytes = readSkillBytes(name, maxBytes);
   if (bytes.length > maxBytes) fail("Skill context exceeds its byte limit");
   let text;

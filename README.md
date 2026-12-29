@@ -261,19 +261,14 @@ The history excludes invalid credentials and operational errors. A denied prefli
 size, included knowledge revisions, and omitted fields. `context_deliveries_truncated` indicates older entries.
 The runtime stores this metadata without copying context content into the history.
 
-An optional `.sdd-agent-policy.json` in the checkout sets `version: 1`, `require_clean_start`,
-`block_unresolved_contradictions`, `context_max_bytes` (1,024 through 32,768), `context_by_stage`,
-and `context_skills` (a list of installed skill names, empty by default).
-Set `context_by_stage: true` to use the pinned workflow's next action as the default payload selection:
+For runtime-managed work, the next workflow action determines context selection:
 starting implementation gets task, knowledge, and capabilities; active implementation gets all four categories;
 verification gets task, source, and capabilities; requesting review gets task and knowledge. Waiting and confirmed
-actions omit all four optional payloads but retain execution metadata. Explicit categories override these defaults.
-SDD pins the policy when creating the execution. The configured checks apply in addition to approval,
-assignment scope and candidate verification.
+actions omit all four optional payloads but retain execution metadata. Explicit categories must include those required for the current stage.
 
-Call `ticket_assignment_skill` with the ticket ID, current assignment token, and an allowed skill name to
+Call `ticket_assignment_skill` with the ticket ID, current assignment token, and a skill listed in the ticket workflow to
 read only that installed `SKILL.md`. The result includes the redacted content and its SHA-256 revision.
-The response must fit both the execution context budget and 8,192 bytes. The tool does not load references or
+The response must fit 8,192 bytes. The tool does not load references or
 refresh the checkpoint. Execution evidence lists the latest 100 successful `skill_deliveries` in chronological
 order, with assignment, name, revision, response size, and timestamp. `skill_deliveries_truncated` indicates
 older records. No skill text or assignment token is stored in this history. Catalog reads through

@@ -362,8 +362,12 @@ test("native work prompts receive graph intake without opening a database in rea
   assert.equal(unknown.ticket_id, undefined);
   assert.equal(unknown.decision.action, "request-scope");
   assert.deepEqual(unknown.candidates, []);
-  assert.ok(intake("Inventory capacity").candidates.some((candidate: { id: number }) => candidate.id === ticket.id));
-  assert.deepEqual(intake("unrelated quartz satellites").candidates, []);
+  assert.ok(
+    intake("New request: Inventory capacity").candidates.some(
+      (candidate: { id: number }) => candidate.id === ticket.id,
+    ),
+  );
+  assert.deepEqual(intake("New request: unrelated quartz satellites").candidates, []);
 });
 
 test("Antigravity workspace hooks install once, inject intake and preserve unrelated definitions", (t) => {

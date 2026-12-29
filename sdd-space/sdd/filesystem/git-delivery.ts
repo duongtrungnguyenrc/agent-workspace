@@ -135,12 +135,119 @@ export function readGitHead(workspace: string, repositoryPath: string) {
   return headOf(repository(workspace, repositoryPath));
 }
 
+export function prepareTicketGitWorktree(
+  workspaceRoot: string,
+  repositoryPath: string,
+  ticketId: number,
+  runId: string,
+  baseCommit: string,
+  child?: { stepId: string; sourceBase: string },
+) {
+  const workspace = realpathSync.native(workspaceRoot);
+  const base = revision.parse(baseCommit);
+  if (!Number.isSafeInteger(ticketId) || ticketId < 1 || !/^[a-f0-9-]{36}$/.test(runId))
+    throw new Error("Invalid ticket worktree identity");
+  const git = repository(workspace, repositoryPath);
+  const scope = `SDD-${ticketId}`;
+  const suffix = repositoryPath.startsWith("source/") ? repositoryPath.slice(7) : repositoryPath;
+  const parent = repositoryPath.startsWith("source/") ? "source/.worktrees" : ".sdd-space/worktrees";
+  if (suffix !== "." && suffix.split("/").some((part) => !part || [".", "..", ".git", ".worktrees"].includes(part)))
+    throw new Error("Invalid source checkout for ticket worktree");
+  const childKey = child && createHash("sha256").update(child.stepId).digest("hex").slice(0, 16);
+  const checkout = join(
+    parent,
+    scope,
+    ...(childKey ? ["steps", childKey] : []),
+    suffix === "." ? "_workspace" : suffix,
+  );
+  const target = resolve(workspace, checkout);
+  const key = createHash("sha256")
+    .update(JSON.stringify(child ? [runId, repositoryPath, base, child.stepId] : [runId, repositoryPath, base]))
+    .digest("hex");
+  const branch = `sdd-${ticketId}-${key}`;
+  if (readCleanGitHead(workspace, repositoryPath) !== (child?.sourceBase ?? base))
+    throw new Error("The planned source checkout changed");
+  let directory = workspace;
+  for (const part of relative(workspace, dirname(target)).split(sep)) {
+    directory = join(directory, part);
+    const entry = lstatSync(directory, { throwIfNoEntry: false });
+    if (!entry) mkdirSync(directory, { mode: 0o700 });
+    else if (!entry.isDirectory()) throw new Error("Ticket worktree path contains a symlink or a file");
+  }
+  const existing = lstatSync(target, { throwIfNoEntry: false });
+  if (!existing) git("worktree", "add", "--no-track", "-b", branch, "--", target, base);
+  else if (!existing.isDirectory()) throw new Error("Ticket worktree destination is occupied");
+  if (!matchingWorktree(git, target, branch))
+    throw new Error("Ticket worktree belongs to another branch or repository");
+  const worktree = repository(workspace, checkout);
+  if (commonDirectory(worktree) !== commonDirectory(git) || readCleanGitHead(workspace, checkout) !== base)
+    throw new Error("Ticket worktree no longer matches the planned source");
+  return { path: target, checkout: checkout.split(sep).join("/"), repository: repositoryPath, branch, commit: base };
+}
+
+export function readTicketWorktreeCandidate(
+  workspace: string,
+  binding: { repository: string; checkout: string; branch: string; base_commit: string },
+  checkPaths?: (paths: readonly string[]) => void,
+) {
+  const original = repository(workspace, binding.repository);
+  const checkout = repository(workspace, binding.checkout);
+  const target = resolve(workspace, binding.checkout);
+  if (!matchingWorktree(original, target, binding.branch) || commonDirectory(original) !== commonDirectory(checkout))
+    throw new Error("The ticket worktree identity changed");
+  return readGitDeliveryState(workspace, binding.checkout, binding.base_commit, checkPaths).commit;
+}
+
+export function integrateTicketGitWorktree(
+  workspace: string,
+  parent: { repository: string; checkout: string; branch: string; base_commit: string },
+  child: { repository: string; checkout: string; branch: string; base_commit: string },
+  expected: string,
+  scope: string[],
+) {
+  const parentCommit = readTicketWorktreeCandidate(workspace, parent);
+  const childCommit = readTicketWorktreeCandidate(workspace, child, (paths) => {
+    if (!paths.length || paths.some((path) => !scope.some((root) => path === root || path.startsWith(root + "/"))))
+      throw new Error("Child diff is empty or outside its write scope");
+  });
+  if (childCommit !== expected || parent.repository !== child.repository)
+    throw new Error("Child checkout does not match the submitted Git commit");
+  const checkout = repository(workspace, parent.checkout);
+  checkout("merge-base", "--is-ancestor", child.base_commit, parentCommit);
+  try {
+    checkout("-c", "commit.gpgSign=false", "merge", "--no-edit", "--no-ff", childCommit);
+  } catch {
+    try {
+      checkout("merge", "--abort");
+    } catch {
+      // Some merge failures happen before Git opens a merge.
+    }
+    throw new Error("Child integration failed. Resolve the parent worktree before retrying.");
+  }
+  return readTicketWorktreeCandidate(workspace, parent);
+}
+
+export function removeTicketGitWorktree(
+  workspace: string,
+  binding: { repository: string; checkout: string; branch: string; base_commit: string },
+  expected: string,
+) {
+  const target = resolve(workspace, binding.checkout);
+  if (!lstatSync(target, { throwIfNoEntry: false })) return;
+  if (readTicketWorktreeCandidate(workspace, binding) !== expected)
+    throw new Error("The ticket worktree changed since delivery");
+  repository(workspace, binding.repository)("worktree", "remove", "--", target);
+}
+
 function headOf(git: ReturnType<typeof repository>) {
   return revision.parse(git("rev-parse", "--verify", "HEAD^{commit}").toString().trim());
 }
 
 function statusOf(git: ReturnType<typeof repository>) {
-  return git("status", "--porcelain=v1", "-z", "--untracked-files=all", "--ignore-submodules=none");
+  return git("status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none")
+    .toString()
+    .split("\0")
+    .filter((entry) => entry && entry !== "?? sdd.workspace.json");
 }
 
 export function readCleanGitHead(workspace: string, repositoryPath: string) {

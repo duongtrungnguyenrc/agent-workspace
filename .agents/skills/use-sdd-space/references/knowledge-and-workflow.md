@@ -38,4 +38,4 @@ Use the [worked order submission plan](../../write-product-specs/references/orde
 
 ## Verification and delivery
 
-After approval, refresh assignment context at each checkpoint. Log progress per step and record verification against the exact candidate. Inspect `ticket_agent_evidence` for managed execution history. After agent review, request local review through `ticket_request_review` and wait for human confirmation. Repeat affected verification and review if the candidate changes. Record the approved delivery and its outcome in the ticket.
+For a bound run use [TDD](tickets.md#tdd) and [Deliver](tickets.md#deliver). For ticket-only work, after approval, refresh assignment context at each checkpoint. Log progress per step and record verification against the exact candidate. Inspect `ticket_agent_evidence` for managed execution history. After agent review, request local review through `ticket_request_review` and wait for human confirmation. Repeat affected verification and review if the candidate changes. Record the approved delivery and its outcome in the ticket.

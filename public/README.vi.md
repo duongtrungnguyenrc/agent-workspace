@@ -437,7 +437,7 @@ Dùng `view: "current"` khi tìm kiến thức hoặc lấy brief. Đọc `check
 | Lập kế hoạch | Đọc đủ các trang bắt buộc bên dưới, kể cả khi đã có bản tóm tắt. |
 | Đã có assignment | Tiếp tục từ checkpoint. Nếu thiếu hoặc đã cũ, gọi `ticket_assignment_context`. Khi đổi bước hoặc giai đoạn, lấy checkpoint mới. |
 
-Runtime chọn dữ liệu theo giai đoạn cho task do runtime quản lý. Dùng `ticket_assignment_source`, `ticket_assignment_knowledge` hoặc `ticket_assignment_skill` khi cần bổ sung. Các lệnh này không làm mới checkpoint. Skill phải nằm trong `context_skills` của policy đã ghim. Chỉ `SKILL.md` được trả về, với giới hạn toàn bộ phản hồi là 8.192 byte hoặc `context_max_bytes` nếu thấp hơn. Đọc riêng mục tham chiếu cần dùng trong workspace khi được phép.
+Runtime chọn dữ liệu theo giai đoạn cho task do runtime quản lý. Dùng `ticket_assignment_source`, `ticket_assignment_knowledge` hoặc `ticket_assignment_skill` khi cần bổ sung. Các lệnh này không làm mới checkpoint. Skill phải được liệt kê trong workflow của ticket. Chỉ `SKILL.md` được trả về, với giới hạn toàn bộ phản hồi là 8.192 byte. Đọc riêng mục tham chiếu cần dùng trong workspace khi được phép.
 
 ### Bắt đầu từ knowledge graph và đặc tả
 
@@ -446,6 +446,8 @@ Mở phiên với `SDD_WORKSPACE` trỏ đến workspace và `SDD_AGENT_WORKFLOW
 Khi bước tiếp nhận trả về `scope-pending`, kết quả có `intake_id`. Để chọn một ứng viên trong danh sách, người dùng chạy `sdd agent-intake confirm <handle> <ticket-id>` từ terminal riêng trong cùng workspace. Agent có thể đọc lại quyết định sau khi khởi động lại bằng `sdd agent-intake resume <handle>`. Xác nhận chỉ chọn phạm vi, không duyệt kế hoạch hay cấp quyền triển khai. Lệnh từ chối xác nhận trong phiên được đánh dấu là agent; đây không phải sandbox cho tiến trình có quyền truy cập trực tiếp workspace.
 
 Nút **Approve** trên bảng và trang ticket kiểm tra lại đồ thị và file nguồn cho phiên bản đang hiển thị, kể cả khi HEAD đã đổi. Nếu có phiên bản mới, hãy tải lại và xem trước khi duyệt. Vẫn chặn khi chưa đọc đủ bằng chứng, thiếu file nguồn, còn xung đột hoặc thiếu đánh giá bắt buộc. Duyệt qua CLI cần nạp lại context.
+
+Nếu task đủ điều kiện nhưng chưa được duyệt, agent trình bày kế hoạch hiện tại và hỏi một lần. Khi người dùng đồng ý, hook ghi nhận duyệt khi thử lại thao tác. Lệnh chỉ đọc và các lần sửa tiếp theo trong phạm vi assignment không cần hỏi lại. Quyền review và push vẫn được kiểm tra riêng.
 
 Với task do runtime quản lý, gọi `ticket_planning_context` trước khi sửa đặc tả hoặc kế hoạch, rồi nạp lại trước khi bàn giao để review. Runtime đối chiếu revision chính xác trong đồ thị và mã nguồn được Git theo dõi với context đã lưu. Cần giải quyết xung đột trong đồ thị trước khi tiếp tục. Đổi ticket cha bằng thao tác riêng, sau đó nạp lại context theo phạm vi mới trước khi sửa kế hoạch.
 
@@ -459,9 +461,15 @@ Ví dụ gọi `ticket_planning_context` cho một file do Git theo dõi. Ghi r�
 
 ### Bắt đầu hoặc tiếp tục phiên có assignment
 
+### Workflow bốn pha
+
+Khi khởi động, engine tạo `sdd.workspace.json` nếu thiếu. Dùng `sdd config --json` để kiểm tra phạm vi Git và ba cổng duyệt. Xem [hướng dẫn workflow](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) cho Intake, SDD, TDD và Deliver. Tab Plan hiển thị trạng thái thực thi và cổng duyệt. Muốn giao qua GitHub, cấu hình `delivery.command` với `["node", "/absolute/path/to/cli/github-delivery.mjs", "owner/repository", "main", "origin"]` và đăng nhập `gh`. Mỗi task dùng một Git root.
+
+### Ticket chưa gắn workflow run
+
 Giữ tên MCP server là `sdd_workspace` để hook nhận diện đúng công cụ. Chạy harness và MCP với `SDD_AGENT_WORKFLOW=work`. Sau khi duyệt plan, dùng `ticket_move` sang `in_progress` hoặc `sdd ticket start 42`. Hook tự nhận task, worktree và phạm vi từ file đã đọc khi lập plan, đường dẫn trong dấu backtick và file test đã ghim. Hook làm mới checkpoint khi cần. Bạn không phải sao chép token. Để tự cấp vai trò review, cấu hình `SDD_REVIEW_COMMAND` ở môi trường hook tin cậy bằng mảng JSON chứa lệnh kiểm thử như bên dưới.
 
-Lệnh `git commit -m "Save local candidate"` dùng các file đã stage. Push, PR và merge vẫn cần xác minh và duyệt HEAD. Khi có file ngoài plan, chuyển phiên hoặc thiếu policy TDD cho một thao tác sửa cục bộ, hãy kiểm tra lý do rồi trả lời `tiếp tục` hoặc `tiếp tục SDD-42` trong cùng cuộc trò chuyện. Agent thử lại đúng thao tác đó trong 5 phút. Xác nhận chỉ dùng một lần và không cấp quyền phát hành. Các kiểm tra xung đột, duyệt plan và assignment thủ công vẫn áp dụng.
+Lệnh `git commit -m "Save local candidate"` dùng các file đã stage. Push, PR và merge vẫn cần xác minh và duyệt HEAD. Khi có file đã stage ngoài kế hoạch hoặc cần chuyển phiên, hãy trả lời câu hỏi bằng ngôn ngữ tự nhiên trong cùng cuộc trò chuyện; không cần từ khóa hay mã ticket. Agent thử lại đúng thao tác đó trong 5 phút. Xác nhận chỉ dùng một lần và không cấp quyền phát hành. Các kiểm tra xung đột, duyệt kế hoạch và assignment thủ công vẫn áp dụng.
 
 **Giao việc thủ công** vẫn được hỗ trợ. Thay `42`, truy vấn và đường dẫn file được Git theo dõi bằng thông tin của task:
 
@@ -476,11 +484,11 @@ Nếu không có assignment hoặc workflow mode, các công cụ MCP thông th�
 
 Đã kiểm thử việc truyền context qua native hook trên Claude Code 2.1.181, Codex CLI 0.178.0 và Copilot CLI 1.0.120. Cấu hình VS Code dùng định dạng plugin của Copilot harness; chưa kiểm thử thực thi trong editor. SDD có thể chặn thao tác MCP được quản lý, nhưng thao tác được SDD cho phép vẫn phải tuân theo cấu hình phê duyệt riêng của harness. Khi hook không khả dụng, dùng `ticket_planning_context` để đọc graph và mã nguồn, và `ticket_agent_hook` với `step-resume` để nạp bước hiện hành của assignment. Phiên Copilot Cloud không đọc được SQLite cục bộ trên máy lập trình viên.
 
-Với task runtime, khai báo `tdd` trong `.sdd-agent-policy.json` (`version: 1`) trước khi cấp assignment. Policy chốt `criterionId`, `testId`, `expectedRedAssertion` và `testFiles`, gồm test, fixture, cấu hình và reporter cần thiết. `--command` của review assignment phải chỉ định đường dẫn tuyệt đối của chương trình chạy test và các tham số tạo báo cáo có cấu trúc. Người điều phối kiểm tra các đầu vào này trước khi cấp assignment.
+Khai báo TDD trong kế hoạch thực thi của ticket trước khi duyệt: dùng một khối `sdd-tdd` chứa JSON với `criterionId`, `testId`, `expectedRedAssertion` và `testFiles`. Liệt kê đường dẫn tương đối của test, fixture, cấu hình và reporter. `--command` của review assignment phải chỉ định đường dẫn tuyệt đối của chương trình chạy test và các tham số tạo báo cáo có cấu trúc. Nếu kế hoạch không có khối TDD, các cổng xác minh và review thông thường vẫn áp dụng.
 
 Chạy lại lệnh cài hook nếu đang dùng cấu hình cũ. Với ticket runtime, dùng checkpoint mới từ PostToolUse của Claude Code hoặc Codex, hoặc PreInvocation của Antigravity. Nếu phiên bị chặn do checkpoint cũ, gửi lượt nhắc mới hoặc mở lại phiên. Copilot làm mới ở lượt nhắc tiếp theo. Sau implementation, nạp context của review assignment trên Git candidate sạch. Tạo JSON với `red` và `green` là đường dẫn tuyệt đối đến hai Git snapshot sạch. Với ID ticket và token của review assignment đã đặt trong môi trường, chạy:
 
-Khi sửa mã trong phiên có assignment, khai báo đường dẫn test trong cả scope triển khai và policy. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` với nội dung `{"red":"/absolute/path/to/red"}`. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong scope qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Điều phối viên tạo snapshot tạm ngoài phiên agent đã gán. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
+Khi dùng TDD, khai báo đường dẫn test trong cả phạm vi triển khai và khối `sdd-tdd` của kế hoạch. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` với nội dung `{"red":"/absolute/path/to/red"}`. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong phạm vi qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Điều phối viên tạo snapshot tạm ngoài phiên agent đã gán. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
 
 Dùng lệnh trực tiếp. Hook có thể bỏ sót script, wrapper và thao tác ngoài IDE. Hook không cách ly Git hay hệ thống file. Chỉ bằng chứng runtime mới mở bước xác minh. Sau khi cập nhật, cài lại plugin hoặc nâng cấp matcher của cả hai sự kiện trong cấu hình cục bộ.
 

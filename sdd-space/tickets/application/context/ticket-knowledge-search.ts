@@ -152,7 +152,7 @@ export function searchTicketKnowledge(
     used_bytes: used,
     next_call:
       bounded.length < results.length
-        ? "ticket_knowledge_search({ ticket_id: " + ticketId + ", query: " + JSON.stringify(query) + " })"
+        ? "ticket_knowledge_search({ id: " + ticketId + ", query: " + JSON.stringify(query) + " })"
         : null,
   };
 }

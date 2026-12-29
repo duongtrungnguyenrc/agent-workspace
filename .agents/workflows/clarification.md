@@ -9,7 +9,7 @@ start: reason
 
 > Start at `reason` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
 
-Run this workflow whenever another workflow hits a decision it cannot make alone: competing intents, unclear scope or acceptance, a UX or data-contract choice, an integration or permission unknown, or an operational blocker. The caller hands over the ticket id and the situation, and does not code, create tickets, or change plans while the question is open.
+Run this workflow whenever another workflow hits a decision it cannot make alone: competing intents, unclear scope or acceptance, a UX or data-contract choice, an integration or permission unknown, or an operational blocker. Before a ticket exists, ask in the current conversation and use [Intake](../skills/use-sdd-space/references/tickets.md#intake) for scope decisions. Once a ticket exists, the caller hands over the ticket id and the situation, and does not code, create tickets, or change plans while the question is open.
 
 The ticket-writing stages apply once the caller has an SDD work ticket. For intake that has no work ticket yet, use Task Understanding and the question-writing reference to ask in the current conversation, then return the answer to the caller for its later specification.
 
@@ -101,4 +101,4 @@ Keep the ticket on `hold`. Read replies back through the channel skill when it s
 
 Call `ticket_answer_question` with `id`, `category`, `question` (1-based position or exact text), `answer`, `respondent`, and `description`. It keeps the question and inserts the attributed answer inline so the decision remains readable in context.
 
-Hand control back to the caller with the decisions summarized. The caller moves the ticket out of `hold` and updates the specification or plan; a changed plan invalidates approval and must be reviewed again.
+Hand control back to the caller with the decisions summarized. The caller moves the ticket out of `hold` and updates the specification or plan; a changed plan invalidates approval. Refresh evidence and apply the current SDD gate.

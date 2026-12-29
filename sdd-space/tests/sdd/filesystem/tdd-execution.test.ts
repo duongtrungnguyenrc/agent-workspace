@@ -39,18 +39,6 @@ export default async function* (events) {
 }`,
   );
   writeFileSync(join(directory, ".gitignore"), "workspace.sqlite*\n");
-  writeFileSync(
-    join(directory, ".sdd-agent-policy.json"),
-    JSON.stringify({
-      version: 1,
-      tdd: {
-        criterionId: "AC-1",
-        testId: "returns zero",
-        expectedRedAssertion: "expected-zero",
-        testFiles: ["value.test.mjs", "reporter.mjs"],
-      },
-    }),
-  );
   git("add", ".");
   git("commit", "-qm", "base");
   const baseCommit = git("rev-parse", "HEAD");
@@ -152,7 +140,13 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
       "--specification",
       "AC-1: Return zero for the value",
       "--execution-plan",
-      "- [ ] Add a regression test\n  AC-1 assert zero. Bearer abcdefghijk\n- [ ] Return zero\n  Replace the constant.",
+      "- [ ] Add a regression test\n  AC-1 assert zero. Bearer abcdefghijk\n- [ ] Return zero\n  Replace the constant." +
+        `\n\n\`\`\`sdd-tdd\n${JSON.stringify({
+          criterionId: "AC-1",
+          testId: "returns zero",
+          expectedRedAssertion: "expected-zero",
+          testFiles: ["value.test.mjs", "reporter.mjs"],
+        })}\n\`\`\``,
     );
     planning();
     ok("approve", String(id));
@@ -167,7 +161,7 @@ test("returns zero", () => assert.equal(value, 0, "expected-zero"));
         "--path",
         "value.mjs",
         "--scope",
-        JSON.stringify(["value.test.mjs", ".gitignore", ".sdd-agent-policy.json"]),
+        JSON.stringify(["value.test.mjs", ".gitignore"]),
         ...args,
       ).assignment_token;
     const implementation = assignment("implementation");

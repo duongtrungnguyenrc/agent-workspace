@@ -847,22 +847,6 @@ test(
     assert.equal(assignedContext.context.code.content, "export const inventoryLimit = 8;\n");
     assert.equal(assignedContext.context.knowledge.results[0].revision_id, decisionRevision);
     assert.equal(assignedContext.assignment.role, "implementation");
-    assert.equal(assignedContext.policy.version, 1, "RT-05: execution pins a policy snapshot");
-    assert.equal(assignedContext.policy.require_clean_start, false);
-    await writeFile(
-      join(workspace, ".sdd-agent-policy.json"),
-      JSON.stringify({ version: 1, require_clean_start: true }),
-    );
-    const pinnedPolicy = JSON.parse(
-      (await hook(implementationAssignment.assignment_token, "step-resume")).content[0].text,
-    );
-    assert.equal(
-      pinnedPolicy.policy.require_clean_start,
-      false,
-      "RT-05: policy edits do not affect an active execution",
-    );
-    await rm(join(workspace, ".sdd-agent-policy.json"));
-    assert.notEqual((await hook(implementationAssignment.assignment_token, "step-resume")).isError, true);
     assert.equal(assignedContext.execution.stage, "ready", "RT-01: assignment opens a durable execution");
     assert.ok(assignedContext.execution.id > 0);
     await rm(join(workspace, "private.js"));
@@ -1016,7 +1000,7 @@ test(
       name: "stock-check",
     });
     assert.equal(noSkillGrant.isError, true);
-    assert.match(noSkillGrant.content[0].text, /not allowed/);
+    assert.match(noSkillGrant.content[0].text, /not listed in the ticket workflow/);
     const knowledgeBefore = run("agent-evidence", task.id);
     const knowledgeRequest = {
       assignment_token: implementationAssignment.assignment_token,
@@ -1554,16 +1538,21 @@ test(
     assert.match((await reviewCall(reviewToken)).content[0].text, /clean Git candidate/);
     run("update", task.id, "--execution-plan", "- [ ] Recheck inventory", "--revision-reason", "Updated acceptance");
     assert.match((await hook(reviewToken, "step-resume")).content[0].text, /approval/i);
-    const policyFile = join(workspace, ".sdd-agent-policy.json");
-    await writeFile(
-      policyFile,
-      JSON.stringify({
-        version: 1,
-        require_clean_start: true,
-        context_by_stage: true,
-        context_skills: ["stock-check", "oversized", "linked"],
-      }),
-    );
+    const skills = join(workspace, ".agents", "skills");
+    for (const name of ["stock-check", "ungranted", "oversized", "linked"]) {
+      await mkdir(join(skills, name), { recursive: true });
+    }
+    const skillText = "# Check inventory\n[REDACTED]\n";
+    await writeFile(join(skills, "stock-check", "SKILL.md"), "# Check inventory\nBearer simulated-secret\n");
+    await writeFile(join(skills, "stock-check", "reference.md"), "reference-not-requested");
+    await writeFile(join(skills, "ungranted", "SKILL.md"), "# Ungranted\n");
+    await writeFile(join(skills, "oversized", "SKILL.md"), "x".repeat(8193));
+    await symlink(join(skills, "ungranted", "SKILL.md"), join(skills, "linked", "SKILL.md"));
+    const workflow = (...args) =>
+      JSON.parse(execFileSync(process.execPath, [cli, "workflow", ...args, "--json"], { cwd: workspace, env }));
+    const definition = workflow("implementation");
+    definition.nodes.find(({ key }) => key === "implement").skills = ["stock-check", "oversized", "linked"];
+    workflow(definition.name, "--set", JSON.stringify(definition));
     run("approve", task.id);
     const strict = run(
       "agent-assign",
@@ -1579,10 +1568,7 @@ test(
     assert.notEqual(strictResponse.isError, true, strictResponse.content[0].text);
     const strictContext = JSON.parse(strictResponse.content[0].text);
     assert.notEqual(strictContext.execution.id, recovered.execution.id);
-    assert.equal(strictContext.policy.require_clean_start, true);
     assert.equal(strictContext.next_action, "start-implementation");
-    assert.equal(strictContext.context.code.content, undefined, "RT-17: a ready execution omits source by default");
-    assert.ok(strictContext.omissions.includes("code.content"));
     assert.ok(strictContext.context.knowledge.results.some(({ revision_id }) => revision_id === decisionRevision));
     const explicitSource = run(
       "agent-context",
@@ -1608,22 +1594,14 @@ test(
     );
     const waiting = run("agent-context", task.id, "--assignment-token", strictReviewer.assignment_token);
     assert.equal(waiting.next_action, "await-implementation");
-    assert.equal(waiting.context.code.content, undefined);
-    assert.equal(waiting.context.knowledge.results, undefined);
-    assert.equal(waiting.context.ticket.specification_excerpt, undefined);
-    assert.equal(waiting.plugins, undefined);
-    assert.match((await move(strict.assignment_token)).content[0].text, /clean Git candidate/);
     assert.deepEqual(
       run("agent-evidence", task.id).transitions.map(({ action }) => action),
       ["opened"],
       "RT-11: the new approval has its own transition history",
     );
-    await rm(policyFile);
     await writeFile(join(workspace, "inventory.js"), `${git("show", "HEAD:inventory.js")}\n`);
     const stillReady = run("agent-context", task.id, "--assignment-token", strict.assignment_token);
     assert.equal(stillReady.execution.id, strictContext.execution.id);
-    assert.equal(stillReady.policy.context_by_stage, true, "RT-17: changing the file does not alter pinned defaults");
-    assert.equal(stillReady.context.code.content, undefined);
     const startStrict = await move(strict.assignment_token);
     assert.notEqual(startStrict.isError, true, startStrict.content[0].text);
     const implementing = run("agent-context", task.id, "--assignment-token", strict.assignment_token);
@@ -1632,19 +1610,8 @@ test(
     const verifying = run("agent-context", task.id, "--assignment-token", strictReviewer.assignment_token);
     assert.equal(verifying.next_action, "verify");
     assert.equal(verifying.context.code.content, implementing.context.code.content);
-    assert.equal(verifying.context.knowledge.results, undefined);
     assert.equal(verifying.plugins.capabilities["native-verification"], "ticket-check");
 
-    const skills = join(workspace, ".agents", "skills");
-    for (const name of ["stock-check", "ungranted", "oversized", "linked"]) {
-      await mkdir(join(skills, name), { recursive: true });
-    }
-    const skillText = "# Check inventory\n[REDACTED]\n";
-    await writeFile(join(skills, "stock-check", "SKILL.md"), "# Check inventory\nBearer simulated-secret\n");
-    await writeFile(join(skills, "stock-check", "reference.md"), "reference-not-requested");
-    await writeFile(join(skills, "ungranted", "SKILL.md"), "# Ungranted\n");
-    await writeFile(join(skills, "oversized", "SKILL.md"), "x".repeat(8193));
-    await symlink(join(skills, "ungranted", "SKILL.md"), join(skills, "linked", "SKILL.md"));
     const loadSkill = (name, assignment_token = strict.assignment_token) =>
       serverCall("ticket_assignment_skill", { assignment_token, name });
     const evidenceBeforeSkill = run("agent-evidence", task.id);
@@ -1662,7 +1629,7 @@ test(
     const revisedSkill = await loadSkill("stock-check");
     assert.notEqual(revisedSkill.isError, true, revisedSkill.content[0].text);
     for (const [name, error] of [
-      ["ungranted", /not allowed/],
+      ["ungranted", /not listed in the ticket workflow/],
       ["oversized", /byte limit/],
       ["linked", /regular installed skill/],
     ]) {

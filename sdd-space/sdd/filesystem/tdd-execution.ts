@@ -27,9 +27,10 @@ const executionInput = z.strictObject({
 });
 
 export function testInputFingerprint(root: string, files: string[]) {
+  const checkout = realpathSync(root);
   return hashJson(
     files.map((file) => {
-      const path = resolve(root, file);
+      const path = resolve(checkout, file);
       if (realpathSync(path) !== path || !lstatSync(path).isFile()) {
         throw new Error("Test inputs must be regular repository files");
       }

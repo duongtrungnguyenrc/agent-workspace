@@ -1,3 +1,4 @@
+import { decideDeliveryGate } from "../sdd/runtime/phases/phase4-deliver.mjs";
 import { consumeOperation } from "../sdd/runtime/automatic-assignment.mjs";
 import { dispatchManagedEvent } from "./hook-runtime.mjs";
 import { readFileSync } from "node:fs";
@@ -8,7 +9,12 @@ import { SddError, fail } from "./errors.mjs";
 import { print } from "./output.mjs";
 import { configureWorkspaceHook } from "./agent-hook-config.mjs";
 import { nativeHarnesses, runAgentNativeHook } from "./agent-native-hook.mjs";
-import { agentAssignmentEnvironment, confirmAgentIntake, resumeAgentIntake } from "../sdd/runtime/agent-runtime.mjs";
+import {
+  agentAssignmentEnvironment,
+  confirmAgentIntake,
+  confirmStandaloneIntake,
+  resumeAgentIntake,
+} from "../sdd/runtime/agent-runtime.mjs";
 import { workspaceRoot } from "../workspace/paths.mjs";
 import { validateWorkflowJson } from "../sdd/application/validate-workflow.ts";
 import { workflowValidationInterfaces } from "../sdd/interfaces/workflow-validation.ts";
@@ -17,6 +23,20 @@ function main(argv) {
   const args = parseArgs(argv);
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
+  if (command === "workflow-gate") {
+    if (process.env.SDD_AGENT_WORKFLOW || process.env.SDD_AGENT_TICKET_ID || process.env.SDD_ASSIGNMENT_TOKEN)
+      fail("Only the local user can confirm this decision");
+    print(
+      decideDeliveryGate(openDb(), {
+        run_id: args.run_id,
+        gate_id: Number(args.gate_id),
+        target_ref: args.target_ref,
+        decision: args.decision,
+      }),
+      true,
+    );
+    return;
+  }
   if (command === "agent-intake") {
     const [, action, handle, ticket] = args._;
     if (!handle) usage(2);
@@ -27,6 +47,10 @@ function main(argv) {
     if (action === "confirm" && args._.length === 4) {
       if (process.env.SDD_AGENT_WORKFLOW || process.env.SDD_AGENT_TICKET_ID || process.env.SDD_ASSIGNMENT_TOKEN) {
         fail("Managed intake confirmation must be run by the local user outside the agent session");
+      }
+      if (ticket === "standalone" || ticket === "create-group") {
+        print(confirmStandaloneIntake(openDb(), handle, ticket), true);
+        return;
       }
       if (!/^[1-9]\d*$/.test(ticket) || !Number.isSafeInteger(Number(ticket))) fail("Invalid scope ticket ID");
       print(confirmAgentIntake(openDb(), handle, Number(ticket)), true);

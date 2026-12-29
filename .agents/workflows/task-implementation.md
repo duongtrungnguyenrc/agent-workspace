@@ -1,6 +1,6 @@
 ---
 name: task-implementation
-description: "Execute an approved SDD Space task: branch, implement the plan, verify, run the agent review and fix loop, pass local user review, commit, and open the pull request."
+description: "Implement and verify an SDD Space task, review the candidate and deliver under the applicable gates."
 default: false
 base_branch: develop
 implementation_scope: source/**
@@ -9,9 +9,9 @@ start: checkout
 
 # Task implementation
 
-> Start at `checkout` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
+> Resume the current checkpoint. Start at `checkout` for a fresh implementation. Follow each stage’s `next` and the applicable branch.
 
-Run this workflow on a task that `task-planning` has already taken through approval. It writes the code, so it is the half with the local review gate.
+For a bound run use [TDD and Deliver](../skills/use-sdd-space/references/tickets.md#tdd). Follow the current checkpoint and configured gates. The checkout, manual start and delivery commands below apply to ticket-only work.
 
 Holds for every stage:
 
@@ -29,11 +29,11 @@ Stop and ask the user when the approved plan and the current code conflict in a 
 
 Before preparing the checkout, resolve each affected original source repository in `.agents/project-rules/README.md` and read its required `structure.md` and `conventions.md`. If missing, use [Extract Project Characteristics](../skills/extract-project-characteristics/SKILL.md) to create them. Cite the applicable rules when recording checkout and setup decisions.
 
-Use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) for isolation. Use the workspace's ticket worktree helper where available. Verify the checkout, approved base and [branch naming](../skills/task-implement/references/git-workflow.md) before setup or edits.
+For a run, verify the engine-provisioned worktree and continue at the baseline. For ticket-only work use [prepare-git-worktrees](../skills/prepare-git-worktrees/SKILL.md) for isolation. Use the workspace's ticket worktree helper where available. Verify the checkout, approved base and [branch naming](../skills/task-implement/references/git-workflow.md) before setup or edits.
 
-Take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
+For ticket-only work take the prefix from the task `kind` (`feature -> feat/`, `bugfix -> fix/`, `refactor -> refactor/`, `chore -> chore/`, `docs -> docs/`, `test -> test/`); set the kind first when it is missing. With a source ticket, use `<prefix>/<source-ticket-id>-sdd-<task-ticket-id>-<short-title>`.
 
-Record the trace with `ticket_update` (`id`, `branch`, `base_commit`) and `ticket_progress_log` (`id`, `step: <approved step number>`, `step_status: "in_progress"`, `description`).
+For ticket-only work record the trace with `ticket_update` (`id`, `branch`, `base_commit`) and `ticket_progress_log` (`id`, `step: <approved step number>`, `step_status: "in_progress"`, `description`).
 
 ## Establish the test baseline
 
@@ -47,13 +47,13 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 Follow [conflict checks](../skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks) on a blocked checkpoint or before changing a managed proposal.
 
-In work mode start the approved child task by ID. Hooks resolve its checkout and assignment. On a continuation request, explain the scope and ask once. Retry the identical operation after explicit consent. Keep local-only work out of verification and publication records.
+For ticket-only work start the approved child task by ID. Hooks resolve its checkout and assignment. On a continuation request, explain the scope and ask once. Retry the identical operation after explicit consent. Do not ask again for edits within the active assignment; apply the normal review and publication gates independently.
 
 For [managed work](../skills/use-sdd-space/references/tickets.md#managed-planning-and-execution) reuse the current hook checkpoint. Call `ticket_assignment_context` when missing or stale. Refresh after each step or stage change. Inspect feedback and drift. Request only missing scope, source or knowledge. Preserve provenance for durable findings.
 
-On start or resume check both required project rule documents against the actual checkout. Resolve worktrees to the original project. Verify the plan's entry points, wiring, consumers and native tests. Use the configured [exploration capability](../skills/use-sdd-space/references/context-capabilities.md). For discrepancies use [Task Understanding](../skills/task-understanding/SKILL.md). Route open decisions to `blocked` before affected edits. For material plan changes return to planning with `revision_reason` and obtain fresh approval.
+On start or resume check both required project rule documents against the actual checkout. Resolve worktrees to the original project. Verify the plan's entry points, wiring, consumers and native tests. Use the configured [exploration capability](../skills/use-sdd-space/references/context-capabilities.md). For discrepancies use [Task Understanding](../skills/task-understanding/SKILL.md). Route open decisions to `blocked` before affected edits. For material plan changes return to planning with `revision_reason` and recheck the applicable approval gate.
 
-Start approved work via `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"` and `description` when the current action permits. For [authorized parallel work](../skills/parallel-execution/SKILL.md), assign independent steps with scoped rules, acceptance IDs, contracts, exclusive paths, checkout and evidence requirements. Resolve shared interfaces first. The coordinator owns integration, progress and gates.
+For ticket-only work start via `ticket_move` with `id`, `status: "in_progress"`, `workflow: "task-implementation"` and `description` when the current action permits. For [authorized parallel work](../skills/parallel-execution/SKILL.md), assign independent steps with scoped rules, acceptance IDs, contracts, exclusive paths, checkout and evidence requirements. Resolve shared interfaces first. The coordinator owns integration, progress and gates.
 
 Follow [native TDD](../skills/task-implement/references/test-driven-implementation.md) for each behavior.
 
@@ -61,7 +61,7 @@ Follow [native TDD](../skills/task-implement/references/test-driven-implementati
 2. Make the smallest passing change. Run the same case and regressions. Preserve the Green checkpoint and output. Re-establish Red if inputs change.
 3. Refactor only on green, rerun focused tests after each change and preserve passing characterization baselines. Execute planned manual or specialized checks where applicable.
 
-Treat every top-level checklist item as a monitorable step. The coordinating agent calls `ticket_progress_log` with `id`, `step`, `description`, and `step_status: "in_progress"` before executing or dispatching it and `step_status: "completed"` after verifying it. Omit `percent` on step updates; the tool derives it. If blocked on something the code cannot answer, use `ticket_move` with `status: "hold"` and the reason.
+Treat every top-level checklist item as a monitorable step. For a bound run check observed step status before logging. The coordinator uses `ticket_progress_log` with `id`, `step`, `description`, and `step_status: "in_progress"` before execution if still pending, and `step_status: "completed"` after verifying it. Omit `percent` on step updates; the tool derives it. Record blockers with `step_status: "blocked"` and route unresolved decisions to clarification.
 
 ## Blocked on a decision only a human can make?
 
@@ -110,7 +110,11 @@ Fix the confirmed in-scope findings in the assigned worktrees. Use the same Red�
 ## Local user review
 
 > key: `local_review` · gate: `local_review` · next: `reviewed`
-> Gate: request the local review and stop until the user confirms; `ticket_add_commit` and `ticket_pr` refuse the task otherwise.
+> Gate: for a run, transition to Deliver after agent review, then call the transition for Deliver. Follow the returned gate. For ticket-only work request local review and wait for confirmation.
+
+For a run, present the verified checkout, commit, changes, test results and inspection command when local review is enabled. For a waiting PR gate present the PR and head. Resume through [Deliver](../skills/use-sdd-space/references/tickets.md#deliver) after a decision. A rejected candidate returns to TDD.
+
+For ticket-only work follow the manual procedure below.
 
 Confirm the latest candidate has completed `verify` and `agent_review`, including when resuming from a ticket that points to the local user gate. If evidence is missing or stale, resume verification and agent review first. Then call `ticket_request_review` with `id` and `description` and stop.
 
@@ -120,7 +124,7 @@ The description lists the changed files, agent-review findings and dispositions,
 
 > key: `reviewed` · type: `branch`
 >
-> - **Confirmed** → `commit`
+> - **Gate passed or skipped by configuration** → `commit`
 > - **Changes requested** → `implement`
 
 When changes are requested, read `pending_feedback` and `plan_history` from `ticket_get`. If rework changes the specification or execution plan, update it via `ticket_update` so the local-review feedback is linked to the new version (adding `revision_reason` when needed).
@@ -129,13 +133,13 @@ When changes are requested, read `pending_feedback` and `plan_history` from `tic
 
 > key: `commit` · gate: `none` · next: `pr`
 
-Verify the task diff and reviewed candidate still match the user-confirmed snapshot. Changes to the candidate go through verification, agent review and a fresh local user review before Git delivery. Stage only the files that belong to this task. Follow [git-workflow.md](../skills/task-implement/references/git-workflow.md) for the message and commit contents, then record every commit with `ticket_add_commit` (`id`, `commit_hash`, `url`, `branch`, `message`).
+For a run, use the verified TDD commit from the report and continue from the engine checkpoint. For ticket-only work verify the task diff and reviewed candidate still match the user-confirmed snapshot. Changes to the candidate go through verification, agent review and a fresh local user review before Git delivery. Stage only the files that belong to this task. Follow [git-workflow.md](../skills/task-implement/references/git-workflow.md) for the message and commit contents, then record every commit with `ticket_add_commit` (`id`, `commit_hash`, `url`, `branch`, `message`).
 
 ## Pull request
 
 > key: `pr` · gate: `none` · next: `close` · capabilities: `delivery`
 
-Resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/task-implement/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
+For a run, use the engine’s PR receipt and wait on any configured PR gate. For ticket-only work resolve the project's `delivery` capability, check readiness, and use the authorized provider to push the branch and open the PR. [git-workflow.md](../skills/task-implement/references/git-workflow.md) lists what the PR body must contain. Record the delivery trace and move the task to review:
 
 - `ticket_pr` with `id`, `pr_url`, `pr_status: "open"`, and `description`.
 - `ticket_pipeline` with `id`, `pipeline_status: "pending"`, `pipeline_url`, and `description`.
@@ -147,4 +151,4 @@ Offer to announce the PR through a notification plugin when the project has one,
 
 > key: `close` · gate: `none` · next: `end`
 
-After merge or explicit user acceptance, call `ticket_move` with `status: "closed"` and a description. A direct request to close or move a ticket counts as acceptance for that status change. Act without asking again, even after a revision change. Keep verification, local review and Git delivery evidence unchanged.
+For a run, verify the completed checkpoint and report the confirmed merge, ticket closure and cleanup. For ticket-only work, after merge or explicit user acceptance, call `ticket_move` with `status: "closed"` and a description. A direct request to close or move a ticket counts as acceptance for that status change. Act without asking again, even after a revision change. Keep verification, local review and Git delivery evidence unchanged.

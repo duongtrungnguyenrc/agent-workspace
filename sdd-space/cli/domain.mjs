@@ -1,3 +1,4 @@
+import { decideDeliveryGate } from "../sdd/runtime/phases/phase4-deliver.mjs";
 import { workspaceDatabasePath } from "../workspace/storage.ts";
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
@@ -36,6 +37,7 @@ import {
   updateMarketplaceSkill,
 } from "../workspace/skills.mjs";
 import { recordWorkspaceRevision, setting, setSetting } from "../workspace/settings.mjs";
+import { loadWorkspaceConfig } from "../workspace/engine-config.ts";
 
 import {
   STATUSES,
@@ -103,6 +105,7 @@ function dbPath() {
 }
 
 function openDb(path = dbPath()) {
+  loadWorkspaceConfig(workspaceRoot);
   return openWorkspaceDatabase(path, canAutoCloseTicket);
 }
 
@@ -217,6 +220,7 @@ function knownWorkspaceEntries() {
 async function serve(args) {
   const { startServer } = await import("../server/index.ts");
   return startServer(args, {
+    decideDeliveryGate,
     STATUSES,
     TICKET_TYPES,
     KINDS,

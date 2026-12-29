@@ -5,23 +5,67 @@ Use the local workspace MCP connection (`sdd-mcp --workspace`) for agent ticket 
 ## Ticket model
 
 - A `group` describes a user story or capability. Its `feature` children describe individual use cases. Both use `specification` for product documentation.
-- A `task` is an implementation unit under a group or feature, or a standalone ticket when the workflow permits. Its `specification` captures implementation context; its `execution_plan` must be reviewed before implementation.
+- A `task` is an implementation unit under a group or feature, or a standalone ticket when the workflow permits. Its `specification` captures implementation context; its `execution_plan` must pass the applicable SDD gate before implementation.
 - `id` and `parent_id` are positive integers (use `42` for `SDD-42`). `source_*` identifies an external requirement, not a parent ticket.
-- When intake leaves the parent unresolved, call `ticket_search` with `query` and `parent_for: "task"`. Review `kind_detection` and up to three `parent_suggestion` candidates. Confirm the kind and suggested parent for free-form task intake; omit `parent_id` only after the user accepts a standalone task.
+- When intake leaves the parent unresolved, call `ticket_search` with `query` and `parent_for: "task"`. Review `kind_detection` and up to three `parent_suggestion` candidates. Assess the suggested parent and confirm the scope choice before creation.
 - Use `ticket_create` for a ticket and `ticket_update` for changes. Follow the [ticket and plan templates](../../write-product-specs/references/ticket-templates.md) for scenario, contract, acceptance and verification coverage. Write the specification before the execution plan. Pass Markdown as literal text, never as `@file` syntax. See the [worked order submission plan](../../write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 
 ## Managed planning and execution
 
-For runtime work sessions, use the following sequence in addition to the ticket model above.
+Use the injected checkpoint. With a **run_id** for a fresh intake or bound task, follow the [workflow run](#workflow-run) below. For a ticket without a run, use [ticket-only execution](#ticket-only-execution). A ticket ID alone does not identify a workflow run.
+
+## Workflow run
+
+Read only the current phase. Use `workflow_run_get` with `{"run_id":"<uuid>"}` on resume, after a decision or when the checkpoint is stale. Read `phase`, `revision`, `artifact.payload`, `ticket_id` and `gate`. Use `workspace_config_get` for sources and approval settings. Treat `allowed_tools` as action names and use MCP `tools/list` for actual schemas.
+
+At each phase boundary call `workflow_run_transition` with `{"run_id":"<uuid>","expected_revision":1,"command_id":"<unique-operation-id>"}` using the current revision. Reuse the same arguments after a lost response. Read the checkpoint before retrying an error. Use a fresh command ID for a different transition. A waiting gate suspends the operation. Resume after the decision using the live revision. On configuration drift stop and reconcile the scope with the workspace owner.
+
+### Intake
+
+Use the original prompt and current checkpoint. Follow-ups reuse the active session run. Use an explicit run ID or active SDD ticket ID to resume elsewhere. Start a separate request with `New request:` or `Yêu cầu mới:`. For a fresh intake:
+
+1. Call `query_engine_state` with `run_id`, then `query_knowledge_graph` with `run_id`, `query` and `view: "current"`. For a ticket search retain `id` and continue with the returned `cursor` until exhausted.
+2. Read relevant tracked files with `read_code_mcp` using `run_id` and a workspace-relative `path` under a configured source. Keep this phase read-only.
+3. Compare candidate tasks and groups against the request. Ask whether to resume similar work. When a group fits, explain the match and ask whether to link it or create a separate group. Otherwise propose group creation or standalone scope. The local user records the choice with `sdd agent-intake confirm <intake_id> <listed-numeric-id|create-group|standalone>`. Read the result with `sdd agent-intake resume <intake_id>`. Resume an existing active task by its run ID.
+4. Transition to SDD after lookup, graph and code evidence and any required clarification. Check the saved `intake_summary`. For an explicit ticket without an intake handle, check for a bound run. If none exists, use the ticket-only path for that existing ticket.
+
+### SDD
+
+Compare the prompt, current knowledge, cited revisions and live code. Resolve disagreements through [conflict checks](knowledge-and-workflow.md#conflict-checks) and user Q&A. Confirm scope before creating a task. For `create-group`, call `workflow_group_create` with `run_id` and `title` and reuse the returned ID. For a fresh task call `ticket_create` with `run_id`, `type: "task"`, `title` and the selected `parent_id` unless standalone. Use one task and one configured Git root per run. Reuse the bound ticket on retry.
+
+Complete [planning pages](#planning-pages) before each write. Save the specification first, then the plan with scope, acceptance IDs, test inputs and dependencies. Refresh after the plan and after feedback. Transition with the current revision. With `approvals.sdd_review` enabled, present the current spec and plan for approval in the UI or local CLI. On rejection read `pending_feedback` and `plan_history`, revise with `revision_reason` and refresh evidence. With review disabled the runtime records its own authorization. Confirm the `spec_artifact` and provisioned checkout on entry to TDD.
+
+### TDD
+
+Use `artifact.payload.worktree` and the current assignment. The transition starts the ticket and provisions the checkout. Compare the planned base and current diff. Follow [native TDD](../../task-implement/references/test-driven-implementation.md#runtime-work-tickets) and [parallel execution](../../parallel-execution/SKILL.md) when applicable. Use `ticket_progress_log` with `id`, `step` (position or exact title), `description` and `step_status` to record blockers and verified completion of each active step. Hooks record observed edits and can start the step. Refresh the assignment after each step.
+
+On the integrated candidate, run the managed three-snapshot replay and `sdd ticket verify <id>` with the pinned review assignment. Run agent review, fix findings and repeat affected checks. Transition only with all steps complete and the verified worktree clean. Check the `tdd_report` commit.
+
+### Deliver
+
+Call the transition for Deliver with the current revision. The provider configured in `delivery.command` publishes the verified commit. If missing, report the configuration blocker and retain the checkpoint. With `approvals.local_review: true` the engine waits before publication. With `approvals.pr_review: true` it waits after PR creation and before merge. A disabled gate is recorded as skipped by configuration. Present the exact checkout and commit or PR and head for review. The user decides in the Plan tab or with `sdd workflow-gate --run-id <run_id> --gate-id <gate.id> --target-ref '<gate.target_ref>' --decision approve` or `reject`.
+
+On delivery rejection reload the TDD checkpoint and verify a revised candidate. On provider or cleanup failure resume the same run and retry the transition. Let the engine record publication, `in_review`, confirmed merge, cleanup and closure. Report the final `delivery_report` with the ticket, commit, PR, merge and cleanup result.
+
+### Planning pages
+
+1. Call `ticket_planning_context` with e.g. `{"id":42,"query":"inventory limit","path":"src/inventory.ts","checkout":"source/backend"}`. Omit `checkout` at the workspace Git root. Use a tracked source or test file. While `planning_evidence.complete` is false, repeat those inputs with `after_event_id` set to the last `event_id`. Join `documents[].text` by `revision_id` in contiguous UTF-16 offset order, then parse the redacted JSON. Restart without a cursor on stale context. Resolve contradictions before continuing.
+2. Before each specification or plan write, [assess the exact proposal](knowledge-and-workflow.md#conflict-checks) against all active constraints. Write the specification via `ticket_update`. Repeat step 1 before writing the plan and after the plan edit before the SDD gate. Missing pages, changed graph references, a changed HEAD or changes anywhere in the referenced file can block the operation. Highlight the **inspected branch and full commit SHA for each repository**. Follow [planning revision checks](../../task-implement/references/git-workflow.md#planning-revision) before implementation and on resume. Evaluate committed, staged, unstaged and untracked changes. If they invalidate the approach, propose a revised plan and recheck the applicable gate.
+
+## Ticket-only execution
+
+For tickets without a bound run:
 
 1. Resolve scope. A single valid task ID leads to planning. For a group or feature select a child task. Ask for scope on an unknown ID or no match. For multiple IDs or inferred matches, present the returned candidates. On `scope-pending` with listed candidates, a human in a separate local terminal chooses a listed ID with `sdd agent-intake confirm <intake_id> <numeric-id>`. Resume with `sdd agent-intake resume <intake_id>`. This selects scope only.
 2. Reuse the task or create a confirmed draft with `type: "task"` and no specification or plan. Update its parent separately. Check source requirements, project rules, implementation and native tests. Fetch a brief only for missing context.
-3. Call `ticket_planning_context` with e.g. `{"id":42,"query":"inventory limit","path":"src/inventory.ts","checkout":"source/backend"}`. Omit `checkout` at the workspace Git root. Use a tracked source or test file. While `planning_evidence.complete` is false, repeat those inputs with `after_event_id` set to the last `event_id`. Join `documents[].text` by `revision_id` in contiguous UTF-16 offset order, then parse the redacted JSON. Restart without a cursor on stale context. Resolve contradictions before continuing.
-4. Before each specification or plan write, [assess the exact proposal](knowledge-and-workflow.md#conflict-checks) against all active constraints. Write the specification via `ticket_update`. Repeat step 3 before writing the plan and after the plan edit before human approval. Missing pages, changed graph references, a changed HEAD or changes anywhere in the referenced file can block the operation. Highlight the **inspected branch and full commit SHA for each repository**. Follow [planning revision checks](../../task-implement/references/git-workflow.md#planning-revision) before implementation and on resume. Evaluate committed, staged, unstaged and untracked changes. If they invalidate the approach, propose a revised plan and wait for approval.
+3. Complete [planning pages](#planning-pages) before each write and refresh before approval.
+4. Save the specification and then the execution plan using separate `ticket_update` calls.
 5. After approval in work mode call `ticket_move` to `in_progress` with the task ID. If a start or edit is blocked only by missing plan approval, present the current plan and ask the user whether to approve that revision. For other continuation prompts, explain the specific risk. Interpret the next user reply in context; never require specific words or a ticket ID. Use the decision command injected by the native hook only after an explicit decision. Decline for refusal or a different request; ask for clarification if uncertain. After reporting consent, retry the identical action. The hook records plan approval on retry when that was the question; do not invoke approval as an agent tool. Local-only consent cannot approve a plan, resolve conflicts or authorize delivery. Hooks issue and refresh scoped assignments automatically. Respect explicit bindings. From workspace root the runtime prefers the task worktree, then the nearest ancestor for the approved project. Starting from an ancestor worktree is also valid. Reuse a fresh hook checkpoint. If missing, call `ticket_assignment_context` or resume via `ticket_agent_hook` with `step-resume`. On step changes inspect `active_step`. If instructions are truncated, retrieve the missing details from the approved plan. A stale native session needs a fresh prompt or restart. For auditing inspect `ticket_agent_evidence` for recorded checkpoints. Keep tokens in the agent environment.
 6. For runtime TDD use the review assignment on the clean candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the actual task ID and absolute `red` and `green` checkout paths in the JSON. A standalone check cannot unlock managed verification. Request review of the verified candidate and wait for human confirmation before delivery.
 
 ## Lifecycle
+
+For a bound run use [workflow run](#workflow-run) for transitions. Manual status and review operations apply to tickets without a run. Both paths use the same ticket reads and progress tools.
 
 - A human can move an approved task to `in_progress` from the board or local CLI without an assignment. This changes ticket status only. The agent still starts the task through the managed hook, even if the ticket already shows `in_progress`.
 - `ticket_request_review` moves the verified task to `in_review`. Human confirmation of that candidate sets `ready_to_deliver`; requested changes return it to `in_progress`. Never use `ticket_move` to grant delivery. Recheck the candidate before delivery; a new verification invalidates the prior review.

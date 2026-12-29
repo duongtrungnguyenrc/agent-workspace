@@ -2,14 +2,17 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 const cli = fileURLToPath(new URL("../../cli/sdd.mjs", import.meta.url));
-function fixture(t: TestContext, managed = false, verifier?: string[], approved = true) {
+function fixture(t: TestContext, managed = false, verifier?: string[], approved = true, testFile?: string) {
+  const tdd = testFile
+    ? `\n\n\`\`\`sdd-tdd\n${JSON.stringify({ criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: [testFile] })}\n\`\`\``
+    : "";
   const root = mkdtempSync(join(tmpdir(), "auto-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const cwd = join(root, "source", "inventory");
@@ -52,7 +55,7 @@ function fixture(t: TestContext, managed = false, verifier?: string[], approved 
       "--specification",
       "Update inventory stock",
       "--execution-plan",
-      "- [ ] Update `stock.js` and `stock.test.cjs`",
+      "- [ ] Update `stock.js` and `stock.test.cjs`" + tdd,
     ).id,
   );
   run(
@@ -103,8 +106,47 @@ test("approved task starts and resumes across hook and CLI processes without a t
   assert.equal(hook("git push")?.permissionDecision, "deny");
 });
 
+test("one plan confirmation permits repeated in-scope edits without an agent policy", (t) => {
+  const { id, hook, decide, cwd, db } = fixture(t, true, undefined, false);
+  assert.notEqual(hook("cat stock.js")?.permissionDecision, "deny");
+  const command = "touch stock.js";
+  assert.match(hook(command)?.permissionDecisionReason, /approve.*v1/i);
+  assert.notEqual(decide("Tôi duyệt kế hoạch này, triển khai nhé.")?.permissionDecision, "deny");
+  assert.notEqual(hook(command)?.permissionDecision, "deny");
+  writeFileSync(join(cwd, "stock.js"), "export const stock=2");
+  assert.notEqual(hook("touch stock.test.cjs")?.permissionDecision, "deny");
+  assert.equal(db.prepare("select count(*) n from runtime_continuations").get()?.n, 0);
+  assert.equal(hook("touch other.js")?.permissionDecision, "deny");
+  assert.equal(hook("git push")?.permissionDecision, "deny");
+  assert.equal(existsSync(join(cwd, ".sdd-agent-policy.json")), false);
+});
+
+test("first scoped edit starts an approved assignment after start preflight alone", (t) => {
+  const { id, hook, ticket, cwd } = fixture(t, true);
+  writeFileSync(join(cwd, ".sdd-agent-policy.json"), "malformed and ignored");
+  assert.notEqual(hook(`sdd ticket start ${id}`)?.permissionDecision, "deny");
+  assert.equal(hook("touch other.js")?.permissionDecision, "deny");
+  assert.equal(ticket("get", id).status, "ready_to_implement");
+  assert.notEqual(hook("touch stock.js")?.permissionDecision, "deny");
+  assert.equal(ticket("get", id).status, "in_progress");
+});
+
+test("approval rejects an incomplete native TDD declaration", (t) => {
+  const { id, ticket } = fixture(t, false, undefined, false);
+  ticket(
+    "update",
+    id,
+    "--execution-plan",
+    "- [ ] Update `stock.js`\n\n```sdd-tdd\n{}\n```",
+    "--revision-reason",
+    "Declare native TDD inputs",
+  );
+  assert.throws(() => ticket("approve", id), /Invalid ticket plan sdd-tdd input/);
+  assert.equal(ticket("get", id).user_reviewed, false);
+});
+
 test("manual move leaves managed execution ready until the agent starts it", (t) => {
-  const { id, db, cwd, hook, run, ticket } = fixture(t, true);
+  const { id, db, cwd, hook, run, ticket } = fixture(t, true, undefined, true, "stock.test.cjs");
   const move = ["ticket", "move", id, "--status", "in_progress", "--json"];
   const stage = () => db.prepare("select stage from ticket_executions where ticket_id=?").get(id)?.stage;
   assert.equal(ticket("get", id).status, "ready_to_implement");
@@ -113,13 +155,6 @@ test("manual move leaves managed execution ready until the agent starts it", (t)
   assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 0);
   assert.equal(stage(), undefined);
 
-  writeFileSync(
-    join(cwd, ".sdd-agent-policy.json"),
-    JSON.stringify({
-      version: 1,
-      tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.cjs"] },
-    }),
-  );
   const start = hook(`sdd ticket move ${id} --status in_progress`);
   assert.notEqual(start?.permissionDecision, "deny", JSON.stringify(start));
   assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 1);
@@ -174,19 +209,12 @@ test("another session can resume only after an explicit scoped reply", (t) => {
 
 for (const location of ["root", "parent"] as const) {
   test(`start from ${location} with both parent and task worktrees`, (t) => {
-    const { id, git, run, root, db } = fixture(t, true);
+    const { id, git, run, root, db } = fixture(t, true, undefined, true, "stock.test.js");
     const tree = (scope: string) => join(root, "source", ".worktrees", `SDD-${scope}`, "inventory");
     for (const scope of ["1", id]) {
       git("worktree", "add", "-qb", `feat/sdd-${scope}-work`, tree(scope), "HEAD");
     }
     const selected = location === "root" ? id : "1";
-    writeFileSync(
-      join(tree(selected), ".sdd-agent-policy.json"),
-      JSON.stringify({
-        version: 1,
-        tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.js"] },
-      }),
-    );
     const pre = run(["agent-hooks", "dispatch", "--harness", "codex"], {
       session_id: "worker",
       cwd: location === "root" ? root : tree("1"),
@@ -216,16 +244,9 @@ for (const location of ["root", "parent"] as const) {
 }
 
 test("automatic work resolves the actual linked worktree at start and keeps Red mandatory", (t) => {
-  const { id, git, run, cwd, db } = fixture(t, true);
+  const { id, git, run, cwd, db } = fixture(t, true, undefined, true, "stock.test.js");
   const tree = join(cwd, "..", ".worktrees", "SDD-1", "inventory");
   git("worktree", "add", "-qb", "feat/sdd-1-work", tree, "HEAD");
-  writeFileSync(
-    join(tree, ".sdd-agent-policy.json"),
-    JSON.stringify({
-      version: 1,
-      tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.js"] },
-    }),
-  );
   const pre = (cmd: string) =>
     run(["agent-hooks", "dispatch", "--harness", "codex"], {
       session_id: "worker",
@@ -245,15 +266,8 @@ test("automatic work resolves the actual linked worktree at start and keeps Red 
   assert.notEqual(pre("touch " + join(tree, "stock.test.js"))?.permissionDecision, "deny");
 });
 
-test("MCP consumes a single automatic preflight and a managed policy still requires native Red", async (t) => {
-  const { id, run, cwd, root, hook } = fixture(t, true);
-  writeFileSync(
-    join(cwd, ".sdd-agent-policy.json"),
-    JSON.stringify({
-      version: 1,
-      tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.js"] },
-    }),
-  );
+test("MCP consumes a single automatic preflight and the approved plan still requires native Red", async (t) => {
+  const { id, run, cwd, root, hook } = fixture(t, true, undefined, true, "stock.test.js");
   const args = { id: Number(id), status: "in_progress", description: "Start inventory" };
   const pre = run(["agent-hooks", "dispatch", "--harness", "codex"], {
     session_id: "one",
@@ -281,14 +295,7 @@ test("MCP consumes a single automatic preflight and a managed policy still requi
 });
 
 test("an unapproved managed task starts only after consent to its current plan and retry of the same action", (t) => {
-  const { id, hook, decide, db, ticket, run, cwd } = fixture(t, true, undefined, false);
-  writeFileSync(
-    join(cwd, ".sdd-agent-policy.json"),
-    JSON.stringify({
-      version: 1,
-      tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.cjs"] },
-    }),
-  );
+  const { id, hook, decide, db, ticket, run, cwd } = fixture(t, true, undefined, false, "stock.test.cjs");
   const command = `sdd ticket start ${id}`;
   const approvals = () => db.prepare("select count(*) n from ticket_events where type='ticket.approved'").get()?.n;
   assert.equal(hook(`sdd ticket approve ${id}`)?.permissionDecision, "deny");
@@ -300,7 +307,10 @@ test("an unapproved managed task starts only after consent to its current plan a
   decide("Only the other task is approved.", "one", "decline");
   assert.equal(hook(command)?.permissionDecision, "deny");
   assert.equal(approvals(), 0);
-  assert.notEqual(decide("Phương án này ổn rồi, triển khai theo nội dung đã trình bày nhé.")?.permissionDecision, "deny");
+  assert.notEqual(
+    decide("Phương án này ổn rồi, triển khai theo nội dung đã trình bày nhé.")?.permissionDecision,
+    "deny",
+  );
   assert.notEqual(hook(command)?.permissionDecision, "deny");
   assert.equal(approvals(), 1);
   assert.equal(ticket("get", id).status, "ready_to_implement");
@@ -341,8 +351,10 @@ test("confirming a draft plan cannot authorize a changed plan or a different act
   assert.equal(ticket("get", id).user_reviewed, false);
 });
 
-test("missing TDD policy offers only scoped local work on consent without fabricating managed execution", (t) => {
+test("takeover receipts are fresh and native-harness bound", (t) => {
   const { id, hook, db, ticket, cwd, run } = fixture(t, true);
+  assert.notEqual(hook(`sdd ticket start ${id}`, "initial")?.permissionDecision, "deny");
+  run(["ticket", "start", id, "--json"], undefined, true);
   const question = hook("touch stock.js");
   assert.match(question.permissionDecisionReason, /continue SDD-2/i);
   const noReply = "sdd agent-hooks decide 00000000-0000-0000-0000-000000000000 confirm";
@@ -354,7 +366,7 @@ test("missing TDD policy offers only scoped local work on consent without fabric
   const stale = JSON.parse(hook("Does this change go to production?", "one", true).additionalContext).reply_id;
   const reply = JSON.parse(hook("Cứ làm phần sửa này, chưa cần triển khai gì khác.", "one", true).additionalContext);
   assert.equal(reply.ticket_id, Number(id));
-  assert.match(reply.question, /local edit only/i);
+  assert.match(reply.question, /owns this assignment/i);
   const decision = `sdd agent-hooks decide ${reply.reply_id} confirm`;
   assert.equal(hook(`sdd agent-hooks decide ${stale} confirm`)?.permissionDecision, "deny");
   assert.equal(hook(decision, "other")?.permissionDecision, "deny");
@@ -363,11 +375,11 @@ test("missing TDD policy offers only scoped local work on consent without fabric
   assert.equal(hook(decision)?.permissionDecision, "deny");
   const local = hook("touch stock.js");
   assert.notEqual(local.permissionDecision, "deny");
-  assert.match(local.additionalContext, /local-only/);
+  assert.notEqual(hook("touch stock.test.cjs")?.permissionDecision, "deny");
   assert.equal(hook("touch other.js").permissionDecision, "deny");
   assert.equal(hook("git push").permissionDecision, "deny");
-  assert.equal(db.prepare("select count(*) n from ticket_executions").get()?.n, 0);
-  assert.equal(ticket("get", id).status, "ready_to_implement");
+  assert.equal(db.prepare("select count(*) n from ticket_executions").get()?.n, 1);
+  assert.equal(ticket("get", id).status, "in_progress");
 
   const copilot = (event: string, fields: object) =>
     run(["agent-hooks", "dispatch", "--harness", "copilot", "--event", event], { sessionId: "one", cwd, ...fields });
@@ -379,7 +391,7 @@ test("missing TDD policy offers only scoped local work on consent without fabric
   const copilotDecision = `pnpm sdd agent-hooks decide ${JSON.parse(updated.slice(transformedPrompt.length)).reply_id} confirm`;
   assert.equal(hook(copilotDecision)?.permissionDecision, "deny");
   assert.notEqual(shell(copilotDecision).permissionDecision, "deny");
-  assert.match(shell("touch stock.js").additionalContext, /local-only/);
+  assert.notEqual(shell("touch stock.js")?.permissionDecision, "deny");
 });
 
 test("Antigravity can retry an ambiguous root write in the explicit linked worktree", (t) => {
@@ -403,30 +415,27 @@ test("Antigravity can retry an ambiguous root write in the explicit linked workt
     const prompt = dispatch({ hookEventName: "PreInvocation", invocationNum: 0, lastUserInput });
     const { reply_id } = JSON.parse(prompt.injectSteps[0].systemMessage.systemMessage);
     assert.deepEqual(dispatch({ hookEventName: "PreInvocation", invocationNum: 1, lastUserInput }), {});
-    assert.notEqual(nativeEdit("run_command", { CommandLine: `pnpm sdd agent-hooks decide ${reply_id} confirm` }).decision, "deny");
+    assert.notEqual(
+      nativeEdit("run_command", { CommandLine: `pnpm sdd agent-hooks decide ${reply_id} confirm` }).decision,
+      "deny",
+    );
   };
   const writePath = (Path: string) => nativeEdit("write_file", { Path, Content: "fixture", Overwrite: true });
-  dispatch({ hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: "try again" });
-  const question = writePath(destination);
-  assert.equal(question.decision, "deny");
-  assert.match(question.reason, new RegExp(`continue SDD-${id}`, "i"));
-  decide("Đồng ý, bạn cứ tiếp tục nhé.");
-  assert.equal(write(join(tree, "other.js")).decision, "deny");
+  dispatch({ hookEventName: "PreInvocation", invocationNum: 0, lastUserInput: `Resume SDD-${id}` });
   const allowed = writePath(destination);
   assert.notEqual(allowed.decision, "deny", JSON.stringify(allowed));
-  assert.match(JSON.stringify(allowed), /local-only/);
-  assert.equal(writePath(destination).decision, "deny");
-  assert.match(
-    nativeEdit("edit_file", { Path: destination, Edits: [{ Target: "before", Replacement: "after" }] }).reason,
-    new RegExp(`continue SDD-${id}`, "i"),
+  assert.notEqual(writePath(destination).decision, "deny");
+  assert.notEqual(
+    nativeEdit("edit_file", { Path: destination, Edits: [{ Target: "before", Replacement: "after" }] }).decision,
+    "deny",
   );
-  assert.match(nativeEdit("edit_file", { Path: join(tree, "other.js") }).reason, /approved plan/i);
+  assert.match(nativeEdit("edit_file", { Path: join(tree, "other.js") }).reason, /assigned paths/i);
   assert.match(
     nativeEdit("write_file", { Path: join(tree, "other.js"), TargetFile: destination }).reason,
     /provide.*absolute/i,
   );
-  assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 0);
-  assert.equal(db.prepare("select count(*) n from ticket_executions").get()?.n, 0);
+  assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 1);
+  assert.equal(db.prepare("select count(*) n from ticket_executions").get()?.n, 1);
   assert.equal(ticket("get", id).status, "in_progress");
 
   ticket("update", id, "--title", "Updated inventory stock");
@@ -453,14 +462,13 @@ test("Antigravity can retry an ambiguous root write in the explicit linked workt
   );
   assert.match(writePath(destination).reason, new RegExp(`approve SDD-${id} v1`, "i"));
   decide("I approve the plan.");
-  assert.match(writePath(destination).reason, /No pinned native TDD policy/i);
+  assert.notEqual(writePath(destination).decision, "deny");
   assert.equal(ticket("get", id).user_reviewed, true);
-  decide("Make just that local change.");
-  assert.match(JSON.stringify(writePath(destination)), /local-only/);
+  assert.notEqual(writePath(destination).decision, "deny");
 });
 
-test("automatic review pins the configured native verifier and does not approve delivery", (t) => {
-  const { id, hook, run, cwd, git, db } = fixture(t, false, [process.execPath, "--test", "stock.test.cjs"]);
+test("automatic review uses the configured verifier and delivery still requires human review", (t) => {
+  const { id, hook, run, ticket, cwd, git, db } = fixture(t, false, [process.execPath, "--test", "stock.test.cjs"]);
   writeFileSync(
     join(cwd, "stock.test.cjs"),
     'const test=require("node:test");test("stock",()=>require("node:assert/strict").match(require("node:fs").readFileSync("stock.js","utf8"),/stock=1/))',
@@ -475,6 +483,24 @@ test("automatic review pins the configured native verifier and does not approve 
   }
   assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 2);
   assert.equal(hook("git push")?.permissionDecision, "deny");
+  const request = ["ticket", "local-review", id, "--status", "requested"];
+  const description = "Review stock.test.cjs and its passing native test";
+  assert.notEqual(hook(`sdd ${request.join(" ")} --description "${description}"`)?.permissionDecision, "deny");
+  const review = run([...request, "--description", description, "--json"], undefined, true);
+  assert.equal(review.status, "in_review");
+  assert.equal(hook("git push")?.permissionDecision, "deny");
+  const confirmation = [
+    "local-review",
+    id,
+    "--status",
+    "confirmed",
+    "--verification-event-id",
+    String(review.verification_event_id),
+  ];
+  assert.equal(hook(`sdd ticket ${confirmation.join(" ")}`)?.permissionDecision, "deny");
+  assert.equal(ticket(...confirmation).status, "ready_to_deliver");
+  const publish = hook("git push");
+  assert.notEqual(publish?.permissionDecision, "deny", JSON.stringify(publish));
 });
 
 test("assignment ownership is leased by harness and session and stale leases never block a takeover", (t) => {

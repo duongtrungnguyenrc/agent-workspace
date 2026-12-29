@@ -662,7 +662,7 @@ Define native tests during planning. Keep them in the target project's affected 
 
 For managed behavioral verification, the project-owned adapter must execute the selected native tests on the Red, Green, and final Git snapshots. The recorded execution input identifies the adapter, selected cases, test inputs, and expected Red assertion. The verifier rejects missing or skipped cases, a mismatched assertion, a runner failure, and inconsistent exit status.
 
-For a runtime ticket, use the review assignment environment and [pinned policy and reporter](../../public/README.md#start-or-resume-a-managed-session). Supply absolute paths to clean Red and Green checkouts in the snapshot JSON.
+For a runtime ticket, use the review assignment environment and [the approved plan's TDD inputs and native reporter](../../public/README.md#start-or-resume-a-managed-session). Supply absolute paths to clean Red and Green checkouts in the snapshot JSON.
 
 ```sh
 pnpm sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
@@ -693,3 +693,60 @@ Tests live under `sdd-space/tests/`, organized by the source modules they exerci
 - The local smoke test starts the built application with private temporary SQLite state and exercises CLI, HTTP, MCP, and the Kanban shell. [Local smoke test](../tests/scripts/local-smoke.test.mjs)
 
 Record the exact candidate snapshot, configuration and input revisions, commands, and outcomes. Include every failure by name and distinguish host restrictions from observed application failures. Use the production build for UI checks and the release build to verify distribution packaging.
+
+### Workflow engine delivery
+
+SDD creates `sdd.workspace.json` on startup. `sources` lists workspace-relative Git roots. Each field in
+`approvals` controls whether its gate waits for a person. Set `local_review` to `true` to review the
+verified worktree before publishing. Set `pr_review` to `true` to review the pull request before merging.
+The engine uses the final Git commit verified by TDD for publication.
+
+Set the optional `delivery.command` to the workspace's provider command. For example, a workspace using GitHub
+can configure the bundled adapter with an authenticated `gh` CLI.
+
+```json
+{
+  "version": 1,
+  "sources": ["source/inventory"],
+  "approvals": { "sdd_review": true, "local_review": true, "pr_review": true },
+  "delivery": {
+    "command": [
+      "node",
+      "/absolute/path/to/sdd-space/sdd/interfaces/delivery/github.mjs",
+      "owner/inventory",
+      "main",
+      "origin"
+    ]
+  }
+}
+```
+
+The provider reads one JSON request from stdin in the ticket worktree. An `ensure_pr` request includes
+`idempotency_key`, `run_id`, `ticket_id`, `title`, `commit`, `branch`, `repository`, `checkout`,
+and `base_commit`. Publish that commit on the given branch and find or create its open pull request.
+Return JSON with string `id`, HTTP(S) `url`, exact `head` commit and `state: "open"`.
+For `merge_pr` the request also includes the published `pull_request`. Merge only its expected commit.
+Return the same identity with `state: "merged"` and a provider-confirmed `merge_commit`. The provider
+must look up the result on retries, including when it merged successfully before the caller received a response.
+
+The ticket's Plan tab shows workflow events and delivery gates. A local user can also record a delivery decision with
+`pnpm sdd workflow-gate --run-id <run> --gate-id <id> --target-ref '<target>' --decision approve`.
+Use `reject` to decline the candidate. After a decision, the harness continues the same workflow run.
+
+Follow-up prompts in an active harness session reuse that run's checkpoint. Use an explicit run ID or an
+active ticket ID to resume it in another session. Start a separate request in the same session with
+`New request:` or `Yêu cầu mới:` before the request text.
+
+During Intake, compare likely groups and existing tickets against the request. When an existing group fits, ask the
+user whether to link it or create a separate group. The local user records the choice with
+`pnpm sdd agent-intake confirm <handle> <group-id|create-group|standalone>`. For the group-creation choice,
+`workflow_group_create` creates or returns one group for the run. Use that group ID as the task's `parent_id`.
+
+For independent plan steps, set `parallel_group`, `depends_on`, `write_scope`, and `acceptance_ids` in the
+plan. `workflow_parallel_prepare` returns a compact task and a dedicated worktree for each ready step in a wave.
+A harness can use the returned task with its own subagent and submit the resulting commit to
+`workflow_parallel_integrate`. Alternatively, configure `parallel.command` and call `workflow_parallel_execute`.
+The command receives a single task as JSON on stdin in its isolated checkout. It implements and tests that step,
+then returns `{"commit":"<full Git commit>"}` on stdout. SDD launches up to four workers together, validates each
+clean commit against the step's write scope and integrates it into the ticket worktree. Final native TDD and
+verification run on the integrated candidate.

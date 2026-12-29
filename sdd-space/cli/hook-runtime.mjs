@@ -14,7 +14,76 @@ import { requirePlanningContext } from "../sdd/runtime/context/planning-context.
 import { guardConflict } from "../sdd/runtime/context/conflict-check.mjs";
 import { recordRuntimeLog } from "../sdd/persistence/runtime-logs.ts";
 import { SddError } from "./errors.mjs";
-export const openHookDatabase = (path) => openWorkspaceDatabase(path, canAutoCloseTicket);
+import { redactSensitiveValue } from "../server/security/redaction.ts";
+import { workspaceRoot } from "../workspace/paths.mjs";
+import { loadWorkspaceConfig } from "../workspace/engine-config.ts";
+import {
+  activeTicketWorkflowRun,
+  associateWorkflowSession,
+  currentWorkflowArtifact,
+  forgetWorkflowSession,
+  getWorkflowRun,
+  recordWorkflowTrace,
+  workflowRunForSession,
+} from "../sdd/persistence/workflow-run-repository.ts";
+import { assertToolAllowed } from "../sdd/runtime/workflow/tool-guardrails.mjs";
+import { dispatchLifecycleHook } from "../sdd/runtime/workflow/lifecycle-hooks.mjs";
+import { writeTransaction } from "../sdd/persistence/transaction.ts";
+import { recordTddToolProgress } from "../sdd/runtime/phases/phase3-tdd.mjs";
+export const openHookDatabase = (path) => {
+  loadWorkspaceConfig(workspaceRoot);
+  return openWorkspaceDatabase(path, canAutoCloseTicket);
+};
+function observeWorkflowTool(db, run, event, tool, action, outcome, start) {
+  if (!run || !tool || !action) return;
+  const step =
+    run.ticket_id &&
+    db
+      .prepare(
+        `SELECT id, position, status FROM ticket_plan_steps
+    WHERE ticket_id = ? AND status != 'completed' ORDER BY position LIMIT 1`,
+      )
+      .get(run.ticket_id);
+  const tokenUsage = Object.fromEntries(
+    ["input_tokens", "output_tokens", "cached_input_tokens"].flatMap((key) => {
+      const count = tool.tokenUsage?.[key];
+      return Number.isSafeInteger(count) && count >= 0 ? [[key, count]] : [];
+    }),
+  );
+  writeTransaction(db, () => {
+    const steps = run.phase === "tdd" ? currentWorkflowArtifact(db, run)?.payload.plan_steps : undefined;
+    const stepId = step ? (steps?.[step.position - 1]?.step_id ?? String(step.position)) : null;
+    if (
+      event === "after-action" &&
+      run.phase === "tdd" &&
+      run.ticket_id &&
+      stepId &&
+      ["edit", "verify", "run-tdd", "run_test", "local-commit"].includes(action) &&
+      typeof tool.callId === "string" &&
+      tool.callId.length > 0 &&
+      tool.callId.length <= 200
+    ) {
+      const recorded = recordTddToolProgress(db, run.ticket_id, run.id, stepId, tool.callId, { tool: action, outcome });
+      if (!recorded) return;
+      if (action === "edit" && outcome === "ok" && step.status === "pending") {
+        db.prepare(
+          "UPDATE ticket_plan_steps SET status = 'in_progress', updated_at = datetime('now') WHERE id = ? AND status = 'pending'",
+        ).run(step.id);
+      }
+    }
+    recordWorkflowTrace(db, run.id, {
+      phase_id: run.phase,
+      step_id: stepId,
+      ticket_id: run.ticket_id,
+      hook_event: event === "before-action" ? "beforeToolCall" : "afterToolCall",
+      tool_name: action,
+      outcome,
+      duration_ms: Math.round(performance.now() - start),
+      ...(Object.keys(tokenUsage).length > 0 && { token_usage: tokenUsage }),
+    });
+  });
+}
+
 export function dispatchManagedEvent(
   database,
   {
@@ -37,9 +106,25 @@ export function dispatchManagedEvent(
   },
 ) {
   let db;
+  let run;
   try {
     db = typeof database === "function" ? database() : database;
+    if (event === "before-action" || event === "after-action") {
+      const ticketRun = id && activeTicketWorkflowRun(db, Number(id));
+      const active = ticketRun || (!token && session?.id && workflowRunForSession(db, session));
+      const requested = tool?.input?.run_id;
+      if (active && requested && active.id !== requested)
+        throw new PolicyDenial("workflow-run-mismatch", "Workflow run does not match this session");
+      run = active || (requested && getWorkflowRun(db, requested));
+      if (requested && !run) throw new PolicyDenial("workflow-run-not-found", "Workflow run is unavailable");
+      if (action === "unclassified_shell") {
+        if (run && run.phase !== "tdd") assertToolAllowed(run.phase, action);
+        return format({});
+      }
+      if (run && action) assertToolAllowed(run.phase, action);
+    }
     if (event === "session-end" && session?.id) {
+      forgetWorkflowSession(db, session);
       releaseLease(db, session);
       if (!id) return format({});
     }
@@ -54,7 +139,8 @@ export function dispatchManagedEvent(
       recordRuntimeLog(db, start, { ...log, outcome: "allowed" });
       return format({
         context: {
-          next_action: classification.decision === "confirm" ? "Retry the identical action." : "Do not retry the declined action.",
+          next_action:
+            classification.decision === "confirm" ? "Retry the identical action." : "Do not retry the declined action.",
         },
       });
     }
@@ -65,13 +151,17 @@ export function dispatchManagedEvent(
         id = log.ticket = assigned.id;
         token = assigned.token;
         injected = assigned.context;
-        if (assigned.local || action === "local-commit") {
+        if (action === "local-commit") {
           const output = format({ context: injected });
+          observeWorkflowTool(db, run, event, tool, action, "allowed", start);
           recordRuntimeLog(db, start, { ...log, outcome: "allowed", output });
           return output;
         }
       } else {
-        if (action === "local-commit") return format({});
+        if (action === "local-commit") {
+          observeWorkflowTool(db, run, event, tool, action, tool?.failed ? "error" : "ok", start);
+          return format({});
+        }
         const assigned = autoPostflight(db, request);
         if (!assigned) return format({});
         id = log.ticket = assigned.id;
@@ -93,6 +183,7 @@ export function dispatchManagedEvent(
           guardConflict(db, ticket, "write", fields);
       }
       const output = format({});
+      observeWorkflowTool(db, run, event, tool, action, event === "before-action" ? "allowed" : "ok", start);
       recordRuntimeLog(db, start, { ...log, outcome: event === "before-action" ? "allowed" : "ok", output });
       return output;
     }
@@ -111,6 +202,7 @@ export function dispatchManagedEvent(
         (classification.phase === "red"
           ? latest.type === "ticket.tdd_red" && latest.payload.branch === context.context.code.branch
           : context.next_action === "verify" && latest.type === "ticket.tdd_executed");
+      observeWorkflowTool(db, run, event, tool, action, passed ? "ok" : "blocked", start);
       recordRuntimeLog(db, start, {
         ...log,
         outcome: passed ? "ok" : "blocked",
@@ -131,6 +223,7 @@ export function dispatchManagedEvent(
       if (injected) result.context = injected;
     }
     const output = format(result);
+    observeWorkflowTool(db, run, event, tool, action, result.denial ? "denied" : tool?.failed ? "error" : "ok", start);
     const context = result.context;
     const decision = context?.decision?.action ?? context?.next_action;
     recordRuntimeLog(db, start, {
@@ -151,6 +244,8 @@ export function dispatchManagedEvent(
     });
     return output;
   } catch (error) {
+    if (run && event === "before-action" && error instanceof PolicyDenial)
+      observeWorkflowTool(db, run, event, tool, action, "denied", start);
     recordRuntimeLog(db, start, {
       ...log,
       outcome: error instanceof SddError ? "denied" : "error",
@@ -174,7 +269,26 @@ function handleEvent(
   token,
   max_bytes,
 ) {
-  if (event === "prompt" && !id) return { context: graphPromptContext(db, prompt) };
+  if (event === "prompt" && !id) {
+    const active = session?.id && workflowRunForSession(db, session);
+    const context = graphPromptContext(db, prompt, active?.id);
+    if (context.run_id) {
+      if (session?.id) associateWorkflowSession(db, session, context.run_id);
+      const hooks = {
+        onTraceEvent: (trace) =>
+          recordWorkflowTrace(db, context.run_id, {
+            ...trace,
+            phase_id: context.phase,
+            ticket_id: context.ticket_id,
+          }),
+      };
+      dispatchLifecycleHook(hooks, "beforeContextAssemble", {
+        artifact_id: context.artifact?.id,
+        context_bytes: Buffer.byteLength(JSON.stringify(redactSensitiveValue(context))),
+      });
+    }
+    return { context };
+  }
   const refresh = () => ({
     context: ticketAgentHook(db, id, { assignment_token: token, event: "step-resume", max_bytes }, session, true),
   });

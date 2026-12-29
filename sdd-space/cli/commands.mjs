@@ -145,7 +145,9 @@ function runCommand(db, command, id, args) {
     case "cancel":
       return transition(db, id, "cancelled", "ticket.status_changed", args);
     case "move":
-      return moveTicket(db, id, args.status, args);
+      return moveTicket(db, id, args.status, args, {
+        agent: args.status === "in_progress" && process.env.SDD_AGENT_WORKFLOW === "work",
+      });
     case "verify":
       return verifyTicket(db, id, args);
     case "add-commit":

@@ -984,12 +984,8 @@ function transitionRecord(db, id, to, eventType, args, extra) {
   if (to === "ready_to_implement" && (ticket.type !== "task" || !ticket.user_reviewed)) {
     fail("Ready to implement requires a task with an approved plan");
   }
-  if (to === "in_progress") {
-    if (isRuntimeWork(ticket) && !hasAgentAssignments(db, ticket.id))
-      fail("Runtime work requires an approved implementation assignment");
-    const context = requireAgentContext(db, ticket, args, "implementation");
-    advanceAgentExecution(db, context?.execution, "start");
-  }
+  if (to === "in_progress" && isRuntimeWork(ticket) && !ticket.user_reviewed)
+    fail("current execution plan is not approved; ask the user to approve it before moving this task");
   persistTicketTransition(
     db,
     Number(id),
@@ -1008,7 +1004,7 @@ function transitionRecord(db, id, to, eventType, args, extra) {
 function moveTicket(db, id, to, args = {}, { agent = false } = {}) {
   return writeTransaction(db, () => {
     const ticket = requireTicket(db, id);
-    if (!agent && !(to === "in_progress" && hasAgentAssignments(db, ticket.id))) {
+    if (!agent && !(to === "in_progress" && args.assignment_token)) {
       return transitionRecord(db, id, to, "ticket.status_changed", args, {});
     }
     if (ticket.type === "task" && to === "in_progress") {
@@ -1070,6 +1066,10 @@ function startTicketRecord(db, id, args) {
   }
   // The task now follows this workflow; later CLI calls warn when the user changes it or a skill in the UI.
   stampWorkspace(db, id, workflow);
+  if (isRuntimeWork(ticket) && !hasAgentAssignments(db, ticket.id))
+    fail("Start this task through the agent hooks to acquire an implementation assignment");
+  const context = requireAgentContext(db, requireTicket(db, id), args, "implementation");
+  advanceAgentExecution(db, context?.execution, "start");
   return transitionRecord(db, id, "in_progress", "ticket.implementation_started", args, {
     workflow_name: workflow.name,
     workflow_version: workflow.version,

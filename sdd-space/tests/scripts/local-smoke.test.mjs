@@ -359,14 +359,23 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   );
   assert.equal((await get("ticket_get", { id: task.id })).local_review, "pending");
   const requested = await get("ticket_request_review", { id: task.id, description: "Smoke test passed" });
+  assert.equal(requested.status, "in_review", "request-enters-review");
   assert.equal(requested.local_review, "requested");
   assert.equal(requested.review_path, `/tickets/${task.id}`);
   assert.equal((await get("ticket_get", { id: task.id })).local_review_candidate, null);
-  run("local-review", task.id, "--status", "confirmed", "--verification-event-id", String(proof.event_id));
-  assert.equal((await get("ticket_move", move("in_review"))).status, "in_review");
+  assert.equal((await call("ticket_move", move("ready_to_deliver"))).isError, true);
+  const confirmed = run(
+    "local-review",
+    task.id,
+    "--status",
+    "confirmed",
+    "--verification-event-id",
+    String(proof.event_id),
+  );
+  assert.equal(confirmed.status, "ready_to_deliver");
+  assert.equal((await get("ticket_move", move("in_review"))).status, "ready_to_deliver");
   const persisted = run("get", task.id);
-  assert.equal(persisted.status, "in_review");
-  assert.equal(persisted.events.at(-1).payload.description, "Move to in_review");
+  assert.equal(persisted.status, "ready_to_deliver");
 
   const refreshedProof = run(
     "verify",
@@ -389,6 +398,17 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   assert.equal(humanRequest.local_review, "requested");
   assert.equal(humanRequest.review_verification_event_id, refreshedProof.event_id);
   assert.equal(humanRequest.status, "in_review");
+  const changes = run(
+    "local-review",
+    task.id,
+    "--status",
+    "changes_requested",
+    "--verification-event-id",
+    String(refreshedProof.event_id),
+    "--description",
+    "Revise candidate",
+  );
+  assert.equal(changes.status, "in_progress");
 });
 
 test(
@@ -1454,7 +1474,7 @@ test(
       "--verification-event-id",
       verified.event_id,
     );
-    assert.equal(run("review", task.id).status, "in_review");
+    assert.equal(run("review", task.id).status, "ready_to_deliver");
     const reviewed = JSON.parse((await hook(reviewToken, "step-resume")).content[0].text);
     assert.equal(reviewed.execution.id, assignedContext.execution.id);
     assert.equal(reviewed.execution.stage, "reviewed");

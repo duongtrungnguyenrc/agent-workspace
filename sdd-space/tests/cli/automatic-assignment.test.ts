@@ -142,6 +142,49 @@ test("another session can resume only after an explicit scoped reply", (t) => {
   assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 1);
 });
 
+for (const location of ["root", "parent"] as const) {
+  test(`start from ${location} with both parent and task worktrees`, (t) => {
+    const { id, git, run, root, db } = fixture(t, true);
+    const tree = (scope: string) => join(root, "source", ".worktrees", `SDD-${scope}`, "inventory");
+    for (const scope of ["1", id]) {
+      git("worktree", "add", "-qb", `feat/sdd-${scope}-work`, tree(scope), "HEAD");
+    }
+    const selected = location === "root" ? id : "1";
+    writeFileSync(
+      join(tree(selected), ".sdd-agent-policy.json"),
+      JSON.stringify({
+        version: 1,
+        tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.js"] },
+      }),
+    );
+    const pre = run(["agent-hooks", "dispatch", "--harness", "codex"], {
+      session_id: "worker",
+      cwd: location === "root" ? root : tree("1"),
+      hook_event_name: "PreToolUse",
+      tool_name: "mcp__sdd_workspace__ticket_move",
+      tool_input: { id: Number(id), status: "in_progress", description: "Start task" },
+    });
+    assert.notEqual(
+      pre.hookSpecificOutput?.permissionDecision,
+      "deny",
+      `resolve-task-worktree\n${JSON.stringify(pre)}`,
+    );
+    assert.equal(
+      db.prepare("select checkout from ticket_agent_assignments").get()?.checkout,
+      `source/.worktrees/SDD-${selected}/inventory`,
+    );
+    run(["ticket", "start", id, "--json"], undefined, true);
+    const edit = run(["agent-hooks", "dispatch", "--harness", "codex"], {
+      session_id: "worker",
+      cwd: root,
+      hook_event_name: "PreToolUse",
+      tool_name: "write_file",
+      tool_input: { path: join(tree(selected), "stock.js") },
+    });
+    assert.match(edit.hookSpecificOutput?.permissionDecisionReason, /red-required/i);
+  });
+}
+
 test("automatic work resolves the actual linked worktree at start and keeps Red mandatory", (t) => {
   const { id, git, run, cwd, db } = fixture(t, true);
   const tree = join(cwd, "..", ".worktrees", "SDD-1", "inventory");

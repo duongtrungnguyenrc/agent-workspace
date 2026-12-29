@@ -42,17 +42,23 @@ Write test code and run the native test before changing production behavior. Pre
 
 ### Runtime work tickets
 
-For managed edits, list the test paths in both the implementation scope and the pinned policy. Start implementation, write the test and preserve a clean test-only Git snapshot. With the review assignment on that clean commit, run `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` where the file contains `{"red":"/absolute/path/to/red"}`. Resume the implementation assignment on the same commit. The expected native assertion unlocks in-scope production edits through supported edit tools. Refresh after a change. A changed test fingerprint, branch, HEAD or reviewer requires fresh Red evidence. Have the local coordinator prepare disposable snapshots outside the bound agent session. Delivery commits stay gated by human review. A failed or interrupted native replay blocks verification until a successful rerun. The final three-snapshot replay is still required.
+For managed edits, list the test paths in both the implementation scope and the pinned policy. Start implementation, write the test and preserve a clean test-only Git snapshot. With the review assignment on that clean commit, run `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` where the file contains `{"red":"/absolute/path/to/red"}`. Resume the implementation assignment on the same commit. The expected native assertion unlocks in-scope production edits through supported edit tools. Refresh after a change. A changed test fingerprint, branch, HEAD or reviewer requires fresh Red evidence. Have the local coordinator prepare disposable snapshots outside the bound agent session. For a bound run, publish the verified final commit through the configured Deliver gates. Ticket-only publication requires human review. A failed or interrupted native replay blocks verification until a successful rerun. The final three-snapshot replay is still required.
 
 Use direct commands. Shell wrappers, arbitrary scripts and external editors can escape hook observation. Hooks cannot sandbox Git or filesystem access. Only runtime evidence unlocks managed verification. Reinstall the plugin or upgrade both event matchers in local copies after updating.
 
-Before assignment, configure `tdd` in the checkout’s version 1 `.sdd-agent-policy.json` with `criterionId`, `testId`, `expectedRedAssertion` and `testFiles`. Pin the absolute executable and native reporter arguments in the review assignment. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the real ticket ID, assignment environment and this input shape.
+Before approval, include one fenced `sdd-tdd` block in the ticket's execution plan:
+
+```sdd-tdd
+{"criterionId":"AC-1","testId":"inventory limit","expectedRedAssertion":"capacity","testFiles":["test/inventory.test.mjs","test/reporter.mjs"]}
+```
+
+Pin the absolute executable and native reporter arguments in the review assignment. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the real ticket ID, assignment environment and this input shape.
 
 ```json
 {"red":"/absolute/path/to/test-only-worktree","green":"/absolute/path/to/green-worktree"}
 ```
 
-The runtime checks the expected failure, the passing Green and final results, and the candidate binding. A missing or failed check blocks review.
+The runtime checks the expected failure, the passing Green and final results, and the candidate binding. A missing or failed check blocks review. Run the pinned `sdd ticket verify <id>` after replay. Complete agent review and recheck the final candidate before the TDD exit transition.
 
 ### Standalone verification
 

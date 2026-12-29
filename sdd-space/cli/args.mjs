@@ -63,7 +63,7 @@ Commands:
   sdd-workflow-schema
   agent-hooks <install|uninstall> --harness <codex|antigravity>
   agent-intake resume <handle>
-  agent-intake confirm <handle> <ticket-id>  (local user only)
+  agent-intake confirm <handle> <ticket-id|standalone>  (local user only)
   reload <ticket-id> [--json] [--quiet]
   seed [--json]
   serve [--host 127.0.0.1] [--port 8765]
@@ -128,7 +128,8 @@ function parseArgs(argv) {
       continue;
     }
     const value = argv[i + 1];
-    if (value === undefined || value.startsWith("--")) fail(`missing value for ${token}`);
+    const assignmentToken = key === "assignment_token" && /^[A-Za-z0-9_-]{43}$/.test(value);
+    if (value === undefined || (value.startsWith("--") && !assignmentToken)) fail(`missing value for ${token}`);
     args[key] = value;
     i += 1;
   }

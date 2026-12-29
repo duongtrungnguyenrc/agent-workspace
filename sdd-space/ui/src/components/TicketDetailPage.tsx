@@ -1,3 +1,4 @@
+import { WorkflowExecution } from "./WorkflowExecution";
 import { EVIDENCE_KINDS } from "../../../tickets/application/ticket-types";
 import { useEffect, useState, type ReactNode } from "react";
 import {
@@ -728,6 +729,7 @@ export function TicketDetailPage({
 
             {isTask ? (
               <TabsContent value="plan" className="grid gap-4">
+                <WorkflowExecution key={ticket.id} ticketId={ticket.id} />
                 {timeline.pending.length ? (
                   <SectionCard
                     title={

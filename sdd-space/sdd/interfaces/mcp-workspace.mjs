@@ -1,3 +1,4 @@
+import { executeParallelTdd, integrateParallelTdd, prepareParallelTdd } from "../runtime/phases/parallel-tdd.mjs";
 import { consumeOperation } from "../runtime/automatic-assignment.mjs";
 import { recordRuntimeLog } from "../persistence/runtime-logs.ts";
 import { PolicyDenial } from "../runtime/workflow/policy-denial.mjs";
@@ -12,6 +13,13 @@ import * as tickets from "../../tickets/application/ticket-service.mjs";
 import { LiteralCommandValue } from "../../workspace/command-values.mjs";
 import { getSkill, listSkills } from "../../workspace/skills.mjs";
 import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
+import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
+import { getWorkflowRun } from "../persistence/workflow-run-repository.ts";
+import { finishIntake, intakeRead, resumeRun } from "../runtime/phases/phase1-intake.mjs";
+import { createWorkflowGroup, finishSdd, requireParentDecision } from "../runtime/phases/phase2-sdd.mjs";
+import { finishDelivery } from "../runtime/phases/phase4-deliver.mjs";
+import { finishTdd } from "../runtime/phases/phase3-tdd.mjs";
+import { workspaceRoot } from "../../workspace/paths.mjs";
 import {
   assignmentContextCategories,
   loadAgentContext,
@@ -102,7 +110,7 @@ export function createWorkspaceMcp(db, binding = null) {
         inputSchema: schema,
         annotations: { readOnlyHint: readOnly, destructiveHint: !readOnly, openWorldHint: false },
       },
-      (raw) => {
+      async (raw) => {
         const start = performance.now();
         const respond = (output, outcome, reason, ticket = raw.id) => {
           if (process.env.SDD_AGENT_WORKFLOW !== "read-only" && tool.startsWith("ticket_"))
@@ -116,6 +124,10 @@ export function createWorkspaceMcp(db, binding = null) {
           const input = schema.parse(raw);
           if (Buffer.byteLength(JSON.stringify(input)) > 1024 * 1024)
             throw new SddError("MCP input exceeds its byte limit");
+          if (input.run_id && process.env.SDD_WORKFLOW_RUN_ID && input.run_id !== process.env.SDD_WORKFLOW_RUN_ID)
+            throw new SddError("Workflow run does not match this session");
+          if (input.run_id && binding && getWorkflowRun(db, input.run_id)?.ticket_id !== binding.id)
+            throw new SddError("Workflow run does not match the workspace session assignment");
           if (binding && tool.startsWith("ticket_conflict_") && input.id !== binding.id)
             throw new SddError("Conflict ticket must match the assignment");
           if (bound) {
@@ -138,7 +150,7 @@ export function createWorkspaceMcp(db, binding = null) {
                     : undefined;
             if (operation) input.assignment_token = consumeOperation(db, input.id, operation);
           }
-          const output = handler(input);
+          const output = await handler(input);
           const blocked = output?.check?.state ?? output?.context?.knowledge?.check?.state;
           const compact =
             process.env.SDD_AGENT_CONTEXT === "current" &&
@@ -158,12 +170,19 @@ export function createWorkspaceMcp(db, binding = null) {
             input.id ?? output?.id,
           );
         } catch (error) {
-          const rejected = error instanceof SddError || error instanceof z.ZodError;
+          const rejected = error instanceof SddError || error instanceof z.ZodError || Boolean(error?.workspaceConfig);
           if (!rejected)
             console.error(`[sdd-workspace] ${tool} failed`, error instanceof Error ? error.name : "unknown error");
-          const message = rejected ? error.message : "Workspace operation failed; inspect the MCP process logs.";
+          const message =
+            error?.workspaceConfig ||
+            (rejected ? error.message : "Workspace operation failed; inspect the MCP process logs.");
+          const feedback =
+            error instanceof PolicyDenial &&
+            ["group-confirmation-required", "conflict-unresolved"].includes(error.reason)
+              ? { allowed: false, code: error.reason, message, required_action: "ask_user" }
+              : { error: message };
           return respond(
-            { isError: true, content: [json({ error: message })] },
+            { isError: true, content: [json(feedback)] },
             rejected ? "denied" : "error",
             error instanceof PolicyDenial ? error.reason : undefined,
           );
@@ -171,6 +190,90 @@ export function createWorkspaceMcp(db, binding = null) {
       },
     );
   }
+  register(
+    "workspace_config_get",
+    "Read the active workspace configuration, source scope and approval settings.",
+    {},
+    () => loadWorkspaceConfig(workspaceRoot),
+    true,
+  );
+  register(
+    "workflow_run_get",
+    "Read a durable workflow run checkpoint and its current phase.",
+    { run_id: z.string().uuid() },
+    (input) => {
+      const run = getWorkflowRun(db, input.run_id);
+      return run ? { ...run, ...resumeRun(db, run) } : null;
+    },
+    true,
+  );
+  register(
+    "workflow_run_transition",
+    "Advance the run when the runtime verifies phase evidence and the configured review gate.",
+    {
+      run_id: z.string().uuid(),
+      command_id: requiredText,
+      expected_revision: z.int().positive(),
+    },
+    (input) => {
+      const run = getWorkflowRun(db, input.run_id);
+      const replay = db
+        .prepare("SELECT 1 FROM workflow_run_transitions WHERE run_id = ? AND command_id = ?")
+        .get(input.run_id, input.command_id);
+      if (!replay && run?.phase === "sdd") return finishSdd(db, input);
+      if (!replay && run?.phase === "tdd") return finishTdd(db, input);
+      if (!replay && run?.phase === "deliver") return finishDelivery(db, input);
+      return finishIntake(db, input);
+    },
+  );
+  const run_id = z.string().uuid();
+  const parallelRun = { run_id, expected_revision: z.int().positive() };
+  register(
+    "workflow_parallel_prepare",
+    "Prepare isolated worktrees and step contexts for ready parallel plan steps.",
+    parallelRun,
+    (input) => prepareParallelTdd(db, input),
+  );
+  register(
+    "workflow_parallel_execute",
+    "Launch ready independent steps with the configured harness worker and integrate its scoped commits.",
+    parallelRun,
+    (input) => executeParallelTdd(db, input),
+  );
+  register(
+    "workflow_parallel_integrate",
+    "Integrate a clean child commit within the planned write scope.",
+    { ...parallelRun, step_id: requiredText, commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/) },
+    (input) => integrateParallelTdd(db, input),
+  );
+  register(
+    "query_engine_state",
+    "Read the current workflow run state during Intake.",
+    { run_id },
+    (input) => intakeRead(db, "query_engine_state", input),
+    true,
+  );
+  register(
+    "query_knowledge_graph",
+    "Search current knowledge. Continue a ticket search with the returned cursor.",
+    {
+      run_id,
+      query: requiredText,
+      id: id.optional(),
+      view: z.literal("current").optional(),
+      cursor: z.string().max(160).optional(),
+      limit: z.int().min(1).max(20).optional(),
+    },
+    (input) => intakeRead(db, "query_knowledge_graph", input),
+    true,
+  );
+  register(
+    "read_code_mcp",
+    "Read a workspace-relative source file during Intake.",
+    { run_id, path: requiredText },
+    (input) => intakeRead(db, "read_code_mcp", input),
+    true,
+  );
 
   function readTicket(id) {
     const result = tickets.ticketWithGuidance(db, id);
@@ -449,8 +552,40 @@ export function createWorkspaceMcp(db, binding = null) {
       ...fields,
       title: requiredText,
       type,
+      run_id: run_id.optional(),
     },
-    (input) => tickets.createTicket(db, serviceArgs(input)),
+    (input) => {
+      const selectedRun = process.env.SDD_WORKFLOW_RUN_ID || input.run_id;
+      if (input.run_id && input.run_id !== selectedRun) throw new SddError("Workflow run does not match this session");
+      const run = selectedRun ? requireParentDecision(db, selectedRun, input.parent_id) : null;
+      return tickets.createTicket(
+        db,
+        serviceArgs(input),
+        run &&
+          ((ticket) => {
+            requireParentDecision(db, run.id, input.parent_id);
+            const result = db
+              .prepare("UPDATE workflow_runs SET ticket_id = ? WHERE id = ? AND ticket_id IS NULL")
+              .run(ticket.id, run.id);
+            if (result.changes !== 1) throw new SddError("Workflow run already has a ticket");
+          }),
+      );
+    },
+  );
+  register(
+    "workflow_group_create",
+    "Create the group selected by the user for this SDD workflow.",
+    { run_id, title: requiredText },
+    (input) => createWorkflowGroup(db, input),
+  );
+  mutation(
+    "link_epic_group",
+    "Link a task or feature to a confirmed group before continuing SDD.",
+    { group_id: id, run_id },
+    (ticketId, args) => {
+      requireParentDecision(db, args.run_id, args.group_id, ticketId);
+      return tickets.updateTicket(db, ticketId, { parent_id: args.group_id });
+    },
   );
   mutation(
     "ticket_link_revision",

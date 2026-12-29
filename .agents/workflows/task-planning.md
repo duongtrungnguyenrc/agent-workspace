@@ -16,14 +16,14 @@ layout:
 
 # Task planning
 
-> Start at `intake` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
+> For a run ID, use [Intake and SDD](../skills/use-sdd-space/references/tickets.md#workflow-run) for scope, evidence and transitions. For ticket-only work start at `intake` and follow each stage's `next`. A branch chooses the next stage from its conditions; `end` finishes the task.
 
 Plan implementation requests for groups, features, tasks or external tickets. Hand approved tasks to `task-implementation`.
 
 Holds for every stage:
 
 - Read applicable `AGENTS.md` and `PROJECTS.md` files where present, including nested source-project instructions, and follow their scoped rules.
-- Use current hook or ticket guidance. Fetch only missing context via [workspace MCP](../skills/use-sdd-space/SKILL.md). Log actual progress with `ticket_progress_log`.
+- Use current hook or ticket guidance. Fetch only missing context via [workspace MCP](../skills/use-sdd-space/SKILL.md). Record progress on the ticket once it exists.
 - Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files. The ticket is the record.
 - Do not change implementation code here, not even a small fix found while exploring.
 
@@ -59,28 +59,28 @@ For conflicting or incomplete inputs use [Task Understanding](../skills/task-und
 ## Specification and execution plan
 
 > key: `plan` · gate: `approval` · next: `blocked`
-> Gate: stop until the user approves the execution plan; `ticket_move` refuses to start an unapproved task.
+> Gate: for a run, transition with the current revision and follow the returned SDD gate. For ticket-only work wait for user approval before starting.
 
 Follow [conflict checks](../skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks) on a blocked checkpoint or before changing a managed proposal.
 
-For [managed planning](../skills/use-sdd-space/references/tickets.md#managed-planning-and-execution), resolve scope and reuse or create a draft task. Read all `ticket_planning_context` pages until `planning_evidence.complete` before each `ticket_update` to the specification or plan. Refresh again before human approval. Manual intake may include the first specification at creation.
+For [managed planning](../skills/use-sdd-space/references/tickets.md#managed-planning-and-execution), resolve scope and reuse or create a draft task. For a run, bind one task with its run ID and confirmed parent before drafting. Read all `ticket_planning_context` pages until `planning_evidence.complete` before each `ticket_update` to the specification or plan. Refresh again before the gate. Manual intake outside a run may include the first specification at creation.
 
 1. Write the [specification](../skills/write-product-specs/references/ticket-templates.md) first. Reuse parent scenario IDs. Trace success, alternatives, boundaries and exceptions to stable acceptance IDs, contracts, observable outcomes and side effects.
-2. Start the plan with **inspected branch and full commit hash per repository**. [Recheck before approval](../skills/task-implement/references/git-workflow.md#planning-revision). Explain drift and revise invalid approaches. Keep delivery refs separate.
-3. Use ordered top-level `- [ ]` items at column zero, grouped by affected project. Give each step a purpose, paths, dependencies, risks, acceptance IDs, ownership and evidence. Identify independent work and shared integration checks. Keep coupled work sequential.
-4. Specify the native runner, case IDs, test paths, fixtures, expected outcomes and Red assertion IDs. Plan [TDD cycles](../skills/task-implement/references/test-driven-implementation.md), passing refactor baselines or observable manual checks as applicable. Include complete regression commands and final candidate verification against project rules and public flows.
+2. Follow the [execution plan structure](../skills/write-product-specs/references/ticket-templates.md#task-execution-plan) used by current task tickets. Read the existing plan or one comparable task before drafting. Start the plan with **inspected branch and full commit hash per repository**. [Recheck before approval](../skills/task-implement/references/git-workflow.md#planning-revision). Explain drift and revise invalid approaches. Keep delivery refs separate.
+3. Record ticket dependencies and the scenario-to-contract coverage table before the project checklist. Use ordered top-level `- [ ]` items at column zero, grouped by affected project. Give each step a purpose, paths, dependencies, risks, acceptance IDs, ownership and evidence. Identify independent work and shared integration checks. Keep coupled work sequential.
+4. End managed plans with one Native TDD input block. Specify the native runner, case IDs, test paths, fixtures, expected outcomes and Red assertion IDs. Plan [TDD cycles](../skills/task-implement/references/test-driven-implementation.md), passing refactor baselines or observable manual checks as applicable. Include complete regression commands and final candidate verification against project rules and public flows.
 5. Read back the saved specification and plan. Verify every scenario and contract outcome maps to steps and named checks, including failure postconditions and cross-project integration. See the [worked order submission plan](../skills/write-product-specs/references/order-submission-plan.md) when an example is needed.
 
-For a `group`, `feature`, or source-ticket request, use `ticket_create` or `ticket_update` for the smallest independently reviewable tasks by matching existing child titles or source identifiers. Provide `type` and `parent_id` where applicable. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
+For a ticket-only `group`, `feature`, or source-ticket request, use `ticket_create` or `ticket_update` for the smallest independently reviewable tasks by matching existing child titles or source identifiers. Provide `type` and `parent_id` where applicable. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
 
-New or changed plans stay `open` and unapproved. Updating a specification or execution plan creates a new numbered version (`v2`, `v3`, ...) inside the same ticket and automatically links pending feedback events as its decision reason. When re-planning without pending feedback (or to explain the change explicitly), pass `revision_reason` to `ticket_update`; use `reason_event_ids` when narrowing linked feedback. Stop and hand the tickets back for review.
+New or changed plans stay `open` and unapproved. Updating a specification or execution plan creates a new numbered version (`v2`, `v3`, ...) inside the same ticket and automatically links pending feedback events as its decision reason. When re-planning without pending feedback (or to explain the change explicitly), pass `revision_reason` to `ticket_update`; use `reason_event_ids` when narrowing linked feedback. For a bound run, call `workflow_run_transition` and wait only on a waiting gate. For ticket-only work hand the tickets back for review.
 
 ## Blocked on a decision only a human can make?
 
 > key: `blocked` · type: `branch`
 >
 > - **Yes: intent, scope, UX, data contract, integration, or risk is unresolved** → `clarify`
-> - **No: the plan is approved and ready to build** → `task_approval`
+> - **No: the plan is ready for its SDD gate** → `task_approval`
 
 Decide with the stop list at the top of this workflow.
 
@@ -89,14 +89,14 @@ Decide with the stop list at the top of this workflow.
 > key: `clarify` · type: `workflow` · workflow: `clarification` · next: `plan`
 > Read `clarification` with `workspace_workflow_get`, run it with this ticket, then continue at `plan`.
 
-Hand over the work ticket and the situation. Do not plan around an open question. When answers arrive, refresh the relevant evidence before updating the specification and plan so the answered question is linked to the new version (and add `revision_reason` when extra context helps). Changed plans return for approval.
+Hand over the work ticket and the situation. Do not plan around an open question. When answers arrive, refresh the relevant evidence before updating the specification and plan so the answered question is linked to the new version (and add `revision_reason` when extra context helps). Changed plans return to the applicable SDD gate.
 
-## Pending user review and approval
+## SDD gate outcome
 
 > key: `task_approval` · type: `branch`
 >
-> - **Yes** → `handoff`
-> - **No** → `plan`
+> - **TDD entered or ticket-only approval recorded** → `handoff`
+> - **Changes requested** → `plan`
 
 When returning to `plan`, read `pending_feedback` and `plan_history` from `ticket_get` so the rejected review or comment is linked as the decision reason for the next version.
 
@@ -105,4 +105,4 @@ When returning to `plan`, read `pending_feedback` and `plan_history` from `ticke
 > key: `handoff` · type: `workflow` · workflow: `task-implementation` · next: `end`
 > Read `task-implementation` with `workspace_workflow_get` and follow it from its start stage. This workflow ends here.
 
-Only an approved task crosses this line: `ticket_get` must show `user_reviewed = true` with a non-empty execution plan. A `group` or `feature` request stops before here, because its generated tasks each need their own approval first.
+For a run, check the TDD checkpoint and use its provisioned worktree. For ticket-only work, `ticket_get` must show `user_reviewed = true` with a non-empty execution plan. A `group` or `feature` request stops before here, because its generated tasks each need their own approval first.

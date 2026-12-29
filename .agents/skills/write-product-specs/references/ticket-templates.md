@@ -148,42 +148,60 @@ Use task templates only when implementation has been requested and the current c
 
 ## `task` Execution Plan
 
-Create this only after enough source exploration to produce a grounded plan. Group by the child projects that actually exist inside the workflow's implementation scope, such as `source/backend`, `source/frontend`, or `source/mobile`. If source exploration is not sufficient, leave the task `execution_plan` empty or mark it as requiring exploration instead of inventing file paths or implementation steps.
+Use the structure of the current SDD Space task plans. SDD-4 through SDD-11 share the headings below. SDD-8 illustrates the coverage matrix and SDD-5 illustrates a longer checklist. Read the current task first. For a fresh plan, use one comparable task in the same project or group when available. Fetch its `execution_plan` with `ticket_get` and a small `events_limit`. Reuse the structure and level of detail. Derive every revision, dependency, path, test and assertion from the target task. If exploration is incomplete, finish it before writing the plan.
 
-```markdown
+Use the following Markdown as the literal `execution_plan` value, replacing placeholders and removing the outer fence. Retain the inner native test block.
+
+````markdown
 # Execution Plan
 
 ## Planning revision
 
 | Repository | **Inspected branch** | **Full commit hash** | Relevant local changes |
 | --- | --- | --- | --- |
-| source/<project> | **`<branch or detached HEAD>`** | **`<full hash>`** | <clean or paths and evidence> |
+| <workspace / project> | **`<branch or detached HEAD>`** | **`<full SHA>`** | <clean or affected paths and impact> |
 
-Before edits on start or resume, compare each implementation checkout with its recorded revision. Log whether the approach still fits and propose a plan update if needed.
+Dependencies: <SDD IDs and the prerequisite each supplies, or None>.
 
 ## Scenario and contract coverage
 
 | Scenario | Acceptance criteria | Contracts | Checklist step | Verification |
 | --- | --- | --- | --- | --- |
-| SCN-001 <success> | AC-001 | CT-001 | P1 | <test case ID> |
-| SCN-002 <valid alternative> | AC-002 | CT-001 | P1 | <test case ID> |
-| SCN-003 <exception> | AC-003 | CT-001 | P1 | <test case ID> |
+| SCN-001 <success> | AC-001 | CT-001 | P1, P2, P3 | TDD-01 |
+| SCN-002 <alternative> | AC-002 | CT-001 | P1, P2 | TDD-02 |
+| SCN-003 <exception and recovery> | AC-003 | CT-002 | P1, P3 | TDD-03 |
 
-## source/<child-project>
+## <project name>
 
-- [ ] P1. Deliver <observable behavior> through <entry point>.
-  - Scope and order: <owned paths, reason for the change, prerequisites, registration and integration points>.
-  - Behavior by scenario: <SCN/AC IDs, preconditions, trigger, expected result and final state, plus the implementation decision and applicable recovery>.
-  - Contracts: <CT IDs, producer/consumer responsibilities, compatibility and integration checks>.
-  - Red: <runner, test path, case IDs, fixtures, command and intended failing assertion IDs>.
-  - Green and refactor: <expected test outcomes and commands to replay>.
-  - Risks: <relevant mitigation and evidence of completion>.
-- [ ] P2. Verify the integrated candidate.
-  - Run <focused, complete regression and relevant smoke commands>.
-  - Record <candidate revision, results and manual evidence if applicable>.
+- [ ] P1. Reproduce <missing behavior> in native tests.
+  - Scope: <test paths, fixtures and public entry points>.
+  - Cases: TDD-01 <success>, TDD-02 <alternative>, TDD-03 <exception and recovery>.
+  - Red: Run `<focused command>` and confirm `<expected assertion ID>`.
+- [ ] P2. Implement <behavior> in <owning component>.
+  - Scope: <owned paths and integration boundaries>.
+  - Behavior: <contract, state change and compatibility requirements>.
+  - Verify: <named cases, Green command and refactor checks>.
+- [ ] P3. Integrate <consumer or adapter> with <component>.
+  - Scope: <registration, caller and test paths>.
+  - Behavior: <observable result, failure handling and retry>.
+  - Verify: <named cases and integration command>.
+- [ ] P4. Verify the integrated candidate.
+  - Run <native replay, full regression, build and applicable smoke commands>.
+  - Run `review-worktree`, resolve findings and repeat affected checks. Record the candidate and evidence before the applicable delivery gate.
+
+## Native TDD input
+
+```sdd-tdd
+{"criterionId":"AC-001","testId":"<exact native case name>","expectedRedAssertion":"<expected assertion ID>","testFiles":["<repository-relative test path>"]}
 ```
+````
 
-Each checklist item starts at column 0 so the ticket can track it. Indent supporting bullets directly below the item. The runtime injects up to 1,500 characters until the next unindented line. Put the acceptance IDs, critical exceptions, contract references and expected evidence first. Include dependencies and ownership across projects. For small tasks, inline the coverage mapping under the relevant checklist item.
+- Keep the section order and coverage columns. Use one revision row per inspected Git root. Compare the actual checkout with that revision on start and resume. List ticket prerequisites under Dependencies and step prerequisites under their checklist items.
+- Map every scoped scenario to its specification IDs, all relevant steps and named verification cases. Describe each case once under Cases. Keep the same IDs across revisions. Use the project's case prefixes and actual rule IDs.
+- Group steps under the real project name. Number them consecutively across the plan. Adapt the number of steps to the work, combining or splitting implementation and integration as needed. Each top-level item must be independently verifiable. Keep the final integrated check explicit.
+- Start each `- [ ] P1. ...` item at column zero. Indent supporting bullets by two spaces. The runtime injects up to 1,500 characters until the next unindented line. Put scope, acceptance IDs, critical behavior and verification first.
+- For a bound run, use one configured Git root. Put `acceptance_ids`, `write_scope`, `depends_on` and applicable `parallel_group` fields directly under the relevant item. Use comma-separated IDs and repository-relative paths. Only group independent steps with disjoint write scopes. The engine reads the exact first token, so `depends_on: P1.` references `- [ ] P1. ...`. The coverage table uses `P1` for readability.
+- End a runtime plan with exactly one `sdd-tdd` block. Match the criterion, exact test name and Red assertion to the planned native case. Include every pinned test input, fixture, configuration and reporter path. Use the [native verification procedure](../../task-implement/references/test-driven-implementation.md#runtime-work-tickets) for execution.
 
 ## Scenario and Contract Writing Standard
 
@@ -230,7 +248,7 @@ When human-managed UAT or QC feedback is not naturally a user story but needs re
 - A single `group` may have many `feature` children; split them by distinct actor intent, workflow, business outcome, or acceptance area.
 - During story-building, stop at `group -> feature[]`.
 - Keep task context in `task` ticket specifications only after implementation is requested.
-- Keep approval-required implementation plans in `task` ticket `execution_plan` fields only after source exploration.
+- Keep implementation plans in `task` ticket `execution_plan` fields only after source exploration.
 - For external source tickets, fetch/explore the source with the relevant user-provided skill first, then store `source_type`, `source_id`, `source_url`, `source_snapshot`, and relevant `source_evidence` on the SDD Space work ticket. Preserve useful images and links instead of reducing the source to text only. Do not mirror source tickets as separate SDD Space tickets.
 - Use top-level `task` tickets when source-ticket-driven work is not naturally part of a `group/feature` hierarchy. Ask the user before linking a standalone task to an existing parent.
 - During analysis, stop and ask before writing tickets when multiple intents, actors, workflows, ticket hierarchies, acceptance meanings, or product/UX/data decisions would produce different documentation. Record only minor non-behavioral assumptions directly in the ticket.

@@ -53,6 +53,10 @@ bundle(
 );
 bundle(resolve(projectRoot, "sdd", "mcp.mjs"), resolve(releaseRoot, "cli", "sdd-mcp.mjs"), ["--packages=external"]);
 bundle(resolve(projectRoot, "..", "scripts", "update-workspace.mjs"), updaterOutput);
+bundle(
+  resolve(projectRoot, "sdd", "interfaces", "delivery", "github.mjs"),
+  resolve(releaseRoot, "cli", "github-delivery.mjs"),
+);
 
 cpSync(resolve(projectRoot, "assets", "dist"), resolve(releaseRoot, "assets", "dist"), {
   recursive: true,
@@ -86,4 +90,7 @@ const releasePackage = {
 };
 
 writeFileSync(resolve(releaseRoot, "package.json"), `${JSON.stringify(releasePackage, null, 2)}\n`);
-writeFileSync(resolve(releaseRoot, ".gitignore"), "node_modules/\n.sdd-space/\n.vibe-kanban/\n.env\n.env.*\n");
+writeFileSync(
+  resolve(releaseRoot, ".gitignore"),
+  "node_modules/\nsdd.workspace.json\n.sdd-space/\n.vibe-kanban/\n.env\n.env.*\n",
+);

@@ -1,3 +1,4 @@
+import { createWorkflowRunRouter } from "./workflow-runs.ts";
 import { runtimeLogDetail, runtimeLogPage } from "../sdd/persistence/runtime-logs.ts";
 import { collectFeatureKnowledge } from "../tickets/application/context/feature-knowledge.ts";
 import { Router, type Request, type Response } from "express";
@@ -76,6 +77,7 @@ export function createApiRouter(deps: Dependencies, context: ApiContext) {
   const { db, notify, notifyWorkspace } = context;
   const options = context;
   const router = Router();
+  router.use(createWorkflowRunRouter(db, notify, deps.decideDeliveryGate));
   router.get("/runtime/logs", (req, res) => {
     res.set("Cache-Control", "no-store");
     const after = req.query.after ?? "0";

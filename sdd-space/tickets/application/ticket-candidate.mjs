@@ -13,7 +13,8 @@ function git(args, cwd) {
 
 export function cleanCandidate(cwd = process.cwd()) {
   const commit = git(["rev-parse", "--verify", "HEAD^{commit}"], cwd);
-  if (git(["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"], cwd)) {
+  const entries = git(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--ignore-submodules=none"], cwd);
+  if (entries.split("\0").some(entry => entry && entry !== "?? sdd.workspace.json")) {
     throw new PolicyDenial("dirty-candidate", "ticket verification requires a clean Git candidate");
   }
   return commit;

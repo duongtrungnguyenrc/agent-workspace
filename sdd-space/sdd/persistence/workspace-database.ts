@@ -200,6 +200,84 @@ function initializeSchema(db: DatabaseSync) {
       CHECK ((confirmed_ticket_id IS NULL) = (confirmed_type IS NULL))
     );
 
+    CREATE TABLE IF NOT EXISTS workflow_runs (
+      id TEXT PRIMARY KEY,
+      workspace_config_revision TEXT NOT NULL,
+      phase TEXT NOT NULL CHECK (phase IN ('intake', 'sdd', 'tdd', 'deliver', 'completed')),
+      gate_state TEXT,
+      revision INTEGER NOT NULL DEFAULT 1,
+      ticket_id INTEGER REFERENCES tickets(id),
+      workflow_version INTEGER NOT NULL,
+      current_artifact_id TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workflow_run_sessions (
+      session_key TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE
+    );
+    CREATE TABLE IF NOT EXISTS workflow_run_artifacts (
+      id TEXT PRIMARY KEY,
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      phase TEXT NOT NULL,
+      schema_version INTEGER NOT NULL,
+      kind TEXT NOT NULL CHECK (kind IN ('intake_summary', 'spec_artifact', 'tdd_report', 'delivery_report')),
+      content_hash TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      source_refs_json TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workflow_run_transitions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      command_id TEXT NOT NULL,
+      from_phase TEXT,
+      to_phase TEXT NOT NULL,
+      from_revision INTEGER NOT NULL,
+      to_revision INTEGER NOT NULL,
+      event_type TEXT NOT NULL,
+      artifact_id TEXT,
+      actor TEXT NOT NULL,
+      receipt_json TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE(run_id, command_id)
+    );
+    CREATE TABLE IF NOT EXISTS workflow_run_gates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      phase TEXT NOT NULL,
+      gate_name TEXT NOT NULL,
+      state TEXT NOT NULL,
+      revision INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS workflow_child_claims (
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      step_id TEXT NOT NULL,
+      owner TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      PRIMARY KEY (run_id, step_id)
+    );
+    CREATE TABLE IF NOT EXISTS workflow_run_traces (
+      cursor INTEGER PRIMARY KEY AUTOINCREMENT,
+      trace_id TEXT NOT NULL,
+      run_id TEXT NOT NULL REFERENCES workflow_runs(id) ON DELETE CASCADE,
+      phase_id TEXT NOT NULL,
+      step_id TEXT,
+      agent_id TEXT NOT NULL,
+      parent_agent_id TEXT,
+      hook_event TEXT NOT NULL,
+      tool_name TEXT,
+      ticket_id INTEGER,
+      gate_name TEXT,
+      outcome TEXT NOT NULL,
+      reason TEXT,
+      token_usage_json TEXT,
+      payload_json TEXT,
+      duration_ms INTEGER NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS ticket_executions (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       ticket_id INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
@@ -208,11 +286,6 @@ function initializeSchema(db: DatabaseSync) {
       stage TEXT NOT NULL CHECK (stage IN ('ready', 'implementing', 'verified', 'awaiting-review', 'reviewed')),
       verification_event_id INTEGER,
       UNIQUE(ticket_id, approval_event_id)
-    );
-
-    CREATE TABLE IF NOT EXISTS ticket_execution_policies (
-      execution_id INTEGER PRIMARY KEY REFERENCES ticket_executions(id) ON DELETE CASCADE,
-      definition TEXT NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS ticket_execution_transitions (
@@ -454,6 +527,7 @@ function initializeSchema(db: DatabaseSync) {
     CREATE INDEX IF NOT EXISTS workspace_auth_sessions_token_hash_idx ON workspace_auth_sessions(token_hash);
     CREATE INDEX IF NOT EXISTS workspace_audit_events_created_at_idx ON workspace_audit_events(created_at DESC);
   `);
+  ensureColumn(db, "workflow_run_gates", "target_ref", "TEXT");
   ensureColumn(db, "tickets", "type", "TEXT NOT NULL DEFAULT 'group'");
   ensureColumn(db, "tickets", "parent_id", "INTEGER REFERENCES tickets(id) ON DELETE SET NULL");
   ensureColumn(db, "tickets", "progress_percent", "INTEGER");

@@ -17,6 +17,16 @@ import { readTransaction, writeTransaction } from "../persistence/transaction.ts
 import { confirmRuntimeIntake, findRuntimeIntake, insertRuntimeIntake } from "../persistence/execution-repository.mjs";
 import { deliverPlanningContext, enrollRuntimeWork } from "./context/planning-context.mjs";
 import { agentExecutionEvidence } from "./execution/agent-execution.mjs";
+import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
+import {
+  activeTicketWorkflowRun,
+  appendWorkflowArtifact,
+  openWorkflowRun,
+  getWorkflowRun,
+} from "../persistence/workflow-run-repository.ts";
+import { resumeRun } from "./phases/phase1-intake.mjs";
+import { workspaceRoot } from "../../workspace/paths.mjs";
+import { allowedToolsForPhase } from "./workflow/tool-guardrails.mjs";
 
 const intakeCandidateLimit = 5;
 
@@ -37,18 +47,66 @@ export function loadAgentContext(db, id, options) {
   return ticketAgentContext(db, id, options);
 }
 
-export function graphPromptContext(db, prompt) {
+export function graphPromptContext(db, prompt, sessionRunId) {
   if (typeof prompt !== "string" || !prompt.trim()) fail("Work prompt is required for graph intake");
   const ids = [...new Set([...prompt.matchAll(/\bSDD-([1-9]\d*)\b/gi)].map((match) => Number(match[1])))];
   if (ids.some((id) => !Number.isSafeInteger(id))) fail("Invalid SDD ticket ID in work prompt");
   return writeTransaction(db, () => {
+    const requested = prompt.match(/\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i);
+    if (requested) {
+      const active = getWorkflowRun(db, requested[0].toLowerCase());
+      if (active && active.phase !== "completed") return resumeRun(db, active);
+    }
+    if (ids.length === 1) {
+      const active = db
+        .prepare("SELECT id FROM workflow_runs WHERE ticket_id = ? AND phase != 'completed'")
+        .all(ids[0]);
+      if (active.length === 1) return resumeRun(db, getWorkflowRun(db, active[0].id));
+      if (active.length > 1) fail("Multiple active runs. Select a run ID to resume.");
+    }
+    if (!requested && !ids.length && !/^\s*(?:new request|new workflow|yêu cầu mới)\s*:/iu.test(prompt)) {
+      const sessionRun = sessionRunId && getWorkflowRun(db, sessionRunId);
+      if (sessionRun && sessionRun.phase !== "completed") {
+        const checkpoint = resumeRun(db, sessionRun);
+        const handle = checkpoint.artifact?.payload.intake_id;
+        const selected = handle && findRuntimeIntake(db, handle);
+        const active = selected?.confirmed_ticket_id && activeTicketWorkflowRun(db, selected.confirmed_ticket_id);
+        return active && active.id !== sessionRun.id ? resumeRun(db, active) : checkpoint;
+      }
+    }
     if (ids.length === 1) {
       const ticket = findTicket(db, ids[0]);
       if (ticket && ["task", "feature", "group"].includes(ticket.type)) {
         if (!ticket.user_reviewed && ticket.status === "open") enrollRuntimeWork(db, ticket);
         const task = ticket.type === "task";
         const scope = confirmedScope(db, ticket);
+        if (task && ticket.user_reviewed) {
+          return {
+            ...scope,
+            ticket_id: ticket.id,
+            title: ticket.title.slice(0, 160),
+            next_action:
+              scope.decision.action === "resolve-conflict"
+                ? "Stop and assess the conflict with the owner before planning."
+                : "Resume the existing managed ticket execution.",
+          };
+        }
+        const run = openWorkflowRun(db, loadWorkspaceConfig(workspaceRoot).config_revision);
+        const artifact_id = appendWorkflowArtifact(db, run.id, "intake", "intake_summary", {
+          classification: "existing",
+          scope: scope.scope,
+          decision: scope.decision,
+        });
         return {
+          run_id: run.id,
+          phase: run.phase,
+          allowed_tools: allowedToolsForPhase(run.phase),
+          artifact: {
+            kind: "intake_summary",
+            schema_version: 1,
+            id: artifact_id,
+            source_refs: [`ticket:${ticket.id}`],
+          },
           ...scope,
           ...(task && { ticket_id: ticket.id }),
           title: ticket.title.slice(0, 160),
@@ -61,12 +119,16 @@ export function graphPromptContext(db, prompt) {
         };
       }
     }
+    const run = openWorkflowRun(db, loadWorkspaceConfig(workspaceRoot).config_revision);
     const candidates = ids.length === 0 ? intakeCandidates(db, prompt) : [];
     if (ids.length > 1) {
       for (const id of ids.slice(0, intakeCandidateLimit)) candidates.push({ id });
     }
     const intake_id = randomUUID();
     const context = {
+      run_id: run.id,
+      phase: run.phase,
+      allowed_tools: allowedToolsForPhase(run.phase),
       intake_id,
       candidates,
       ...(ids.length > candidates.length && { candidate_count: ids.length }),
@@ -77,8 +139,22 @@ export function graphPromptContext(db, prompt) {
       },
       required_inputs: ["scope"],
       next_action: candidates.length
-        ? "Ask the user to confirm scope in a separate local terminal using sdd agent-intake confirm."
-        : "No matching ticket was found. Ask the user for scope before creating a task.",
+        ? "Assess the candidate groups. Ask whether to link a suitable group or create one, then confirm scope with sdd agent-intake confirm."
+        : "Search current knowledge. Assess whether to create a group or use a standalone task.",
+    };
+    const artifact_id = appendWorkflowArtifact(
+      db,
+      run.id,
+      "intake",
+      "intake_summary",
+      context,
+      candidates.map(({ id }) => `ticket:${id}`),
+    );
+    context.artifact = {
+      kind: "intake_summary",
+      schema_version: 1,
+      id: artifact_id,
+      source_refs: candidates.map(({ id }) => `ticket:${id}`),
     };
     insertRuntimeIntake(db, intake_id, context);
     return context;
@@ -98,7 +174,8 @@ function intakeContext(db, intake) {
   if (intake.confirmed_ticket_id === null) return JSON.parse(intake.pending_context);
   const ticket = ticketWithGuidance(db, intake.confirmed_ticket_id);
   if (ticket.type !== intake.confirmed_type) fail("Confirmed scope changed type; start intake again");
-  return { intake_id: intake.id, ...confirmedScope(db, ticket) };
+  const active = ticket.type === "task" && activeTicketWorkflowRun(db, ticket.id);
+  return { intake_id: intake.id, ...confirmedScope(db, ticket), ...(active && resumeRun(db, active)) };
 }
 
 function confirmedScope(db, ticket) {
@@ -131,15 +208,43 @@ export function confirmAgentIntake(db, id, ticketId) {
       if (intake.confirmed_ticket_id !== ticketId) fail("Managed intake scope is already confirmed");
       return intakeContext(db, intake);
     }
-    const candidate = JSON.parse(intake.pending_context).candidates.find(({ id }) => id === ticketId);
+    const pending = JSON.parse(intake.pending_context);
+    if (pending.standalone || pending.group_creation) fail("Managed intake scope already has a different decision");
+    const candidate = pending.candidates.find(({ id }) => id === ticketId);
     if (!candidate) fail("Select a candidate from this managed intake");
     const ticket = ticketWithGuidance(db, ticketId);
     if (!["group", "feature", "task"].includes(ticket.type) || (candidate.type && candidate.type !== ticket.type)) {
       fail("Candidate is no longer an eligible scope; start intake again");
     }
     confirmRuntimeIntake(db, id, ticket);
+    pending.confirmed_at = new Date().toISOString();
+    db.prepare("UPDATE runtime_intakes SET pending_context = ? WHERE id = ?").run(JSON.stringify(pending), id);
     if (!ticket.user_reviewed && ticket.status === "open") enrollRuntimeWork(db, ticket);
     return intakeContext(db, loadIntakeRecord(db, id));
+  });
+}
+
+export function confirmStandaloneIntake(db, id, mode = "standalone") {
+  return writeTransaction(db, () => {
+    const intake = loadIntakeRecord(db, id);
+    const pending = JSON.parse(intake.pending_context);
+    const run = pending.run_id && getWorkflowRun(db, pending.run_id);
+    if (
+      !["standalone", "create-group"].includes(mode) ||
+      !run ||
+      !["intake", "sdd"].includes(run.phase) ||
+      run.ticket_id ||
+      intake.confirmed_ticket_id
+    )
+      fail("This intake cannot be confirmed with the selected mode");
+    const key = mode === "standalone" ? "standalone" : "group_creation";
+    if ((pending.standalone && key !== "standalone") || (pending.group_creation && key !== "group_creation"))
+      fail("Managed intake scope already has a different decision");
+    if (!pending[key]) {
+      pending[key] = { actor: "user", decided_at: new Date().toISOString() };
+      db.prepare("UPDATE runtime_intakes SET pending_context = ? WHERE id = ?").run(JSON.stringify(pending), id);
+    }
+    return { run_id: run.id, mode, ...pending[key] };
   });
 }
 

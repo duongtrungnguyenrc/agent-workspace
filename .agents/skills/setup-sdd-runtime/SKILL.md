@@ -27,6 +27,8 @@ The stdio server runs `sdd-mcp --workspace`. If the harness cannot resolve `sdd`
 
 Set `SDD_WORKSPACE` consistently for hooks and MCP. Use `SDD_AGENT_WORKFLOW=work` to opt into graph intake or `read-only` for a session without hook-driven ticket work. Pass `SDD_AGENT_TICKET_ID` and `SDD_ASSIGNMENT_TOKEN` only through the process environment for an existing assignment; never persist tokens in config, prompts, or reports. Keep trust and permissions with the user: do not auto-trust a workspace, auto-allow tools, or bypass organization policy. Copilot Cloud is outside this local setup.
 
+Check `sdd config --json` and MCP `workspace_config_get` against the same workspace. Startup creates `sdd.workspace.json` when missing. Verify source roots and the three approval flags. Check optional `parallel.command` and `delivery.command` only for the requested capabilities. Use an isolated fixture to check `workflow_run_get` and resume after a fresh process.
+
 Verify both pre/post matchers for shell, edit and MCP tools. Native hooks classify direct managed lifecycle commands, including implementation start, progress updates, verification, review request and `sdd tdd-check`. Managed TDD must use `--ticket <id>` with the assigned execution input. A standalone `--root` replay remains useful for independent verification but cannot unlock a managed ticket. Keep the MCP/service gate enabled because it is the enforcement boundary when a harness hook is skipped.
 
 ## Verify and report

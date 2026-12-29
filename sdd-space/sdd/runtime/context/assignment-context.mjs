@@ -26,7 +26,6 @@ export function projectAssignmentContext(result, budget, categories) {
     ["ticket.specification_excerpt", context.ticket, "specification_excerpt", "task"],
     ["knowledge.results", context.knowledge, "results", "knowledge"],
     ["plugins", result, "plugins", "capability"],
-    ["policy", result, "policy"],
     ["code.content", context.code, "content", "source"],
     ["assignment.scope", result.assignment, "scope"],
   ];

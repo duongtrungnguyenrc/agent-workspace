@@ -420,7 +420,7 @@ Antigravity `write_file` and `edit_file` calls report their destination in `tool
 
 Reply naturally in the same conversation when a hook asks for a decision. No keyword, command or ticket ID is required. The agent interprets your reply to the specific question and reports consent or refusal through the native hook checkpoint. If the reply is unclear, the agent asks for clarification instead. The hook accepts the decision once for that session and requires the identical action to be retried within five minutes. A later reply or a different pending action invalidates the previous checkpoint.
 
-For an eligible unapproved task, the agent presents the current plan. If you approve it, the hook records approval on retry and continues through the normal implementation gates. Consent to a local-only edit without native TDD, assignment takeover, or extra staged files in a local commit grants only the action asked about. It never grants verification, conflict resolution, local review confirmation, or publication.
+For an eligible unapproved task, the agent presents the current plan. If you approve it, the hook records approval on retry. Reads do not require consent, and subsequent edits within the active assignment do not ask again. Assignment takeover and commits with extra staged files are separate confirmations; neither grants verification, conflict resolution, local review confirmation, or publication.
 
 Isolated tests exercised native JSON through the CLI and SQLite. Live Antigravity discovery and injection remain unverified. PostToolUse alone never advances the step.
 
@@ -443,7 +443,7 @@ Start with [agent instructions](AGENTS.md). This README is for operators. Use `s
 | Planning | Complete the required pages below even when a summary is available. |
 | Assigned work | Continue from the checkpoint. Call `ticket_assignment_context` if missing or stale. Refresh on step or stage changes. |
 
-Runtime work tickets select context by stage. Use `ticket_assignment_source`, `ticket_assignment_knowledge` or `ticket_assignment_skill` for specific gaps. These reads leave the checkpoint unchanged. The pinned policy must allow the skill in `context_skills`. Only `SKILL.md` is delivered and the entire response must fit 8,192 bytes or the lower `context_max_bytes`. Read individual reference sections locally when needed and permitted.
+Runtime work tickets select context by stage. Use `ticket_assignment_source`, `ticket_assignment_knowledge` or `ticket_assignment_skill` for specific gaps. These reads leave the checkpoint unchanged. The skill must be listed in the ticket workflow. Only `SKILL.md` is delivered and the entire response must fit 8,192 bytes. Read individual reference sections locally when needed and permitted.
 
 ### Start with graph and specification
 
@@ -465,11 +465,17 @@ Example `ticket_planning_context` input for a tracked file. Highlight the **bran
 
 ### Start or resume a managed session
 
+### Four-phase workflow runs
+
+Startup creates `sdd.workspace.json` when missing. Check `sdd config --json` for configured Git roots and the three approval flags. Use the [workflow run guide](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) for Intake, SDD, TDD and Deliver. The Plan tab shows the current gate and execution trace. For GitHub delivery, set `delivery.command` to an argument array such as `["node", "/absolute/path/to/cli/github-delivery.mjs", "owner/repository", "main", "origin"]` with authenticated `gh`. Use a separate task per Git root.
+
+### Tickets without a workflow run
+
 Keep the MCP server name `sdd_workspace` so the hook matchers recognize its tools. Start the harness and MCP in `SDD_AGENT_WORKFLOW=work`. After plan approval, request implementation with `ticket_move` to `in_progress` or `sdd ticket start 42`. The hook selects the tracked planning file, paths in backticks in the approved plan and pinned test files. It resolves the task checkout from the Git branch or its ancestor's `source/.worktrees/SDD-42/<project>`. The session refreshes the checkpoint on use. No token setup is needed. For automatic review, configure `SDD_REVIEW_COMMAND` in the trusted hook environment as the same JSON argument array as the review verifier below.
 
 A plain `git commit -m "Save local candidate"` uses staged paths. Push, PR and merge still need a verified, reviewed HEAD. If a start or edit targets an unapproved task with a complete, current plan, the hook asks the agent to present that plan and request approval. Once the agent reports consent through the [hook confirmation checkpoint](#hook-confirmations), retrying the same operation records approval for that version and rechecks the normal gates. A changed plan needs fresh approval.
 
-For extra staged paths, a session handoff, or a scoped local edit without a TDD policy, answer the specific question in the same conversation. Short replies such as `please go ahead` or `có, tiếp tục` work without repeating the ticket ID. The retry must match the pending operation and happen within five minutes; consent is single-use. Local-only consent cannot approve a plan or grant verification or delivery rights.
+For extra staged paths or a session handoff, answer the specific question naturally in the same conversation. The retry must match the pending operation and happen within five minutes; consent is single-use. These confirmations cannot approve a plan or grant verification or delivery rights.
 
 **Explicit assignment** remains available for a coordinator. Replace `42`, the query, and the tracked file with values for the assigned task:
 
@@ -484,9 +490,9 @@ Without an assignment or explicit workflow mode, ordinary MCP tools remain avail
 
 Native prompt delivery was tested with Claude Code 2.1.181, Codex CLI 0.178.0, and Copilot CLI 1.0.120. VS Code setup uses the Copilot harness's plugin format; editor execution has not been verified. SDD preflight can deny a managed MCP call, but a permitted call still follows the harness's own approval settings. If hooks are unavailable, use `ticket_planning_context` for graph and source discovery and `ticket_agent_hook` with `step-resume` for the current assigned step. A Copilot Cloud job cannot read the developer's local SQLite database.
 
-For a runtime work ticket, configure `tdd` in the checkout's `.sdd-agent-policy.json` (`version: 1`) before issuing the assignment. It pins `criterionId`, `testId`, `expectedRedAssertion`, and `testFiles`; list the test, fixtures, configuration and structured reporter inputs needed to reproduce the result. The review assignment's `--command` must use an absolute executable and the arguments for the native runner that emits the structured case report. A local coordinator should review these inputs before assignment.
+Declare native TDD in the ticket's execution plan before approval, in one fenced `sdd-tdd` block containing JSON with `criterionId`, `testId`, `expectedRedAssertion`, and `testFiles`. List repository-relative paths to tests, fixtures, configuration and reporter inputs. The review assignment's `--command` must use an absolute executable and the arguments for the native runner that emits the structured case report. For plans without a TDD block, the standard verifier and review gates still apply.
 
-For managed edits, list the test paths in both the implementation scope and the pinned policy. Start implementation, write the test and preserve a clean test-only Git snapshot. With the review assignment on that clean commit, run `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` where the file contains `{"red":"/absolute/path/to/red"}`. Resume the implementation assignment on the same commit. The expected native assertion unlocks in-scope production edits through supported edit tools. Refresh after a change. A changed test fingerprint, branch, HEAD or reviewer requires fresh Red evidence. Have the local coordinator prepare disposable snapshots outside the bound agent session. Delivery commits stay gated by human review. A failed or interrupted native replay blocks verification until a successful rerun. The final three-snapshot replay is still required.
+For managed edits with native TDD, list the test paths in both the implementation scope and the plan's `sdd-tdd` block. Start implementation, write the test and preserve a clean test-only Git snapshot. With the review assignment on that clean commit, run `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` where the file contains `{"red":"/absolute/path/to/red"}`. Resume the implementation assignment on the same commit. The expected native assertion unlocks in-scope production edits through supported edit tools. Refresh after a change. A changed test fingerprint, branch, HEAD or reviewer requires fresh Red evidence. Have the local coordinator prepare disposable snapshots outside the bound agent session. Delivery commits stay gated by human review. A failed or interrupted native replay blocks verification until a successful rerun. The final three-snapshot replay is still required.
 
 Use direct commands. Shell wrappers, arbitrary scripts and external editors can escape hook observation. Hooks cannot sandbox Git or filesystem access. Only runtime evidence unlocks managed verification. Reinstall the plugin or upgrade both event matchers in local copies after updating.
 

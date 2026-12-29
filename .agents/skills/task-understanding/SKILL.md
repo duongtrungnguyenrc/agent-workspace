@@ -17,7 +17,7 @@ Use before committing to a specification, plan, or design when inputs are incomp
 
 ## How to Use
 
-1. State the decision and collect the relevant inputs. For SDD Space, start with the current request, approved ticket or specification, source snapshots, and applicable project rules. Use repository code, tests, designs, and prior notes when they bear on the decision. Cite the source and applicable revision, date, or environment where it matters.
+1. State the decision and collect the relevant inputs. For a workflow run, compare the original request with the saved intake references, current graph, exact revisions and tracked source. For SDD Space, start with the current request, approved ticket or specification, source snapshots, and applicable project rules. Use repository code, tests, designs, and prior notes when they bear on the decision. Cite the source and applicable revision, date, or environment where it matters.
 2. Compare what each source says using 5W1H. Focus on the dimensions that affect the decision.
 
    | Dimension | What to check                                                              |

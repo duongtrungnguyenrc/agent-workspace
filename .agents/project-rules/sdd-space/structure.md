@@ -11,7 +11,7 @@
 
 | Task | Start with | Then inspect | Focused verification |
 | --- | --- | --- | --- |
-| Add runtime execution behavior | `sdd/runtime/execution/agent-execution.mjs`, `tickets/application/agent-policy.mjs` | `sdd/persistence/execution-repository.mjs`, `workspace-database.ts`, assignment/context modules, CLI/MCP entry points | `pnpm sdd:test:local`; relevant workspace tests |
+| Add runtime execution behavior | `sdd/runtime/execution/agent-execution.mjs`, `sdd/runtime/workflow/tool-guardrails.mjs` | `sdd/persistence/execution-repository.mjs`, `workspace-database.ts`, assignment/context modules, CLI/MCP entry points | `pnpm sdd:test:local`; relevant workspace tests |
 | Add ticket/workflow behavior | `tickets/application/ticket-service.mjs` | persistence and workflow modules, MCP/CLI adapters | `pnpm sdd:test:contracts`; `pnpm sdd:test:local` |
 | Change agent context | `tickets/application/context/agent-context.mjs`, `sdd/runtime/context/assignment-context.mjs` | assignment and budget modules, MCP/CLI hooks | relevant tests under `sdd-space/tests/` |
 | Change database state | `sdd/persistence/workspace-database.ts` | transaction, ticket persistence, migration callers | contract and local smoke tests |
@@ -28,6 +28,8 @@
 | HTTP/server/UI | Local/server/API/UI surfaces | `server/*`, `ui/src/*` | server and UI entry points |
 
 ## Execution and integration
+
+- Workflow runs use `workspace/engine-config.ts`, `sdd/runtime/phases/`, `sdd/persistence/workflow-run-repository.ts` and `cli/hook-runtime.mjs`. Check `tests/cli/phase*.test.ts` and `workflow-runs.test.ts`. The trace API lives in `server/workflow-runs.ts` and the Plan tab uses `ui/src/components/WorkflowExecution.tsx`.
 
 - CLI/MCP/HTTP operations converge on application/domain modules and SQLite persistence.
 - Ticket approval may open execution state tied to an approval event and revision.

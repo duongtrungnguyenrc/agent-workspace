@@ -23,7 +23,7 @@ Use at the implementation workflow's agent review stage and on explicit requests
 
 ## How to Verify
 
-For each fix, run the focused native check and the integration checks required by the workflow. Review the revised integrated candidate again. In the ticket workflow return to verification before re-review. Proceed to local user review only when the same candidate has the required passing evidence and no unresolved blocking findings. If a finding cannot be resolved with available evidence, or repeating the loop stops making progress, record the blocker and keep the task at the applicable workflow stage.
+For each fix, run the focused native check and the integration checks required by the workflow. Review the revised integrated candidate again. In the ticket workflow return to verification before re-review. For a bound run, return the findings and candidate to the coordinator for the Deliver transition. For a ticket without a run, request local review after passing evidence and resolution of blocking findings. If a finding cannot be resolved with available evidence, or repeating the loop stops making progress, record the blocker and keep the task at the applicable workflow stage.
 
 ## Do and Don't
 

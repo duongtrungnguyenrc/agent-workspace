@@ -12,12 +12,14 @@ import {
   internalAssignment,
   ticketAgentHook,
 } from "../../tickets/application/context/agent-assignment.mjs";
-import { approve, ticketWithGuidance } from "../../tickets/application/ticket-service.mjs";
+import { approve, start, ticketWithGuidance } from "../../tickets/application/ticket-service.mjs";
 import { validateTicketApproval } from "../../tickets/application/ticket-approval.ts";
+import { ticketPlanTdd } from "../../tickets/application/ticket-plan-tdd.mjs";
 import { guardConflict } from "./context/conflict-check.mjs";
+import { currentAgentExecution } from "./execution/agent-execution.mjs";
 import { PolicyDenial } from "./workflow/policy-denial.mjs";
-import { readAgentPolicy } from "../../tickets/application/agent-policy.mjs";
 import { writeTransaction } from "../persistence/transaction.ts";
+import { ticketWorkflowCheckout } from "../persistence/workflow-run-repository.ts";
 
 function roleFor(action) {
   return ["edit", "start-implementation", "update-step"].includes(action) ? "implementation" : "review";
@@ -120,13 +122,9 @@ function takeConfirmation(db, key, id, fingerprint) {
 
 function requestConfirmation(db, key, id, fingerprint, reason, question) {
   db.prepare("DELETE FROM runtime_continuations WHERE expires<=?").run(Date.now());
-  db.prepare("INSERT OR REPLACE INTO runtime_continuations(owner,scope,fingerprint,expires,question) VALUES (?,?,?,?,?)").run(
-    key,
-    id,
-    fingerprint,
-    Date.now() + 300000,
-    `${reason} ${question}`,
-  );
+  db.prepare(
+    "INSERT OR REPLACE INTO runtime_continuations(owner,scope,fingerprint,expires,question) VALUES (?,?,?,?,?)",
+  ).run(key, id, fingerprint, Date.now() + 300000, `${reason} ${question}`);
 
   throw new PolicyDenial(
     "confirm-continuation",
@@ -157,7 +155,8 @@ function repository(path, relativeEdit = false) {
   if (!head || branch === "HEAD" || !(root === workspace || root.startsWith(workspace + sep)))
     fail("Use a workspace Git branch");
   const checkout = relative(workspace, root).split(sep).join("/") || ".";
-  const worktree = checkout.match(/^source\/\.worktrees\/SDD-(\d+)\/([^/]+)$/i);
+  const worktree = checkout.match(/^source\/\.worktrees\/SDD-(\d+)\/(.+)$/i);
+  const workspaceWorktree = checkout.match(/^\.sdd-space\/worktrees\/SDD-(\d+)\/(.+)$/i);
   const branchId = branch.match(/(?:^|\/)sdd-(\d+)(?:[-/]|$)/i)?.[1];
   if (worktree && branchId && worktree[1] !== branchId) fail("Ticket branch and worktree disagree");
   return {
@@ -165,8 +164,14 @@ function repository(path, relativeEdit = false) {
     branch,
     head,
     checkout,
-    scope: Number(worktree?.[1] ?? branchId) || null,
-    project: worktree ? "source/" + worktree[2] : checkout,
+    scope: Number(worktree?.[1] ?? workspaceWorktree?.[1] ?? branchId) || null,
+    project: worktree
+      ? "source/" + worktree[2]
+      : workspaceWorktree
+        ? workspaceWorktree[2] === "_workspace"
+          ? "."
+          : workspaceWorktree[2]
+        : checkout,
   };
 }
 
@@ -194,7 +199,7 @@ function requirePlanSource({ source }) {
 }
 
 function planFiles(ticket, source) {
-  const files = new Set([source.path]);
+  const files = new Set([source.path, ...(ticketPlanTdd(ticket.execution_plan)?.testFiles ?? [])]);
   for (const match of ticket.execution_plan.matchAll(/`([\w./-]+\.[\w-]+)`/g)) {
     const path = match[1].startsWith(source.checkout + "/") ? match[1].slice(source.checkout.length + 1) : match[1];
     if (!path.split("/").some((p) => ["", ".", "..", ".git"].includes(p))) files.add(path);
@@ -203,6 +208,8 @@ function planFiles(ticket, source) {
 }
 
 function checkoutForTask(db, id, source) {
+  const provisioned = ticketWorkflowCheckout(db, id);
+  if (provisioned) return provisioned.checkout;
   if (!/^source\/[^/]+$/.test(source.checkout)) return source.checkout;
   const parents = db
     .prepare(
@@ -276,7 +283,6 @@ function confirmPlan(db, key, repo, request, item) {
   guardConflict(db, ticket, "approve");
   if (request.action === "edit") {
     const files = planFiles(ticket, source);
-    for (const file of readAgentPolicy(repo.root).tdd?.testFiles ?? []) files.add(file);
     validateEdit(repo, request.classification.paths, files, "current");
   }
 
@@ -356,7 +362,10 @@ function localCommit(db, key, repo, items, request) {
 }
 
 function validateEdit(repo, paths, allowed, planState) {
-  if (!paths?.length || paths.some((p) => !allowed.has(p))) fail(`Edit only the files listed in the ${planState} plan`);
+  if (!paths?.length || paths.some((p) => !allowed.has(p))) {
+    if (planState === "assigned") throw new PolicyDenial("candidate-out-of-scope", "Edit only assigned paths");
+    fail(`Edit only the files listed in the ${planState} plan`);
+  }
   for (const path of paths) {
     let current = repo.root;
     for (const part of path.split("/")) {
@@ -364,32 +373,6 @@ function validateEdit(repo, paths, allowed, planState) {
       if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) fail("Symlinks are outside the assignment");
     }
   }
-}
-
-function localEdit(db, key, repo, request, items) {
-  const paths = request.classification.paths;
-  const allowed = new Set(items.flatMap((i) => [...i.files]));
-  validateEdit(repo, paths, allowed, "approved");
-  const id = items.length === 1 ? items[0].ticket.id : repo.scope;
-
-  confirmOnce(
-    db,
-    key,
-    id,
-    [repo, items.map((i) => i.approval), paths, request.tool.name, request.tool.input],
-    "No pinned native TDD policy. Continue this local edit only, without verification or publication rights?",
-  );
-
-  return {
-    id,
-    local: true,
-    context: {
-      scope: id,
-      mode: "local-only",
-      paths,
-      next_action: "Run native tests. Configure the TDD policy before managed verification.",
-    },
-  };
 }
 
 function assignmentRow(db, id, role) {
@@ -450,17 +433,6 @@ export function autoPreflight(db, request) {
     confirmPlan(db, key, repo, request, items[0]);
     items = candidates(db, repo, items[0].ticket.id, action);
   }
-  if (
-    action === "edit" &&
-    items.every(
-      (i) =>
-        isRuntimeWork(i.ticket) &&
-        !db.prepare("SELECT 1 FROM ticket_agent_assignments WHERE ticket_id=?").get(i.ticket.id),
-    ) &&
-    !readAgentPolicy(repo.root).tdd
-  ) {
-    return localEdit(db, key, repo, request, items);
-  }
   if (items.length > 1) {
     const matches = items.filter((i) => classification.paths?.every((path) => i.files.has(path)));
     items = matches.length === 1 ? matches : items.filter((i) => assignmentRow(db, i.ticket.id, role)?.owner === key);
@@ -474,6 +446,13 @@ export function autoPreflight(db, request) {
     (row.checkout !== repo.checkout || (row.branch && row.branch !== repo.branch))
   )
     fail("Resume the assigned branch and checkout");
+  if (action === "edit") {
+    if (row?.approval_event_id === approval) {
+      validateEdit(repo, classification.paths, new Set(JSON.parse(row.scope_paths)), "assigned");
+    } else {
+      validateEdit(repo, classification.paths, files, "approved");
+    }
+  }
   let token;
   if (row && row.approval_event_id === approval) {
     const leaseState = lease(db, row.id, row.token_hash, session, repo.branch);
@@ -506,12 +485,6 @@ export function autoPreflight(db, request) {
     token = internalAssignment(row.token_hash);
   } else {
     if (action === "deliver") fail("Complete verification and confirm local review before publication");
-    const policy = readAgentPolicy(repo.root);
-    for (const file of policy.tdd?.testFiles ?? []) files.add(file);
-    if (isRuntimeWork(ticket) && !policy.tdd)
-      fail(
-        `No TDD policy in ${repo.checkout}. Ask whether to proceed locally. Submit the planned edit for confirmation, without marking the task started.`,
-      );
     const command = process.env.SDD_REVIEW_COMMAND;
     if (role === "review" && !command)
       fail("Configure the trusted project verifier in SDD_REVIEW_COMMAND before review");
@@ -541,10 +514,19 @@ export function autoPreflight(db, request) {
       changesOnly,
     );
   let context;
+  const readyToStart = action === "edit" && currentAgentExecution(db, ticket)?.stage === "ready";
   try {
-    context = resume(row?.owner === key && row.approval_event_id === approval);
+    context = resume(!readyToStart && row?.owner === key && row.approval_event_id === approval);
   } catch (error) {
     if (error.message !== "Native agent session must start or resume first") throw error;
+    context = resume(false);
+  }
+  if (
+    action === "edit" &&
+    context?.next_action === "start-implementation" &&
+    ["ready_to_implement", "in_progress"].includes(ticket.status)
+  ) {
+    start(db, ticket.id, { assignment_token: token });
     context = resume(false);
   }
   return { id: ticket.id, token, context };

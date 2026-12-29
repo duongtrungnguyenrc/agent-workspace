@@ -51,7 +51,9 @@ import {
   questionItems,
 } from "./ticket-questions.mjs";
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
+import { activeTicketWorkflowRun, invalidateSddReview } from "../../sdd/persistence/workflow-run-repository.ts";
 import { checkTicketTddPreflight, requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
+import { ticketPlanTdd } from "./ticket-plan-tdd.mjs";
 import { activePlanStep, checkApprovalContext, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
 import { fail, SddError } from "../../cli/errors.mjs";
 
@@ -332,12 +334,13 @@ function smartSearch(db, args) {
   };
 }
 
-function createTicket(db, args) {
+function createTicket(db, args, bind) {
   if (!args.title) fail("create requires --title");
   const stamp = now();
   const git = currentGit();
   return writeTransaction(db, () => {
     const ticket = createTicketRecord(db, args, stamp, git);
+    bind?.(ticket);
     refreshHierarchy(db, ticket.parent_id);
     if (ticket.type !== "task" || process.env.SDD_AGENT_WORKFLOW !== "work") return ticket;
     if (ticket.specification || ticket.execution_plan) fail("Create a draft before loading planning context and drafting its specification");
@@ -666,6 +669,7 @@ function updateTicketRecord(db, id, args) {
       fields.local_review = "pending";
   }
   if (Object.keys(fields).length === 0) return ticket;
+  if (impact.invalidatesApproval || knowledgeChanged) invalidateSddReview(db, Number(id));
 
   const stamp = now();
   const actor = args.actor || "agent";
@@ -977,6 +981,9 @@ function transition(db, id, to, eventType = "ticket.status_changed", args = {}, 
 
 function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
+  if (["in_review", "closed"].includes(to) && activeTicketWorkflowRun(db, ticket.id)) {
+    fail(to === "closed" ? "Workflow closure requires a confirmed merge" : "Workflow review requires a published pull request");
+  }
   if (["ready_to_implement", "in_progress", "in_review", "closed", "cancelled"].includes(to)) guardConflict(db, ticket, to);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
   if (to === "ready_to_deliver") fail("Ready to deliver requires human confirmation of the reviewed candidate");
@@ -1047,6 +1054,7 @@ function approve(db, id, actor = "user", args = {}, confirm) {
       planStepCount: ticket.plan_steps.length,
     });
     if (validation) fail(validation);
+    ticketPlanTdd(ticket.execution_plan);
     persistTicketApproval(db, Number(id), actor, eventDescription(args), now());
     refreshHierarchy(db, ticket.parent_id);
     return requireTicket(db, id);
@@ -1163,7 +1171,7 @@ function progressLogRecord(db, id, args) {
   return requireTicket(db, id);
 }
 
-function currentVerification(ticket) {
+export function currentVerification(ticket) {
   const verification = ticket.events.find(
     (event) => event.id === ticket.verification_event_id && event.type === "ticket.verification_recorded",
   );
@@ -1266,7 +1274,7 @@ function verifyTicket(db, id, args) {
 
 // Mandatory local user review before commit/PR. Task tickets must reach local_review = confirmed (via the UI
 // button or `local-review --status confirmed --actor user`) before commits or PR trace can be recorded.
-function requireVerifiedScope(db, ticket, verification) {
+export function requireVerifiedScope(db, ticket, verification) {
   if (
     verification &&
     isRuntimeWork(ticket) &&

@@ -44,7 +44,12 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 
 ## SDD workflow
 
-Start an approved task from the workspace root or its selected task or ancestor worktree. Respect existing assignments. A verified review request moves the task to `in_review`; human confirmation moves it to `ready_to_deliver`, and requested changes return it to `in_progress`. Never use a manual status move as delivery authorization. Verify the exact candidate and its review evidence before delivery.
+Use the current hook checkpoint first. For a bound run follow the [four phases](.agents/skills/use-sdd-space/references/tickets.md#workflow-run). Read only missing context. Use `workflow_run_get` to recover and `workflow_run_transition` with the current revision and a stable command ID to advance. For tickets without a run use [ticket-only execution](.agents/skills/use-sdd-space/references/tickets.md#ticket-only-execution).
+
+- Intake reads current knowledge and tracked code. Ask about similar requests. Assess group fit and ask whether to link a suitable group or create one. Confirm scope before creating a task.
+- SDD saves the spec before the plan. The engine checks `sdd.workspace.json` and applies the configured review gate.
+- TDD starts the ticket and provisions the checkout. Use that binding and the assigned scope. Finish each step with verified evidence.
+- Deliver publishes the verified commit after the applicable gate, sets `in_review` after PR creation and closes after confirmed merge. Check the final report. Ticket-only review uses `ticket_request_review` and matching human confirmation before delivery.
 
 ### Planning
 
@@ -56,7 +61,7 @@ For runtime work follow [managed planning and execution](.agents/skills/use-sdd-
 - Follow the [ticket and plan templates](.agents/skills/write-product-specs/references/ticket-templates.md) when creating or revising a ticket. Define applicable success, alternative, and exception scenarios with observable outcomes, state changes, and recovery. Identify affected contracts and trace each scoped scenario through acceptance criteria to a plan step and verification case. See the [worked order submission plan](.agents/skills/write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 - Highlight the **inspected branch and full commit hash per repository** at the top of each implementation plan. On start or resume, [compare the actual checkout with the planning revision](.agents/skills/task-implement/references/git-workflow.md#planning-revision). Record whether the approach still fits. Propose changes and obtain renewed approval for a revised plan before affected work continues.
 - Write the specification before the execution plan. Keep top-level checklist items independently verifiable.
-- Stop at the approval gate until the user approves a changed plan. Route unresolved product, data, UX, integration, or risk decisions through clarification.
+- Recheck the current plan at the applicable gate. Wait for human approval when required. Route unresolved product, data, UX, integration, or risk decisions through clarification.
 
 ### Implementation
 
@@ -70,8 +75,8 @@ For runtime work follow [managed planning and execution](.agents/skills/use-sdd-
 - Run focused tests, type checking, linting, build, complete regression suites, and applicable smoke checks.
 - Bind evidence to the exact source snapshot, Git commit/diff, configuration revision, test inputs, and trusted executor.
 - Run [review-worktree](.agents/skills/review-worktree/SKILL.md) on the verified candidate. Review the complete diff for unrelated changes, tautological assertions, accidental mocks, missing cleanup, and fabricated evidence. Fix confirmed findings within the approved scope, then verify and review the candidate again before requesting local user review.
-- Request local review with changed files, exact commands, results, limitations, and a reproducible inspection path.
-- Keep delivery-branch commits, pushes, and pull requests behind the confirmed local-review gate. Authorized disposable Git snapshots used by managed TDD are verification evidence. Do not claim approval, review, test execution, or delivery that did not occur.
+- When local review is required, present changed files, exact commands, results, limitations, and a reproducible inspection path.
+- For a run use the configured Deliver gates. For ticket-only work keep publication behind confirmed local review. Authorized disposable Git snapshots used by managed TDD are verification evidence. Do not claim approval, review, test execution, or delivery that did not occur.
 
 ## Repository checks
 

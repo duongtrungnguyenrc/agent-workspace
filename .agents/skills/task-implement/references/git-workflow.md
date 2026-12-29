@@ -4,13 +4,17 @@ Git and delivery mechanics for implementation work: how branches are named, what
 
 This file does not define the order of the work. The stages, the gates, and where the work stops for review come from the workflow the task runs (`workspace_workflow_get`). When a stage's instructions and this file disagree about sequence, the workflow wins; this file still governs naming, contents, and Git safety.
 
+## Workflow-bound Git
+
+For a bound run, the [runtime](../../use-sdd-space/references/tickets.md#workflow-run) supplies the worktree, branch and base. Use the planning revision comparison below and stage only scoped changes. The final clean TDD commit is the publication candidate. Let the Deliver transition handle the configured gates, provider, merge and cleanup. The manual branch naming, local review and PR procedures below apply to ticket-only work.
+
 ## Core Rules
 
 - Do not modify implementation code on the workflow's base branch, `main`, or any other protected branch.
 - Do not overwrite, reset, or revert user changes unless the user explicitly asks for that destructive operation.
 - Inspect the worktree with `git status --short --branch` before changing branches.
 - Keep unrelated local changes intact. Ask the user only when those changes block checkout, verification, or committing the task.
-- Take the base branch from the workflow's `base_branch`. If that branch is missing, or the repository clearly integrates somewhere else, stop and ask before choosing another base.
+- For ticket-only work take the base branch from the workflow's `base_branch`. If that branch is missing, or the repository clearly integrates somewhere else, stop and ask before choosing another base.
 - Commit only files that belong to the task. Avoid a broad `git add .` unless the task intentionally changed everything visible.
 - Use the project's configured delivery capability or authorized forge tools for PR creation. Check authentication and repository scope before writing.
 

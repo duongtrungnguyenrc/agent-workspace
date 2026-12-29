@@ -44,7 +44,9 @@ function readNativePayload(limit) {
 
 function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes, format) {
   const classification = tool && classifyManagedAction(tool);
-  const action = classification?.action;
+  const action =
+    classification?.action ??
+    (event === "before-action" && shellTool.test(tool?.name) ? "unclassified_shell" : undefined);
   const ticketScoped = ["planning", "write-plan", "conflict", "closed", "in_review"].includes(action);
   const automatic = !id && !ticketScoped && classification?.managed && action !== "human-only";
   // Session-end must reach the runtime even when the session has no active ticket.
@@ -60,10 +62,10 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
   const log = { source: session.harness, event, ticket: Number(id), action };
   if (
     tool &&
-    ((classification.managed &&
+    ((classification?.managed &&
       !classification.external &&
       (classification.ticketId ?? tool.input?.id) !== Number(id)) ||
-      (classification.token !== undefined && classification.token !== token) ||
+      (classification?.token !== undefined && classification.token !== token) ||
       (Object.hasOwn(tool.input ?? {}, "assignment_token") && tool.input.assignment_token !== token))
   ) {
     const output =
@@ -125,7 +127,7 @@ export function antigravityTool(call) {
   if (["write_file", "edit_file"].includes(call?.name) && call.args && Object.hasOwn(call.args, "Path")) {
     const { Path, file_path, path, TargetFile, AbsolutePath } = call.args;
     const conflicting = [file_path, path, TargetFile, AbsolutePath].some((alias) => alias != null && alias !== Path);
-    return { name: call.name, input: { ...call.args, file_path: conflicting ? "" : Path ?? "" } };
+    return { name: call.name, input: { ...call.args, file_path: conflicting ? "" : (Path ?? "") } };
   }
   if (shellTool.test(call?.name) || editTool.test(call?.name)) {
     return { name: call.name, input: call.args };
@@ -150,9 +152,8 @@ function runAntigravityHook(database, id, payload, maxBytes) {
 
   if (eventName === "SessionStart" || eventName === "PreInvocation") {
     if (eventName === "SessionStart") return id ? dispatch("session-start", { source: "startup" }) : {};
-    const prompt = payload.invocationNum === 0 && typeof payload.lastUserInput === "string"
-      ? payload.lastUserInput
-      : undefined;
+    const prompt =
+      payload.invocationNum === 0 && typeof payload.lastUserInput === "string" ? payload.lastUserInput : undefined;
     if (id) return dispatch("refresh", { prompt });
     return prompt?.trim() ? dispatch("prompt", { prompt }) : {};
   }
@@ -162,6 +163,7 @@ function runAntigravityHook(database, id, payload, maxBytes) {
   if (!before && payload.error) return {};
   const tool = antigravityTool(payload.toolCall);
   if (!tool) return {};
+  tool.callId = payload.toolCall?.id;
   tool.cwd = payload.toolCall?.args?.Cwd ?? payload.toolCall?.args?.WorkingDirectory ?? payload.cwd;
   return dispatch(before ? "before-action" : "after-action", { tool });
 }
@@ -209,7 +211,14 @@ export function runAgentNativeHook(database, id, { harness, event: hookEvent, ma
       prompt: payload?.prompt ?? payload?.transformedPrompt,
       tool:
         event === "before-action" || event === "after-action"
-          ? { name: normalizedName, input, cwd: payload.cwd ?? payload.workingDirectory }
+          ? {
+              name: normalizedName,
+              input,
+              cwd: payload.cwd ?? payload.workingDirectory,
+              callId: copilot ? payload.toolCallId : payload.tool_use_id,
+              failed: payload.tool_response?.is_error === true,
+              tokenUsage: payload.token_usage,
+            }
           : undefined,
     },
     process.env.SDD_ASSIGNMENT_TOKEN,

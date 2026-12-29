@@ -41,6 +41,7 @@ export function progressFor(
   if (Number.isInteger(ticket.progress_percent)) return ticket.progress_percent ?? 0;
   if (ticket.status === "cancelled") return 0;
   if (ticket.status === "in_review") return 75;
+  if (ticket.status === "ready_to_deliver") return 90;
   if (ticket.status === "in_progress") return 50;
   if (ticket.status === "hold") return 30;
   return ticket.user_reviewed ? 25 : 10;

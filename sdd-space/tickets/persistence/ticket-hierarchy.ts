@@ -25,6 +25,7 @@ export function reconcileTicketHierarchy(
         WHEN progress_percent IS NOT NULL THEN progress_percent
         WHEN status = 'cancelled' THEN 0
         WHEN status = 'in_review' THEN 75
+        WHEN status = 'ready_to_deliver' THEN 90
         WHEN status = 'in_progress' THEN 50
         WHEN status = 'hold' THEN 30
         WHEN user_reviewed THEN 25 ELSE 10 END END)) AS percent

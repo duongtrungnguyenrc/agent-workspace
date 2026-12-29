@@ -115,6 +115,7 @@ export const statusTone: Record<TicketStatus, Tone> = {
   hold: "amber",
   cancelled: "rose",
   in_review: "orange",
+  ready_to_deliver: "emerald",
   closed: "emerald",
 };
 

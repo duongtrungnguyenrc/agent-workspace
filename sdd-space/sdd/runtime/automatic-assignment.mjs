@@ -164,14 +164,19 @@ function checkoutForTask(db, id, source) {
     .prepare(
       `WITH RECURSIVE parents(id,parent_id) AS (
  SELECT id,parent_id FROM tickets WHERE id=? UNION SELECT t.id,t.parent_id FROM tickets t JOIN parents p ON t.id=p.parent_id)
- SELECT id FROM parents`,
+ SELECT id,parent_id FROM parents`,
     )
     .all(id);
-  const paths = parents
-    .map((p) => "source/.worktrees/SDD-" + p.id + "/" + source.checkout.slice(7))
-    .filter((p) => existsSync(resolve(workspaceRoot, p)));
-  if (paths.length > 1) fail("Run the action in the intended ticket worktree");
-  return paths[0] ?? source.checkout;
+  const ancestry = new Map(parents.map((p) => [p.id, p.parent_id]));
+  let scope = Number(id);
+  while (ancestry.has(scope)) {
+    const path = "source/.worktrees/SDD-" + scope + "/" + source.checkout.slice(7);
+    if (existsSync(resolve(workspaceRoot, path))) return path;
+    const parent = ancestry.get(scope);
+    ancestry.delete(scope);
+    scope = parent;
+  }
+  return source.checkout;
 }
 
 function candidates(db, repo, requested) {
@@ -385,7 +390,7 @@ export function autoPreflight(db, request) {
     for (const file of policy.tdd?.testFiles ?? []) files.add(file);
     if (isRuntimeWork(ticket) && !policy.tdd)
       fail(
-        "No TDD policy. Ask whether to proceed locally. Submit the planned edit for confirmation, without marking the task started.",
+        `No TDD policy in ${repo.checkout}. Ask whether to proceed locally. Submit the planned edit for confirmation, without marking the task started.`,
       );
     const command = process.env.SDD_REVIEW_COMMAND;
     if (role === "review" && !command)

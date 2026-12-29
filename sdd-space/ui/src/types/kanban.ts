@@ -1,5 +1,5 @@
 export type TicketStatus =
-  "open" | "ready_to_implement" | "in_progress" | "hold" | "cancelled" | "in_review" | "closed";
+  "open" | "ready_to_implement" | "in_progress" | "hold" | "cancelled" | "in_review" | "ready_to_deliver" | "closed";
 export type { TicketType } from "../../../tickets/application/ticket-types";
 import type { TicketType } from "../../../tickets/application/ticket-types";
 export type TicketKind = "feature" | "bugfix" | "refactor" | "chore" | "docs" | "test";

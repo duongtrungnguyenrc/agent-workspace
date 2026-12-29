@@ -44,6 +44,8 @@ Test documents and workflows by executing their consumer behavior. Do not prove 
 
 ## SDD workflow
 
+Start an approved task from the workspace root or its selected task or ancestor worktree. Respect existing assignments. A verified review request moves the task to `in_review`; human confirmation moves it to `ready_to_deliver`, and requested changes return it to `in_progress`. Never use a manual status move as delivery authorization. Verify the exact candidate and its review evidence before delivery.
+
 ### Planning
 
 - Use `view: "current"` for knowledge. Stop on non-clear checks and follow [conflict checks](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks).

@@ -11,7 +11,7 @@ import { ProgressBar } from "./ProgressBar";
 export function Summary({ tickets, statuses }: { tickets: TicketListItem[]; statuses: TicketStatus[] }) {
   const total = Math.max(tickets.length, 1);
   const active = tickets.filter((ticket) =>
-    ["open", "ready_to_implement", "in_progress", "in_review", "hold"].includes(ticket.status),
+    ["open", "ready_to_implement", "in_progress", "in_review", "ready_to_deliver", "hold"].includes(ticket.status),
   ).length;
   const approved = tickets.filter((ticket) => ticket.user_reviewed).length;
   const closed = tickets.filter((ticket) => ticket.status === "closed").length;

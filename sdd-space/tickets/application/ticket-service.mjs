@@ -67,7 +67,7 @@ import {
   loadWorkflow,
 } from "../../workspace/workflows.mjs";
 
-const STATUSES = ["open", "ready_to_implement", "in_progress", "in_review", "closed", "hold", "cancelled"];
+const STATUSES = ["open", "ready_to_implement", "in_progress", "in_review", "ready_to_deliver", "closed", "hold", "cancelled"];
 const STEP_STATUSES = ["pending", "in_progress", "completed", "blocked"];
 function normalizeType(type) {
   const value = type || "group";
@@ -237,7 +237,7 @@ function ticketGuidance(ticket) {
         ? "the execution plan is written but not approved"
         : "this task has no execution plan yet";
       reason = pendingNote ? `${baseReason}; ${pendingNote}` : baseReason;
-    } else if (!ticket.commits.length && !["confirmed", "skipped"].includes(ticket.local_review)) {
+    } else if (!ticket.commits.length && ticket.status !== "ready_to_deliver" && ticket.local_review !== "skipped") {
       found = stageWithGate("local_review");
       const baseReason = "the next gate ahead is the local review; commits and PRs are refused until the user confirms";
       reason = pendingNote ? `${baseReason}; ${pendingNote}` : baseReason;
@@ -675,7 +675,7 @@ function updateTicketRecord(db, id, args) {
     ...names.map((name) => fields[name]),
     Number(id),
   );
-  if (fields.user_reviewed === 0 && ticket.status === "ready_to_implement") {
+  if (fields.user_reviewed === 0 && ["ready_to_implement", "in_review", "ready_to_deliver"].includes(ticket.status)) {
     persistTicketTransition(
       db,
       Number(id),
@@ -774,7 +774,7 @@ function requestPlanChanges(db, id, args = {}) {
     if (ticket.user_reviewed) {
       recordEvent(db, Number(id), "ticket.approval_invalidated", { reason: "plan_changes_requested" }, actor, stamp);
     }
-    if (ticket.status === "ready_to_implement") {
+    if (["ready_to_implement", "in_review", "ready_to_deliver"].includes(ticket.status)) {
       persistTicketTransition(
         db,
         Number(id),
@@ -979,6 +979,8 @@ function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
   if (["ready_to_implement", "in_progress", "in_review", "closed", "cancelled"].includes(to)) guardConflict(db, ticket, to);
   if (!STATUSES.includes(to)) fail(`invalid status: ${to}. Expected one of: ${STATUSES.join(", ")}`);
+  if (to === "ready_to_deliver") fail("Ready to deliver requires human confirmation of the reviewed candidate");
+  if (to === "in_review" && ticket.status === "ready_to_deliver") return ticket;
   if (to === "ready_to_implement" && (ticket.type !== "task" || !ticket.user_reviewed)) {
     fail("Ready to implement requires a task with an approved plan");
   }
@@ -1252,6 +1254,7 @@ function verifyTicket(db, id, args) {
     db.prepare(
       `
       UPDATE tickets SET verification_event_id = ?, review_verification_event_id = NULL,
+        status = CASE WHEN status IN ('in_review', 'ready_to_deliver') THEN 'in_progress' ELSE status END,
         local_review = 'pending', updated_at = ? WHERE id = ?
     `,
     ).run(eventId, stamp, Number(id));
@@ -1280,6 +1283,7 @@ function requireLocalReview(db, id, args, action) {
     requireVerifiedScope(db, ticket, verification);
     if (
       !verification ||
+      ticket.status !== "ready_to_deliver" ||
       ticket.local_review !== "confirmed" ||
       ticket.review_verification_event_id !== verification.id
     ) {
@@ -1382,7 +1386,12 @@ function localReviewRecord(db, id, args) {
     );
   }
   const actor = args.actor || (status === "confirmed" || status === "changes_requested" ? "user" : "agent");
-  const fields = { local_review: status, updated_at: now() };
+  if (["closed", "cancelled", "hold"].includes(ticket.status)) fail("Resume the task before changing its review");
+  if (status !== "requested" && actor !== "user") fail("Only the user can decide local review");
+  if (status === "confirmed" && (ticket.status !== "in_review" || ticket.local_review !== "requested"))
+    fail("Confirm only a pending local review request");
+  const nextStatus = { requested: "in_review", confirmed: "ready_to_deliver", changes_requested: "in_progress" }[status];
+  const fields = { local_review: status, status: nextStatus, updated_at: now() };
   if (status === "requested") fields.local_review_note = description;
   const verification = currentVerification(ticket);
   if (status !== "changes_requested") requireVerifiedScope(db, ticket, verification);
@@ -1424,6 +1433,8 @@ function localReviewRecord(db, id, args) {
     {
       from: ticket.local_review,
       to: status,
+      from_status: ticket.status,
+      to_status: nextStatus,
       description,
       ...(verification
         ? {
@@ -1435,6 +1446,7 @@ function localReviewRecord(db, id, args) {
     },
     actor,
   );
+  refreshHierarchy(db, ticket.parent_id);
   return requireTicket(db, id);
 }
 
@@ -1664,7 +1676,7 @@ function ticketDrift(db, ticket) {
 function workspaceDrift(db) {
   return db
     .prepare(
-      "SELECT * FROM tickets WHERE type = 'task' AND workspace_revision IS NOT NULL AND status IN ('in_progress', 'hold', 'in_review') ORDER BY updated_at DESC",
+      "SELECT * FROM tickets WHERE type = 'task' AND workspace_revision IS NOT NULL AND status IN ('in_progress', 'hold', 'in_review', 'ready_to_deliver') ORDER BY updated_at DESC",
     )
     .all()
     .map((ticket) => ticketDrift(db, boolRow(ticket)))

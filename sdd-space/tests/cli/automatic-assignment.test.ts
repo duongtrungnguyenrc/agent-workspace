@@ -99,6 +99,33 @@ test("approved task starts and resumes across hook and CLI processes without a t
   assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 1);
   assert.equal(hook("git push")?.permissionDecision, "deny");
 });
+
+test("manual move leaves managed execution ready until the agent starts it", (t) => {
+  const { id, db, cwd, hook, run, ticket } = fixture(t, true);
+  const move = ["ticket", "move", id, "--status", "in_progress", "--json"];
+  const stage = () => db.prepare("select stage from ticket_executions where ticket_id=?").get(id)?.stage;
+  assert.equal(ticket("get", id).status, "ready_to_implement");
+  assert.throws(() => run(move, undefined, true), /assignment/i);
+  assert.equal(run(move).status, "in_progress");
+  assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 0);
+  assert.equal(stage(), undefined);
+
+  writeFileSync(
+    join(cwd, ".sdd-agent-policy.json"),
+    JSON.stringify({
+      version: 1,
+      tdd: { criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: ["stock.test.cjs"] },
+    }),
+  );
+  const start = hook(`sdd ticket move ${id} --status in_progress`);
+  assert.notEqual(start?.permissionDecision, "deny", JSON.stringify(start));
+  assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 1);
+  assert.equal(run(move).status, "in_progress");
+  assert.equal(stage(), "ready");
+  assert.equal(run(move, undefined, true).status, "in_progress");
+  assert.equal(stage(), "implementing");
+  assert.match(hook("touch stock.js")?.permissionDecisionReason, /red-required/i);
+});
 test("group branch resolves approved child for staged local commit and asks once for extra paths", (t) => {
   const { hook, cwd, git, ticket, id } = fixture(t);
   writeFileSync(join(cwd, "stock.js"), "export const stock=2");

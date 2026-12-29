@@ -1368,6 +1368,16 @@ test(
     const server = localServer(t, workspace, env);
     try {
       const url = await server.ready;
+      const manualResponse = await request(new URL(`/api/tickets/${task.id}/move`, url), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "in_progress" }),
+        signal: t.signal,
+      });
+      assert.equal(manualResponse.status, 200);
+      const manuallyMoved = await manualResponse.json();
+      assert.equal(manuallyMoved.status, "in_progress");
+      assert.equal(manuallyMoved.events.at(-1).type, "ticket.status_changed");
       const response = await request(new URL(`/api/tickets/${task.id}/move`, url), {
         method: "POST",
         headers: { "Content-Type": "application/json" },

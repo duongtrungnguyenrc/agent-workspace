@@ -78,7 +78,7 @@ function approval(ticket) {
   return { revision, event };
 }
 
-function parseScope(value, primary) {
+function parseScope(value, primary, limit) {
   let paths;
   try {
     paths = value === undefined ? [] : JSON.parse(value);
@@ -87,7 +87,7 @@ function parseScope(value, primary) {
   }
   if (
     !Array.isArray(paths) ||
-    paths.length > 16 ||
+    paths.length > limit ||
     paths.some(
       (path) =>
         typeof path !== "string" ||
@@ -96,18 +96,25 @@ function parseScope(value, primary) {
         path.split("/").some((part) => ["", ".", ".."].includes(part)),
     )
   )
-    fail("Assignment scope requires up to 16 checkout-relative file paths");
+    fail(`Assignment scope requires up to ${limit} checkout-relative file paths`);
   return [...new Set([primary, ...paths])];
 }
 
-export function assignTicketAgent(db, id, options) {
+// Opaque references bridge local runtime calls. JSON inputs cannot supply these identities.
+const references = new WeakMap();
+export function internalAssignment(hash) {
+  const key = Object.freeze({});
+  references.set(key, hash);
+  return key;
+}
+export function assignTicketAgent(db, id, options, automatic) {
   return writeTransaction(db, () => {
     const ticket = ticketWithGuidance(db, id);
     guardConflict(db, ticket, "assign");
     const approved = approval(ticket);
     const context = ticketAgentContext(db, id, options);
     selectedPlugins(context.code.checkout);
-    const scope = JSON.stringify(parseScope(options.scope, context.code.path));
+    const scope = JSON.stringify(parseScope(options.scope, context.code.path, automatic ? 256 : 16));
     const verifier = context.role === "review" ? JSON.stringify(parseTicketCheck(options.command)) : null;
     const root = resolve(workspaceRoot, context.code.checkout);
     const previous = db
@@ -120,6 +127,12 @@ export function assignTicketAgent(db, id, options) {
       (ticket.base_commit
         ? contextGit(root, "rev-parse", "--verify", "--end-of-options", `${ticket.base_commit}^{commit}`).trim()
         : context.code.head);
+    if (automatic) {
+      const prior = db
+        .prepare("SELECT token_hash FROM ticket_agent_assignments WHERE ticket_id=? AND role=?")
+        .get(ticket.id, context.role);
+      if (prior && prior.token_hash !== automatic.previous) fail("Assignment changed. Refresh the session");
+    }
     const token = randomBytes(32).toString("base64url");
     const row = db
       .prepare(
@@ -153,17 +166,21 @@ export function assignTicketAgent(db, id, options) {
     const policy = pinAgentPolicy(db, execution, root);
     if (isRuntimeWork(ticket) && !policy.tdd)
       fail("Runtime work requires an execution policy with pinned native TDD inputs");
+    if (automatic) {
+      db.prepare("INSERT OR REPLACE INTO runtime_auto_assignments(assignment_id,binding,owner,branch) VALUES (?,?,?,?)")
+        .run(row.id, fingerprint(token), automatic.owner, context.code.branch);
+    }
     return { execution_id: execution.id, assignment_id: row.id, assignment_token: token, role: context.role };
   });
 }
 
 function assignment(db, ticket, token, role) {
-  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+  if (!references.has(token) && (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token))) {
     fail("A valid agent assignment token is required");
   }
   const row = db
     .prepare("SELECT * FROM ticket_agent_assignments WHERE ticket_id = ? AND token_hash = ?")
-    .get(ticket.id, fingerprint(token));
+    .get(ticket.id, references.get(token) ?? fingerprint(token));
   if (!row) fail("Agent assignment does not authorize this ticket and role");
   if (role && row.role !== role) {
     throw new PolicyDenial("role-not-permitted", "Agent assignment does not authorize this ticket and role");
@@ -173,6 +190,13 @@ function assignment(db, ticket, token, role) {
     fail("Agent assignment approval is stale; request an assignment for the current revision");
   }
   return row;
+}
+
+export function validateLocalAssignment(db, ticket, token, checkout, paths) {
+  const row = assignment(db, ticket, token, "implementation");
+  const files = new Set(JSON.parse(row.scope_paths));
+  if (row.checkout !== checkout || paths.some((path) => !files.has(path)))
+    fail("Commit only assigned paths in the assigned checkout");
 }
 
 function assignedSnapshot(db, ticket, row, includeExcerpt = true) {

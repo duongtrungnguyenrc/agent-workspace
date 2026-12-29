@@ -1,3 +1,9 @@
+import {
+  autoPreflight,
+  autoPostflight,
+  authorizeOperation,
+  continuePrompt,
+} from "../sdd/runtime/automatic-assignment.mjs";
 import { graphPromptContext, recordAgentNativeEvent, ticketAgentHook } from "../sdd/runtime/agent-runtime.mjs";
 import { PolicyDenial } from "../sdd/runtime/workflow/policy-denial.mjs";
 import { openWorkspaceDatabase } from "../sdd/persistence/workspace-database.ts";
@@ -22,7 +28,8 @@ export function dispatchManagedEvent(
     format,
     start,
     log,
-    planning,
+    automatic,
+    ticketScoped,
     action,
     classification,
   },
@@ -30,7 +37,34 @@ export function dispatchManagedEvent(
   let db;
   try {
     db = typeof database === "function" ? database() : database;
-    if (planning) {
+    let injected;
+    if (event === "prompt") {
+      const context = continuePrompt(db, session, prompt);
+      if (context) return format({ context });
+    }
+    if (automatic || action === "local-commit") {
+      const request = { id, token, action, session, classification, tool, max_bytes };
+      if (event === "before-action") {
+        const assigned = autoPreflight(db, request);
+        id = log.ticket = assigned.id;
+        token = assigned.token;
+        injected = assigned.context;
+        if (assigned.local || action === "local-commit") {
+          const output = format({ context: injected });
+          recordRuntimeLog(db, start, { ...log, outcome: "allowed", output });
+          return output;
+        }
+      } else {
+        if (action === "local-commit") return format({});
+        const assigned = autoPostflight(db, request);
+        if (!assigned) return format({});
+        id = log.ticket = assigned.id;
+        token = assigned.token;
+      }
+    }
+    if (ticketScoped) {
+      if (event === "before-action" && (action === "closed" || action === "in_review"))
+        guardConflict(db, ticketWithGuidance(db, id), action);
       if (action === "write-plan" && event === "before-action") {
         const ticket = ticketWithGuidance(db, id);
         requirePlanningContext(db, ticket);
@@ -76,6 +110,10 @@ export function dispatchManagedEvent(
       token,
       max_bytes,
     );
+    if (automatic && event === "before-action" && !result.denial) {
+      authorizeOperation(db, id, session, action);
+      if (injected) result.context = injected;
+    }
     const output = format(result);
     const context = result.context;
     const decision = context?.decision?.action ?? context?.next_action;
@@ -104,7 +142,10 @@ export function dispatchManagedEvent(
     });
     if (event === "before-action")
       return format({
-        denial: error instanceof PolicyDenial ? error.message : "Refresh SDD context before retrying the action",
+        denial:
+          error instanceof PolicyDenial || (automatic && error instanceof SddError)
+            ? error.message
+            : "Refresh SDD context before retrying the action",
       });
     throw error;
   }

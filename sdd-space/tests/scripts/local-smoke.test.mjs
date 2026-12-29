@@ -240,11 +240,18 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
   const move = (status, extra) => ({ id: task.id, status, description: `Move to ${status}`, ...extra });
   assert.equal((await call("ticket_move", move("in_progress"))).isError, true);
   assert.equal((await call("ticket_move", move("in_progress", { workflow: "clarification" }))).isError, true);
-  assert.equal((await call("ticket_move", move("closed"))).isError, true);
+  const closed = await get("ticket_move", move("closed"));
+  assert.equal(closed.status, "closed");
+  assert.equal(closed.user_reviewed, false);
+  assert.equal(closed.local_review, "pending");
+  assert.equal(closed.events.at(-1).type, "ticket.closed");
+  assert.equal((await get("ticket_move", move("open"))).status, "open");
   assert.equal((await call("ticket_update", { id: task.id, type: "group", user_reviewed: true })).isError, true);
   assert.equal(run("get", task.id).status, "open");
   run("approve", task.id);
-  assert.equal((await call("ticket_move", move("closed"))).isError, true, "planning cannot skip local review");
+  assert.equal((await get("ticket_move", move("closed"))).status, "closed");
+  assert.equal(run("get", task.id).local_review, "pending");
+  await get("ticket_move", move("open"));
   const pr = { id: task.id, pr_status: "open", description: "Record delivery" };
   assert.equal((await call("ticket_pr", pr)).isError, true, "planning cannot record delivery before local review");
   assert.equal((await call("ticket_move", move("in_progress", { workflow: "clarification" }))).isError, true);
@@ -252,7 +259,8 @@ test("workspace MCP shares tickets with the CLI and keeps human review gates", {
     (await get("ticket_move", move("in_progress", { workflow: "task-implementation" }))).status,
     "in_progress",
   );
-  assert.equal((await call("ticket_move", move("in_review"))).isError, true);
+  assert.equal((await get("ticket_move", move("in_review"))).status, "in_review");
+  await get("ticket_move", move("in_progress"));
   assert.match((await call("ticket_pr", pr)).content[0].text, /local review/i);
   assert.equal(
     (await get("ticket_progress_log", { id: task.id, step: 1, step_status: "completed", description: "Checked" }))
@@ -499,6 +507,24 @@ test(
     const badHistoryRes = await request(new URL("/api/tickets/history?ids=abc", url), { signal: t.signal });
     assert.equal(badHistoryRes.status, 400);
 
+    for (const [action, status] of [
+      ["move", "in_review"],
+      ["move", "closed"],
+      ["move", "open"],
+      ["close", "closed"],
+    ]) {
+      const response = await request(new URL(`/api/tickets/${apiTask.id}/${action}`, url), {
+        method: "POST",
+        headers: { Origin: url, "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+        signal: t.signal,
+      });
+      const result = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(result));
+      assert.equal(result.status, status);
+      assert.equal(result.user_reviewed, false);
+      assert.equal(result.local_review, "pending");
+    }
     const socket = io(url, { autoConnect: false, reconnection: false });
     t.after(() => {
       socket.disconnect();
@@ -1409,16 +1435,15 @@ test(
     const accepted = await reviewCall(reviewToken);
     assert.notEqual(accepted.isError, true, accepted.content[0].text);
     assert.equal(JSON.parse(accepted.content[0].text).local_review, "requested");
-    const prematureMove = spawnSync(process.execPath, [cli, "ticket", "review", String(task.id), "--json"], {
-      cwd: workspace,
-      env,
-      encoding: "utf8",
-    });
-    assert.notEqual(prematureMove.status, 0, "managed review cannot skip human confirmation through CLI");
-    assert.match(prematureMove.stderr, /confirmed local review/i);
     const retry = await reviewCall(reviewToken);
     assert.notEqual(retry.isError, true);
     assert.equal(JSON.parse(retry.content[0].text).events.length, JSON.parse(accepted.content[0].text).events.length);
+    const moved = run("review", task.id);
+    assert.equal(moved.status, "in_review");
+    assert.equal(moved.local_review, "requested");
+    const prematureCommit = await reviewServerCall("ticket_add_commit", { commit_hash: candidate });
+    assert.equal(prematureCommit.isError, true);
+    assert.match(prematureCommit.content[0].text, /confirmed local review/i);
     run(
       "local-review",
       task.id,

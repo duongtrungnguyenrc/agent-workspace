@@ -59,7 +59,7 @@ If the branch already exists, inspect it rather than recreating it. Confirm it i
 
 ## Local Review Gate
 
-The local review happens before the first delivery-branch commit. Authorized disposable Git checkpoints required by managed TDD are retained solely as verification evidence; they use isolated verification checkouts. SDD Space enforces the delivery gate: `ticket_add_commit` and `ticket_pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
+When project instructions permit local checkpoints, use a plain staged `git commit -m "…"` in the ticket worktree. Review the staged diff first. If the hook requests consent, ask whether to proceed and retry once after confirmation. An unpublished local checkpoint grants no delivery rights. Respect stricter project rules on commits. Authorized disposable Git checkpoints required by managed TDD are retained solely as verification evidence; they use isolated verification checkouts. SDD Space enforces the delivery gate: `ticket_add_commit` and `ticket_pr` refuse a task whose `local_review` is not `confirmed` or `skipped`.
 
 - The review request follows the [agent worktree review and fix loop](../../review-worktree/SKILL.md). Include its findings and dispositions, the changed files, the verification commands and results, and the local URL or command the user can use to try the reviewed candidate.
 - `requested` means the agent has stopped. Do not run `git commit`, `git push`, or the delivery provider while a task sits there.

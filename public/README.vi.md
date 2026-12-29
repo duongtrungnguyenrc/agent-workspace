@@ -457,7 +457,11 @@ Ví dụ gọi `ticket_planning_context` cho một file do Git theo dõi. Ghi r�
 
 ### Bắt đầu hoặc tiếp tục phiên có assignment
 
-Giữ tên MCP server là `sdd_workspace` để hook nhận diện đúng công cụ. Sau khi plan được duyệt, người điều phối tạo assignment. Thay `42`, truy vấn và đường dẫn file được Git theo dõi bằng thông tin của task:
+Giữ tên MCP server là `sdd_workspace` để hook nhận diện đúng công cụ. Chạy harness và MCP với `SDD_AGENT_WORKFLOW=work`. Sau khi duyệt plan, dùng `ticket_move` sang `in_progress` hoặc `sdd ticket start 42`. Hook tự nhận task, worktree và phạm vi từ file đã đọc khi lập plan, đường dẫn trong dấu backtick và file test đã ghim. Hook làm mới checkpoint khi cần. Bạn không phải sao chép token. Để tự cấp vai trò review, cấu hình `SDD_REVIEW_COMMAND` ở môi trường hook tin cậy bằng mảng JSON chứa lệnh kiểm thử như bên dưới.
+
+Lệnh `git commit -m "Save local candidate"` dùng các file đã stage. Push, PR và merge vẫn cần xác minh và duyệt HEAD. Khi có file ngoài plan, chuyển phiên hoặc thiếu policy TDD cho một thao tác sửa cục bộ, hãy kiểm tra lý do rồi trả lời `tiếp tục` hoặc `tiếp tục SDD-42` trong cùng cuộc trò chuyện. Agent thử lại đúng thao tác đó trong 5 phút. Xác nhận chỉ dùng một lần và không cấp quyền phát hành. Các kiểm tra xung đột, duyệt plan và assignment thủ công vẫn áp dụng.
+
+**Giao việc thủ công** vẫn được hỗ trợ. Thay `42`, truy vấn và đường dẫn file được Git theo dõi bằng thông tin của task:
 
 ```bash
 export SDD_WORKSPACE="/absolute/path/to/workspace"
@@ -578,6 +582,8 @@ pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status>
 pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url>
 pnpm sdd ticket close <ticket-id>
 ```
+
+Khi bạn yêu cầu đóng ticket hoặc chuyển sang `in_review`, agent có thể thực hiện ngay cả khi revision đã thay đổi. Thao tác này giữ nguyên kết quả kiểm thử và các điều kiện duyệt giao code.
 
 ### TDD verification
 

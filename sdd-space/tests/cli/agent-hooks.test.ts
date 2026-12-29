@@ -515,3 +515,65 @@ test("direct commands reject ambiguous TDD arguments and separate output redirec
   assert.equal(classify("git status > /dev/null"), null);
   assert.equal(classify("sdd ticket progress-log 7 --step 3 --step-status completed")?.step, "3");
 });
+
+test("explicit close after revision drift needs no review and grants no Git delivery rights", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-close-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "db") };
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, "ticket", ...args, "--json"], { cwd, env, encoding: "utf8" });
+  const ok = (...args: string[]) => {
+    const r = run(...args);
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  const id = String(ok("create", "--title", "Fix inventory", "--type", "task", "--execution-plan", "- [ ] Verify").id);
+  ok("approve", id);
+  ok("update", id, "--title", "Renamed inventory", "--revision-reason", "Clarify title");
+  const closed = ok("close", id, "--description", "User accepted");
+  assert.equal(closed.status, "closed");
+  assert.equal(closed.events.at(-1).payload.description, "User accepted");
+  assert.equal(closed.local_review, "pending");
+  assert.equal(
+    closed.events.some((e: { type: string }) =>
+      ["ticket.verification_recorded", "ticket.local_review_confirmed"].includes(e.type),
+    ),
+    false,
+  );
+  assert.match(run("add-commit", id, "--commit-hash", "a".repeat(40)).stderr, /verification|local review/i);
+  assert.equal(ok("move", id, "--status", "in_review").status, "in_review");
+  assert.equal(ok("move", id, "--status", "closed").status, "closed");
+});
+
+test("native status moves allow user-directed closure and still reject foreign tickets", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-status-hook-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "db") };
+  const created = spawnSync(
+    process.execPath,
+    [cli, "ticket", "create", "--type", "task", "--title", "Status", "--json"],
+    { cwd, env, encoding: "utf8" },
+  );
+  assert.equal(created.status, 0, created.stderr);
+  const id = JSON.parse(created.stdout).id;
+  const pre = (tool_name: string, tool_input: object, bound = false) => {
+    const r = spawnSync(process.execPath, [cli, "agent-hooks", "dispatch", "--harness", "codex"], {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...env,
+        SDD_AGENT_WORKFLOW: "work",
+        ...(bound && { SDD_AGENT_TICKET_ID: String(id), SDD_ASSIGNMENT_TOKEN: "a".repeat(43) }),
+      },
+      input: JSON.stringify({ hook_event_name: "PreToolUse", session_id: "status", tool_name, tool_input }),
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout || "{}").hookSpecificOutput?.permissionDecision;
+  };
+  const move = "mcp__sdd_workspace__ticket_move";
+  assert.equal(pre("exec_command", { cmd: `sdd ticket close ${id}` }), undefined);
+  assert.equal(pre(move, { id, status: "closed" }, true), undefined);
+  assert.equal(pre(move, { id, status: "in_review" }), undefined);
+  assert.equal(pre(move, { id: id + 1, status: "closed" }, true), "deny");
+  assert.equal(pre("exec_command", { cmd: "git push" }), "deny");
+});

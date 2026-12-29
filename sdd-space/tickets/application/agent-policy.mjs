@@ -21,7 +21,7 @@ const schema = z.strictObject({
   }).optional(),
 });
 
-function readAgentPolicy(checkout) {
+export function readAgentPolicy(checkout) {
   const file = join(checkout, ".sdd-agent-policy.json");
   try {
     const stat = lstatSync(file);

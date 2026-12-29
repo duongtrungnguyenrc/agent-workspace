@@ -47,6 +47,8 @@ Record the base commit, project-owned native runner, exact commands and selected
 
 Follow [conflict checks](../skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks) on a blocked checkpoint or before changing a managed proposal.
 
+In work mode start the approved child task by ID. Hooks resolve its checkout and assignment. On a continuation request, explain the scope and ask once. Retry the identical operation after explicit consent. Keep local-only work out of verification and publication records.
+
 For [managed work](../skills/use-sdd-space/references/tickets.md#managed-planning-and-execution) reuse the current hook checkpoint. Call `ticket_assignment_context` when missing or stale. Refresh after each step or stage change. Inspect feedback and drift. Request only missing scope, source or knowledge. Preserve provenance for durable findings.
 
 On start or resume check both required project rule documents against the actual checkout. Resolve worktrees to the original project. Verify the plan's entry points, wiring, consumers and native tests. Use the configured [exploration capability](../skills/use-sdd-space/references/context-capabilities.md). For discrepancies use [Task Understanding](../skills/task-understanding/SKILL.md). Route open decisions to `blocked` before affected edits. For material plan changes return to planning with `revision_reason` and obtain fresh approval.
@@ -145,4 +147,4 @@ Offer to announce the PR through a notification plugin when the project has one,
 
 > key: `close` · gate: `none` · next: `end`
 
-Call `ticket_move` with `status: "closed"` and a description only when the PR is merged or the user explicitly accepts the implementation.
+After merge or explicit user acceptance, call `ticket_move` with `status: "closed"` and a description. A direct request to close or move a ticket counts as acceptance for that status change. Act without asking again, even after a revision change. Keep verification, local review and Git delivery evidence unchanged.

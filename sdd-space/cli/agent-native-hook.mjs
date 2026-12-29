@@ -45,14 +45,11 @@ function readNativePayload(limit) {
 function dispatchRuntimeEvent(database, id, { event, session, source, child, prompt, tool }, token, max_bytes, format) {
   const classification = tool && classifyManagedAction(tool);
   const action = classification?.action;
-  const planning = ["planning", "write-plan", "conflict"].includes(action);
+  const ticketScoped = ["planning", "write-plan", "conflict", "closed", "in_review"].includes(action);
+  const automatic = !id && !ticketScoped && classification?.managed && action !== "human-only";
   if (!id && event !== "prompt") {
-    if (planning) id = classification.ticketId ?? tool.input?.id;
-    else if (event === "before-action" && action)
-      return format({
-        denial: "Use the local coordinator for human decisions and obtain a ticket assignment before managed actions",
-      });
-    else return undefined;
+    if (automatic || ticketScoped) id = classification.ticketId ?? tool.input?.id;
+    else if (event !== "before-action" || !action) return undefined;
   }
   if (!event) fail("Unsupported native hook event");
 
@@ -101,7 +98,8 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
     format,
     start,
     log,
-    planning,
+    automatic,
+    ticketScoped,
     action,
     classification,
   };
@@ -159,6 +157,7 @@ function runAntigravityHook(database, id, payload, maxBytes) {
   if (!before && payload.error) return {};
   const tool = antigravityTool(payload.toolCall);
   if (!tool) return {};
+  tool.cwd = payload.toolCall?.args?.Cwd ?? payload.toolCall?.args?.WorkingDirectory ?? payload.cwd;
   return dispatch(before ? "before-action" : "after-action", { tool });
 }
 
@@ -202,8 +201,11 @@ export function runAgentNativeHook(database, id, { harness, event: hookEvent, ma
       session: { harness, id: copilot ? payload?.sessionId : payload?.session_id },
       source: copilot && payload?.source === "new" ? "startup" : payload?.source,
       child: payload?.agent_id,
-      prompt: payload?.prompt,
-      tool: event === "before-action" || event === "after-action" ? { name: normalizedName, input } : undefined,
+      prompt: payload?.prompt ?? payload?.transformedPrompt,
+      tool:
+        event === "before-action" || event === "after-action"
+          ? { name: normalizedName, input, cwd: payload.cwd ?? payload.workingDirectory }
+          : undefined,
     },
     process.env.SDD_ASSIGNMENT_TOKEN,
     max_bytes,

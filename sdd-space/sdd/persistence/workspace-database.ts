@@ -126,6 +126,16 @@ function initializeSchema(db: DatabaseSync) {
       UNIQUE(ticket_id, role)
     );
 
+    CREATE TABLE IF NOT EXISTS runtime_auto_assignments (
+      assignment_id INTEGER PRIMARY KEY REFERENCES ticket_agent_assignments(id) ON DELETE CASCADE,
+      binding TEXT NOT NULL, owner TEXT NOT NULL, branch TEXT NOT NULL,
+      operation TEXT, expires INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS runtime_continuations (
+      owner TEXT PRIMARY KEY, scope INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
+      fingerprint TEXT NOT NULL, expires INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0
+    );
+
     CREATE TABLE IF NOT EXISTS runtime_intakes (
       id TEXT PRIMARY KEY,
       pending_context TEXT NOT NULL,

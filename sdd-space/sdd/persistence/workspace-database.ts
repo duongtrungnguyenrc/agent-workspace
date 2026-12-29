@@ -419,6 +419,9 @@ function initializeSchema(db: DatabaseSync) {
   ensureColumn(db, "tickets", "workspace_revision", "INTEGER");
   ensureColumn(db, "ticket_commits", "url", "TEXT");
   ensureColumn(db, "ticket_revisions", "version_id", "INTEGER REFERENCES ticket_versions(id) ON DELETE SET NULL");
+  ensureColumn(db, "runtime_auto_assignments", "agent_type", "TEXT");
+  ensureColumn(db, "runtime_auto_assignments", "session_id", "TEXT");
+  ensureColumn(db, "runtime_auto_assignments", "lease_expires", "INTEGER");
   migrateTicketTypeAliases(db);
   backfillPlanSteps(db);
   backfillTicketVersions(db);

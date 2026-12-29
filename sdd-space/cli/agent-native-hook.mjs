@@ -47,7 +47,9 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
   const action = classification?.action;
   const ticketScoped = ["planning", "write-plan", "conflict", "closed", "in_review"].includes(action);
   const automatic = !id && !ticketScoped && classification?.managed && action !== "human-only";
-  if (!id && event !== "prompt") {
+  // Session-end must reach the runtime even when the session has no active ticket.
+  // The runtime uses the harness/session identity to release its lease.
+  if (!id && event !== "prompt" && event !== "session-end") {
     if (automatic || ticketScoped) id = classification.ticketId ?? tool.input?.id;
     else if (event !== "before-action" || !action) return undefined;
   }

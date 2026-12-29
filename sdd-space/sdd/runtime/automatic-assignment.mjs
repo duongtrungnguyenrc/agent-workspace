@@ -15,14 +15,57 @@ import { ticketWithGuidance } from "../../tickets/application/ticket-service.mjs
 import { guardConflict } from "./context/conflict-check.mjs";
 import { PolicyDenial } from "./workflow/policy-denial.mjs";
 import { readAgentPolicy } from "../../tickets/application/agent-policy.mjs";
+import { writeTransaction } from "../persistence/transaction.ts";
 
 function roleFor(action) {
   return ["edit", "start-implementation", "update-step"].includes(action) ? "implementation" : "review";
 }
 
+const assignmentLeaseMs = 15 * 60 * 1000;
+
+function identity(session) {
+  if (!session?.harness || !session?.id || typeof session.id !== "string") fail("Resume in a named agent session");
+  return { agentType: session.harness, sessionId: session.id, owner: hashJson([session.harness, session.id]) };
+}
+
 function owner(session) {
-  if (!session?.id || typeof session.id !== "string") fail("Resume in a named agent session");
-  return hashJson([session.harness, session.id]);
+  return identity(session).owner;
+}
+
+function lease(db, assignmentId, binding, session, branch, takeover = false) {
+  const { agentType, sessionId, owner: key } = identity(session);
+  const now = Date.now();
+  return writeTransaction(db, () => {
+    const row = db.prepare("SELECT * FROM runtime_auto_assignments WHERE assignment_id=?").get(assignmentId);
+    if (!row) {
+      db.prepare(
+        "INSERT INTO runtime_auto_assignments(assignment_id,binding,owner,agent_type,session_id,branch,lease_expires) VALUES(?,?,?,?,?,?,?)",
+      ).run(assignmentId, binding, key, agentType, sessionId, branch, now + assignmentLeaseMs);
+      return { acquired: true, owner: key };
+    }
+    const active = Number(row.lease_expires || 0) > now;
+    const same = row.agent_type === agentType && row.session_id === sessionId;
+    if (active && !same)
+      return {
+        acquired: false,
+        owner: row.owner,
+        agentType: row.agent_type,
+        sessionId: row.session_id,
+        leaseExpires: row.lease_expires,
+      };
+    if (takeover || same || !active)
+      db.prepare(
+        "UPDATE runtime_auto_assignments SET owner=?,agent_type=?,session_id=?,branch=?,lease_expires=?,operation=NULL WHERE assignment_id=?",
+      ).run(key, agentType, sessionId, branch, now + assignmentLeaseMs, assignmentId);
+    return { acquired: true, owner: key };
+  });
+}
+
+function releaseLease(db, session) {
+  const { agentType, sessionId } = identity(session);
+  db.prepare(
+    "UPDATE runtime_auto_assignments SET lease_expires=?,operation=NULL WHERE agent_type=? AND session_id=?",
+  ).run(Date.now(), agentType, sessionId);
 }
 
 // Only a fresh user prompt can confirm a pending action. The retry must reconstruct the same scope.
@@ -300,23 +343,38 @@ export function autoPreflight(db, request) {
   if (items.length !== 1) fail("Ask which task to continue and start that task by ID");
   const { ticket, source, files, approval } = items[0];
   const row = assignmentRow(db, ticket.id, role);
-  if (row && !row.owner) fail("An explicit assignment exists. Resume its assigned session");
-  if (row && row.approval_event_id === approval && (row.checkout !== repo.checkout || row.branch !== repo.branch))
+  if (
+    row &&
+    row.approval_event_id === approval &&
+    (row.checkout !== repo.checkout || (row.branch && row.branch !== repo.branch))
+  )
     fail("Resume the assigned branch and checkout");
   let token;
   if (row && row.approval_event_id === approval) {
-    if (row.owner !== key) {
+    const leaseState = lease(db, row.id, row.token_hash, session, repo.branch);
+    if (!leaseState.acquired) {
       confirmOnce(
         db,
         key,
         ticket.id,
-        [row.token_hash, row.owner, repo, action, tool.name, tool.input],
-        "Another session owns this assignment.",
+        [
+          row.token_hash,
+          leaseState.owner,
+          leaseState.agentType,
+          leaseState.sessionId,
+          repo,
+          action,
+          tool.name,
+          tool.input,
+        ],
+        "Another agent session currently owns this assignment.",
       );
       if (
         !db
-          .prepare("UPDATE runtime_auto_assignments SET owner=?,operation=NULL WHERE binding=? AND owner=?")
-          .run(key, row.token_hash, row.owner).changes
+          .prepare(
+            "UPDATE runtime_auto_assignments SET owner=?,agent_type=?,session_id=?,lease_expires=?,operation=NULL WHERE binding=?",
+          )
+          .run(key, session.harness, session.id, Date.now() + assignmentLeaseMs, row.token_hash).changes
       )
         fail("Assignment changed. Retry");
     }
@@ -345,7 +403,7 @@ export function autoPreflight(db, request) {
         scope: JSON.stringify([...files]),
         command,
       },
-      { owner: key, previous: row?.token_hash },
+      { owner: key, agentType: session.harness, sessionId: session.id, previous: row?.token_hash },
     );
     token = issued.assignment_token;
   }
@@ -366,6 +424,8 @@ export function autoPreflight(db, request) {
   }
   return { id: ticket.id, token, context };
 }
+
+export { releaseLease };
 
 export function autoPostflight(db, request) {
   const key = owner(request.session);

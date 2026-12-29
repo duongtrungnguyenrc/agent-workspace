@@ -167,8 +167,17 @@ export function assignTicketAgent(db, id, options, automatic) {
     if (isRuntimeWork(ticket) && !policy.tdd)
       fail("Runtime work requires an execution policy with pinned native TDD inputs");
     if (automatic) {
-      db.prepare("INSERT OR REPLACE INTO runtime_auto_assignments(assignment_id,binding,owner,branch) VALUES (?,?,?,?)")
-        .run(row.id, fingerprint(token), automatic.owner, context.code.branch);
+      db.prepare(
+        "INSERT OR REPLACE INTO runtime_auto_assignments(assignment_id,binding,owner,agent_type,session_id,branch,lease_expires) VALUES (?,?,?,?,?,?,?)",
+      ).run(
+        row.id,
+        fingerprint(token),
+        automatic.owner,
+        automatic.agentType,
+        automatic.sessionId,
+        context.code.branch,
+        Date.now() + 15 * 60 * 1000,
+      );
     }
     return { execution_id: execution.id, assignment_id: row.id, assignment_token: token, role: context.role };
   });

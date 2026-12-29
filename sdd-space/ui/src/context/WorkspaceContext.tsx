@@ -31,7 +31,7 @@ const TicketComposer = lazy(() =>
 const REFRESH_DEBOUNCE_MS = 150;
 
 const defaultCollection: TicketCollection = {
-  statuses: ["open", "ready_to_implement", "in_progress", "in_review", "closed", "hold", "cancelled"],
+  statuses: ["open", "ready_to_implement", "in_progress", "in_review", "ready_to_deliver", "closed", "hold", "cancelled"],
   types: ["group", "feature", "task", "requirement", "decision", "evidence"],
   kinds: ["feature", "bugfix", "refactor", "chore", "docs", "test"],
   tickets: [],

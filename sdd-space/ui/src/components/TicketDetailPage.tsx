@@ -227,7 +227,7 @@ export function TicketDetailPage({
             </SelectTrigger>
             <SelectContent>
               {statuses.map((status) => (
-                <SelectItem key={status} value={status} className="capitalize">
+                <SelectItem key={status} value={status} disabled={status === "ready_to_deliver"} className="capitalize">
                   <span className={cn("size-2 rounded-full", tone(statusTone[status]).fill)} />
                   {formatStatus(status)}
                 </SelectItem>

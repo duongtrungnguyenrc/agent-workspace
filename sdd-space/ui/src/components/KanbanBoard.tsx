@@ -207,7 +207,7 @@ function KanbanGroup({
         event.preventDefault();
         onDragTarget(null);
         const id = Number(event.dataTransfer.getData("text/plain"));
-        if (Number.isInteger(id)) onMove(id, group.status);
+        if (Number.isInteger(id) && group.status !== "ready_to_deliver") onMove(id, group.status);
       }}
       onDragEnd={() => onDragTarget(null)}
     >

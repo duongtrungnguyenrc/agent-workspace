@@ -64,7 +64,7 @@ When project instructions permit local checkpoints, use a plain staged `git comm
 - The review request follows the [agent worktree review and fix loop](../../review-worktree/SKILL.md). Include its findings and dispositions, the changed files, the verification commands and results, and the local URL or command the user can use to try the reviewed candidate.
 - `requested` means the agent has stopped. Do not run `git commit`, `git push`, or the delivery provider while a task sits there.
 - The user answers in the UI or with `local-review <id> --status confirmed --actor user`. On `changes_requested`, address the notes, verify again, and request the review again.
-- A specification or execution-plan change re-arms the gate: `local_review` returns to `pending` so the work that follows gets its own review, even when the task already has commits. Only a `closed` or `cancelled` ticket is left alone.
+- For candidate-gated tasks, wait for `ready_to_deliver` and the matching human review evidence. A specification or execution-plan change re-arms the gate: `local_review` returns to `pending` so the work that follows gets its own review, even when the task already has commits. Only a `closed` or `cancelled` ticket is left alone.
 - Skipping is not an agent workflow option. Only the human can authorize and record a skip through the existing CLI or UI, with a reason on the ticket.
 - A rejected `ticket_add_commit` means the gate was bypassed: stop and request the review instead of pushing.
 

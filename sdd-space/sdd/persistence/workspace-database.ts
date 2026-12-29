@@ -1,6 +1,7 @@
 import { initializeRuntimeLogs } from "./runtime-logs.ts";
 import { backfillApprovedTicketQueue } from "../../tickets/persistence/ticket-approval.ts";
 import { reconcileTicketHierarchy } from "../../tickets/persistence/ticket-hierarchy.ts";
+import { persistTicketTransition } from "../../tickets/persistence/ticket-history.ts";
 import { initializeTicketKnowledge } from "../../tickets/persistence/ticket-knowledge.ts";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -25,24 +26,24 @@ export function openWorkspaceDatabase(
     writeTransaction(db, () => {
       migrateWorkspaceSecurity(db);
       const backfillHierarchy = initializeSchema(db);
-      backfillApprovedTicketQueue(db, new Date().toISOString());
+      const stamp = new Date().toISOString();
+      backfillApprovedTicketQueue(db, stamp);
+      const parentIds = migrateReviewStatus(db, stamp);
       if (backfillHierarchy) {
-        const parents = db
-          .prepare(
-            `
+        parentIds.push(
+          ...db
+            .prepare(
+              `
           SELECT DISTINCT parent_id FROM tickets ticket
           WHERE parent_id IS NOT NULL
             AND NOT EXISTS (SELECT 1 FROM tickets child WHERE child.parent_id = ticket.id)
         `,
-          )
-          .all();
-        reconcileTicketHierarchy(
-          db,
-          parents.map(({ parent_id }) => Number(parent_id)),
-          canAutoClose,
-          new Date().toISOString(),
+            )
+            .all()
+            .map(({ parent_id }) => Number(parent_id)),
         );
       }
+      reconcileTicketHierarchy(db, parentIds, canAutoClose, stamp);
     });
     return db;
   } catch (error) {
@@ -50,6 +51,60 @@ export function openWorkspaceDatabase(
     db.close();
     throw error;
   }
+}
+
+function migrateReviewStatus(db: DatabaseSync, stamp: string) {
+  const key = "ticket_review_status_migrated";
+  if (db.prepare("SELECT 1 FROM workspace_settings WHERE key = ?").get(key)) return [];
+
+  const reviews = db
+    .prepare(
+      `
+    SELECT t.id, t.status, t.parent_id, t.local_review, v.id AS verification_event_id
+    FROM tickets t
+    JOIN ticket_events v ON v.id = t.verification_event_id AND v.ticket_id = t.id
+    JOIN ticket_events r ON r.id = (
+      SELECT MAX(id) FROM ticket_events WHERE ticket_id = t.id AND type GLOB 'ticket.local_review_*'
+    )
+    WHERE t.type = 'task' AND t.status IN ('in_progress', 'in_review')
+      AND t.candidate_gate_required = 1 AND t.user_reviewed = 1
+      AND t.review_verification_event_id = v.id AND v.type = 'ticket.verification_recorded'
+      AND r.id > v.id
+      AND (
+        (t.local_review = 'confirmed' AND r.type = 'ticket.local_review_confirmed' AND r.actor = 'user')
+        OR (t.status = 'in_progress' AND t.local_review = 'requested' AND r.type = 'ticket.local_review_requested')
+      )
+      AND json_extract(r.payload, '$.verification_event_id') = v.id
+      AND json_extract(v.payload, '$.passed') = 1
+      AND json_extract(v.payload, '$.approval_event_id') = (
+        SELECT MAX(id) FROM ticket_events WHERE ticket_id = t.id AND type = 'ticket.approved'
+      )
+      AND t.approved_knowledge_revision_id = (
+        SELECT id FROM ticket_knowledge_revisions WHERE ticket_id = t.id ORDER BY revision DESC LIMIT 1
+      )
+      AND json_extract(v.payload, '$.knowledge_revision_id') = t.approved_knowledge_revision_id
+      AND json_extract(r.payload, '$.knowledge_revision_id') = t.approved_knowledge_revision_id
+      AND json_extract(v.payload, '$.commit') = json_extract(r.payload, '$.commit')
+  `,
+    )
+    .all();
+  for (const row of reviews) {
+    const status = row.local_review === "confirmed" ? "ready_to_deliver" : "in_review";
+    persistTicketTransition(
+      db,
+      Number(row.id),
+      status,
+      "ticket.review_status_migrated",
+      {
+        from: row.status,
+        to: status,
+        verification_event_id: row.verification_event_id,
+      },
+      stamp,
+    );
+  }
+  db.prepare("INSERT INTO workspace_settings (key, value, updated_at) VALUES (?, ?, ?)").run(key, "1", stamp);
+  return reviews.flatMap(({ parent_id }) => (parent_id == null ? [] : [Number(parent_id)]));
 }
 
 // Preserve security settings, audit records and encrypted connector credentials from existing installations.

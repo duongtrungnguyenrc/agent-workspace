@@ -9,9 +9,103 @@ import { fileURLToPath } from "node:url";
 // @ts-expect-error the workspace backup scripts are JavaScript
 import { backupWorkspace, restoreWorkspace } from "../../../scripts/workspace-backup.mjs";
 import { createArtifactBlobs } from "../../sdd/filesystem/artifact-blobs.ts";
+import { openWorkspaceDatabase } from "../../sdd/persistence/workspace-database.ts";
 
 const cli = fileURLToPath(new URL("../../cli/index.mjs", import.meta.url));
 const backupScript = fileURLToPath(new URL("../../../scripts/backup-workspace.mjs", import.meta.url));
+
+test("an upgrade preserves current review requests and human confirmations", (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "sdd-review-upgrade-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "workspace.sqlite");
+  const stamp = "2026-01-01";
+  const legacy = openWorkspaceDatabase(path);
+  try {
+    const ticket = legacy.prepare(`
+      INSERT INTO tickets (id, title, type, status, user_reviewed, local_review, candidate_gate_required, created_at, updated_at)
+      VALUES (?, 'Review fixture', 'task', ?, 1, ?, 1, ?, ?)
+    `);
+    const revision = legacy.prepare(`
+      INSERT INTO ticket_knowledge_revisions (ticket_id, revision, actor, document, created_at)
+      VALUES (?, 1, 'user', '{}', ?)
+    `);
+    const event = legacy.prepare(`
+      INSERT INTO ticket_events (ticket_id, type, actor, payload, created_at) VALUES (?, ?, ?, ?, ?)
+    `);
+    for (const [id, status, review, actor, stale] of [
+      [1, "in_review", "confirmed", "user", false],
+      [2, "in_progress", "confirmed", "user", false],
+      [3, "in_review", "confirmed", "user", true],
+      [4, "in_review", "confirmed", "agent", false],
+      [5, "hold", "confirmed", "user", false],
+      [6, "in_progress", "requested", "agent", false],
+      [7, "in_progress", "requested", "agent", true],
+      [8, "hold", "requested", "agent", false],
+    ] as const) {
+      ticket.run(id, status, review, stamp, stamp);
+      const revisionId = Number(revision.run(id, stamp).lastInsertRowid);
+      const approvalId = Number(event.run(id, "ticket.approved", "user", "{}", stamp).lastInsertRowid);
+      const commit = "a".repeat(40);
+      const verificationId = Number(
+        event.run(
+          id,
+          "ticket.verification_recorded",
+          "agent",
+          JSON.stringify({
+            passed: true,
+            commit,
+            approval_event_id: approvalId,
+            knowledge_revision_id: revisionId,
+          }),
+          stamp,
+        ).lastInsertRowid,
+      );
+      event.run(
+        id,
+        `ticket.local_review_${review}`,
+        actor,
+        JSON.stringify({
+          commit,
+          verification_event_id: stale ? verificationId + 1 : verificationId,
+          knowledge_revision_id: revisionId,
+        }),
+        stamp,
+      );
+      legacy
+        .prepare(
+          `
+        UPDATE tickets SET approved_knowledge_revision_id = ?, verification_event_id = ?, review_verification_event_id = ?
+        WHERE id = ?
+      `,
+        )
+        .run(revisionId, verificationId, verificationId, id);
+    }
+    legacy.exec("DELETE FROM workspace_settings WHERE key = 'ticket_review_status_migrated'");
+  } finally {
+    legacy.close();
+  }
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const upgraded = openWorkspaceDatabase(path);
+    try {
+      assert.deepEqual(
+        upgraded
+          .prepare("SELECT status FROM tickets ORDER BY id")
+          .all()
+          .map(({ status }) => status),
+        ["ready_to_deliver", "ready_to_deliver", "in_review", "in_review", "hold", "in_review", "in_progress", "hold"],
+        "upgrade-current-human-review",
+      );
+      assert.equal(
+        upgraded.prepare("SELECT count(*) AS n FROM ticket_events WHERE type = 'ticket.review_status_migrated'").get()
+          ?.n,
+        3,
+      );
+    } finally {
+      upgraded.close();
+    }
+  }
+});
 
 test("a workspace bundle restores referenced artifact bytes and rejects corrupted blobs", async (t) => {
   const root = mkdtempSync(join(tmpdir(), "sdd-workspace-recovery-"));

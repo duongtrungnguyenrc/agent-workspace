@@ -94,6 +94,8 @@ test("managed progress, assignment and direct writes fail closed across a second
     () => tickets.updateTicket(db, task.id, { progress_percent: 100 }),
     () => tickets.approve(db, task.id),
     () => tickets.transition(db, task.id, "cancelled"),
+    () => tickets.moveAgentTicket(db, task.id, "closed", {}),
+    () => tickets.moveTicket(db, task.id, "in_review", {}),
     () => tickets.moveTicket(db, task.id, "in_progress", {}),
   ])
     assert.throws(write, /conflict/i);

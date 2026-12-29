@@ -9,11 +9,11 @@ const names = new Map(
     start: "start-implementation",
     verify: "verify",
     "request-review": "request-review",
-    review: "deliver",
+    review: "in_review",
     "add-commit": "deliver",
     pr: "deliver",
     pipeline: "deliver",
-    close: "deliver",
+    close: "closed",
     approve: "human-only",
     "conflict-resolve": "human-only",
     "planning-context": "planning",
@@ -27,7 +27,7 @@ function actionFor(op, input) {
     return input?.status === "in_progress"
       ? "start-implementation"
       : ["in_review", "closed"].includes(input?.status)
-        ? "deliver"
+        ? input.status
         : null;
   if (op === "progress-log") return input?.step_status ? "update-step" : null;
   if (op === "update" && (input?.specification !== undefined || input?.execution_plan !== undefined))
@@ -75,11 +75,23 @@ export function classifyManagedAction({ name, input } = {}) {
     return guarded ? { ...guarded, managed: false, reason: "compound-command" } : null;
   }
   const words = tokens.map((w) => w.replace(/^(['"])(.*)\1$/, "$2"));
+  const override = /^\w+=/.test(words[0]);
   while (/^[A-Za-z_]\w*=/.test(words[0])) words.shift();
   if (["pnpm", "node", "sh"].includes(words[0])) words.shift();
   if (["exec", "run"].includes(words[0])) words.shift();
   const exe = words.shift()?.split(/[\\/]/).at(-1);
   if (exe === "git") {
+    const args = [...words];
+    const directory = args[0] === "-C" ? args.splice(0, 2)[1] : undefined;
+    if (args[0] === "commit") {
+      // Only a plain index commit. Pathspecs, -a, amend and Git configuration overrides stay gated.
+      args.shift();
+      while (args.length && ["-m", "--message"].includes(args[0]) && args[1]) args.splice(0, 2);
+      if (!override && !args.length && !/[`$<>]/.test(line))
+        return { action: "local-commit", managed: true, external: true, directory };
+    }
+    if (directory && ["push", "merge"].includes(args[0]))
+      return { action: "deliver", managed: true, external: true, directory };
     while (words[0]?.startsWith("-")) {
       if (["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"].includes(words.shift()))
         words.shift();

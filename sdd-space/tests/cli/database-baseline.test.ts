@@ -591,6 +591,8 @@ test("closing child tickets reconciles ancestor status and persists weighted pro
            (4, 'Second leaf', 'task', 2, 'open', 40, '2026-12-27', '2026-12-27'),
            (5, 'Direct leaf', 'task', 1, 'open', 30, '2026-12-27', '2026-12-27');
   `);
+  // A task converted to a feature can retain its Git candidate gate.
+  db.exec("UPDATE tickets SET candidate_gate_required = 1 WHERE id = 2");
   run("progress", "3", "--percent", "80");
   assert.equal(run("get", "2").progress_percent, 60);
   assert.equal(run("get", "1").progress_percent, 50);

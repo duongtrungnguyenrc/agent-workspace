@@ -1,3 +1,4 @@
+import { consumeOperation } from "../sdd/runtime/automatic-assignment.mjs";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
@@ -24,7 +25,16 @@ export async function runTddCommand(args) {
   }
   if (values.phase !== undefined && (values.phase !== "red" || !values.ticket))
     throw new Error("Use --phase red with --ticket");
-  const binding = agentAssignmentEnvironment(process.env);
+  let binding = agentAssignmentEnvironment(process.env);
+  if (!binding && values.ticket && !values.root && process.env.SDD_AGENT_WORKFLOW === "work") {
+    const db = openDb();
+    try {
+      const token = consumeOperation(db, values.ticket, "run-tdd");
+      if (token) binding = { id: Number(values.ticket), token };
+    } finally {
+      db.close();
+    }
+  }
   if (values.ticket !== undefined && (!binding || values.ticket !== String(binding.id) || values.root !== undefined))
     throw new Error("Managed TDD requires the matching review assignment environment and does not accept --root");
   if (!values.ticket && binding) throw new Error("Managed TDD requires --ticket");

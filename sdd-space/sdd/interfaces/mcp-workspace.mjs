@@ -1,3 +1,4 @@
+import { consumeOperation } from "../runtime/automatic-assignment.mjs";
 import { recordRuntimeLog } from "../persistence/runtime-logs.ts";
 import { PolicyDenial } from "../runtime/workflow/policy-denial.mjs";
 import { conflictContext, assessConflict } from "../runtime/context/conflict-check.mjs";
@@ -125,6 +126,17 @@ export function createWorkspaceMcp(db, binding = null) {
               throw new SddError("MCP request does not match the workspace session assignment");
             }
             input.assignment_token = binding.token;
+          }
+          if (!binding && !input.assignment_token) {
+            const operation =
+              tool === "ticket_move" && input.status === "in_progress"
+                ? "start-implementation"
+                : tool === "ticket_progress_log" && input.step_status
+                  ? "update-step"
+                  : tool === "ticket_request_review"
+                    ? "request-review"
+                    : undefined;
+            if (operation) input.assignment_token = consumeOperation(db, input.id, operation);
           }
           const output = handler(input);
           const blocked = output?.check?.state ?? output?.context?.knowledge?.check?.state;
@@ -459,7 +471,7 @@ export function createWorkspaceMcp(db, binding = null) {
   );
   mutation(
     "ticket_move",
-    "Change ticket status; starting and completing tasks respects workflow approval and review gates.",
+    "Change ticket status. A user request to move to in_review or closed suffices for status only. Implementation and Git delivery retain their own checks.",
     {
       status,
       description: requiredText,

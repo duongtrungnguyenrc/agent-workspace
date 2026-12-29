@@ -1,3 +1,4 @@
+import { consumeOperation } from "../sdd/runtime/automatic-assignment.mjs";
 import { dispatchManagedEvent } from "./hook-runtime.mjs";
 import { readFileSync } from "node:fs";
 import { parseArgs, usage } from "./args.mjs";
@@ -100,6 +101,17 @@ function main(argv) {
     }
   }
   const db = openDb();
+  const operation =
+    command === "start" || (command === "move" && args.status === "in_progress")
+      ? "start-implementation"
+      : command === "progress-log" && args.step_status
+        ? "update-step"
+        : command === "verify"
+          ? "verify"
+          : command === "local-review" && args.status === "requested"
+            ? "request-review"
+            : undefined;
+  if (operation && !args.assignment_token) args.assignment_token = consumeOperation(db, id, operation);
   const result = runCommand(db, command, id, args);
   if (result === undefined) usage(2);
   if (command === "verify" && !result.passed) process.exitCode = 1;

@@ -959,11 +959,7 @@ function canAutoCloseTicket(db, id) {
   const ticket = requireTicket(db, id);
   if (ticket.type !== "task" && !ticket.candidate_gate_required) return true;
   try {
-    const workflow = ticket.type === "task" ? workflowForTicket(ticket) : null;
-    const gates = workflow?.effective_gates || workflow?.gates;
-    if ((gates?.approval || gates?.local_review || ticket.candidate_gate_required) && !ticket.user_reviewed)
-      return false;
-    requireLocalReview(db, id, { head_commit: ticket.head_commit }, "close");
+    guardConflict(db, ticket, "closed");
     return true;
   } catch (error) {
     if (error instanceof SddError) return false;
@@ -992,11 +988,6 @@ function transitionRecord(db, id, to, eventType, args, extra) {
     const context = requireAgentContext(db, ticket, args, "implementation");
     advanceAgentExecution(db, context?.execution, "start");
   }
-  if (to === "in_review" && (isRuntimeWork(ticket) || hasAgentAssignments(db, ticket.id)))
-    requireLocalReview(db, id, {}, "move to in_review");
-  if (to === "closed" && ticket.candidate_gate_required && ticket.status !== "closed") {
-    requireLocalReview(db, id, { head_commit: ticket.head_commit }, "close");
-  }
   persistTicketTransition(
     db,
     Number(id),
@@ -1018,24 +1009,21 @@ function moveTicket(db, id, to, args = {}, { agent = false } = {}) {
     if (!agent && !(to === "in_progress" && hasAgentAssignments(db, ticket.id))) {
       return transitionRecord(db, id, to, "ticket.status_changed", args, {});
     }
-    if (ticket.type === "task" && ["in_progress", "in_review", "closed"].includes(to)) {
+    if (ticket.type === "task" && to === "in_progress") {
       const workflow = workflowForTicket(ticket);
       const gates = workflow.effective_gates || workflow.gates;
       if ((gates.approval || gates.local_review) && !ticket.user_reviewed)
         fail("current execution plan is not approved; ask the user to approve it before moving this task");
-      if (to === "in_progress") {
-        if (args.workflow) {
-          const next = loadWorkflow(args.workflow);
-          const nextGates = next.effective_gates || next.gates;
-          if (
-            (gates.local_review && !nextGates.local_review) ||
-            (gates.approval && !nextGates.approval && !nextGates.local_review)
-          )
-            fail("the requested workflow would remove a required review gate");
-        }
-        return startTicketRecord(db, id, args);
+      if (args.workflow) {
+        const next = loadWorkflow(args.workflow);
+        const nextGates = next.effective_gates || next.gates;
+        if (
+          (gates.local_review && !nextGates.local_review) ||
+          (gates.approval && !nextGates.approval && !nextGates.local_review)
+        )
+          fail("the requested workflow would remove a required review gate");
       }
-      requireLocalReview(db, id, {}, `move to ${to}`);
+      return startTicketRecord(db, id, args);
     }
     if (args.workflow) fail("a workflow can only be selected when starting a task");
     const event = to === "in_review" ? "ticket.review_requested" : to === "closed" ? "ticket.closed" : undefined;
@@ -1297,7 +1285,6 @@ function requireLocalReview(db, id, args, action) {
     ) {
       fail(`${action} requires passing verification and confirmed local review for the current revision`);
     }
-    if (action === "move to in_review") return ticket;
     const candidate = args.commit_hash || args.head_commit;
     if (candidate !== verification.payload.commit) fail(`${action} requires the reviewed Git commit`);
     return ticket;

@@ -453,7 +453,11 @@ Example `ticket_planning_context` input for a tracked file. Highlight the **bran
 
 ### Start or resume a managed session
 
-Keep the MCP server name `sdd_workspace` so the hook matchers recognize its tools. After plan approval, the local coordinator issues an assignment. Replace `42`, the query, and the tracked file with values for the assigned task:
+Keep the MCP server name `sdd_workspace` so the hook matchers recognize its tools. Start the harness and MCP in `SDD_AGENT_WORKFLOW=work`. After plan approval, request implementation with `ticket_move` to `in_progress` or `sdd ticket start 42`. The hook selects the tracked planning file, paths in backticks in the approved plan and pinned test files. It resolves the task checkout from the Git branch or its ancestor's `source/.worktrees/SDD-42/<project>`. The session refreshes the checkpoint on use. No token setup is needed. For automatic review, configure `SDD_REVIEW_COMMAND` in the trusted hook environment as the same JSON argument array as the review verifier below.
+
+A plain `git commit -m "Save local candidate"` uses staged paths. Push, PR and merge still need a verified, reviewed HEAD. For extra staged paths, a session handoff or a scoped local edit without a TDD policy, inspect the reason and answer `yes` or `continue SDD-42` in the original conversation. Retry the same operation within five minutes. A response is single-use. A local edit grants no verification or delivery rights. Approval, conflict and explicit assignment checks still apply.
+
+**Explicit assignment** remains available for a coordinator. Replace `42`, the query, and the tracked file with values for the assigned task:
 
 ```bash
 export SDD_WORKSPACE="/absolute/path/to/workspace"
@@ -576,6 +580,8 @@ pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status>
 pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url>
 pnpm sdd ticket close <ticket-id>
 ```
+
+A request to close a ticket or move it to `in_review` is sufficient for that status change, even after a revision change. This leaves verification and Git delivery approvals unchanged.
 
 ### TDD verification
 

@@ -1033,9 +1033,10 @@ function moveAgentTicket(db, id, to, args) {
   return moveTicket(db, id, to, args, { agent: true });
 }
 
-function approve(db, id, actor = "user", args = {}) {
+function approve(db, id, actor = "user", args = {}, confirm) {
   return writeTransaction(db, () => {
     const ticket = requireTicket(db, id);
+    if (confirm && !confirm(ticket)) return null;
     checkApprovalContext(db, ticket, args.plan_version);
     guardConflict(db, ticket, "approve");
     if (isRuntimeWork(ticket) && !ticket.specification.trim())

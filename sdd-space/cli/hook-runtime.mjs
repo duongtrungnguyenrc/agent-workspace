@@ -3,6 +3,7 @@ import {
   autoPostflight,
   authorizeOperation,
   continuePrompt,
+  decideContinuation,
   releaseLease,
 } from "../sdd/runtime/automatic-assignment.mjs";
 import { graphPromptContext, recordAgentNativeEvent, ticketAgentHook } from "../sdd/runtime/agent-runtime.mjs";
@@ -43,9 +44,19 @@ export function dispatchManagedEvent(
       if (!id) return format({});
     }
     let injected;
-    if (event === "prompt") {
+    if (event === "prompt" || (event === "refresh" && prompt !== undefined)) {
       const context = continuePrompt(db, session, prompt);
       if (context) return format({ context });
+    }
+    if (action === "continuation-decision") {
+      if (event !== "before-action") return format({});
+      decideContinuation(db, session, classification);
+      recordRuntimeLog(db, start, { ...log, outcome: "allowed" });
+      return format({
+        context: {
+          next_action: classification.decision === "confirm" ? "Retry the identical action." : "Do not retry the declined action.",
+        },
+      });
     }
     if (automatic || action === "local-commit") {
       const request = { id, token, action, session, classification, tool, max_bytes };

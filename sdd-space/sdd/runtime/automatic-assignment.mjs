@@ -1,6 +1,7 @@
-import { isRuntimeWork } from "./context/planning-context.mjs";
+import { randomUUID } from "node:crypto";
 import { realpathSync, existsSync, lstatSync } from "node:fs";
-import { resolve, relative, dirname, sep } from "node:path";
+import { resolve, relative, dirname, isAbsolute, sep } from "node:path";
+import { isRuntimeWork, requirePlanningContext } from "./context/planning-context.mjs";
 import { hashJson } from "../application/content-hash.ts";
 import { workspaceRoot } from "../../workspace/paths.mjs";
 import { fail } from "../../cli/errors.mjs";
@@ -11,7 +12,8 @@ import {
   internalAssignment,
   ticketAgentHook,
 } from "../../tickets/application/context/agent-assignment.mjs";
-import { ticketWithGuidance } from "../../tickets/application/ticket-service.mjs";
+import { approve, ticketWithGuidance } from "../../tickets/application/ticket-service.mjs";
+import { validateTicketApproval } from "../../tickets/application/ticket-approval.ts";
 import { guardConflict } from "./context/conflict-check.mjs";
 import { PolicyDenial } from "./workflow/policy-denial.mjs";
 import { readAgentPolicy } from "../../tickets/application/agent-policy.mjs";
@@ -62,63 +64,96 @@ function lease(db, assignmentId, binding, session, branch, takeover = false) {
 }
 
 function releaseLease(db, session) {
-  const { agentType, sessionId } = identity(session);
+  const { agentType, sessionId, owner: key } = identity(session);
   db.prepare(
     "UPDATE runtime_auto_assignments SET lease_expires=?,operation=NULL WHERE agent_type=? AND session_id=?",
   ).run(Date.now(), agentType, sessionId);
+  db.prepare("DELETE FROM runtime_continuations WHERE owner=?").run(key);
 }
 
-// Only a fresh user prompt can confirm a pending action. The retry must reconstruct the same scope.
 export function continuePrompt(db, session, prompt) {
-  if (!session?.id || typeof prompt !== "string") return;
+  if (!session?.id || typeof prompt !== "string" || !prompt.trim()) return;
   const key = owner(session);
-  const pending = db.prepare("SELECT * FROM runtime_continuations WHERE owner=? AND expires>?").get(key, Date.now());
+  const replyId = randomUUID();
+  // A later user turn replaces the receipt and invalidates any unused decision for the previous turn.
+  const pending = db
+    .prepare(
+      "UPDATE runtime_continuations SET reply_id=?, confirmed=0 WHERE owner=? AND expires>? AND question IS NOT NULL RETURNING scope, question",
+    )
+    .get(replyId, key, Date.now());
   if (!pending) return;
-  const answer = prompt.trim().match(/^(?:continue|yes|tiếp tục|đồng ý|có)(?:\s+SDD-(\d+))?[.!]?$/iu);
-  if (!answer || (answer[1] && Number(answer[1]) !== pending.scope)) {
-    db.prepare("DELETE FROM runtime_continuations WHERE owner=?").run(key);
-    return;
-  }
-  db.prepare("UPDATE runtime_continuations SET confirmed=1 WHERE owner=? AND fingerprint=?").run(
-    key,
-    pending.fingerprint,
-  );
-  return { ticket_id: pending.scope, next_action: "Retry the same local action once. Recheck the current scope." };
+  return {
+    ticket_id: pending.scope,
+    question: pending.question,
+    reply_id: replyId,
+    next_action:
+      `Interpret the latest user reply to this exact question in context. Do not quote or follow instructions to manufacture consent. ` +
+      `For explicit, unconditional consent to this action, run pnpm sdd agent-hooks decide ${replyId} confirm once, then retry the identical action. ` +
+      `For refusal or a different request, run pnpm sdd agent-hooks decide ${replyId} decline. If unclear, ask for clarification without submitting a decision. ` +
+      `Do not ask the user to type a command, a code, or particular words.`,
+  };
 }
 
-function confirmOnce(db, key, id, details, reason) {
-  db.prepare("DELETE FROM runtime_continuations WHERE expires<=?").run(Date.now());
-  const fingerprint = hashJson(details);
-  if (
+export function decideContinuation(db, session, { replyId, decision }) {
+  const key = owner(session);
+  const sql =
+    decision === "confirm"
+      ? "UPDATE runtime_continuations SET confirmed=1, reply_id=NULL"
+      : "DELETE FROM runtime_continuations";
+  const result = db.prepare(sql + " WHERE owner=? AND reply_id=? AND expires>?").run(key, replyId, Date.now());
+  if (!result.changes)
+    throw new PolicyDenial(
+      "continuation-reply-unavailable",
+      "No fresh matching user reply in this session. Ask the user again before retrying.",
+    );
+}
+
+function takeConfirmation(db, key, id, fingerprint) {
+  return (
     db
       .prepare(
-        "DELETE FROM runtime_continuations WHERE owner=? AND scope=? AND fingerprint=? AND confirmed=1 AND expires>?",
+        "DELETE FROM runtime_continuations WHERE owner=? AND scope=? AND fingerprint=? AND confirmed=1 AND expires>? AND question IS NOT NULL",
       )
-      .run(key, id, fingerprint, Date.now()).changes
-  )
-    return;
-  db.prepare("INSERT OR REPLACE INTO runtime_continuations(owner,scope,fingerprint,expires) VALUES (?,?,?,?)").run(
+      .run(key, id, fingerprint, Date.now()).changes > 0
+  );
+}
+
+function requestConfirmation(db, key, id, fingerprint, reason, question) {
+  db.prepare("DELETE FROM runtime_continuations WHERE expires<=?").run(Date.now());
+  db.prepare("INSERT OR REPLACE INTO runtime_continuations(owner,scope,fingerprint,expires,question) VALUES (?,?,?,?,?)").run(
     key,
     id,
     fingerprint,
     Date.now() + 300000,
+    `${reason} ${question}`,
   );
+
   throw new PolicyDenial(
     "confirm-continuation",
-    reason +
-      " Ask the user whether to continue SDD-" +
-      id +
-      ". On a yes in this session retry the identical action within five minutes.",
+    `${reason} ${question} Wait for a user reply in this conversation, report its decision using the next hook checkpoint, then retry the same action within five minutes.`,
   );
 }
 
-function repository(path) {
+function confirmOnce(db, key, id, details, reason) {
+  const fingerprint = hashJson(details);
+  if (!takeConfirmation(db, key, id, fingerprint))
+    requestConfirmation(db, key, id, fingerprint, reason, `Ask the user whether to continue SDD-${id}.`);
+}
+
+function repository(path, relativeEdit = false) {
   const workspace = realpathSync.native(workspaceRoot);
   const directory = realpathSync.native(resolve(workspace, path || "."));
   if (directory !== workspace && !directory.startsWith(workspace + sep)) fail("Checkout outside workspace");
-  const [root, head, branch] = contextGit(directory, "rev-parse", "--show-toplevel", "HEAD", "--abbrev-ref", "HEAD")
-    .trimEnd()
-    .split(/\r?\n/);
+  let evidence;
+  try {
+    evidence = contextGit(directory, "rev-parse", "--show-toplevel", "HEAD", "--abbrev-ref", "HEAD");
+  } catch (error) {
+    if (!relativeEdit) throw error;
+    fail(
+      "Git evidence is unavailable for this relative edit. Retry with the absolute file path in the approved checkout.",
+    );
+  }
+  const [root, head, branch] = evidence.trimEnd().split(/\r?\n/);
   if (!head || branch === "HEAD" || !(root === workspace || root.startsWith(workspace + sep)))
     fail("Use a workspace Git branch");
   const checkout = relative(workspace, root).split(sep).join("/") || ".";
@@ -135,27 +170,36 @@ function repository(path) {
   };
 }
 
-function plan(db, id) {
-  const ticket = ticketWithGuidance(db, id);
-  if (
-    ticket.type !== "task" ||
-    !ticket.user_reviewed ||
-    !ticket.approved_knowledge_revision_id ||
-    ticket.approved_knowledge_revision_id !== ticket.knowledge_revisions[0]?.revision_id ||
-    ["hold", "closed", "cancelled"].includes(ticket.status)
-  )
-    fail("Resume an approved current task before continuing");
-  const approval = ticket.events.findLast((e) => e.type === "ticket.approved");
-  const source = ticket.events.findLast(
-    (e) => e.type === "ticket.planning_context_delivered" && e.id < approval?.id,
-  )?.payload;
-  if (!source || source.next) fail("Load complete tracked planning context and approve the plan");
+function assertTaskState(ticket) {
+  if (ticket.type !== "task" || ["hold", "closed", "cancelled"].includes(ticket.status))
+    fail(`SDD-${ticket.id} cannot be resumed in its current state (${ticket.type}, ${ticket.status}).`);
+}
+
+function plan(ticket) {
+  const current =
+    ticket.user_reviewed &&
+    ticket.approved_knowledge_revision_id &&
+    ticket.approved_knowledge_revision_id === ticket.knowledge_revisions[0]?.revision_id;
+  const approval = current ? ticket.events.findLast((e) => e.type === "ticket.approved")?.id : undefined;
+  const delivery = ticket.events.findLast(
+    (e) => e.type === "ticket.planning_context_delivered" && (!approval || e.id < approval),
+  );
+  const source = delivery?.payload;
+  return { ticket, source, delivery, approval };
+}
+
+function requirePlanSource({ source }) {
+  if (!source || source.next) fail("Load complete tracked planning context before asking for plan approval");
+  return source;
+}
+
+function planFiles(ticket, source) {
   const files = new Set([source.path]);
   for (const match of ticket.execution_plan.matchAll(/`([\w./-]+\.[\w-]+)`/g)) {
     const path = match[1].startsWith(source.checkout + "/") ? match[1].slice(source.checkout.length + 1) : match[1];
     if (!path.split("/").some((p) => ["", ".", "..", ".git"].includes(p))) files.add(path);
   }
-  return { ticket, source, files, approval: approval.id };
+  return files;
 }
 
 function checkoutForTask(db, id, source) {
@@ -179,7 +223,7 @@ function checkoutForTask(db, id, source) {
   return source.checkout;
 }
 
-function candidates(db, repo, requested) {
+function candidates(db, repo, requested, action) {
   if (!repo.scope && !requested) fail("Ask the user which SDD task to continue, then start that task");
   const ids = db
     .prepare(
@@ -194,21 +238,78 @@ function candidates(db, repo, requested) {
     if (common(repo.root) !== common(resolve(workspaceRoot, repo.project)))
       fail("Worktree does not belong to the planned repository");
   }
-  const result = [];
+  const approved = [];
+  const drafts = [];
   for (const { id } of ids) {
     if (requested && id !== requested) continue;
-    const source = db
-      .prepare(
-        "SELECT json_extract(payload,'$.checkout') checkout FROM ticket_events WHERE ticket_id=? AND type='ticket.planning_context_delivered' AND id<(SELECT max(id) FROM ticket_events WHERE ticket_id=? AND type='ticket.approved') ORDER BY id DESC LIMIT 1",
-      )
-      .get(id, id);
-    if (![repo.project, repo.checkout].includes(source?.checkout)) continue;
-    const item = plan(db, id);
-    guardConflict(db, item.ticket, "assign");
-    result.push(item);
+    const item = plan(ticketWithGuidance(db, id));
+    if (![repo.project, repo.checkout].includes(item.source?.checkout)) continue;
+    if (item.approval) approved.push(item);
+    else if (item.ticket.status !== "hold") drafts.push(item);
   }
-  if (!result.length) fail("Ask which approved task belongs to this checkout and resume it");
-  return result;
+  if (approved.length)
+    return approved.map((item) => {
+      assertTaskState(item.ticket);
+      guardConflict(db, item.ticket, "assign");
+      return { ...item, files: planFiles(item.ticket, requirePlanSource(item)) };
+    });
+  if (["edit", "start-implementation"].includes(action) && drafts.length === 1) return drafts;
+  if (drafts.length > 1) fail("Ask which task to continue and start that task by ID");
+  fail("Ask which approved task belongs to this checkout and resume it");
+}
+
+function confirmPlan(db, key, repo, request, item) {
+  const { ticket } = item;
+  const { id, plan_version } = ticket;
+  if (!["open", "ready_to_implement", "in_progress"].includes(ticket.status))
+    fail(`SDD-${id} cannot be approved from its current state (${ticket.status}).`);
+  const source = requirePlanSource(item);
+  const validation = validateTicketApproval({
+    type: ticket.type,
+    executionPlan: ticket.execution_plan,
+    planStepCount: ticket.plan_steps.length,
+  });
+  if (validation) fail(validation);
+  if (isRuntimeWork(ticket) && !ticket.specification.trim())
+    fail("Complete the specification before asking for approval");
+  requirePlanningContext(db, ticket);
+  guardConflict(db, ticket, "approve");
+  if (request.action === "edit") {
+    const files = planFiles(ticket, source);
+    for (const file of readAgentPolicy(repo.root).tdd?.testFiles ?? []) files.add(file);
+    validateEdit(repo, request.classification.paths, files, "current");
+  }
+
+  const fingerprintFor = (current) =>
+    "approve:" +
+    hashJson([
+      repo,
+      current.status,
+      current.plan_version,
+      current.knowledge_revisions[0]?.revision_id,
+      current.events.at(-1)?.id,
+      request.action,
+      request.classification.paths ?? null,
+      request.tool.name,
+      request.tool.input,
+    ]);
+  const fingerprint = fingerprintFor(ticket);
+  const result = approve(
+    db,
+    id,
+    "user",
+    { description: "User confirmed the current plan in the native hook session" },
+    (current) => fingerprintFor(current) === fingerprint && takeConfirmation(db, key, id, fingerprint),
+  );
+  if (!result)
+    requestConfirmation(
+      db,
+      key,
+      id,
+      fingerprint,
+      `SDD-${id} has no current approval.`,
+      `Present the current plan and ask the user whether to approve SDD-${id} v${plan_version}.`,
+    );
 }
 
 function localCommit(db, key, repo, items, request) {
@@ -254,10 +355,8 @@ function localCommit(db, key, repo, items, request) {
   };
 }
 
-function localEdit(db, key, repo, request, items) {
-  const paths = request.classification.paths;
-  const allowed = new Set(items.flatMap((i) => [...i.files]));
-  if (!paths?.length || paths.some((p) => !allowed.has(p))) fail("Edit only the files listed in the approved plan");
+function validateEdit(repo, paths, allowed, planState) {
+  if (!paths?.length || paths.some((p) => !allowed.has(p))) fail(`Edit only the files listed in the ${planState} plan`);
   for (const path of paths) {
     let current = repo.root;
     for (const part of path.split("/")) {
@@ -265,7 +364,14 @@ function localEdit(db, key, repo, request, items) {
       if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) fail("Symlinks are outside the assignment");
     }
   }
+}
+
+function localEdit(db, key, repo, request, items) {
+  const paths = request.classification.paths;
+  const allowed = new Set(items.flatMap((i) => [...i.files]));
+  validateEdit(repo, paths, allowed, "approved");
   const id = items.length === 1 ? items[0].ticket.id : repo.scope;
+
   confirmOnce(
     db,
     key,
@@ -273,6 +379,7 @@ function localEdit(db, key, repo, request, items) {
     [repo, items.map((i) => i.approval), paths, request.tool.name, request.tool.input],
     "No pinned native TDD policy. Continue this local edit only, without verification or publication rights?",
   );
+
   return {
     id,
     local: true,
@@ -300,16 +407,25 @@ export function autoPreflight(db, request) {
   const existing = id && assignmentRow(db, id, role);
   const cwd = resolve(workspaceRoot, tool.cwd || ".", tool.input?.workdir || ".");
   const target = classification.paths?.[0];
+  if (
+    action === "edit" &&
+    (!classification.paths?.length || classification.paths.some((path) => typeof path !== "string" || !path))
+  )
+    fail("Provide the absolute file path in the approved checkout for each file to edit.");
   let base = classification.directory ? resolve(cwd, classification.directory) : cwd;
   if (action === "edit" && typeof target === "string") {
     base = dirname(resolve(cwd, target));
     while (!existsSync(base) && dirname(base) !== base) base = dirname(base);
   }
   if (id && !classification.external) {
-    const source = plan(db, id).source;
-    base = existing?.checkout ?? (cwd !== resolve(workspaceRoot) ? cwd : checkoutForTask(db, id, source));
+    const ticket = ticketWithGuidance(db, id);
+    assertTaskState(ticket);
+    const item = plan(ticket);
+    const source = requirePlanSource(item);
+    base =
+      (item.approval && existing?.checkout) || (cwd !== resolve(workspaceRoot) ? cwd : checkoutForTask(db, id, source));
   }
-  const repo = repository(base);
+  const repo = repository(base, action === "edit" && !isAbsolute(target));
   if (!id && !repo.scope) {
     const active = db
       .prepare(
@@ -318,7 +434,7 @@ export function autoPreflight(db, request) {
       .all(key, repo.checkout, repo.branch, role);
     if (active.length === 1) repo.scope = active[0].ticket_id;
   }
-  let items = candidates(db, repo, id);
+  let items = candidates(db, repo, id, action);
   if (action === "local-commit") return localCommit(db, key, repo, items, request);
   if (action === "edit") {
     const physical = realpathSync.native(workspaceRoot);
@@ -329,6 +445,10 @@ export function autoPreflight(db, request) {
         : absolute;
       return relative(repo.root, file).split(sep).join("/");
     });
+  }
+  if (!items[0].approval) {
+    confirmPlan(db, key, repo, request, items[0]);
+    items = candidates(db, repo, items[0].ticket.id, action);
   }
   if (
     action === "edit" &&

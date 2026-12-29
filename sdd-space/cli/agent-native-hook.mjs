@@ -122,6 +122,11 @@ export function antigravityTool(call) {
     }
     return { name: `mcp__sdd_workspace__${args.ToolName}`, input };
   }
+  if (["write_file", "edit_file"].includes(call?.name) && call.args && Object.hasOwn(call.args, "Path")) {
+    const { Path, file_path, path, TargetFile, AbsolutePath } = call.args;
+    const conflicting = [file_path, path, TargetFile, AbsolutePath].some((alias) => alias != null && alias !== Path);
+    return { name: call.name, input: { ...call.args, file_path: conflicting ? "" : Path ?? "" } };
+  }
   if (shellTool.test(call?.name) || editTool.test(call?.name)) {
     return { name: call.name, input: call.args };
   }
@@ -144,14 +149,12 @@ function runAntigravityHook(database, id, payload, maxBytes) {
     );
 
   if (eventName === "SessionStart" || eventName === "PreInvocation") {
-    const start = eventName === "SessionStart";
-    if (start && !id) return {};
-    if (!start && !id && (payload.invocationNum !== 0 || !payload.lastUserInput?.trim())) return {};
-    return start
-      ? dispatch("session-start", { source: "startup" })
-      : id
-        ? dispatch("refresh")
-        : dispatch("prompt", { prompt: payload.lastUserInput });
+    if (eventName === "SessionStart") return id ? dispatch("session-start", { source: "startup" }) : {};
+    const prompt = payload.invocationNum === 0 && typeof payload.lastUserInput === "string"
+      ? payload.lastUserInput
+      : undefined;
+    if (id) return dispatch("refresh", { prompt });
+    return prompt?.trim() ? dispatch("prompt", { prompt }) : {};
   }
 
   if (!["PreToolUse", "PostToolUse"].includes(eventName)) return {};

@@ -412,6 +412,16 @@ flowchart TD
   J --> F
 ```
 
+If a relative edit from the workspace root cannot resolve Git evidence, retry the tool with the absolute file path inside the approved checkout. The hook does not redirect the original write. Managed actions acquire or resume their assignment when the checkout and ticket match.
+
+Antigravity `write_file` and `edit_file` calls report their destination in `toolCall.args.Path`. Reload the updated workspace hook registration to pick up both tool matchers.
+
+### Hook confirmations
+
+Reply naturally in the same conversation when a hook asks for a decision. No keyword, command or ticket ID is required. The agent interprets your reply to the specific question and reports consent or refusal through the native hook checkpoint. If the reply is unclear, the agent asks for clarification instead. The hook accepts the decision once for that session and requires the identical action to be retried within five minutes. A later reply or a different pending action invalidates the previous checkpoint.
+
+For an eligible unapproved task, the agent presents the current plan. If you approve it, the hook records approval on retry and continues through the normal implementation gates. Consent to a local-only edit without native TDD, assignment takeover, or extra staged files in a local commit grants only the action asked about. It never grants verification, conflict resolution, local review confirmation, or publication.
+
 Isolated tests exercised native JSON through the CLI and SQLite. Live Antigravity discovery and injection remain unverified. PostToolUse alone never advances the step.
 
 ### Runtime logs
@@ -457,7 +467,9 @@ Example `ticket_planning_context` input for a tracked file. Highlight the **bran
 
 Keep the MCP server name `sdd_workspace` so the hook matchers recognize its tools. Start the harness and MCP in `SDD_AGENT_WORKFLOW=work`. After plan approval, request implementation with `ticket_move` to `in_progress` or `sdd ticket start 42`. The hook selects the tracked planning file, paths in backticks in the approved plan and pinned test files. It resolves the task checkout from the Git branch or its ancestor's `source/.worktrees/SDD-42/<project>`. The session refreshes the checkpoint on use. No token setup is needed. For automatic review, configure `SDD_REVIEW_COMMAND` in the trusted hook environment as the same JSON argument array as the review verifier below.
 
-A plain `git commit -m "Save local candidate"` uses staged paths. Push, PR and merge still need a verified, reviewed HEAD. For extra staged paths, a session handoff or a scoped local edit without a TDD policy, inspect the reason and answer `yes` or `continue SDD-42` in the original conversation. Retry the same operation within five minutes. A response is single-use. A local edit grants no verification or delivery rights. Approval, conflict and explicit assignment checks still apply.
+A plain `git commit -m "Save local candidate"` uses staged paths. Push, PR and merge still need a verified, reviewed HEAD. If a start or edit targets an unapproved task with a complete, current plan, the hook asks the agent to present that plan and request approval. Once the agent reports consent through the [hook confirmation checkpoint](#hook-confirmations), retrying the same operation records approval for that version and rechecks the normal gates. A changed plan needs fresh approval.
+
+For extra staged paths, a session handoff, or a scoped local edit without a TDD policy, answer the specific question in the same conversation. Short replies such as `please go ahead` or `có, tiếp tục` work without repeating the ticket ID. The retry must match the pending operation and happen within five minutes; consent is single-use. Local-only consent cannot approve a plan or grant verification or delivery rights.
 
 **Explicit assignment** remains available for a coordinator. Replace `42`, the query, and the tracked file with values for the assigned task:
 

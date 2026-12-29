@@ -2,6 +2,7 @@
 import { parseArgs } from "./args.mjs";
 import { agentAssignmentEnvironment } from "../sdd/runtime/assignment-environment.mjs";
 import { runAgentNativeHook, nativeHarnesses } from "./agent-native-hook.mjs";
+import { continuationDecision } from "./managed-action.mjs";
 import { workspaceRoot } from "../workspace/paths.mjs";
 import { workspaceDatabasePath } from "../workspace/storage.ts";
 import { existsSync } from "node:fs";
@@ -49,4 +50,10 @@ if (process.argv[2] === "agent-hooks" && process.argv[3] === "dispatch") {
     console.error(error.message);
     process.exitCode = 2;
   }
+} else if (process.argv[2] === "agent-hooks" && process.argv[3] === "decide") {
+  // The shell command is only a carrier. Native preflight alone has the session identity.
+  if (process.argv.length !== 6 || !continuationDecision.test(process.argv.slice(4).join(" "))) {
+    console.error("Invalid native hook decision");
+    process.exitCode = 2;
+  } else console.log("Only a matching native hook can record this decision.");
 } else await import("./workspace-main.mjs");

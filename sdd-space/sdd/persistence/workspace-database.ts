@@ -188,7 +188,8 @@ function initializeSchema(db: DatabaseSync) {
     );
     CREATE TABLE IF NOT EXISTS runtime_continuations (
       owner TEXT PRIMARY KEY, scope INTEGER NOT NULL REFERENCES tickets(id) ON DELETE CASCADE,
-      fingerprint TEXT NOT NULL, expires INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0
+      fingerprint TEXT NOT NULL, expires INTEGER NOT NULL, confirmed INTEGER NOT NULL DEFAULT 0,
+      question TEXT, reply_id TEXT
     );
 
     CREATE TABLE IF NOT EXISTS runtime_intakes (
@@ -477,6 +478,8 @@ function initializeSchema(db: DatabaseSync) {
   ensureColumn(db, "runtime_auto_assignments", "agent_type", "TEXT");
   ensureColumn(db, "runtime_auto_assignments", "session_id", "TEXT");
   ensureColumn(db, "runtime_auto_assignments", "lease_expires", "INTEGER");
+  ensureColumn(db, "runtime_continuations", "question", "TEXT");
+  ensureColumn(db, "runtime_continuations", "reply_id", "TEXT");
   migrateTicketTypeAliases(db);
   backfillPlanSteps(db);
   backfillTicketVersions(db);

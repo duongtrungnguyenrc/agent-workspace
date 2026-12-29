@@ -1,9 +1,10 @@
 import { parseArgs } from "./args.mjs";
 
 export const editTool =
-  /^(Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch)$/;
+  /^(Edit|Write|MultiEdit|edit|create|write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch)$/;
 export const shellTool =
   /^(Bash|exec_command|shell|shell_command|bash|powershell|terminal|run_command|execute_command|local_shell)$/;
+export const continuationDecision = /^([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}) (confirm|decline)$/;
 const names = new Map(
   Object.entries({
     start: "start-implementation",
@@ -58,6 +59,9 @@ export function classifyManagedAction({ name, input } = {}) {
   if (!shellTool.test(name)) return null;
   const line = input?.command ?? input?.cmd ?? input?.CommandLine;
   if (typeof line !== "string") return null;
+  const receipt = /^(?:pnpm )?sdd agent-hooks decide (.+)$/.exec(line.trim());
+  const decision = receipt && continuationDecision.exec(receipt[1]);
+  if (decision) return { action: "continuation-decision", replyId: decision[1], decision: decision[2] };
   // Only interpret direct invocations. Do not evaluate shell substitutions.
   const tokens = line.match(/"[^"]*"|'[^']*'|&&|\|\||[;|\n]|>>?|[^\s"';|&>]+|&/g) ?? [];
   if (tokens.some((t) => ["&&", "||", ";", "|", "&", "\n"].includes(t))) {

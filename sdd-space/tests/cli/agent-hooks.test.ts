@@ -409,6 +409,8 @@ test("Antigravity workspace hooks install once, inject intake and preserve unrel
       "mcp_sdd_workspace_ticket_request_review",
       "mcp_sdd_workspace_ticket_progress_log",
       "run_command",
+      "write_file",
+      "edit_file",
     ])
       assert.ok(matcher.test(tool));
   }

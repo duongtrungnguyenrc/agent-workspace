@@ -238,3 +238,46 @@ test("automatic review pins the configured native verifier and does not approve 
   assert.equal(db.prepare("select count(*) n from ticket_agent_assignments").get()?.n, 2);
   assert.equal(hook("git push")?.permissionDecision, "deny");
 });
+
+test("assignment ownership is leased by harness and session and stale leases never block a takeover", (t) => {
+  const { id, hook, run, db } = fixture(t);
+  assert.notEqual(hook("sdd ticket start " + id)?.permissionDecision, "deny");
+  run(["ticket", "start", id, "--json"], undefined, true);
+  const leaseStart = hook("touch stock.js", "codex-1");
+  assert.match(leaseStart?.permissionDecisionReason ?? "", /continue SDD-2/i);
+  assert.notEqual(hook("touch stock.js", "one")?.permissionDecision, "deny");
+  const active = hook("touch stock.js", "claude-1");
+  assert.match(active?.permissionDecisionReason ?? "", /continue SDD-2/i);
+  db.prepare("UPDATE runtime_auto_assignments SET lease_expires=?").run(Date.now() - 1);
+  assert.notEqual(hook("touch stock.js", "claude-1")?.permissionDecision, "deny");
+  const row = db.prepare("SELECT agent_type,session_id,lease_expires FROM runtime_auto_assignments").get();
+  assert.deepEqual([row?.agent_type, row?.session_id], ["codex", "claude-1"]);
+  assert.ok(Number(row?.lease_expires) > Date.now());
+  run(["agent-hooks", "dispatch", "--harness", "codex"], {
+    session_id: "claude-1",
+    hook_event_name: "SessionEnd",
+  });
+  assert.ok(
+    Number(db.prepare("SELECT lease_expires FROM runtime_auto_assignments").get()?.lease_expires) <= Date.now(),
+  );
+  assert.notEqual(hook("touch stock.js", "copilot-1")?.permissionDecision, "deny");
+});
+
+test("an old assignment row without an automatic lease is claimed by the current harness", (t) => {
+  const { id, hook, run, db } = fixture(t);
+  assert.notEqual(hook("sdd ticket start " + id)?.permissionDecision, "deny");
+  db.prepare("DELETE FROM runtime_auto_assignments").run();
+  assert.notEqual(hook("sdd ticket start " + id, "codex-restarted")?.permissionDecision, "deny");
+  run(["ticket", "start", id, "--json"], undefined, true);
+  const restarted = hook("touch stock.js", "codex-restarted");
+  assert.notEqual(
+    restarted?.permissionDecision,
+    "deny",
+    JSON.stringify(restarted) +
+      " logs=" +
+      JSON.stringify(db.prepare("select * from runtime_logs order by id desc limit 3").all()),
+  );
+  const row = db.prepare("SELECT agent_type,session_id,lease_expires FROM runtime_auto_assignments").get();
+  assert.deepEqual([row?.agent_type, row?.session_id], ["codex", "codex-restarted"]);
+  assert.ok(Number(row?.lease_expires) > Date.now());
+});

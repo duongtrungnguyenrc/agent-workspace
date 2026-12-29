@@ -3,6 +3,7 @@ import {
   autoPostflight,
   authorizeOperation,
   continuePrompt,
+  releaseLease,
 } from "../sdd/runtime/automatic-assignment.mjs";
 import { graphPromptContext, recordAgentNativeEvent, ticketAgentHook } from "../sdd/runtime/agent-runtime.mjs";
 import { PolicyDenial } from "../sdd/runtime/workflow/policy-denial.mjs";
@@ -37,6 +38,10 @@ export function dispatchManagedEvent(
   let db;
   try {
     db = typeof database === "function" ? database() : database;
+    if (event === "session-end" && session?.id) {
+      releaseLease(db, session);
+      if (!id) return format({});
+    }
     let injected;
     if (event === "prompt") {
       const context = continuePrompt(db, session, prompt);
@@ -201,7 +206,7 @@ function handleEvent(
           denial:
             error instanceof PolicyDenial
               ? `SDD policy denied ${action}: ${error.reason}. ${error.message}`
-              : "SDD preflight rejected the managed action",
+              : `SDD preflight rejected the managed action: ${error.message}`,
         };
       }
       return {};

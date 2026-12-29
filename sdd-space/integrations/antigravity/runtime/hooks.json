@@ -1,0 +1,38 @@
+{
+  "sdd-space": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sdd agent-hooks dispatch --harness antigravity"
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "sdd agent-hooks dispatch --harness antigravity"
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review|run_command|shell|shell_command|bash|terminal|execute_command|local_shell|mcp_sdd_workspace_ticket_(progress_log|update|add_commit|pr|pipeline|planning_context|conflict_context|conflict_assess)|Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sdd agent-hooks dispatch --harness antigravity"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review|run_command|shell|shell_command|bash|terminal|execute_command|local_shell|mcp_sdd_workspace_ticket_(progress_log|update|add_commit|pr|pipeline|planning_context|conflict_context|conflict_assess)|Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sdd agent-hooks dispatch --harness antigravity"
+          }
+        ]
+      }
+    ]
+  }
+}

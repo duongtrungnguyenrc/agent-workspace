@@ -383,6 +383,8 @@ Plugin cần hỗ trợ `userPromptTransformed` (đã kiểm thử trên Copilot
 
 ### Google Antigravity
 
+Bản phát hành gồm [cấu hình hook](integrations/antigravity/runtime/hooks.json) và [cấu hình MCP](integrations/antigravity/runtime/mcp_config.json). Trình cài đặt đọc trực tiếp cấu hình hook. Dùng `/mcp` trong phiên đang mở để kiểm tra server của workspace.
+
 Chạy tại thư mục gốc workspace với bản phát hành hiện tại trên PATH. Thêm server sau vào `.agents/mcp_config.json`.
 
 ```json

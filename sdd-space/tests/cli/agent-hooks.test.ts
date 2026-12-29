@@ -385,6 +385,13 @@ test("Antigravity workspace hooks install once, inject intake and preserve unrel
   assert.equal(ok("install").changed, true);
   assert.equal(ok("install").changed, false);
   const installed = JSON.parse(readFileSync(config, "utf8"));
+  const integration = new URL("../../integrations/antigravity/runtime/", import.meta.url);
+  const manifest = (file: string) => JSON.parse(readFileSync(new URL(file, integration), "utf8"));
+  assert.deepEqual(installed, { ...original, ...manifest("hooks.json") });
+  assert.deepEqual(manifest("mcp_config.json").mcpServers.sdd_workspace, {
+    command: "sdd-mcp",
+    args: ["--workspace"],
+  });
   const hooks = installed["sdd-space"];
   const command = "sdd agent-hooks dispatch --harness antigravity";
   assert.equal(hooks.SessionStart[0].command, command);

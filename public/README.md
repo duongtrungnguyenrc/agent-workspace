@@ -379,6 +379,8 @@ The plugin requires `userPromptTransformed` support (tested on Copilot CLI 1.0.1
 
 ### Google Antigravity
 
+Use the [hook manifest](integrations/antigravity/runtime/hooks.json) and [MCP configuration](integrations/antigravity/runtime/mcp_config.json) in the release. The installer reads the hook manifest directly. Check workspace servers in an active session with `/mcp`.
+
 Run from the workspace root with the current release on PATH. Merge this server into `.agents/mcp_config.json`.
 
 ```json

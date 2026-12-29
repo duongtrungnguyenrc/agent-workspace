@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "sdd_workspace": {
+      "command": "sdd-mcp",
+      "args": ["--workspace"]
+    }
+  }
+}

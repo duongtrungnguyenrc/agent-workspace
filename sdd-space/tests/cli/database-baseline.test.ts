@@ -14,7 +14,7 @@ import { openWorkspaceDatabase } from "../../sdd/persistence/workspace-database.
 const cli = fileURLToPath(new URL("../../cli/index.mjs", import.meta.url));
 const backupScript = fileURLToPath(new URL("../../../scripts/backup-workspace.mjs", import.meta.url));
 
-test("an upgrade preserves only current human review of a verified task", (t) => {
+test("an upgrade preserves current review requests and human confirmations", (t) => {
   const directory = mkdtempSync(join(tmpdir(), "sdd-review-upgrade-"));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, "workspace.sqlite");
@@ -23,7 +23,7 @@ test("an upgrade preserves only current human review of a verified task", (t) =>
   try {
     const ticket = legacy.prepare(`
       INSERT INTO tickets (id, title, type, status, user_reviewed, local_review, candidate_gate_required, created_at, updated_at)
-      VALUES (?, 'Review fixture', 'task', ?, 1, 'confirmed', 1, ?, ?)
+      VALUES (?, 'Review fixture', 'task', ?, 1, ?, 1, ?, ?)
     `);
     const revision = legacy.prepare(`
       INSERT INTO ticket_knowledge_revisions (ticket_id, revision, actor, document, created_at)
@@ -32,14 +32,17 @@ test("an upgrade preserves only current human review of a verified task", (t) =>
     const event = legacy.prepare(`
       INSERT INTO ticket_events (ticket_id, type, actor, payload, created_at) VALUES (?, ?, ?, ?, ?)
     `);
-    for (const [id, status, actor, stale] of [
-      [1, "in_review", "user", false],
-      [2, "in_progress", "user", false],
-      [3, "in_review", "user", true],
-      [4, "in_review", "agent", false],
-      [5, "hold", "user", false],
+    for (const [id, status, review, actor, stale] of [
+      [1, "in_review", "confirmed", "user", false],
+      [2, "in_progress", "confirmed", "user", false],
+      [3, "in_review", "confirmed", "user", true],
+      [4, "in_review", "confirmed", "agent", false],
+      [5, "hold", "confirmed", "user", false],
+      [6, "in_progress", "requested", "agent", false],
+      [7, "in_progress", "requested", "agent", true],
+      [8, "hold", "requested", "agent", false],
     ] as const) {
-      ticket.run(id, status, stamp, stamp);
+      ticket.run(id, status, review, stamp, stamp);
       const revisionId = Number(revision.run(id, stamp).lastInsertRowid);
       const approvalId = Number(event.run(id, "ticket.approved", "user", "{}", stamp).lastInsertRowid);
       const commit = "a".repeat(40);
@@ -59,7 +62,7 @@ test("an upgrade preserves only current human review of a verified task", (t) =>
       );
       event.run(
         id,
-        "ticket.local_review_confirmed",
+        `ticket.local_review_${review}`,
         actor,
         JSON.stringify({
           commit,
@@ -90,13 +93,13 @@ test("an upgrade preserves only current human review of a verified task", (t) =>
           .prepare("SELECT status FROM tickets ORDER BY id")
           .all()
           .map(({ status }) => status),
-        ["ready_to_deliver", "ready_to_deliver", "in_review", "in_review", "hold"],
+        ["ready_to_deliver", "ready_to_deliver", "in_review", "in_review", "hold", "in_review", "in_progress", "hold"],
         "upgrade-current-human-review",
       );
       assert.equal(
         upgraded.prepare("SELECT count(*) AS n FROM ticket_events WHERE type = 'ticket.review_status_migrated'").get()
           ?.n,
-        2,
+        3,
       );
     } finally {
       upgraded.close();

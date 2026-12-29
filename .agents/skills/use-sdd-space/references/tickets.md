@@ -23,6 +23,7 @@ For runtime work sessions, use the following sequence in addition to the ticket 
 
 ## Lifecycle
 
+- A human can move an approved task to `in_progress` from the board or local CLI without an assignment. This changes ticket status only. The agent still starts the task through the managed hook, even if the ticket already shows `in_progress`.
 - `ticket_request_review` moves the verified task to `in_review`. Human confirmation of that candidate sets `ready_to_deliver`; requested changes return it to `in_progress`. Never use `ticket_move` to grant delivery. Recheck the candidate before delivery; a new verification invalidates the prior review.
 
 - When the user asks to close or move a ticket to `in_review`, call `ticket_move` directly. For example, use `{"id":42,"status":"closed","description":"User requested closure"}`. No repeat review or verification is needed for the status change. Respect conflict checks and record only actual evidence. Git delivery still requires its own review.

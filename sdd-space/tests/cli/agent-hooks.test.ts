@@ -308,7 +308,11 @@ test("runtime work tickets require delivered graph and tracked source before pla
   assert.match(run(["approve", String(id)]).stderr, /conflict assessment/i);
   assess([changed, large]);
   ok(["approve", String(id)]);
-  assert.match(run(["move", String(id), "--status", "in_progress"]).stderr, /assignment/);
+  const move = ["move", String(id), "--status", "in_progress"];
+  assert.match(run(move, "work").stderr, /assignment/);
+  const manual = run(move);
+  assert.equal(manual.status, 0, `manual-status-without-assignment\n${manual.stderr}`);
+  assert.equal(JSON.parse(manual.stdout).status, "in_progress");
 });
 
 test("native work prompts receive graph intake without opening a database in read-only mode", (t) => {

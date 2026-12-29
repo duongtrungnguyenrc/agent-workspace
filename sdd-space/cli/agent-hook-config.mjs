@@ -10,29 +10,21 @@ import {
 } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
+import antigravityManifest from "../integrations/antigravity/runtime/hooks.json" with { type: "json" };
 import codexPlugin from "../integrations/codex/runtime/hooks/hooks.json" with { type: "json" };
 import { fail } from "./errors.mjs";
 
 const codexCommand = "sdd agent-hooks dispatch --harness codex";
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
-const antigravityHandler = { type: "command", command: "sdd agent-hooks dispatch --harness antigravity" };
+const antigravityHooks = antigravityManifest["sdd-space"];
 const startMatcher = "call_mcp_tool|mcp_sdd_workspace_ticket_move|mcp_sdd_workspace_ticket_request_review";
 const progressMatcher = startMatcher + "|mcp_sdd_workspace_ticket_progress_log";
 const commandMatcher = startMatcher + "|run_command|shell|shell_command|bash|terminal|execute_command|local_shell";
-function antigravityDefinition(matcher) {
-  const tools = [{ matcher, hooks: [antigravityHandler] }];
-  return {
-    SessionStart: [antigravityHandler],
-    PreInvocation: [antigravityHandler],
-    PreToolUse: tools,
-    PostToolUse: tools,
-  };
+function previousAntigravityDefinition(matcher) {
+  const tools = [{ ...antigravityHooks.PreToolUse[0], matcher }];
+  return { ...antigravityHooks, PreToolUse: tools, PostToolUse: tools };
 }
-const antigravityHooks = antigravityDefinition(
-  commandMatcher +
-    "|mcp_sdd_workspace_ticket_(progress_log|update|add_commit|pr|pipeline|planning_context|conflict_context|conflict_assess)|Edit|Write|MultiEdit|edit|create|write_file|replace_file_content|multi_replace_file_content|write_to_file|apply_patch",
-);
 
 function updateAntigravity(config, install, path) {
   const key = "sdd-space";
@@ -40,7 +32,7 @@ function updateAntigravity(config, install, path) {
   const upgrade =
     registered &&
     [startMatcher, progressMatcher, commandMatcher + "|mcp_sdd_workspace_ticket_progress_log"].some((m) =>
-      isDeepStrictEqual(config[key], antigravityDefinition(m)),
+      isDeepStrictEqual(config[key], previousAntigravityDefinition(m)),
     );
   if (registered && !upgrade && !isDeepStrictEqual(config[key], antigravityHooks)) {
     fail(`A different ${key} definition already exists in ${path}`);

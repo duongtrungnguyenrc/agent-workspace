@@ -1,6 +1,10 @@
 import { tddReport } from "../../contracts/workflow-artifacts.ts";
 import { fail } from "../../../cli/errors.mjs";
-import { prepareTicketGitWorktree, readTicketWorktreeCandidate } from "../../filesystem/git-delivery.ts";
+import {
+  inspectTicketGitWorktree,
+  prepareTicketGitWorktree,
+  readTicketWorktreeCandidate,
+} from "../../filesystem/git-delivery.ts";
 import { appendTicketEvent } from "../../../tickets/persistence/ticket-history.ts";
 import { persistTicketApproval } from "../../../tickets/persistence/ticket-approval.ts";
 import {
@@ -22,14 +26,22 @@ import {
 } from "../../persistence/workflow-run-repository.ts";
 import { dispatchLifecycleHook } from "../workflow/lifecycle-hooks.mjs";
 
-export function enterTddPhase(db, run, ticket, workspace, config, gate) {
+export function enterTddPhase(db, run, ticket, workspace, config, gate, recovery) {
   const planning = ticket.events.findLast((event) => event.type === "ticket.planning_context_delivered");
   const source = planning?.payload;
   if (!source?.head || source.next || !config.sources.includes(source.checkout))
     fail("TDD requires a planned repository in workspace sources");
   let worktree;
   try {
-    worktree = prepareTicketGitWorktree(workspace, source.checkout, ticket.id, run.id, source.head);
+    if (recovery) {
+      const previous = recovery.worktree;
+      if (source.checkout !== previous.repository)
+        fail("Replanning must use the bound Git root. Use a linked task for a different repository.");
+      inspectTicketGitWorktree(workspace, previous);
+      worktree = { ...previous, commit: previous.base_commit };
+    } else {
+      worktree = prepareTicketGitWorktree(workspace, source.checkout, ticket.id, run.id, source.head);
+    }
   } catch (error) {
     fail("Unable to provision the planned ticket worktree: " + error.message);
   }
@@ -66,6 +78,15 @@ export function enterTddPhase(db, run, ticket, workspace, config, gate) {
     stamp,
   );
   return worktree;
+}
+
+export function currentTddEvents(ticket, runId) {
+  const reopened = ticket.events.findLast(
+    (event) => event.type === "ticket.sdd_reopened" && event.payload.run_id === runId,
+  );
+  return ticket.events.filter(
+    (event) => event.actor === "runtime" && event.payload.run_id === runId && event.id > (reopened?.id ?? 0),
+  );
 }
 
 export function recordTddToolProgress(db, ticketId, runId, stepId, toolCallId, result) {
@@ -121,7 +142,7 @@ export function finishTdd(db, input) {
       spec.payload.plan_revision_id !== ticket.approved_revision_id
     )
       fail("The approved TDD scope changed");
-    const children = ticket.events.filter((event) => event.actor === "runtime" && event.payload.run_id === run.id);
+    const children = currentTddEvents(ticket, run.id);
     if (
       children.some(
         (event) =>

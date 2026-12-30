@@ -117,6 +117,8 @@ export function classifyManagedAction({ name, input } = {}) {
   if (!/(?:^|[\\/])sdd(?:\.mjs|\.sh)?$/.test(exe)) return null;
   if (words[0] === "ticket") words.shift();
   const op = words.shift();
+  if (op === "workflow-scope-confirm") return { action: "human-only", managed: true };
+  if (op === "workflow-reopen-sdd") return { action: "workflow_control", managed: !override && !/[`$<>]/.test(line) };
   if (op === "tdd-check") {
     const args = words.flatMap((w) =>
       w.startsWith("--") && w.includes("=") ? [w.slice(0, w.indexOf("=")), w.slice(w.indexOf("=") + 1)] : [w],

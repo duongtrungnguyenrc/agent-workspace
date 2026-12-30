@@ -124,7 +124,7 @@ Use task templates only when implementation has been requested and the current c
 
 ## Product Context
 
-- Group: <story summary>
+- Group: <story summary or Standalone>
 - Feature: <Verb Noun>
 - Scenarios: <parent ticket ID and scoped scenario IDs, or define local scenarios for standalone work>
 - Contracts: <contract IDs, authoritative schemas or rules, and boundaries affected by this slice>
@@ -174,34 +174,46 @@ Dependencies: <SDD IDs and the prerequisite each supplies, or None>.
 ## <project name>
 
 - [ ] P1. Reproduce <missing behavior> in native tests.
+  - acceptance_ids: AC-001, AC-002, AC-003
+  - write_scope: <test and fixture paths relative to the Git root>
   - Scope: <test paths, fixtures and public entry points>.
-  - Cases: TDD-01 <success>, TDD-02 <alternative>, TDD-03 <exception and recovery>.
+  - Cases: TDD-01 <exact native case name>, TDD-02 <alternative>, TDD-03 <exception and recovery>.
   - Red: Run `<focused command>` and confirm `<expected assertion ID>`.
 - [ ] P2. Implement <behavior> in <owning component>.
+  - acceptance_ids: AC-001, AC-002
+  - write_scope: <owned implementation paths>
+  - depends_on: P1.
   - Scope: <owned paths and integration boundaries>.
   - Behavior: <contract, state change and compatibility requirements>.
   - Verify: <named cases, Green command and refactor checks>.
 - [ ] P3. Integrate <consumer or adapter> with <component>.
+  - acceptance_ids: AC-001, AC-003
+  - write_scope: <registration, caller and test paths>
+  - depends_on: P2.
   - Scope: <registration, caller and test paths>.
   - Behavior: <observable result, failure handling and retry>.
   - Verify: <named cases and integration command>.
 - [ ] P4. Verify the integrated candidate.
+  - acceptance_ids: AC-001, AC-002, AC-003
+  - write_scope: <paths that verification may update>
+  - depends_on: P3.
   - Run <native replay, full regression, build and applicable smoke commands>.
   - Run `review-worktree`, resolve findings and repeat affected checks. Record the candidate and evidence before the applicable delivery gate.
 
 ## Native TDD input
 
 ```sdd-tdd
-{"criterionId":"AC-001","testId":"<exact native case name>","expectedRedAssertion":"<expected assertion ID>","testFiles":["<repository-relative test path>"]}
+{"criterionId":"AC-001","testId":"<exact native case name>","expectedRedAssertion":"<expected assertion ID>","testFiles":["<repository-relative test path>"],"command":["<absolute native executable>","<runner argument>"]}
 ```
 ````
 
+- Call `workflow_plan_validate` on a bound SDD draft. Resolve its issues before requesting approval. The runtime rechecks the template on approval and before entering TDD.
 - Keep the section order and coverage columns. Use one revision row per inspected Git root. Compare the actual checkout with that revision on start and resume. List ticket prerequisites under Dependencies and step prerequisites under their checklist items.
 - Map every scoped scenario to its specification IDs, all relevant steps and named verification cases. Describe each case once under Cases. Keep the same IDs across revisions. Use the project's case prefixes and actual rule IDs.
 - Group steps under the real project name. Number them consecutively across the plan. Adapt the number of steps to the work, combining or splitting implementation and integration as needed. Each top-level item must be independently verifiable. Keep the final integrated check explicit.
 - Start each `- [ ] P1. ...` item at column zero. Indent supporting bullets by two spaces. The runtime injects up to 1,500 characters until the next unindented line. Put scope, acceptance IDs, critical behavior and verification first.
 - For a bound run, use one configured Git root. Put `acceptance_ids`, `write_scope`, `depends_on` and applicable `parallel_group` fields directly under the relevant item. Use comma-separated IDs and repository-relative paths. Only group independent steps with disjoint write scopes. The engine reads the exact first token, so `depends_on: P1.` references `- [ ] P1. ...`. The coverage table uses `P1` for readability.
-- End a runtime plan with exactly one `sdd-tdd` block. Match the criterion, exact test name and Red assertion to the planned native case. Include every pinned test input, fixture, configuration and reporter path. Use the [native verification procedure](../../task-implement/references/test-driven-implementation.md#runtime-work-tickets) for execution.
+- End a runtime plan with exactly one `sdd-tdd` block. Match the criterion, exact test name and Red assertion to the planned native case. Have the planning agent derive the command from the target project’s native runner and include every pinned test input, fixture, configuration and reporter path. Use the [native verification procedure](../../task-implement/references/test-driven-implementation.md#runtime-work-tickets) for execution.
 
 ## Scenario and Contract Writing Standard
 

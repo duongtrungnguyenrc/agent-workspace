@@ -35,7 +35,7 @@ import {
 } from "../../../sdd/persistence/execution-repository.mjs";
 import { projectCapabilityBindings } from "../../../workspace/skill-capabilities.mjs";
 import { workspaceRoot } from "../../../workspace/paths.mjs";
-import { ticketWorkflowCheckout } from "../../../sdd/persistence/workflow-run-repository.ts";
+import { activeTicketWorkflowRun, ticketWorkflowCheckout } from "../../../sdd/persistence/workflow-run-repository.ts";
 import { ticketPlanTdd } from "../ticket-plan-tdd.mjs";
 import { workflowForTicket } from "../../../workspace/workflows.mjs";
 import { parseTicketCheck } from "../ticket-candidate.mjs";
@@ -109,20 +109,37 @@ export function internalAssignment(hash) {
   references.set(key, hash);
   return key;
 }
+function requireTddAssignmentPhase(db, ticket) {
+  const run = activeTicketWorkflowRun(db, ticket.id);
+  if (run && run.phase !== "tdd") fail("Agent assignment requires the bound run to enter TDD");
+}
+
 export function assignTicketAgent(db, id, options, automatic) {
   return writeTransaction(db, () => {
     const ticket = ticketWithGuidance(db, id);
+    requireTddAssignmentPhase(db, ticket);
     guardConflict(db, ticket, "assign");
     const approved = approval(ticket);
     const context = ticketAgentContext(db, id, options);
     const expected = ticketWorkflowCheckout(db, ticket.id);
-    if (expected && (expected.checkout !== context.code.checkout || expected.branch !== context.code.branch ||
-      expected.knowledge_revision_id !== approved.revision)) {
+    if (
+      expected &&
+      (expected.checkout !== context.code.checkout ||
+        expected.branch !== context.code.branch ||
+        expected.knowledge_revision_id !== approved.revision)
+    ) {
       fail("Use the provisioned ticket worktree and the approved workflow revision");
     }
     selectedPlugins(context.code.checkout);
     const scope = JSON.stringify(parseScope(options.scope, context.code.path, automatic ? 256 : 16));
-    const verifier = context.role === "review" ? JSON.stringify(parseTicketCheck(options.command)) : null;
+    let verifier = null;
+    if (context.role === "review") {
+      const planned = ticketPlanTdd(ticket.execution_plan)?.command;
+      const supplied = options.command === undefined ? undefined : parseTicketCheck(options.command);
+      if (planned && supplied && JSON.stringify(planned) !== JSON.stringify(supplied))
+        fail("Review assignment must use the approved plan's verifier");
+      verifier = JSON.stringify(planned ?? supplied ?? parseTicketCheck(undefined));
+    }
     const root = resolve(workspaceRoot, context.code.checkout);
     const previous = db
       .prepare(
@@ -188,6 +205,7 @@ export function assignTicketAgent(db, id, options, automatic) {
 }
 
 function assignment(db, ticket, token, role) {
+  requireTddAssignmentPhase(db, ticket);
   if (!references.has(token) && (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token))) {
     fail("A valid agent assignment token is required");
   }

@@ -92,13 +92,43 @@ console.log(JSON.stringify({
           encoding: "utf8",
         }),
       );
+    const command = [process.execPath, "--test", "--test-reporter=./reporter.mjs", "stock.test.mjs"];
     const plan =
-      "- [ ] P1 Verify inventory\n\n```sdd-tdd\n" +
+      `# Execution Plan
+
+## Planning revision
+
+| Repository | Inspected branch | Full commit hash | Relevant local changes |
+| --- | --- | --- | --- |
+| source/inventory | ${git("branch", "--show-current")} | ${base} | Clean |
+
+Dependencies: None.
+
+## Scenario and contract coverage
+
+| Scenario | Acceptance criteria | Contracts | Checklist step | Verification |
+| --- | --- | --- | --- | --- |
+| SCN-001 | AC-1 | CT-001 | P1 | TDD-01 |
+
+## inventory
+
+- [ ] P1 Verify inventory
+  - acceptance_ids: AC-1
+  - write_scope: stock.js, stock.test.mjs
+  - depends_on:
+  - Cases: TDD-01 stock is capped.
+  - Verify: Replay stock-capacity and run the native inventory regression.
+
+## Native TDD input
+
+\`\`\`sdd-tdd
+` +
       JSON.stringify({
         criterionId: "AC-1",
         testId: "stock is capped",
         expectedRedAssertion: "stock-capacity",
-        testFiles: ["stock.test.mjs"],
+        testFiles: ["stock.test.mjs", "reporter.mjs"],
+        command,
       }) +
       "\n```";
     const connect = () =>
@@ -164,11 +194,29 @@ console.log(JSON.stringify({
         "source/inventory",
       );
     planningContext();
-    await call("ticket_update", { id: ticket.id, specification: "Inventory count stays in range" });
+    const specification = `# Implementation Task
+
+## Product Context
+- Scenarios: SCN-001 Inventory reaches the upper bound.
+- Contracts: CT-001 Inventory must stay in range.
+
+## Objective
+Enforce inventory limits.
+
+## Acceptance Criteria
+- AC-1 (SCN-001, CT-001): Given inventory reaches the limit, when stock is read, then it returns at most 3.
+
+## Constraints
+The stock export stays compatible.
+
+## Out of Scope
+Changing inventory persistence.
+`;
+    await call("ticket_update", { id: ticket.id, specification });
     planningContext();
     await call("ticket_update", {
       id: ticket.id,
-      execution_plan: plan,
+      execution_plan: review ? plan.split("## Native TDD input")[0] : plan,
       revision_reason: "Define the verification steps",
     });
     planningContext();
@@ -185,6 +233,23 @@ console.log(JSON.stringify({
       return JSON.parse(response.content[0].text);
     };
     if (review) {
+      const invalid = await call("workflow_plan_validate", { run_id: run.id });
+      assert.equal(invalid.valid, false);
+      assert.match(JSON.stringify(invalid.issues), /sdd-tdd/);
+      assert.throws(() => runCli("ticket", "approve", String(ticket.id)), /sdd-tdd/);
+      const deniedTransition = await client.callTool({
+        name: "workflow_run_transition",
+        arguments: { run_id: run.id, expected_revision: 2, command_id: "missing-tdd" },
+      });
+      assert.equal(deniedTransition.isError, true);
+      assert.match(deniedTransition.content[0].text, /sdd-tdd/);
+      planningContext();
+      await call("ticket_update", {
+        id: ticket.id,
+        execution_plan: plan,
+        revision_reason: "Add exact native inputs",
+      });
+      planningContext();
       const waiting = await advance();
       assert.equal(waiting.gate.state, "waiting");
       assert.deepEqual(await advance(), waiting);
@@ -259,7 +324,7 @@ console.log(JSON.stringify({
         ),
       /provisioned ticket worktree/,
     );
-    const assignment = runCli(
+    let assignment = runCli(
       "ticket",
       "agent-assign",
       String(ticket.id),
@@ -297,6 +362,114 @@ console.log(JSON.stringify({
     assert.equal(early.isError, true);
     assert.match(early.content[0].text, /Complete all TDD plan steps/);
     assert.deepEqual(await advance(), receipt);
+    let tddRevision = 3;
+    if (review || !deliveryReview) {
+      git("-C", worktree, "commit", "--allow-empty", "-qm", "Existing implementation checkpoint");
+      const candidate = git("-C", worktree, "rev-parse", "HEAD");
+      const replanInput = {
+        run_id: run.id,
+        expected_revision: 3,
+        command_id: "replan",
+        reason: "Native scope changed",
+      };
+      const stale = await client.callTool({
+        name: "workflow_run_reopen_sdd",
+        arguments: { ...replanInput, expected_revision: 2 },
+      });
+      assert.equal(stale.isError, true);
+      assert.match(stale.content[0].text, /stale/);
+      const replan = review
+        ? await call("workflow_run_reopen_sdd", replanInput)
+        : runCli(
+            "workflow-reopen-sdd",
+            "--run-id",
+            run.id,
+            "--expected-revision",
+            "3",
+            "--command-id",
+            replanInput.command_id,
+            "--reason",
+            replanInput.reason,
+          );
+      assert.equal(replan.to_phase, "sdd");
+      assert.deepEqual(await call("workflow_run_reopen_sdd", replanInput), replan);
+      const conflict = await client.callTool({
+        name: "workflow_run_reopen_sdd",
+        arguments: { ...replanInput, reason: "Different operation" },
+      });
+      assert.equal(conflict.isError, true);
+      const reopened = await call("workflow_run_get", { run_id: run.id });
+      assert.equal(reopened.replan.reason, replanInput.reason);
+      if (review) {
+        const scope = runCli(
+          "workflow-scope-confirm",
+          "--run-id",
+          run.id,
+          "--expected-revision",
+          String(replan.revision),
+          "--scope",
+          "standalone",
+        );
+        assert.equal(scope.scope, "standalone");
+      }
+      assert.equal(runCli("ticket", "get", String(ticket.id)).user_reviewed, false);
+      assert.throws(
+        () =>
+          runCli(
+            "ticket",
+            "agent-hook",
+            String(ticket.id),
+            "--event",
+            "step-resume",
+            "--assignment-token",
+            assignment.assignment_token,
+          ),
+        /approval|assignment/i,
+      );
+      planningContext();
+      await call("ticket_update", {
+        id: ticket.id,
+        execution_plan: plan,
+        revision_reason: "Revise the native scope",
+      });
+      planningContext();
+      const reenter = { run_id: run.id, expected_revision: replan.revision, command_id: "reenter" };
+      if (review) {
+        assert.equal((await call("workflow_run_transition", reenter)).gate.state, "waiting");
+        runCli("ticket", "approve", String(ticket.id));
+        planningContext();
+      }
+      const resumed = await call("workflow_run_transition", reenter);
+      assert.equal(resumed.to_phase, "tdd");
+      tddRevision = resumed.revision;
+      assert.equal(git("-C", worktree, "rev-parse", "HEAD"), candidate);
+      assert.throws(
+        () =>
+          runCli(
+            "ticket",
+            "agent-hook",
+            String(ticket.id),
+            "--event",
+            "step-resume",
+            "--assignment-token",
+            assignment.assignment_token,
+          ),
+        /approval|assignment/i,
+      );
+      assignment = runCli(
+        "ticket",
+        "agent-assign",
+        String(ticket.id),
+        "--query",
+        "Inventory limits",
+        "--path",
+        "stock.js",
+        "--role",
+        "implementation",
+        "--checkout",
+        worktree,
+      );
+    }
     if (!review) {
       const atWorktree = (...args: string[]) => git("-C", worktree, ...args);
       writeFileSync(
@@ -311,8 +484,7 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
       atWorktree("commit", "-qm", "Red");
       const red = join(workspace, "red");
       atWorktree("worktree", "add", "--detach", red, "HEAD");
-      const command = [process.execPath, "--test", "--test-reporter=./reporter.mjs", "stock.test.mjs"];
-      const reviewAssignment = runCli(
+      const reviewerArgs = [
         "ticket",
         "agent-assign",
         String(ticket.id),
@@ -326,9 +498,12 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
         "review",
         "--checkout",
         worktree,
-        "--command",
-        JSON.stringify(command),
+      ];
+      assert.throws(
+        () => runCli(...reviewerArgs, "--command", JSON.stringify([process.execPath, "--version"])),
+        /approved plan's verifier/,
       );
+      const reviewAssignment = runCli(...reviewerArgs);
       const snapshotInput = join(workspace, "snapshots.json");
       const reviewCli = (...args: string[]) =>
         JSON.parse(
@@ -422,7 +597,7 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
           name: "workflow_run_transition",
           arguments: {
             run_id: run.id,
-            expected_revision: 3,
+            expected_revision: tddRevision,
             command_id: "delivery",
           },
         });
@@ -439,7 +614,7 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
           name: "workflow_run_transition",
           arguments: {
             run_id: run.id,
-            expected_revision: 4,
+            expected_revision: tddRevision + 1,
             command_id,
           },
         });

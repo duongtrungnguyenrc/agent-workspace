@@ -19,7 +19,7 @@ import { guardConflict } from "./context/conflict-check.mjs";
 import { currentAgentExecution } from "./execution/agent-execution.mjs";
 import { PolicyDenial } from "./workflow/policy-denial.mjs";
 import { writeTransaction } from "../persistence/transaction.ts";
-import { ticketWorkflowCheckout } from "../persistence/workflow-run-repository.ts";
+import { activeTicketWorkflowRun, ticketWorkflowCheckout } from "../persistence/workflow-run-repository.ts";
 
 function roleFor(action) {
   return ["edit", "start-implementation", "update-step"].includes(action) ? "implementation" : "review";
@@ -198,8 +198,10 @@ function requirePlanSource({ source }) {
   return source;
 }
 
-function planFiles(ticket, source) {
+function planFiles(db, ticket, source) {
   const files = new Set([source.path, ...(ticketPlanTdd(ticket.execution_plan)?.testFiles ?? [])]);
+  const plannedPaths = ticketWorkflowCheckout(db, ticket.id)?.write_scope;
+  if (plannedPaths?.length) return new Set([...files, ...plannedPaths]);
   for (const match of ticket.execution_plan.matchAll(/`([\w./-]+\.[\w-]+)`/g)) {
     const path = match[1].startsWith(source.checkout + "/") ? match[1].slice(source.checkout.length + 1) : match[1];
     if (!path.split("/").some((p) => ["", ".", "..", ".git"].includes(p))) files.add(path);
@@ -258,7 +260,7 @@ function candidates(db, repo, requested, action) {
     return approved.map((item) => {
       assertTaskState(item.ticket);
       guardConflict(db, item.ticket, "assign");
-      return { ...item, files: planFiles(item.ticket, requirePlanSource(item)) };
+      return { ...item, files: planFiles(db, item.ticket, requirePlanSource(item)) };
     });
   if (["edit", "start-implementation"].includes(action) && drafts.length === 1) return drafts;
   if (drafts.length > 1) fail("Ask which task to continue and start that task by ID");
@@ -282,7 +284,7 @@ function confirmPlan(db, key, repo, request, item) {
   requirePlanningContext(db, ticket);
   guardConflict(db, ticket, "approve");
   if (request.action === "edit") {
-    const files = planFiles(ticket, source);
+    const files = planFiles(db, ticket, source);
     validateEdit(repo, request.classification.paths, files, "current");
   }
 
@@ -439,6 +441,16 @@ export function autoPreflight(db, request) {
   }
   if (items.length !== 1) fail("Ask which task to continue and start that task by ID");
   const { ticket, source, files, approval } = items[0];
+  const workflowRun = activeTicketWorkflowRun(db, ticket.id);
+  if (workflowRun?.phase === "tdd" && role === "review" && !ticketPlanTdd(ticket.execution_plan)?.command) {
+    fail(
+      "Call workflow_run_reopen_sdd for run " +
+        workflowRun.id +
+        " at revision " +
+        workflowRun.revision +
+        ", then add the native command and test inputs to its plan",
+    );
+  }
   const row = assignmentRow(db, ticket.id, role);
   if (
     row &&
@@ -485,11 +497,11 @@ export function autoPreflight(db, request) {
     token = internalAssignment(row.token_hash);
   } else {
     if (action === "deliver") fail("Complete verification and confirm local review before publication");
-    const command = process.env.SDD_REVIEW_COMMAND;
-    if (role === "review" && !command)
-      fail("Configure the trusted project verifier in SDD_REVIEW_COMMAND before review");
-    if (role === "review" && !command.trimStart().startsWith("["))
-      fail("Use a JSON argument array for the trusted verifier");
+    const planOwnsCommand = role === "review" && ticketPlanTdd(ticket.execution_plan)?.command;
+    const command = role === "review" && !planOwnsCommand ? process.env.SDD_REVIEW_COMMAND : undefined;
+    if (role === "review" && !planOwnsCommand && !command)
+      fail("Define the native verifier command in the approved ticket plan before review");
+    if (command && !command.trimStart().startsWith("[")) fail("Use a JSON argument array for the trusted verifier");
     const issued = assignTicketAgent(
       db,
       ticket.id,

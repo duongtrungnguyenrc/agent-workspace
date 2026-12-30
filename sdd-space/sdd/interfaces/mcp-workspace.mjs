@@ -16,8 +16,9 @@ import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
 import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
 import { getWorkflowRun } from "../persistence/workflow-run-repository.ts";
 import { finishIntake, intakeRead, resumeRun } from "../runtime/phases/phase1-intake.mjs";
-import { createWorkflowGroup, finishSdd, requireParentDecision } from "../runtime/phases/phase2-sdd.mjs";
+import { checkSddPlan, createWorkflowGroup, finishSdd, requireParentDecision } from "../runtime/phases/phase2-sdd.mjs";
 import { finishDelivery } from "../runtime/phases/phase4-deliver.mjs";
+import { reopenSdd, reopenSddInput } from "../runtime/phases/reopen-sdd.mjs";
 import { finishTdd } from "../runtime/phases/phase3-tdd.mjs";
 import { workspaceRoot } from "../../workspace/paths.mjs";
 import {
@@ -227,6 +228,19 @@ export function createWorkspaceMcp(db, binding = null) {
     },
   );
   const run_id = z.string().uuid();
+  register(
+    "workflow_run_reopen_sdd",
+    "Return a TDD run to SDD to revise its scope or verification plan. Existing work stays on the ticket.",
+    reopenSddInput.shape,
+    (input) => reopenSdd(db, input),
+  );
+  register(
+    "workflow_plan_validate",
+    "List missing or inconsistent managed ticket template fields before review.",
+    { run_id },
+    (input) => checkSddPlan(db, input.run_id),
+    true,
+  );
   const parallelRun = { run_id, expected_revision: z.int().positive() };
   register(
     "workflow_parallel_prepare",

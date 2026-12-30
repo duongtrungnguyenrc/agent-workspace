@@ -1,3 +1,5 @@
+import { confirmReplanScope } from "../sdd/runtime/phases/phase2-sdd.mjs";
+import { reopenSdd } from "../sdd/runtime/phases/reopen-sdd.mjs";
 import { decideDeliveryGate } from "../sdd/runtime/phases/phase4-deliver.mjs";
 import { consumeOperation } from "../sdd/runtime/automatic-assignment.mjs";
 import { dispatchManagedEvent } from "./hook-runtime.mjs";
@@ -23,6 +25,42 @@ function main(argv) {
   const args = parseArgs(argv);
   if (args.help || args._.length === 0) usage(args.help ? 0 : 2);
   const [command, id] = args._;
+  if (command === "workflow-reopen-sdd") {
+    if (process.env.SDD_AGENT_WORKFLOW === "read-only") fail("This SDD session is read-only");
+    if (process.env.SDD_WORKFLOW_RUN_ID && process.env.SDD_WORKFLOW_RUN_ID !== args.run_id)
+      fail("Workflow run does not match this session");
+    const ticket = agentAssignmentEnvironment(process.env)?.id;
+    const db = openDb();
+    if (
+      ticket &&
+      Number(db.prepare("SELECT ticket_id FROM workflow_runs WHERE id = ?").get(args.run_id)?.ticket_id) !==
+        Number(ticket)
+    )
+      fail("Workflow run does not match this assignment");
+    print(
+      reopenSdd(db, {
+        run_id: args.run_id,
+        expected_revision: Number(args.expected_revision),
+        command_id: args.command_id,
+        reason: args.reason,
+      }),
+      true,
+    );
+    return;
+  }
+  if (command === "workflow-scope-confirm") {
+    if (process.env.SDD_AGENT_WORKFLOW || process.env.SDD_AGENT_TICKET_ID || process.env.SDD_ASSIGNMENT_TOKEN)
+      fail("Only the local user can confirm this decision");
+    print(
+      confirmReplanScope(openDb(), {
+        run_id: args.run_id,
+        expected_revision: Number(args.expected_revision),
+        scope: args.scope,
+      }),
+      true,
+    );
+    return;
+  }
   if (command === "workflow-gate") {
     if (process.env.SDD_AGENT_WORKFLOW || process.env.SDD_AGENT_TICKET_ID || process.env.SDD_ASSIGNMENT_TOKEN)
       fail("Only the local user can confirm this decision");

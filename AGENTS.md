@@ -48,7 +48,7 @@ Use the current hook checkpoint first. For a bound run follow the [four phases](
 
 - Intake reads current knowledge and tracked code. Ask about similar requests. Assess group fit and ask whether to link a suitable group or create one. Confirm scope before creating a task.
 - SDD saves the spec before the plan. The engine checks `sdd.workspace.json` and applies the configured review gate.
-- TDD starts the ticket and provisions the checkout. Use that binding and the assigned scope. Finish each step with verified evidence.
+- TDD starts the ticket and provisions the checkout. Use that binding and the assigned scope. Finish each step with verified evidence. If scope or native TDD inputs need revision, call `workflow_run_reopen_sdd`, validate the revised plan with `workflow_plan_validate`, and apply the configured SDD gate before requesting a fresh assignment.
 - Deliver publishes the verified commit after the applicable gate, sets `in_review` after PR creation and closes after confirmed merge. Check the final report. Ticket-only review uses `ticket_request_review` and matching human confirmation before delivery.
 
 ### Planning

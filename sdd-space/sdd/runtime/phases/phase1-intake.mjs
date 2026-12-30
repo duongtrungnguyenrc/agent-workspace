@@ -6,6 +6,7 @@ import { workspaceRoot } from "../../../workspace/paths.mjs";
 import { loadWorkspaceConfig } from "../../../workspace/engine-config.ts";
 import { LiteralCommandValue } from "../../../workspace/command-values.mjs";
 import { smartSearch, ticketKnowledgeSearch } from "../../../tickets/application/ticket-service.mjs";
+import { ticketPlanTdd } from "../../../tickets/application/ticket-plan-tdd.mjs";
 import { currentGraph } from "../../../tickets/application/context/current-graph.ts";
 import { readCode } from "../../../tickets/application/context/agent-context.mjs";
 import { intakeSummary } from "../../contracts/workflow-artifacts.ts";
@@ -14,6 +15,7 @@ import {
   appendWorkflowArtifact,
   currentWorkflowArtifact,
   currentWorkflowGate,
+  currentWorkflowReplan,
   getWorkflowRun,
   recordWorkflowTrace,
   transitionWorkflowRun,
@@ -24,6 +26,19 @@ import { dispatchLifecycleHook } from "../workflow/lifecycle-hooks.mjs";
 export function resumeRun(db, run) {
   const artifact = currentWorkflowArtifact(db, run);
   const gate = currentWorkflowGate(db, run);
+  const replan = currentWorkflowReplan(db, run);
+  const plan =
+    run.phase === "tdd" && run.ticket_id
+      ? db.prepare("SELECT execution_plan FROM tickets WHERE id = ?").get(run.ticket_id)?.execution_plan
+      : null;
+  let needsTddInputs = false;
+  if (plan !== null) {
+    try {
+      needsTddInputs = !ticketPlanTdd(plan ?? "")?.command;
+    } catch {
+      needsTddInputs = true;
+    }
+  }
   return {
     run_id: run.id,
     phase: run.phase,
@@ -32,6 +47,15 @@ export function resumeRun(db, run) {
     allowed_tools: allowedToolsForPhase(run.phase),
     artifact,
     ...(gate && { gate }),
+    ...(needsTddInputs && {
+      next_action:
+        "Call workflow_run_reopen_sdd with the current revision and add the native command and test inputs to the plan.",
+    }),
+    ...(replan && {
+      replan,
+      next_action:
+        "Refresh planning context, repair the ticket template, and validate the plan before requesting SDD review.",
+    }),
     ...(run.ticket_id && { ticket_id: run.ticket_id }),
   };
 }
@@ -135,8 +159,9 @@ export function finishIntake(db, input) {
   return writeTransaction(db, () => {
     const { run } = checkedRun(db, input.run_id);
     const previous = db
-      .prepare("SELECT artifact_id FROM workflow_run_transitions WHERE run_id = ? AND command_id = ?")
+      .prepare("SELECT artifact_id, event_type FROM workflow_run_transitions WHERE run_id = ? AND command_id = ?")
       .get(run.id, input.command_id);
+    if (previous?.event_type === "sdd_reopened") fail("Conflicting workflow command ID");
     if (previous)
       return transitionWorkflowRun(db, run.id, input.command_id, input.expected_revision, previous.artifact_id);
     if (run.phase !== "intake") fail("Phase transition requires runtime-verified exit evidence");

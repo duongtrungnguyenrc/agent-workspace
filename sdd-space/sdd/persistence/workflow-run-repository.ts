@@ -98,8 +98,9 @@ export function ticketWorkflowCheckout(db: DatabaseSync, ticketId: number) {
     )
     .get(ticketId);
   if (!row) return null;
-  const { worktree, knowledge_revision_id } = JSON.parse(String(row.payload_json));
-  return worktree && { ...worktree, knowledge_revision_id };
+  const { worktree, knowledge_revision_id, plan_steps } = JSON.parse(String(row.payload_json));
+  const write_scope = plan_steps?.flatMap((step: { write_scope?: string[] }) => step.write_scope ?? []) ?? [];
+  return worktree && { ...worktree, knowledge_revision_id, write_scope };
 }
 
 export function appendWorkflowArtifact(
@@ -227,5 +228,40 @@ export function returnDeliveryToTdd(db: DatabaseSync, run: WorkflowRun, gateId: 
     (run_id, command_id, from_phase, to_phase, from_revision, to_revision, event_type, artifact_id, actor, receipt_json, created_at)
     VALUES (?, ?, 'deliver', 'tdd', ?, ?, 'review_rejected', ?, 'user', ?, datetime('now'))`,
   ).run(run.id, command, run.revision, revision, spec.id, JSON.stringify(receipt));
+  return receipt;
+}
+
+export function currentWorkflowReplan(db: DatabaseSync, run: WorkflowRun) {
+  if (run.phase !== "sdd") return undefined;
+  const row = db
+    .prepare(
+      `SELECT receipt_json FROM workflow_run_transitions
+      WHERE run_id = ? AND to_revision = ? AND event_type = 'sdd_reopened'`,
+    )
+    .get(run.id, run.revision);
+  return row ? JSON.parse(String(row.receipt_json)) : undefined;
+}
+
+export function recordWorkflowReplan(db: DatabaseSync, run: WorkflowRun, commandId: string, reason: string) {
+  const receipt = {
+    run_id: run.id,
+    command_id: commandId,
+    from_phase: "tdd",
+    to_phase: "sdd",
+    revision: run.revision + 1,
+    reason,
+  };
+  const changed = db
+    .prepare(
+      `UPDATE workflow_runs SET phase = 'sdd', revision = ?, gate_state = NULL, updated_at = datetime('now')
+    WHERE id = ? AND revision = ? AND phase = 'tdd'`,
+    )
+    .run(receipt.revision, run.id, run.revision);
+  if (changed.changes !== 1) throw new Error("Workflow run changed concurrently");
+  db.prepare(
+    `INSERT INTO workflow_run_transitions
+    (run_id, command_id, from_phase, to_phase, from_revision, to_revision, event_type, artifact_id, actor, receipt_json, created_at)
+    VALUES (?, ?, 'tdd', 'sdd', ?, ?, 'sdd_reopened', ?, 'runtime', ?, datetime('now'))`,
+  ).run(run.id, commandId, run.revision, receipt.revision, run.current_artifact_id, JSON.stringify(receipt));
   return receipt;
 }

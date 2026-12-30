@@ -488,12 +488,12 @@ Khai báo TDD trong kế hoạch thực thi của ticket trước khi duyệt: d
 
 Chạy lại lệnh cài hook nếu đang dùng cấu hình cũ. Với ticket runtime, dùng checkpoint mới từ PostToolUse của Claude Code hoặc Codex, hoặc PreInvocation của Antigravity. Nếu phiên bị chặn do checkpoint cũ, gửi lượt nhắc mới hoặc mở lại phiên. Copilot làm mới ở lượt nhắc tiếp theo. Sau implementation, nạp context của review assignment trên Git candidate sạch. Tạo JSON với `red` và `green` là đường dẫn tuyệt đối đến hai Git snapshot sạch. Với ID ticket và token của review assignment đã đặt trong môi trường, chạy:
 
-Khi dùng TDD, khai báo đường dẫn test trong cả phạm vi triển khai và khối `sdd-tdd` của kế hoạch. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red --input /tmp/red.json` với nội dung `{"red":"/absolute/path/to/red"}`. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong phạm vi qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Điều phối viên tạo snapshot tạm ngoài phiên agent đã gán. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
+Khi dùng TDD, khai báo đường dẫn test trong cả phạm vi triển khai và khối `sdd-tdd` của kế hoạch. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red` ngay trên checkout sạch. Chỉ truyền `--input` khi replay từ một checkout Red riêng. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong phạm vi qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Agent tạo snapshot tạm cho lần replay cuối và chạy từng lệnh quản lý bằng một lần gọi công cụ riêng. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
 
 Dùng lệnh trực tiếp. Hook có thể bỏ sót script, wrapper và thao tác ngoài IDE. Hook không cách ly Git hay hệ thống file. Chỉ bằng chứng runtime mới mở bước xác minh. Sau khi cập nhật, cài lại plugin hoặc nâng cấp matcher của cả hai sự kiện trong cấu hình cục bộ.
 
 ```bash
-sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+sdd tdd-check --ticket 42 --red /absolute/path/to/red --green /absolute/path/to/green
 ```
 
 Runtime chạy native test đã chốt trên Red, Green và candidate cuối. Chỉ kết quả runtime gắn với execution đã được duyệt và đúng candidate mới cho phép xác minh và yêu cầu review. Lệnh `tdd-check` chạy riêng không mở gate của ticket.

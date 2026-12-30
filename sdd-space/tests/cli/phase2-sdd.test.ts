@@ -504,7 +504,6 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
         /approved plan's verifier/,
       );
       const reviewAssignment = runCli(...reviewerArgs);
-      const snapshotInput = join(workspace, "snapshots.json");
       const reviewCli = (...args: string[]) =>
         JSON.parse(
           execFileSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
@@ -520,16 +519,7 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
       const resume = (token: string) =>
         runCli("ticket", "agent-hook", String(ticket.id), "--event", "step-resume", "--assignment-token", token);
       resume(reviewAssignment.assignment_token);
-      writeFileSync(snapshotInput, JSON.stringify({ red }));
-      const redResult = reviewCli(
-        "tdd-check",
-        "--ticket",
-        String(ticket.id),
-        "--phase",
-        "red",
-        "--input",
-        snapshotInput,
-      );
+      const redResult = reviewCli("tdd-check", "--ticket", String(ticket.id), "--phase", "red");
       assert.equal(redResult.run.report.cases[0].assertionId, "stock-capacity");
       const native = (hook_event_name: string, fields: object = {}) =>
         JSON.parse(
@@ -587,8 +577,7 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
         assignment.assignment_token,
       );
       resume(reviewAssignment.assignment_token);
-      writeFileSync(snapshotInput, JSON.stringify({ red, green }));
-      const cycle = reviewCli("tdd-check", "--ticket", String(ticket.id), "--input", snapshotInput);
+      const cycle = reviewCli("tdd-check", "--ticket", String(ticket.id), "--red", red, "--green", green);
       assert.equal(cycle.valid, true);
       const verification = reviewCli("ticket", "verify", String(ticket.id));
       assert.equal(verification.passed, true);

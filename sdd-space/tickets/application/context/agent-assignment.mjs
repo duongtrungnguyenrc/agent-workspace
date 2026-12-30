@@ -410,7 +410,7 @@ export function ticketAgentHook(
             )
               throw new PolicyDenial(
                 "red-required",
-                "Run sdd tdd-check --ticket " + ticket.id + " --phase red --input <red.json> on the review assignment",
+                "Run sdd tdd-check --ticket " + ticket.id + " --phase red on the review assignment",
               );
           }
           return { allowed: true, action };

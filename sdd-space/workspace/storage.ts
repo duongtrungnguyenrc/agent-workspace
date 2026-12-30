@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { loadWorkspaceConfig } from "./engine-config.ts";
 
 // Recognize existing installations during the storage-name transition.
 const previousName = "vibe-kanban";
@@ -29,7 +30,18 @@ export function workspaceDatabasePath(root: string) {
   const directory = workspaceDirectory(root);
   const current = join(directory, databaseName);
   const previous = join(directory, previousDatabase);
-  return resolve(workspaceEnv("DB") || (existsSync(current) || !existsSync(previous) ? current : previous));
+  const configured = workspaceEnv("DB");
+  if (configured) return resolve(configured);
+  const configuredInWorkspace = loadWorkspaceConfig(root).config.storage?.database;
+  if (configuredInWorkspace) {
+    const configuredPath = resolve(root, configuredInWorkspace);
+    // Keep the storage rename compatibility for a generated default config. An
+    // explicitly configured custom path always wins, even before its first use.
+    if (configuredPath !== resolve(root, ".sdd-space/workspace.sqlite")) return configuredPath;
+    if (!existsSync(configuredPath) && existsSync(previous)) return resolve(previous);
+    return configuredPath;
+  }
+  return resolve(existsSync(current) || !existsSync(previous) ? current : previous);
 }
 
 export function configFile(...parts: string[]) {

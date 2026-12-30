@@ -108,7 +108,8 @@ Options:
   --skill <name>           (workflow: resolve the workflow through that skill's frontmatter)
 
 Database:
-  Defaults to .sdd-space/workspace.sqlite. Override with SDD_DB.
+  Defaults to the storage.database path in sdd.workspace.json, or .sdd-space/workspace.sqlite.
+  Override with SDD_DB for a single process.
 
 Workspace:
   Skills are read from .agents/skills/*/SKILL.md and task workflows from .agents/workflows/**/*.md

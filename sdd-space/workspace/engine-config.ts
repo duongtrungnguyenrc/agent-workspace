@@ -63,6 +63,15 @@ function normalizeSources(root: string, sources: string[]) {
   return [...normalized].sort();
 }
 
+function normalizeStorage(root: string, storage: WorkspaceConfig["storage"]): WorkspaceConfig["storage"] {
+  if (!storage) return storage;
+  const value = storage.database.replaceAll("\\", "/");
+  if (!value || value.endsWith("/")) diagnostic("storage.database", "invalid-path", "Database path must name a file");
+  if (!isAbsolute(value) && value.split("/").includes(".."))
+    diagnostic("storage.database", "path-traversal", "Database path must stay inside the workspace when relative");
+  return { database: value };
+}
+
 function parseConfig(root: string, raw: string): WorkspaceConfig {
   let value: unknown;
   try {
@@ -75,11 +84,22 @@ function parseConfig(root: string, raw: string): WorkspaceConfig {
     const issue = parsed.error.issues[0];
     diagnostic(issue.path.join(".") || "$", "invalid-schema", issue.message);
   }
-  return { ...parsed.data, sources: normalizeSources(root, parsed.data.sources) };
+  return {
+    ...parsed.data,
+    sources: normalizeSources(root, parsed.data.sources),
+    storage: normalizeStorage(root, parsed.data.storage),
+  };
 }
 
 function writeDefault(root: string, path: string) {
-  const config: WorkspaceConfig = { ...defaultWorkspaceConfig, sources: sourceRoots(root) };
+  const previousStorage = join(root, ".vibe-kanban");
+  const config: WorkspaceConfig = {
+    ...defaultWorkspaceConfig,
+    sources: sourceRoots(root),
+    ...(existsSync(previousStorage) && {
+      storage: { database: ".vibe-kanban/vibe-kanban.sqlite" },
+    }),
+  };
   const temporary = `${path}.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
   try {

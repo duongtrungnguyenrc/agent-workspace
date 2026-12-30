@@ -202,7 +202,7 @@ export function dispatchManagedEvent(
         latest.payload.commit === context.context.code.head &&
         (classification.phase === "red"
           ? latest.type === "ticket.tdd_red" && latest.payload.branch === context.context.code.branch
-          : context.next_action === "verify" && latest.type === "ticket.tdd_executed");
+          : latest.type === "ticket.tdd_executed");
       observeWorkflowTool(db, run, event, tool, action, passed ? "ok" : "blocked", start);
       recordRuntimeLog(db, start, {
         ...log,

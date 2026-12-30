@@ -101,6 +101,41 @@ test("custom configuration is byte-stable and exposed through read-only inspecti
   }
 });
 
+test("workspace storage path is read from configuration without an SDD_DB launch override", () => {
+  const workspace = mkdtempSync(join(tmpdir(), "sdd-workspace-storage-config-"));
+  const configuredDatabase = join(workspace, "runtime", "tickets.sqlite");
+  const configPath = join(workspace, "sdd.workspace.json");
+  try {
+    mkdirSync(join(workspace, "runtime"), { recursive: true });
+    writeFileSync(
+      configPath,
+      `${JSON.stringify(
+        {
+          version: 1,
+          sources: [],
+          approvals: { sdd_review: true, local_review: true, pr_review: true },
+          storage: { database: "runtime/tickets.sqlite" },
+        },
+        null,
+        2,
+      )}\n`,
+    );
+    const env = { ...process.env, SDD_WORKSPACE: workspace };
+    const created = JSON.parse(
+      execFileSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, "ticket", "create", "--title", "Configured storage", "--json"], {
+        cwd: workspace,
+        env,
+        encoding: "utf8",
+      }),
+    );
+    assert.ok(created.id);
+    assert.equal(existsSync(configuredDatabase), true);
+    assert.equal(existsSync(join(workspace, ".sdd-space", "workspace.sqlite")), false);
+  } finally {
+    rmSync(workspace, { recursive: true, force: true });
+  }
+});
+
 test("concurrent first starts publish one complete configuration", async () => {
   const workspace = mkdtempSync(join(tmpdir(), "sdd-workspace-concurrent-"));
   try {

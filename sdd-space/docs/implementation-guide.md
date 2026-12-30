@@ -701,6 +701,11 @@ SDD creates `sdd.workspace.json` on startup. `sources` lists workspace-relative 
 verified worktree before publishing. Set `pr_review` to `true` to review the pull request before merging.
 The engine uses the final Git commit verified by TDD for publication.
 
+The same workspace-global file can pin the SQLite location so launchers, MCP and the server use one database
+without passing `SDD_DB` on every invocation. Relative paths resolve from the workspace root and absolute paths
+are supported for a database kept outside the checkout. `SDD_DB` remains a process-level override for recovery
+and isolated verification.
+
 Set the optional `delivery.command` to the workspace's provider command. For example, a workspace using GitHub
 can configure the bundled adapter with an authenticated `gh` CLI.
 
@@ -709,6 +714,7 @@ can configure the bundled adapter with an authenticated `gh` CLI.
   "version": 1,
   "sources": ["source/inventory"],
   "approvals": { "sdd_review": true, "local_review": true, "pr_review": true },
+  "storage": { "database": ".sdd-space/workspace.sqlite" },
   "delivery": {
     "command": [
       "node",

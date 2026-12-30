@@ -1,7 +1,7 @@
 import { PolicyDenial } from "./policy-denial.mjs";
 
 const phaseTools = Object.freeze({
-  intake: new Set(["query_engine_state", "query_knowledge_graph", "read_code_mcp", "ask_user", "workspace_config_get"]),
+  intake: new Set(["query_engine_state", "query_knowledge_graph", "read_code_mcp", "ask_user", "workspace_config_get", "continuation-decision"]),
   sdd: new Set([
     "query_knowledge_graph",
     "read_code_mcp",
@@ -16,6 +16,7 @@ const phaseTools = Object.freeze({
     "write-plan",
     "conflict",
     "workspace_config_get",
+    "continuation-decision",
   ]),
   tdd: new Set([
     "read_file",
@@ -34,8 +35,9 @@ const phaseTools = Object.freeze({
     "workflow_parallel_execute",
     "workflow_parallel_integrate",
     "progress_log",
+    "continuation-decision",
   ]),
-  deliver: new Set(["local_review", "git_commit", "create_pr", "pr_review", "merge_pr", "cleanup_worktree"]),
+  deliver: new Set(["local_review", "git_commit", "create_pr", "pr_review", "merge_pr", "cleanup_worktree", "continuation-decision"]),
   completed: new Set(),
 });
 

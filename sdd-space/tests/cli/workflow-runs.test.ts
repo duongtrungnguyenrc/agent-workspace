@@ -78,6 +78,10 @@ test("managed prompt exposes durable run identity before ticket creation", () =>
   }
 });
 
+test("continuation decisions remain available during TDD handoff", () => {
+  assert.ok(assemblePhaseContext("tdd", {}, {}).allowedTools.includes("continuation-decision"));
+});
+
 test("workflow run transitions are ordered, durable and idempotent", () => {
   const workspace = mkdtempSync(join(tmpdir(), "sdd-workflow-state-"));
   const dbPath = join(workspace, "workspace.sqlite");

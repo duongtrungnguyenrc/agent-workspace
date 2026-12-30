@@ -493,7 +493,7 @@ Khi dùng TDD, khai báo đường dẫn test trong cả phạm vi triển khai 
 Dùng lệnh trực tiếp. Hook có thể bỏ sót script, wrapper và thao tác ngoài IDE. Hook không cách ly Git hay hệ thống file. Chỉ bằng chứng runtime mới mở bước xác minh. Sau khi cập nhật, cài lại plugin hoặc nâng cấp matcher của cả hai sự kiện trong cấu hình cục bộ.
 
 ```bash
-sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+sdd tdd-check --ticket 42 --red /absolute/path/to/red --green /absolute/path/to/green
 ```
 
 Runtime chạy native test đã chốt trên Red, Green và candidate cuối. Chỉ kết quả runtime gắn với execution đã được duyệt và đúng candidate mới cho phép xác minh và yêu cầu review. Lệnh `tdd-check` chạy riêng không mở gate của ticket.

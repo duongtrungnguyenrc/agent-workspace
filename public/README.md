@@ -496,10 +496,10 @@ For managed edits with native TDD, list the test paths in both the implementatio
 
 Use direct commands. Shell wrappers, arbitrary scripts and external editors can escape hook observation. Hooks cannot sandbox Git or filesystem access. Only runtime evidence unlocks managed verification. Reinstall the plugin or upgrade both event matchers in local copies after updating.
 
-Rerun hook installation to upgrade existing registrations. For runtime tickets reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. If a stale native session blocks a step, send a fresh prompt or restart the session. Copilot refreshes on the next prompt. After implementation, resume the review assignment on the clean candidate. Create an input JSON with `red` and `green` set to absolute paths of the two clean Git snapshots. With the review assignment's ticket ID and token in the environment, run:
+Rerun hook installation to upgrade existing registrations. For runtime tickets reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. If a stale native session blocks a step, send a fresh prompt or restart the session. Copilot refreshes on the next prompt. After implementation, the agent resumes the review assignment on the clean candidate and supplies the absolute checkout paths of the two clean Git snapshots:
 
 ```bash
-sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
+sdd tdd-check --ticket 42 --red /absolute/path/to/red --green /absolute/path/to/green
 ```
 
 The runtime executes the pinned test on Red, Green and the assigned final candidate. Only the runtime's own result can unlock verification and review for that approved execution and candidate. A standalone `tdd-check` does not unlock the managed gate.

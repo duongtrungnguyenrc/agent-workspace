@@ -127,13 +127,13 @@ export function classifyManagedAction({ name, input } = {}) {
     if (args.includes("--root") || !args.includes("--ticket") || !/^([1-9]\d*)$/.test(ticket))
       return { action: "run-tdd", managed: false, reason: "standalone-tdd" };
     const once = (key) => args.filter((w) => w === key).length === 1;
-    const input = args[args.indexOf("--input") + 1];
+    const hasInput = args.includes("--input");
+    const input = hasInput ? args[args.indexOf("--input") + 1] : undefined;
+    const redOnly = args.includes("--phase") && args[args.indexOf("--phase") + 1] === "red";
     if (
-      (args.includes("--phase") && (!once("--phase") || args[args.indexOf("--phase") + 1] !== "red")) ||
+      (args.includes("--phase") && (!once("--phase") || !redOnly)) ||
       !once("--ticket") ||
-      !once("--input") ||
-      !input ||
-      input.startsWith("--") ||
+      (hasInput ? !once("--input") || !input || input.startsWith("--") : !redOnly) ||
       !Number.isSafeInteger(Number(ticket))
     )
       return { action: "run-tdd", managed: false, reason: "invalid-tdd-arguments" };
@@ -141,7 +141,7 @@ export function classifyManagedAction({ name, input } = {}) {
       action: "run-tdd",
       ticketId: Number(ticket),
       managed: true,
-      ...(args.includes("--phase") && { phase: "red" }),
+      ...(redOnly && { phase: "red" }),
     };
   }
   let fields;

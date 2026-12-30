@@ -527,6 +527,13 @@ test("bound CLI rejects mismatched verify, standalone TDD and agent confirmation
 test("direct commands reject ambiguous TDD arguments and separate output redirects from delivery", () => {
   const classify = (command: string) => classifyManagedAction({ name: "Bash", input: { command } });
   assert.equal(classify("sdd tdd-check --ticket 7")?.managed, false, "missing-input-denied");
+  assert.deepEqual(classify("sdd tdd-check --ticket 7 --phase red"), {
+    action: "run-tdd",
+    ticketId: 7,
+    managed: true,
+    phase: "red",
+  });
+  assert.equal(classify("sdd tdd-check --ticket 7 --phase red --input --json")?.managed, false);
   assert.equal(classify("sdd tdd-check --ticket 7 --ticket 8 --input input.json")?.managed, false);
   assert.equal(classify("git push > /dev/null")?.action, "deliver");
   assert.equal(classify("git status > /dev/null"), null);

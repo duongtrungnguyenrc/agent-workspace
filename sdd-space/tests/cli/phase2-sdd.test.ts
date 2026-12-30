@@ -520,16 +520,7 @@ test("stock is capped", () => assert.equal(stock, 3, "stock-capacity"));
       const resume = (token: string) =>
         runCli("ticket", "agent-hook", String(ticket.id), "--event", "step-resume", "--assignment-token", token);
       resume(reviewAssignment.assignment_token);
-      writeFileSync(snapshotInput, JSON.stringify({ red }));
-      const redResult = reviewCli(
-        "tdd-check",
-        "--ticket",
-        String(ticket.id),
-        "--phase",
-        "red",
-        "--input",
-        snapshotInput,
-      );
+      const redResult = reviewCli("tdd-check", "--ticket", String(ticket.id), "--phase", "red");
       assert.equal(redResult.run.report.cases[0].assertionId, "stock-capacity");
       const native = (hook_event_name: string, fields: object = {}) =>
         JSON.parse(

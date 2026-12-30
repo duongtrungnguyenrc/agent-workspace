@@ -51,7 +51,10 @@ export function checkTicketTddPreflight(db, id, token) {
 
 export async function runTicketTdd(db, id, token, input, signal, phase) {
   const redOnly = phase === "red";
-  const snapshots = (redOnly ? snapshotPaths.omit({ green: true }) : snapshotPaths).parse(input);
+  const snapshots =
+    redOnly && input === undefined
+      ? undefined
+      : (redOnly ? snapshotPaths.omit({ green: true }) : snapshotPaths).parse(input);
   const contextForCandidate = () => checkTicketTddPreflight(db, id, token);
   // A failed or interrupted replay must leave the candidate blocked. Only the
   // most recent invocation can publish evidence, even if two runners overlap.
@@ -70,7 +73,7 @@ export async function runTicketTdd(db, id, token, input, signal, phase) {
   const [executable, ...args] = JSON.parse(context.command);
   const { command: _plannedCommand, ...testInputs } = context.tdd;
   const plan = {
-    ...snapshots,
+    ...(snapshots ?? { red: resolve(workspaceRoot, context.checkout) }),
     ...testInputs,
     baseCommit: context.baseCommit,
     executable,

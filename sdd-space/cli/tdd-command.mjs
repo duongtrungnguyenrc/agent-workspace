@@ -38,8 +38,9 @@ export async function runTddCommand(args) {
   if (values.ticket !== undefined && (!binding || values.ticket !== String(binding.id) || values.root !== undefined))
     throw new Error("Managed TDD requires the matching review assignment environment and does not accept --root");
   if (!values.ticket && binding) throw new Error("Managed TDD requires --ticket");
-  if (!values.input) throw new Error("Use --input with a JSON file");
-  const input = JSON.parse(readFileSync(values.input, "utf8"));
+  if (!values.input && (values.input !== undefined || values.phase !== "red"))
+    throw new Error("Use --input with a JSON file");
+  const input = values.input === undefined ? undefined : JSON.parse(readFileSync(values.input, "utf8"));
   const controller = new AbortController();
   const cancel = () => controller.abort();
   process.once("SIGINT", cancel);

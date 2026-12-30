@@ -107,6 +107,20 @@ export function managedPlanIssues(ticket) {
   const plan = ticket.execution_plan ?? "";
   const spec = sections(ticket.specification ?? "");
   const planSections = sections(plan);
+  const sectionOrder = [...planSections.keys()];
+  const requiredSections = ["planning revision", "scenario and contract coverage", "native tdd input"];
+  const positions = requiredSections.map((section) => sectionOrder.indexOf(section));
+  if (positions.some((position, index) => position < 0 || (index > 0 && position <= positions[index - 1])))
+    issues.push(
+      "Execution plan / Keep Planning revision, Scenario and contract coverage, and Native TDD input in template order",
+    );
+  if (
+    !/^## Native TDD input[ \t]*\r?\n\s*```sdd-tdd[ \t]*\r?\n[\s\S]*?^ {0,3}```[ \t]*\s*(?![\s\S])/m.test(
+      plan.trimEnd(),
+    ) ||
+    sectionOrder.at(-1) !== "native tdd input"
+  )
+    issues.push("Execution plan / End Native TDD input with the sdd-tdd block");
   for (const section of ["Product Context", "Objective", "Acceptance Criteria", "Constraints", "Out of Scope"]) {
     if (!spec.get(section.toLowerCase())) issues.push("Specification / " + section + " is required");
   }

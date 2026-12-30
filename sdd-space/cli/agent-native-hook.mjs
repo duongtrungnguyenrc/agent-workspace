@@ -84,7 +84,7 @@ function dispatchRuntimeEvent(database, id, { event, session, source, child, pro
           ? "Run managed actions individually so each checkpoint can be checked"
           : action === "human-only"
             ? "Ask the local user to confirm this decision"
-            : "Run sdd tdd-check --ticket " + id + " --input <snapshots.json> on the review assignment",
+            : "Run managed TDD on the review assignment. Use --ticket <id> --phase red for Red or --ticket <id> --red <checkout> --green <checkout> for a full replay.",
     });
     recordRuntimeLog(database.open, start, { ...log, outcome: "denied", reason, output });
     return output;

@@ -15,16 +15,30 @@ export async function runTddCommand(args) {
       phase: { type: "string" },
       root: { type: "string" },
       input: { type: "string" },
+      red: { type: "string" },
+      green: { type: "string" },
       json: { type: "boolean" },
       ticket: { type: "string" },
     },
   });
-  for (const option of ["--ticket", "--input", "--phase"]) {
+  for (const option of ["--ticket", "--input", "--phase", "--red", "--green"]) {
     if (args.filter((arg) => arg === option || arg.startsWith(option + "=")).length > 1)
       throw new Error("Duplicate " + option);
   }
   if (values.phase !== undefined && (values.phase !== "red" || !values.ticket))
     throw new Error("Use --phase red with --ticket");
+  const hasSnapshots = values.red !== undefined || values.green !== undefined;
+  if (
+    hasSnapshots &&
+    (!values.ticket ||
+      values.phase ||
+      values.root !== undefined ||
+      values.input !== undefined ||
+      !values.red ||
+      !values.green)
+  ) {
+    throw new Error("Use --red and --green together with --ticket for a full replay");
+  }
   let binding = agentAssignmentEnvironment(process.env);
   if (!binding && values.ticket && !values.root && process.env.SDD_AGENT_WORKFLOW === "work") {
     const db = openDb();
@@ -38,9 +52,13 @@ export async function runTddCommand(args) {
   if (values.ticket !== undefined && (!binding || values.ticket !== String(binding.id) || values.root !== undefined))
     throw new Error("Managed TDD requires the matching review assignment environment and does not accept --root");
   if (!values.ticket && binding) throw new Error("Managed TDD requires --ticket");
-  if (!values.input && (values.input !== undefined || values.phase !== "red"))
+  if (!hasSnapshots && !values.input && (values.input !== undefined || values.phase !== "red"))
     throw new Error("Use --input with a JSON file");
-  const input = values.input === undefined ? undefined : JSON.parse(readFileSync(values.input, "utf8"));
+  const input = hasSnapshots
+    ? { red: values.red, green: values.green }
+    : values.input === undefined
+      ? undefined
+      : JSON.parse(readFileSync(values.input, "utf8"));
   const controller = new AbortController();
   const cancel = () => controller.abort();
   process.once("SIGINT", cancel);

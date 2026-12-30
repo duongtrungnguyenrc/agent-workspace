@@ -52,7 +52,7 @@ During planning, inspect the scoped repository’s native runner and prepare the
 {"criterionId":"AC-1","testId":"inventory limit","expectedRedAssertion":"capacity","testFiles":["test/inventory.test.mjs","test/reporter.mjs"],"command":["/absolute/path/to/node","--test","--test-reporter=./test/reporter.mjs","test/inventory.test.mjs"]}
 ```
 
-The runtime takes the command from the approved plan for automatic and explicit review assignments. A change to the command requires a plan revision and a fresh assignment. For an existing plan without a command, the trusted review assignment may still supply it explicitly. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the real ticket ID, assignment environment and this input shape.
+The runtime takes the command from the approved plan for automatic and explicit review assignments. A change to the command requires a plan revision and a fresh assignment. For an existing plan without a command, the trusted review assignment may still supply it explicitly. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --red /absolute/path/to/red --green /absolute/path/to/green` with the real ticket ID and review assignment. The agent runs this command directly. To reuse a saved input file, pass `--input` with this JSON shape instead.
 
 ```json
 {"red":"/absolute/path/to/test-only-worktree","green":"/absolute/path/to/green-worktree"}

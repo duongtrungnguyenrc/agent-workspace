@@ -127,13 +127,23 @@ export function classifyManagedAction({ name, input } = {}) {
     if (args.includes("--root") || !args.includes("--ticket") || !/^([1-9]\d*)$/.test(ticket))
       return { action: "run-tdd", managed: false, reason: "standalone-tdd" };
     const once = (key) => args.filter((w) => w === key).length === 1;
+    const optionValue = (flag) => {
+      if (!once(flag)) return undefined;
+      const value = args[args.indexOf(flag) + 1];
+      return value && !value.startsWith("--") ? value : undefined;
+    };
     const hasInput = args.includes("--input");
-    const input = hasInput ? args[args.indexOf("--input") + 1] : undefined;
-    const redOnly = args.includes("--phase") && args[args.indexOf("--phase") + 1] === "red";
+    const hasSnapshots = args.includes("--red") || args.includes("--green");
+    const redOnly = optionValue("--phase") === "red";
+    const validInput = hasInput
+      ? !hasSnapshots && Boolean(optionValue("--input"))
+      : hasSnapshots
+        ? !redOnly && Boolean(optionValue("--red") && optionValue("--green"))
+        : redOnly;
     if (
-      (args.includes("--phase") && (!once("--phase") || !redOnly)) ||
+      (args.includes("--phase") && !redOnly) ||
       !once("--ticket") ||
-      (hasInput ? !once("--input") || !input || input.startsWith("--") : !redOnly) ||
+      !validInput ||
       !Number.isSafeInteger(Number(ticket))
     )
       return { action: "run-tdd", managed: false, reason: "invalid-tdd-arguments" };

@@ -534,6 +534,16 @@ test("direct commands reject ambiguous TDD arguments and separate output redirec
     phase: "red",
   });
   assert.equal(classify("sdd tdd-check --ticket 7 --phase red --input --json")?.managed, false);
+  assert.deepEqual(classify("sdd tdd-check --ticket 7 --red /tmp/red --green /tmp/green"), {
+    action: "run-tdd",
+    ticketId: 7,
+    managed: true,
+  });
+  assert.equal(classify("sdd tdd-check --ticket 7 --red /tmp/red")?.managed, false);
+  assert.equal(
+    classify("sdd tdd-check --ticket 7 --red /tmp/red --green /tmp/green --input data.json")?.managed,
+    false,
+  );
   assert.equal(classify("sdd tdd-check --ticket 7 --ticket 8 --input input.json")?.managed, false);
   assert.equal(classify("git push > /dev/null")?.action, "deliver");
   assert.equal(classify("git status > /dev/null"), null);

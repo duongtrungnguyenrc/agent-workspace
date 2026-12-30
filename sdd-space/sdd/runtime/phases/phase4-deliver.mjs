@@ -270,7 +270,11 @@ export function finishDelivery(db, input) {
       const children = ticket.events.filter((event) => event.actor === "runtime" && event.payload.run_id === run.id);
       for (const prepared of children.filter((event) => event.type === "ticket.child_prepared")) {
         const result = children.find(
-          (event) => event.type === "ticket.child_integrated" && event.payload.step_id === prepared.payload.step_id,
+          (event) =>
+            event.type === "ticket.child_integrated" &&
+            event.payload.step_id === prepared.payload.step_id &&
+            (prepared.payload.run_revision === undefined ||
+              event.payload.run_revision === prepared.payload.run_revision),
         );
         if (result) removeTicketGitWorktree(workspaceRoot, prepared.payload.task, result.payload.commit);
       }

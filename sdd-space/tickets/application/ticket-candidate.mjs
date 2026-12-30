@@ -39,11 +39,12 @@ export function parseTicketCheck(commandValue) {
   return argv;
 }
 
-export function executeTicketCheck(commandValue, cwd = process.cwd()) {
+export function executeTicketCheck(commandValue, cwd = process.cwd(), env) {
   const argv = parseTicketCheck(commandValue);
   const commit = cleanCandidate(cwd);
   const { error, status, stdout, stderr } = spawnSync(argv[0], argv.slice(1), {
     cwd,
+    env,
     encoding: "utf8",
     timeout: 300_000,
     maxBuffer: 8 * 1024 * 1024,

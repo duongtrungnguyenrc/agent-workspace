@@ -1,9 +1,12 @@
+import { managedPlanIssues, parseParallelPlan } from "../../../tickets/application/managed-ticket-plan.mjs";
 import { specArtifact } from "../../contracts/workflow-artifacts.ts";
 import { fail } from "../../../cli/errors.mjs";
 import {
   appendWorkflowArtifact,
   currentWorkflowArtifact,
+  currentWorkflowReplan,
   getWorkflowRun,
+  invalidateSddReview,
   recordWorkflowTrace,
   transitionWorkflowRun,
 } from "../../persistence/workflow-run-repository.ts";
@@ -11,11 +14,50 @@ import { currentGraph } from "../../../tickets/application/context/current-graph
 import { createTicket, ticketWithGuidance } from "../../../tickets/application/ticket-service.mjs";
 import { loadWorkspaceConfig } from "../../../workspace/engine-config.ts";
 import { workspaceRoot } from "../../../workspace/paths.mjs";
+import { reconcileReplannedSteps } from "../../../tickets/persistence/ticket-plan.ts";
 import { writeTransaction } from "../../persistence/transaction.ts";
 import { requirePlanningContext } from "../context/planning-context.mjs";
 import { PolicyDenial } from "../workflow/policy-denial.mjs";
 import { dispatchLifecycleHook } from "../workflow/lifecycle-hooks.mjs";
 import { enterTddPhase } from "./phase3-tdd.mjs";
+
+export { parseParallelPlan };
+
+function replanScope(db, run) {
+  const row = db
+    .prepare(
+      `SELECT cursor, payload_json FROM workflow_run_traces
+     WHERE run_id = ? AND tool_name = 'workflow-scope-confirm' AND outcome = 'ok'
+       AND json_extract(payload_json, '$.run_revision') = ? ORDER BY cursor DESC LIMIT 1`,
+    )
+    .get(run.id, run.revision);
+  return row && { ...JSON.parse(row.payload_json), cursor: row.cursor };
+}
+
+export function confirmReplanScope(db, { run_id, expected_revision, scope }) {
+  return writeTransaction(db, () => {
+    const run = getWorkflowRun(db, run_id);
+    if (!run?.ticket_id || run.revision !== expected_revision || !currentWorkflowReplan(db, run))
+      fail("Scope confirmation requires the current reopened SDD revision");
+    if (!["standalone", "create-group"].includes(scope)) {
+      if (!/^SDD-[1-9]\d*$/.test(scope ?? "")) fail("Use standalone, create-group or SDD-<id>");
+      const parent = ticketWithGuidance(db, Number(scope.slice(4)));
+      if (!["group", "feature"].includes(parent.type)) fail("Select a group or feature ticket");
+    }
+    const previous = replanScope(db, run);
+    if (previous?.answer === scope) return { run_id, revision: run.revision, scope };
+    invalidateSddReview(db, run.ticket_id);
+    recordWorkflowTrace(db, run.id, {
+      phase_id: "sdd",
+      hook_event: "afterToolCall",
+      tool_name: "workflow-scope-confirm",
+      ticket_id: run.ticket_id,
+      outcome: "ok",
+      payload: { run_revision: run.revision, actor: "user", answer: scope, decided_at: new Date().toISOString() },
+    });
+    return { run_id, revision: run.revision, scope };
+  });
+}
 
 export function requireParentDecision(db, runId, parentId, ticketId = null) {
   return checkedParent(db, runId, parentId, ticketId).run;
@@ -28,6 +70,13 @@ function parentChoice(db, run) {
     (d) => d.question === "Select scope" && d.actor === "user",
   );
   if (selected) return selected;
+  const recovery = currentWorkflowReplan(db, run);
+  if (recovery && artifact?.kind === "spec_artifact") {
+    const confirmed = replanScope(db, run);
+    if (confirmed) return confirmed;
+    const { parent_id, decided_at } = artifact.payload.parent_decision;
+    return { actor: "user", answer: parent_id ? "SDD-" + parent_id : "standalone", decided_at };
+  }
   const intake = db
     .prepare(
       `SELECT confirmed_ticket_id, pending_context FROM runtime_intakes
@@ -47,24 +96,25 @@ function parentChoice(db, run) {
   return null;
 }
 
-function createdGroup(db, runId) {
+function createdGroup(db, runId, scopeCursor = 0) {
   return db
     .prepare(
       `SELECT t.id FROM workflow_run_traces trace JOIN tickets t
     ON t.id = trace.ticket_id AND t.type = 'group'
     WHERE trace.run_id = ? AND trace.tool_name = 'workflow_group_create'
-    AND trace.outcome = 'ok' ORDER BY trace.cursor LIMIT 1`,
+    AND trace.outcome = 'ok' AND trace.cursor > ? ORDER BY trace.cursor LIMIT 1`,
     )
-    .get(runId);
+    .get(runId, scopeCursor);
 }
 
 export function createWorkflowGroup(db, input) {
   const run = getWorkflowRun(db, input.run_id);
-  if (run?.phase !== "sdd" || parentChoice(db, run)?.answer !== "create-group")
+  const choice = parentChoice(db, run);
+  if (run?.phase !== "sdd" || choice?.answer !== "create-group")
     throw new PolicyDenial("group-confirmation-required", "Confirm creation of a group for this workflow first");
-  const existing = createdGroup(db, run.id);
+  const existing = createdGroup(db, run.id, choice.cursor);
   if (existing) return ticketWithGuidance(db, existing.id);
-  if (run.ticket_id) fail("This workflow already has a task");
+  if (run.ticket_id && !choice.cursor) fail("This workflow already has a task");
   return createTicket(
     db,
     {
@@ -78,9 +128,10 @@ export function createWorkflowGroup(db, input) {
       const active = getWorkflowRun(db, run.id);
       if (
         active?.phase !== "sdd" ||
-        active.ticket_id ||
-        createdGroup(db, run.id) ||
-        parentChoice(db, active)?.answer !== "create-group"
+        active.revision !== run.revision ||
+        createdGroup(db, run.id, choice.cursor) ||
+        parentChoice(db, active)?.answer !== "create-group" ||
+        parentChoice(db, active)?.cursor !== choice.cursor
       )
         fail("Group selection changed. Refresh this workflow.");
       recordWorkflowTrace(db, run.id, {
@@ -98,7 +149,8 @@ function checkedParent(db, runId, parentId, ticketId) {
   const run = runId && getWorkflowRun(db, runId);
   const selected = parentChoice(db, run);
   const standalone = !parentId && selected?.answer === "standalone";
-  const created = parentId && selected?.answer === "create-group" && createdGroup(db, run.id)?.id === parentId;
+  const created =
+    parentId && selected?.answer === "create-group" && createdGroup(db, run.id, selected.cursor)?.id === parentId;
   const linked = parentId && selected?.answer === "SDD-" + parentId;
   if (run?.phase !== "sdd" || run.ticket_id !== ticketId || (!standalone && !created && !linked))
     throw new PolicyDenial(
@@ -116,69 +168,6 @@ function checkedParent(db, runId, parentId, ticketId) {
       decided_at: selected.decided_at,
     },
   };
-}
-
-export function parseParallelPlan(executionPlan) {
-  if (typeof executionPlan !== "string" || !executionPlan.trim()) fail("Execution plan is required");
-  const steps = [];
-  for (const line of executionPlan.split(/\r?\n/)) {
-    const match = /^- \[ \] (?:([A-Za-z0-9._:-]+)\s+)?(.+)$/.exec(line);
-    if (match) {
-      const [, stepId, title] = match;
-      steps.push({
-        step_id: stepId || `step-${steps.length + 1}`,
-        title,
-        depends_on: [],
-        parallel_group: null,
-        write_scope: [],
-        acceptance_ids: [],
-      });
-      continue;
-    }
-    const field = /^\s+- (depends_on|parallel_group|write_scope|acceptance_ids):\s*(.*)$/.exec(line);
-    if (!field || !steps.length) continue;
-    const [, key, value] = field;
-    steps.at(-1)[key] =
-      key === "parallel_group"
-        ? value.trim() || null
-        : value
-            .split(",")
-            .map((item) => item.trim())
-            .filter(Boolean);
-  }
-  if (!steps.length) fail("Execution plan must contain checklist steps");
-  const ids = new Map();
-  for (const step of steps) {
-    if (ids.has(step.step_id)) fail(`Duplicate execution plan step: ${step.step_id}`);
-    ids.set(step.step_id, step);
-    if (step.write_scope.some((path) => path.split(/[\\/]/).some((part) => !part || part === "." || part === "..")))
-      fail("Invalid write scope");
-    if (step.parallel_group && !step.write_scope.length) fail("Parallel steps require an explicit write scope");
-  }
-  const visited = new Set();
-  const visiting = new Set();
-  function visit(id) {
-    if (visited.has(id)) return;
-    if (visiting.has(id)) fail("Dependency cycle in execution plan");
-    const step = ids.get(id);
-    if (!step) fail("Unknown dependency: " + id);
-    visiting.add(id);
-    for (const dependency of step.depends_on) visit(dependency);
-    visiting.delete(id);
-    visited.add(id);
-  }
-  for (const step of steps) visit(step.step_id);
-  const groups = new Map();
-  for (const step of steps) {
-    if (!step.parallel_group) continue;
-    const paths = groups.get(step.parallel_group) ?? [];
-    for (const path of step.write_scope) {
-      if (paths.some((other) => path === other || path.startsWith(other + "/") || other.startsWith(path + "/")))
-        fail("Parallel write scopes overlap");
-    }
-    groups.set(step.parallel_group, [...paths, ...step.write_scope]);
-  }
-  return steps;
 }
 
 export function compactSpecArtifact({ runId, specification, plan, sourceRefs = [] }) {
@@ -227,6 +216,14 @@ function sddReview(db, run, ticket, plan, targetRef, required, hooks) {
   return { name: "sdd_review", state, target_ref: targetRef };
 }
 
+export function checkSddPlan(db, runId) {
+  const run = getWorkflowRun(db, runId);
+  if (run?.phase !== "sdd" || !run.ticket_id) fail("Plan validation requires a bound SDD task");
+  const ticket = ticketWithGuidance(db, run.ticket_id);
+  const issues = managedPlanIssues(ticket);
+  return { run_id: run.id, ticket_id: run.ticket_id, valid: issues.length === 0, issues };
+}
+
 export function finishSdd(db, input) {
   return writeTransaction(db, () => {
     const run = getWorkflowRun(db, input.run_id);
@@ -249,7 +246,8 @@ export function finishSdd(db, input) {
         .get(ticket.id, kind);
     const spec = latest("specification");
     const plan = latest("execution_plan");
-    if (!spec || !plan || spec.id >= plan.id) fail("Save the specification before the execution plan");
+    const issues = managedPlanIssues(ticket);
+    if (issues.length) fail("Fix the managed ticket template:\n" + issues.join("\n"));
     const artifact = compactSpecArtifact({
       runId: run.id,
       specification: ticket.specification,
@@ -270,14 +268,16 @@ export function finishSdd(db, input) {
       run,
       ticket,
       plan,
-      `${ticket.id}:${spec.id}:${plan.id}`,
+      `${ticket.id}:${spec.id}:${plan.id}:${run.revision}:${ticket.knowledge_revisions[0]?.revision_id}`,
       config.approvals.sdd_review,
       hooks,
     );
     if (["waiting", "rejected"].includes(gate.state))
       return { run_id: run.id, phase: run.phase, revision: run.revision, gate };
     dispatchLifecycleHook(hooks, "beforePhaseTransition", {});
-    const worktree = enterTddPhase(db, run, ticket, workspaceRoot, config, gate);
+    const recovery = currentWorkflowReplan(db, run) && currentWorkflowArtifact(db, run)?.payload;
+    const worktree = enterTddPhase(db, run, ticket, workspaceRoot, config, gate, recovery);
+    if (recovery) reconcileReplannedSteps(db, ticket, recovery, spec.id, artifact.plan_steps);
     const id = appendWorkflowArtifact(
       db,
       run.id,

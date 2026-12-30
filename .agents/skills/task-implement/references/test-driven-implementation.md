@@ -46,13 +46,13 @@ For managed edits, list the test paths in both the implementation scope and the 
 
 Use direct commands. Shell wrappers, arbitrary scripts and external editors can escape hook observation. Hooks cannot sandbox Git or filesystem access. Only runtime evidence unlocks managed verification. Reinstall the plugin or upgrade both event matchers in local copies after updating.
 
-Before approval, include one fenced `sdd-tdd` block in the ticket's execution plan:
+During planning, inspect the scoped repository’s native runner and prepare the exact verification argv for the test the agent will write. Before approval, save it in `command` inside the ticket’s `sdd-tdd` block. Use an absolute executable and checkout-relative arguments. The verifier runs with a minimal environment. Pin test, configuration, fixture and reporter paths in `testFiles`.
 
 ```sdd-tdd
-{"criterionId":"AC-1","testId":"inventory limit","expectedRedAssertion":"capacity","testFiles":["test/inventory.test.mjs","test/reporter.mjs"]}
+{"criterionId":"AC-1","testId":"inventory limit","expectedRedAssertion":"capacity","testFiles":["test/inventory.test.mjs","test/reporter.mjs"],"command":["/absolute/path/to/node","--test","--test-reporter=./test/reporter.mjs","test/inventory.test.mjs"]}
 ```
 
-Pin the absolute executable and native reporter arguments in the review assignment. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the real ticket ID, assignment environment and this input shape.
+The runtime takes the command from the approved plan for automatic and explicit review assignments. A change to the command requires a plan revision and a fresh assignment. For an existing plan without a command, the trusted review assignment may still supply it explicitly. Resume that assignment on the clean final candidate. Run `sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json` with the real ticket ID, assignment environment and this input shape.
 
 ```json
 {"red":"/absolute/path/to/test-only-worktree","green":"/absolute/path/to/green-worktree"}
@@ -80,3 +80,5 @@ Use `sdd tdd-check --root <final-checkout> --input <execution.json>` for indepen
 ```
 
 Include all test code, fixtures, test configuration and project-owned adapter files in `testFiles`. The command hashes these files, checks Git ancestry and the test-only diff, and runs the selected native test at all three snapshots. For concurrent cycles in one repository, retain the Red-to-Green commit histories and integrate them in the authorized disposable verification checkout so its clean final candidate descends from every relevant Green. Replay every cycle on the same final candidate and preserve the identical test-input fingerprints. A shared test, fixture, runner or adapter change requires fresh applicable cycle evidence. Verify the final evidence remains bound to the delivery candidate's tree and required ancestry before delivery. Use the Green checkpoint as the final candidate if no refactoring is needed. A nonzero exit blocks verification. Save actual runner results as evidence.
+
+If a bound TDD run lacks approved native inputs or its scope needs revision, use [Reopen SDD](../../use-sdd-space/references/tickets.md#tdd). Add the source-specific command to the plan, apply the configured review gate and obtain a fresh assignment.

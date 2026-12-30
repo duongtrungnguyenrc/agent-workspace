@@ -1,3 +1,4 @@
+import { currentTddEvents } from "./phase3-tdd.mjs";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { resolve } from "node:path";
@@ -36,7 +37,7 @@ function parallelContext(db, input, root) {
   )
     fail("Parallel execution requires the current approved plan and worktree");
   const { worktree, plan_steps } = spec.payload;
-  const events = ticket.events.filter((event) => event.actor === "runtime" && event.payload.run_id === run.id);
+  const events = currentTddEvents(ticket, run.id);
   return { run, worktree, plan_steps, events, ticket };
 }
 
@@ -70,6 +71,9 @@ export function prepareParallelTdd(db, input, root = workspaceRoot) {
       : ready.find((step) => ready.filter((other) => other.parallel_group === step.parallel_group).length > 1)
           ?.parallel_group;
     const tasks = [];
+    const replanned = ticket.events.some(
+      (event) => event.type === "ticket.sdd_reopened" && event.payload.run_id === run.id,
+    );
     for (const step of ready) {
       const existing = events.find(
         (event) => event.type === "ticket.child_prepared" && event.payload.step_id === step.step_id,
@@ -87,7 +91,7 @@ export function prepareParallelTdd(db, input, root = workspaceRoot) {
           ticket.id,
           run.id,
           readTicketWorktreeCandidate(root, worktree),
-          { stepId: step.step_id, sourceBase: worktree.base_commit },
+          { stepId: replanned ? `${run.revision}:${step.step_id}` : step.step_id, sourceBase: worktree.base_commit },
         );
       } catch (error) {
         fail("Unable to provision child worktree: " + error.message);
@@ -106,7 +110,7 @@ export function prepareParallelTdd(db, input, root = workspaceRoot) {
         db,
         ticket.id,
         "ticket.child_prepared",
-        { run_id: run.id, step_id: step.step_id, task },
+        { run_id: run.id, run_revision: run.revision, step_id: step.step_id, task },
         "runtime",
       );
       stepTrace(db, run, step.step_id, "onSubagentSpawn", "prepared");
@@ -145,7 +149,13 @@ export function integrateParallelTdd(db, input, root = workspaceRoot, owner = un
     } catch (error) {
       fail(error.message);
     }
-    const receipt = { run_id: run.id, step_id: input.step_id, commit: input.commit, integrated_commit: candidate };
+    const receipt = {
+      run_id: run.id,
+      run_revision: run.revision,
+      step_id: input.step_id,
+      commit: input.commit,
+      integrated_commit: candidate,
+    };
     appendTicketEvent(db, ticket.id, "ticket.child_integrated", receipt, "runtime");
     stepTrace(db, run, input.step_id, "onSubagentMerge", "integrated");
     return receipt;
@@ -193,6 +203,7 @@ export async function executeParallelTdd(db, input, root = workspaceRoot) {
   if (!provisioned.tasks.length) return provisioned;
   const owner = randomUUID();
   const claimed = writeTransaction(db, () => {
+    parallelContext(db, input, root);
     const now = Date.now();
     const claim = db.prepare(`INSERT INTO workflow_child_claims (run_id, step_id, owner, expires_at)
       VALUES (?, ?, ?, ?) ON CONFLICT(run_id, step_id) DO UPDATE

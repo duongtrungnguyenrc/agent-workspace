@@ -53,8 +53,15 @@ import {
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
 import { activeTicketWorkflowRun, invalidateSddReview } from "../../sdd/persistence/workflow-run-repository.ts";
 import { checkTicketTddPreflight, requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
+import { managedPlanIssues } from "./managed-ticket-plan.mjs";
 import { ticketPlanTdd } from "./ticket-plan-tdd.mjs";
-import { activePlanStep, checkApprovalContext, enrollRuntimeWork, isRuntimeWork, requirePlanningContext } from "../../sdd/runtime/context/planning-context.mjs";
+import {
+  activePlanStep,
+  checkApprovalContext,
+  enrollRuntimeWork,
+  isRuntimeWork,
+  requirePlanningContext,
+} from "../../sdd/runtime/context/planning-context.mjs";
 import { fail, SddError } from "../../cli/errors.mjs";
 
 import { execFileSync } from "node:child_process";
@@ -592,6 +599,11 @@ function updateTicketRecord(db, id, args) {
   const revisionReason = readValue(args.revision_reason || "").trim();
   const reasonEventIds = normalizeReasonEventIds(args.reason_event_ids);
   const impact = reviewImpact(ticket, fields);
+  const bound = activeTicketWorkflowRun(db, ticket.id);
+  const scopeChanged = fields.parent_id !== undefined && fields.parent_id !== ticket.parent_id;
+  if (bound && bound.phase !== "sdd" && (impact.specChanged || impact.planChanged || scopeChanged)) {
+    fail("Reopen SDD before changing the bound ticket's scope, specification or execution plan");
+  }
   let assessment;
   if (
     isRuntimeWork(ticket) &&
@@ -1054,7 +1066,14 @@ function approve(db, id, actor = "user", args = {}, confirm) {
       planStepCount: ticket.plan_steps.length,
     });
     if (validation) fail(validation);
-    ticketPlanTdd(ticket.execution_plan);
+    const run = activeTicketWorkflowRun(db, ticket.id);
+    if (run && run.phase !== "sdd") fail("Reopen SDD before approving a different plan");
+    if (run?.phase === "sdd") {
+      const issues = managedPlanIssues(ticket);
+      if (issues.length) fail("Fix the managed ticket template:\n" + issues.join("\n"));
+    } else {
+      ticketPlanTdd(ticket.execution_plan);
+    }
     persistTicketApproval(db, Number(id), actor, eventDescription(args), now());
     refreshHierarchy(db, ticket.parent_id);
     return requireTicket(db, id);
@@ -1225,7 +1244,8 @@ function verifyTicket(db, id, args) {
   if (context && args.command && JSON.stringify(parseTicketCheck(args.command)) !== context.command) {
     fail("Verification must use the assignment's pinned verifier");
   }
-  const result = executeTicketCheck(context?.command ?? args.command, cwd);
+  const env = context?.tdd?.command ? { LANG: "C", TZ: "UTC", CI: "1" } : undefined;
+  const result = executeTicketCheck(context?.command ?? args.command, cwd, env);
   if (context && result.commit !== context.head) fail("Git candidate changed before verification");
   return writeTransaction(db, () => {
     const current = requireTicket(db, id);

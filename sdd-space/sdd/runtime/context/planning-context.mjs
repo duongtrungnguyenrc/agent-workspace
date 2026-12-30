@@ -143,6 +143,7 @@ export function deliverPlanningContext(db, id, options) {
         path: context.code.path,
         query: options.query,
         head: context.code.head,
+        branch: context.code.branch || "detached HEAD",
         source_digest: hashJson(context.code),
         graph_digest,
         next: page?.next,

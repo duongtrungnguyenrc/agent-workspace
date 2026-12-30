@@ -9,9 +9,16 @@ import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 const cli = fileURLToPath(new URL("../../cli/sdd.mjs", import.meta.url));
-function fixture(t: TestContext, managed = false, verifier?: string[], approved = true, testFile?: string) {
+function fixture(
+  t: TestContext,
+  managed = false,
+  verifier?: string[],
+  approved = true,
+  testFile?: string,
+  planCommand?: string[],
+) {
   const tdd = testFile
-    ? `\n\n\`\`\`sdd-tdd\n${JSON.stringify({ criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: [testFile] })}\n\`\`\``
+    ? `\n\n\`\`\`sdd-tdd\n${JSON.stringify({ criterionId: "AC-1", testId: "stock", expectedRedAssertion: "capacity", testFiles: [testFile], command: planCommand })}\n\`\`\``
     : "";
   const root = mkdtempSync(join(tmpdir(), "auto-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -465,6 +472,19 @@ test("Antigravity can retry an ambiguous root write in the explicit linked workt
   assert.notEqual(writePath(destination).decision, "deny");
   assert.equal(ticket("get", id).user_reviewed, true);
   assert.notEqual(writePath(destination).decision, "deny");
+});
+
+test("automatic native review pins the approved plan command ahead of the environment", (t) => {
+  const command = [process.execPath, "--test", "stock.test.cjs"];
+  const { id, hook, run, db } = fixture(t, true, [process.execPath, "--version"], true, "stock.test.cjs", command);
+  assert.notEqual(hook("sdd ticket start " + id)?.permissionDecision, "deny");
+  run(["ticket", "start", id, "--json"], undefined, true);
+  const probe = hook(`sdd tdd-check --ticket ${id} --phase red --input /tmp/snapshots.json`);
+  assert.notEqual(probe?.permissionDecision, "deny", JSON.stringify(probe));
+  assert.equal(
+    db.prepare("SELECT verifier_command FROM ticket_agent_assignments WHERE role = 'review'").get()?.verifier_command,
+    JSON.stringify(command),
+  );
 });
 
 test("automatic review uses the configured verifier and delivery still requires human review", (t) => {

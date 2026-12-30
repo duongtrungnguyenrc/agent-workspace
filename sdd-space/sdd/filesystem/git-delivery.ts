@@ -185,16 +185,23 @@ export function prepareTicketGitWorktree(
   return { path: target, checkout: checkout.split(sep).join("/"), repository: repositoryPath, branch, commit: base };
 }
 
-export function readTicketWorktreeCandidate(
-  workspace: string,
-  binding: { repository: string; checkout: string; branch: string; base_commit: string },
-  checkPaths?: (paths: readonly string[]) => void,
-) {
+type TicketWorktreeBinding = { repository: string; checkout: string; branch: string; base_commit: string };
+
+export function inspectTicketGitWorktree(workspace: string, binding: TicketWorktreeBinding) {
   const original = repository(workspace, binding.repository);
   const checkout = repository(workspace, binding.checkout);
   const target = resolve(workspace, binding.checkout);
   if (!matchingWorktree(original, target, binding.branch) || commonDirectory(original) !== commonDirectory(checkout))
     throw new Error("The ticket worktree identity changed");
+  checkout("merge-base", "--is-ancestor", revision.parse(binding.base_commit), headOf(checkout));
+}
+
+export function readTicketWorktreeCandidate(
+  workspace: string,
+  binding: TicketWorktreeBinding,
+  checkPaths?: (paths: readonly string[]) => void,
+) {
+  inspectTicketGitWorktree(workspace, binding);
   return readGitDeliveryState(workspace, binding.checkout, binding.base_commit, checkPaths).commit;
 }
 

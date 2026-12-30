@@ -68,9 +68,10 @@ export async function runTicketTdd(db, id, token, input, signal, phase) {
   });
   const expected = binding(context);
   const [executable, ...args] = JSON.parse(context.command);
+  const { command: _plannedCommand, ...testInputs } = context.tdd;
   const plan = {
     ...snapshots,
-    ...context.tdd,
+    ...testInputs,
     baseCommit: context.baseCommit,
     executable,
     args,

@@ -109,6 +109,7 @@ export function dispatchManagedEvent(
   let run;
   try {
     db = typeof database === "function" ? database() : database;
+    if (action === "workflow_control") return format({});
     if (event === "before-action" || event === "after-action") {
       const ticketRun = id && activeTicketWorkflowRun(db, Number(id));
       const active = ticketRun || (!token && session?.id && workflowRunForSession(db, session));

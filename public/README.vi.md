@@ -2,294 +2,349 @@
 
 [English](README.md)
 
-**Không gian phát triển phần mềm theo đặc tả (Specification-Driven Development), kết nối quyết định của con người, AI coding agents và quy trình triển khai dựa trên kiểm thử (Test-Driven Development) thành một vòng đời phát triển hoàn chỉnh, có thể kiểm chứng.**
+**Workspace phát triển local-first, biến quá trình coding với AI thành một vòng đời triển khai có trạng thái bền vững, có thể review và có bằng chứng kiểm chứng.**
 
-SDD Space cung cấp một control plane bền vững cho quá trình phát triển phần mềm với AI coding agents.
+SDD Space kết nối mục tiêu sản phẩm, tri thức dự án, specification, execution plan, coding agent, native test, review và Git delivery. Công việc được lưu trong workspace thay vì chỉ nằm trong một cuộc hội thoại với model. Nhờ đó, agent có thể khôi phục task hiện tại, phạm vi đã duyệt, tiến độ và bằng chứng qua nhiều session.
 
-Hệ thống kết nối requirements, quyết định kỹ thuật, implementation plans, code changes, automated tests, reviews và delivery evidence trong cùng một lifecycle có khả năng truy vết.
+> **SDD quản lý việc cần xây dựng và các quyết định liên quan. TDD chứng minh từng thay đổi về hành vi hoạt động đúng. SDD Space kết nối hai thực hành này bằng managed runtime và trạng thái dự án được lưu trữ lâu dài.**
 
-Thay vì xem mỗi phiên làm việc với AI như một cuộc hội thoại độc lập, SDD Space cung cấp context và execution history được lưu trữ lâu dài cho từng task. Agent có thể truy xuất các quyết định trước đó, hiểu phạm vi đã được phê duyệt, thực hiện công việc, ghi nhận tiến độ và tiếp tục từ trạng thái đã lưu qua nhiều phiên làm việc.
+## Vòng đời SDD + TDD hoàn chỉnh
 
-**SDD xác định cần xây dựng điều gì và điều phối toàn bộ development lifecycle. TDD đảm bảo từng thay đổi về hành vi được triển khai và kiểm chứng thông qua các kiểm thử thực thi được.**
+SDD là vòng điều khiển bên ngoài: tiếp nhận yêu cầu, tìm và làm rõ ngữ cảnh, tạo specification, xin approval và quản lý delivery. TDD là vòng kỹ thuật bên trong: chuyển Acceptance Criteria đã duyệt thành test có thể thực thi, sau đó triển khai theo Red, Green và Refactor.
 
----
-
-## Một development lifecycle thống nhất
-
-SDD và TDD là hai phương pháp bổ trợ cho nhau, hoạt động ở hai cấp độ khác nhau.
-
-- **SDD — vòng đời bên ngoài:** quản lý mục tiêu, requirements, decisions, specifications, approvals, execution plans, implementation, verification, review và delivery.
-- **TDD — vòng lặp kỹ thuật bên trong:** chuyển acceptance criteria đã được phê duyệt thành executable tests và triển khai từng bước thông qua Red, Green và Refactor.
-
-Hai phương pháp kết hợp với nhau như thế nào được thể hiện trong diagram dưới đây, bao gồm các human decision gates, agent execution, trạng thái được lưu trữ và các vòng phản hồi.
+Sơ đồ dưới đây thể hiện mối liên hệ giữa các giai đoạn, quyết định của con người, runtime checks, Git worktree và evidence được lưu lại.
 
 ```mermaid
 flowchart TB
-    START(["Yêu cầu mới / Issue / Feature / Feedback"])
+    REQUEST([Yêu cầu mới / issue / feature / feedback])
 
-    subgraph SDD1["SDD · 1. DISCOVERY AND CONTEXT"]
-        INTAKE["Tiếp nhận yêu cầu và source evidence"]
-        FEATURE["Xác định hoặc tạo feature context"]
-        RETRIEVE["Truy xuất requirements, decisions, history và project knowledge"]
-        INSPECT["Khảo sát codebase, architecture, constraints và native tests"]
-        GAP{"Context còn thiếu, mơ hồ hoặc mâu thuẫn?"}
-        CLARIFY["Đặt câu hỏi và ghi nhận câu trả lời thành evidence"]
-        DECIDE["Ghi nhận decisions và requirements đã được xác nhận"]
+    subgraph INTAKE["1 · INTAKE — hiểu yêu cầu và xác định phạm vi"]
+        READ[Khôi phục workflow run và đọc trạng thái workspace]
+        DISCOVER[Tìm ticket, knowledge liên quan và đọc source trong phạm vi]
+        SCOPE{Yêu cầu thuộc phạm vi nào?}
+        CONFIRM[Người dùng xác nhận: liên kết Group / Feature hiện có, tạo Group mới hoặc standalone]
+        INTAKE_ARTIFACT[Lưu intake summary và source references]
     end
 
-    subgraph SDD2["SDD · 2. SPECIFICATION AND APPROVAL"]
-        SPEC["Ghi kịch bản, ngoại lệ và hợp đồng vào đặc tả"]
-        AC["Xác định Acceptance Criteria có thể quan sát và kiểm chứng độc lập"]
-        PLAN["Lập kế hoạch từng bước, ghi phụ thuộc, branch và commit SHA đầy đủ"]
-        TESTPLAN["Ánh xạ từng behavioral AC sang test cases, fixtures và expected outcomes"]
-        APPROVAL{"Human phê duyệt chính xác revision của specification và plan?"}
-        REVISE["Điều chỉnh scope, requirements hoặc plan"]
+    subgraph SDD["2 · SDD — đặc tả và phê duyệt thay đổi"]
+        SPEC[Viết specification trước]
+        CONTRACT[Định nghĩa scenarios, contracts, exceptions và Acceptance Criteria IDs ổn định]
+        PLAN[Lập plan có thứ tự: scope, dependencies, paths, Git revision, test cases và evidence]
+        CONFLICT{Còn conflict về knowledge hoặc phạm vi?}
+        CLARIFY[Hỏi đúng người; ghi nhận câu trả lời và decision]
+        VALIDATE[Kiểm tra plan và liên kết với requirements, test inputs]
+        APPROVAL{SDD review: duyệt đúng revision của specification và plan này?}
+        SDD_ARTIFACT[Lưu specification, plan revision đã duyệt và source references]
     end
 
-    subgraph SDD3["SDD · 3. CONTROLLED IMPLEMENTATION"]
-        PREPARE["Đối chiếu checkout với SHA trong plan và xác lập baseline"]
-        STEP["Chọn implementation step tiếp theo đã được phê duyệt"]
-        CHANGE{"Step này có thay đổi observable behavior?"}
-
-        subgraph TDD["TDD · VÒNG LẶP RED → GREEN → REFACTOR"]
-            RED["RED · Viết một focused native test"]
-            RUNRED["Chạy test trên behavior trước khi thay đổi"]
-            REDOK{"Assertion thất bại đúng như kỳ vọng?"}
-            REDFIX["Sửa test, fixture hoặc setup; xác lập Red hợp lệ"]
-            GREEN["GREEN · Triển khai thay đổi production nhỏ nhất"]
-            RUNGREEN["Chạy lại test và các regression tests liên quan"]
-            GREENOK{"Tất cả required tests đều pass?"}
-            GREENFIX["Sửa implementation và chạy lại tests"]
-            REFACTOR["REFACTOR · Cải thiện cấu trúc nhưng không đổi behavior"]
-            RUNREFACTOR["Chạy lại focused tests sau refactoring"]
-            REFACTOROK{"Tests vẫn pass?"}
-            REFACTORFIX["Sửa regression phát sinh từ refactoring"]
-        end
-
-        NONBEHAVIOR["Thực hiện thay đổi non-behavioral trong phạm vi được duyệt"]
-        STEPVERIFY["Kiểm chứng step theo Acceptance Criteria"]
-        PROGRESS["Lưu step status, test results, Git checkpoints và evidence"]
-        MORE{"Còn approved steps?"}
-        SCOPECHANGE{"Thông tin mới có yêu cầu thay đổi scope hoặc behavior đã duyệt?"}
+    subgraph TDD["3 · TDD — chỉ triển khai phạm vi đã duyệt"]
+        WORKTREE[Chuẩn bị task worktree từ repository và Git revision trong plan]
+        STEP[Chọn plan step tiếp theo đã duyệt]
+        BEHAVIOR{Step có thay đổi observable behavior?}
+        RED[RED · Viết native test tập trung]
+        RED_RUN[Chạy test trên snapshot trước khi sửa code]
+        RED_OK[Assertion thất bại đúng như kỳ vọng?]
+        GREEN[GREEN · Thực hiện thay đổi production nhỏ nhất]
+        GREEN_RUN[Chạy lại test đó và regression liên quan]
+        GREEN_OK[Các test bắt buộc đã pass?]
+        REFACTOR[REFACTOR · Cải thiện cấu trúc nhưng giữ nguyên behavior]
+        REFACTOR_RUN[Chạy lại focused tests]
+        REFACTOR_OK[Code sau refactor vẫn green?]
+        STEP_CHECK[Đối chiếu step với Acceptance Criteria]
+        PROGRESS[Lưu trạng thái step, test evidence và Git checkpoints]
+        MORE[Còn approved step nào không?]
+        INTEGRATE[Integrate worktree độc lập và kiểm tra write scope]
+        FINAL[Chạy native verification cuối trên candidate đã tích hợp]
+        FINAL_OK[Evidence có khớp approved revision và đúng candidate không?]
+        AGENT_REVIEW[Review diff, architecture, project rules và acceptance coverage]
     end
 
-    subgraph SDD4["SDD · 4. INTEGRATION AND VERIFICATION"]
-        INTEGRATE["Tích hợp toàn bộ implementation"]
-        CANDIDATE["Tạo Git snapshot cuối cùng làm candidate"]
-        REGRESSION["Chạy acceptance tests, regression suites, typecheck, lint, build và smoke checks phù hợp"]
-        TDDCHECK["Kiểm tra Red / Green / Refactor evidence và test identity trên final candidate"]
-        VERIFY{"Tất cả checks đều pass và evidence khớp với candidate?"}
-        FIX["Ghi nhận lỗi và mở lại các implementation steps liên quan"]
-        AGENTREVIEW["Agent review · kiểm tra diff, architecture, rules, acceptance coverage và evidence"]
-        FINDINGS{"Có blocking findings?"}
-        REVIEWFIX["Sửa các findings trong approved scope và xác minh lại"]
+    subgraph DELIVER["4 · DELIVER — review và publish candidate đã verify"]
+        HUMAN_REVIEW[Trình bày candidate, diff, test results và limitations]
+        LOCAL_GATE{Local review gate}
+        PUBLISH[Publish đúng Git commit đã verify qua provider được cấu hình]
+        PR_GATE{Pull-request review gate}
+        MERGE[Merge pull request đã được duyệt]
+        COMPLETE([Hoàn tất run và lưu delivery evidence])
     end
 
-    subgraph SDD5["SDD · 5. HUMAN REVIEW AND DELIVERY"]
-        REQUESTREVIEW["Yêu cầu human review với candidate, diff, results và limitations"]
-        HUMAN{"Quyết định human review"}
-        FEEDBACK["Ghi nhận feedback và các thay đổi được yêu cầu"]
-        CONFIRM["Xác nhận review trên candidate đã được verify"]
-        MATCH{"Revision được duyệt và Git candidate được review còn khớp nhau?"}
-        COMMIT["Commit các thay đổi đã được review"]
-        DELIVER["Push branch / tạo PR / ghi nhận pipeline"]
-        CLOSE["Đóng task và lưu delivery evidence"]
-    end
+    STATE[(SQLite workspace state<br/>Tickets · revisions · knowledge links<br/>Workflow runs · artifacts · traces<br/>Assignments · verification · review · delivery)]
 
-    subgraph STATE["PERSISTENT WORKSPACE STATE · DÙNG CHUNG QUA NHIỀU SESSION VÀ AGENT"]
-        KNOWLEDGE[("Requirements · Decisions · Evidence · Provenance · Revisions")]
-        EXECUTION[("Task · Approved plan · Step progress · Blockers")]
-        ENGINEERING[("Test cases · Red/Green evidence · Git snapshots · Verification")]
-        DELIVERY[("Review · Commits · PR · Pipeline · Delivery history")]
-    end
+    REQUEST --> READ --> DISCOVER --> SCOPE
+    SCOPE -->|Liên kết scope hiện có| CONFIRM
+    SCOPE -->|Tạo Group / standalone| CONFIRM
+    CONFIRM --> INTAKE_ARTIFACT --> SPEC
+    SPEC --> CONTRACT --> PLAN --> CONFLICT
+    CONFLICT -->|Có| CLARIFY --> SPEC
+    CONFLICT -->|Không| VALIDATE --> APPROVAL
+    APPROVAL -->|Yêu cầu chỉnh sửa| SPEC
+    APPROVAL -->|Được duyệt hoặc tắt trong config| SDD_ARTIFACT --> WORKTREE
 
-    START --> INTAKE
-    INTAKE --> FEATURE --> RETRIEVE --> INSPECT --> GAP
-    GAP -->|Có| CLARIFY --> DECIDE
-    GAP -->|Không| DECIDE
-    DECIDE --> SPEC --> AC --> PLAN --> TESTPLAN --> APPROVAL
+    WORKTREE --> STEP --> BEHAVIOR
+    BEHAVIOR -->|Có| RED --> RED_RUN --> RED_OK
+    RED_OK -->|Không — sửa test hoặc setup| RED
+    RED_OK -->|Có| GREEN --> GREEN_RUN --> GREEN_OK
+    GREEN_OK -->|Không| GREEN
+    GREEN_OK -->|Có| REFACTOR --> REFACTOR_RUN --> REFACTOR_OK
+    REFACTOR_OK -->|Không| GREEN
+    REFACTOR_OK -->|Có| STEP_CHECK
+    BEHAVIOR -->|Không — dùng check phù hợp| STEP_CHECK
+    STEP_CHECK --> PROGRESS --> MORE
+    MORE -->|Còn step| STEP
+    MORE -->|Hết step| INTEGRATE --> FINAL --> FINAL_OK
+    FINAL_OK -->|Không — mở lại phần bị ảnh hưởng| STEP
+    FINAL_OK -->|Có| AGENT_REVIEW --> HUMAN_REVIEW
 
-    APPROVAL -->|Yêu cầu chỉnh sửa| REVISE --> SPEC
-    APPROVAL -->|Đã phê duyệt| PREPARE
+    HUMAN_REVIEW --> LOCAL_GATE
+    LOCAL_GATE -->|Reject| STEP
+    LOCAL_GATE -->|Approve hoặc tắt trong config| PUBLISH --> PR_GATE
+    PR_GATE -->|Yêu cầu chỉnh sửa| STEP
+    PR_GATE -->|Approve hoặc tắt trong config| MERGE --> COMPLETE
 
-    PREPARE --> STEP --> CHANGE
-    CHANGE -->|Có| RED
-    RED --> RUNRED --> REDOK
-    REDOK -->|Không| REDFIX --> RUNRED
-    REDOK -->|Có| GREEN
-    GREEN --> RUNGREEN --> GREENOK
-    GREENOK -->|Không| GREENFIX --> RUNGREEN
-    GREENOK -->|Có| REFACTOR
-    REFACTOR --> RUNREFACTOR --> REFACTOROK
-    REFACTOROK -->|Không| REFACTORFIX --> RUNREFACTOR
-    REFACTOROK -->|Có| STEPVERIFY
-
-    CHANGE -->|Không| NONBEHAVIOR --> STEPVERIFY
-    STEPVERIFY --> PROGRESS --> MORE
-    MORE -->|Có| STEP
-    MORE -->|Không| INTEGRATE
-
-    INTEGRATE --> CANDIDATE --> REGRESSION --> TDDCHECK --> VERIFY
-    VERIFY -->|Không| FIX --> STEP
-    VERIFY -->|Có| AGENTREVIEW --> FINDINGS
-    FINDINGS -->|Có, trong approved scope| REVIEWFIX --> INTEGRATE
-    FINDINGS -->|Không có blocker| REQUESTREVIEW
-
-    REQUESTREVIEW --> HUMAN
-    HUMAN -->|Yêu cầu thay đổi| FEEDBACK --> STEP
-    HUMAN -->|Cần quyết định về scope hoặc behavior| CLARIFY
-    HUMAN -->|Đã xác nhận| CONFIRM --> MATCH
-    MATCH -->|Không · revision hoặc candidate đã thay đổi| APPROVAL
-    MATCH -->|Có| COMMIT --> DELIVER --> CLOSE
-
-    PLAN -->|Thay đổi plan quan trọng| REVISE
-    SCOPECHANGE -.->|Có| REVISE
-    SCOPECHANGE -.->|Không| STEP
-
-    KNOWLEDGE -.-> RETRIEVE
-    DECIDE -.-> KNOWLEDGE
-    SPEC -.-> KNOWLEDGE
-    PROGRESS -.-> EXECUTION
-    RED -.-> ENGINEERING
-    GREEN -.-> ENGINEERING
-    REFACTOR -.-> ENGINEERING
-    VERIFY -.-> ENGINEERING
-    CLOSE -.-> DELIVERY
+    READ -.-> STATE
+    INTAKE_ARTIFACT -.-> STATE
+    PLAN -.-> STATE
+    PROGRESS -.-> STATE
+    FINAL -.-> STATE
+    COMPLETE -.-> STATE
 ```
+
+**Approval gates có thể cấu hình.** Gate bị tắt sẽ được ghi nhận là `skipped_by_config`, không được xem là con người đã approve. Khi specification hoặc plan đã duyệt thay đổi đáng kể, công việc phải quay lại SDD và thực hiện lại review tương ứng.
 
 ### SDD và TDD phối hợp với nhau như thế nào?
 
 | Mối quan tâm | Trách nhiệm của SDD | Trách nhiệm của TDD |
-|---|---|---|
-| Intent | Tiếp nhận vấn đề và kết quả người dùng mong muốn | Không chịu trách nhiệm xác định product intent |
-| Requirements | Xác định requirements và decisions có version | Chuyển behavioral acceptance criteria thành executable checks |
-| Planning | Xác định scope, dependencies và implementation steps | Xác định test cases, fixtures và expected failures |
-| Implementation | Kiểm soát approved scope và tiến độ | Điều khiển từng behavioral change qua Red → Green → Refactor |
-| Verification | Yêu cầu evidence cho tất cả acceptance criteria | Chứng minh behavior mong muốn thông qua test execution thực tế |
-| Change management | Yêu cầu phê duyệt lại khi specification hoặc plan thay đổi quan trọng | Thiết lập lại Red khi test inputs hoặc giả định về behavior thay đổi |
-| Review | Gắn human review với revision và Git candidate chính xác | Đảm bảo candidate được review vẫn có test evidence hợp lệ |
-| Delivery | Lưu trữ commit, PR và pipeline history | Cung cấp behavioral evidence hỗ trợ implementation đã bàn giao |
+| --- | --- | --- |
+| Intent | Hiểu vấn đề và kết quả mong muốn | Không quyết định product intent |
+| Requirements | Định nghĩa requirements, scenarios và decisions có version | Chuyển behavioral acceptance criteria thành các kiểm tra có thể thực thi |
+| Planning | Xác định boundary, dependencies, repository revision và implementation steps | Xác định native cases, fixtures và expected Red assertions |
+| Implementation | Giữ công việc trong approved scope và ghi nhận tiến độ | Dẫn dắt thay đổi behavior qua Red → Green → Refactor |
+| Verification | Yêu cầu evidence cho requirements và candidate đã duyệt | Chứng minh behavior bằng native test execution thực tế |
+| Change management | Xem xét lại approval khi scope hoặc behavior thay đổi đáng kể | Tạo lại Red evidence hợp lệ khi test assumptions thay đổi |
+| Delivery | Gắn review và publication với candidate đã verify | Giữ lại test evidence của candidate đó |
 
-**Mối liên kết quan trọng nhất:** Acceptance Criteria chính là contract giữa SDD và TDD.
+**Acceptance Criteria là hợp đồng kết nối SDD với TDD.** Mỗi behavioral criterion nên ánh xạ đến một hoặc nhiều test cases có định danh. Execution plan xác định khi nào các test đó được tạo và chạy; TDD cung cấp bằng chứng thực thi; SDD bảo đảm bằng chứng vẫn gắn với requirement đã duyệt và candidate được giao.
 
-Mỗi Behavioral Acceptance Criterion cần có một hoặc nhiều test cases có thể xác định được. Implementation plan quy định thời điểm các test cases đó được xây dựng và thực thi. TDD tạo ra evidence chứng minh behavior hoạt động. SDD đảm bảo evidence đó thuộc đúng requirement, approved revision và final delivery candidate.
+Với managed native TDD, verifier kiểm tra test inputs đã pin trên các snapshot Red, Green và final candidate sạch. Lỗi setup, test bị skip, assertion không khớp hoặc test runner thất bại không được xem là kết quả Red/Green hợp lệ. Refactor không đổi behavior cần bắt đầu từ characterization baseline đang pass. Thay đổi không ảnh hưởng behavior nên dùng các observable checks phù hợp, không cần tạo Red–Green giả tạo.
 
-TDD không thay thế integration testing, security checks, static analysis, manual UX validation hoặc các hình thức verification khác.
+## Kiến trúc
 
-Các thay đổi không làm thay đổi behavior nên sử dụng phương pháp kiểm chứng phù hợp thay vì tạo Red–Green cycle một cách hình thức.
+SDD Space tách biệt coding-agent host, các giao diện workspace, managed runtime và môi trường thực thi của project.
 
-Đối với refactoring nhằm bảo toàn behavior, cần thiết lập một characterization-test baseline đang pass trước khi thay đổi implementation, sau đó xác minh lại cùng behavior.
+```mermaid
+flowchart LR
+    HUMAN[Developer / reviewer]
+    AGENT[Coding agent host<br/>Claude Code · Codex · Copilot · Antigravity]
 
----
+    subgraph ENTRY[Workspace entry points]
+        UI[Local web UI]
+        CLI[sdd CLI]
+        HOOK[Native hook adapter]
+        MCP[Workspace MCP qua stdio]
+    end
 
-## Tại sao nên sử dụng SDD Space?
+    subgraph CORE[Shared SDD Space services]
+        API[HTTP API / Socket.IO]
+        TICKET[Ticket và knowledge services]
+        RUNTIME[Managed workflow runtime]
+        POLICY[Phase tool guardrails và human gates]
+    end
 
-### 1. Context bền vững thay vì chỉ dựa vào conversation memory
+    DB[(Local SQLite database)]
+    GIT[Project Git repositories và scoped worktrees]
+    TESTS[Project-native test runners]
+    PROVIDER[Delivery provider được cấu hình, ví dụ GitHub]
 
-AI agents thường mất context khi chuyển session, thay đổi model hoặc ủy quyền công việc cho agent khác.
+    HUMAN --> UI --> API --> TICKET
+    HUMAN --> CLI --> TICKET
+    AGENT --> HOOK --> CLI --> RUNTIME
+    AGENT --> MCP --> TICKET
+    TICKET <--> RUNTIME
+    RUNTIME --> POLICY
+    TICKET <--> DB
+    RUNTIME <--> DB
+    RUNTIME --> GIT
+    GIT --> TESTS
+    RUNTIME --> PROVIDER
+```
 
-SDD Space lưu trữ các thông tin cần thiết để tiếp tục công việc:
+- **Web UI** cung cấp local board, ticket details, workflow/skill editor, review và runtime visibility.
+- **CLI** hỗ trợ quản trị workspace, thao tác ticket, diagnostics và native-hook dispatch.
+- **Workspace MCP** cung cấp ticket và workflow tools cho agent qua local stdio.
+- **Native hooks** kết nối các agent lifecycle/tool events được hỗ trợ với CLI/runtime để phân phối context và preflight managed operations.
+- **Managed runtime** theo dõi phase hiện tại, kiểm tra các thao tác theo phase, validate transitions và điều phối verification/delivery.
+- **SQLite** là nơi lưu trạng thái workspace lâu dài. Source code, Git history và native test files vẫn nằm trong repository của project.
 
-- Requirements và lịch sử revision.
-- Decisions, answers và source evidence ban đầu.
-- Relationships giữa features, requirements, decisions và tasks.
-- Specifications và execution plans đã được phê duyệt.
-- Implementation progress, blockers và review feedback.
-- Test results, Git snapshots, commits, pull requests và pipelines.
+### Agent guidance và managed execution là hai lớp khác nhau
 
-Agent có thể tiếp tục công việc bằng cách truy xuất task hiện tại và context liên quan thay vì phụ thuộc vào một conversation trước đó.
+Các thành phần này phối hợp với nhau nhưng không thể thay thế lẫn nhau:
 
-### 2. Con người kiểm soát decisions và approvals
+| Lớp | Vị trí | Trách nhiệm |
+| --- | --- | --- |
+| Workspace instructions | `AGENTS.md`, `PROJECTS.md` | Quy tắc chung, project boundaries và routing |
+| Skills | `.agents/skills/` | Các khả năng agent có thể tái sử dụng và tài liệu tham chiếu theo nhu cầu |
+| Workflow definitions | `.agents/workflows/*.md` | Các stage, branch, instructions và workflow-specific gates có thể chỉnh sửa |
+| Managed workflow run | Trạng thái runtime trong SQLite | Lưu phase Intake → SDD → TDD → Deliver, artifacts, transitions và trace evidence |
 
-Agent có thể khảo sát, đề xuất, triển khai và kiểm chứng. Con người vẫn giữ quyền quyết định đối với các vấn đề quan trọng.
+Markdown workflow hướng dẫn agent cách thực hiện công việc. Managed workflow run ghi nhận và kiểm tra vòng đời của một request cụ thể. Runtime sử dụng phase-specific tool allow-lists cho managed operations; chỉ dựa vào Markdown instructions không tạo thành enforcement boundary.
 
-Approval được gắn với một revision cụ thể của task. Nếu specification hoặc plan đã được duyệt thay đổi đáng kể, cần thực hiện lại approval.
+## Mô hình managed execution
 
-Human review cũng là một delivery gate. Candidate đã được verify sẽ được trình bày cùng diff, test results và các limitations đã biết. Việc commit hoặc delivery cần có xác nhận đối với đúng candidate đã được review.
+Một managed workflow run đi qua bốn phase được lưu trạng thái. Mỗi phase có tập tools và điều kiện kết thúc riêng; runtime từ chối chuyển phase nếu artifact hoặc evidence bắt buộc bị thiếu, đã cũ hoặc gắn với revision khác.
 
-### 3. Implementation dựa trên evidence
+```mermaid
+flowchart LR
+    I["INTAKE<br/>Khôi phục run · tìm graph<br/>đọc source trong phạm vi"]
+    S["SDD<br/>Xác nhận scope · xử lý conflict<br/>viết spec và plan · review"]
+    T["TDD<br/>Tạo worktree · thực hiện steps<br/>Red / Green / Refactor · verify"]
+    D["DELIVER<br/>Local review · publish PR<br/>PR review · merge"]
+    C([Completed])
+    I -->|Intake summary và source refs| S
+    S -->|Approved spec artifact và worktree| T
+    T -->|TDD report của candidate đã verify| D
+    D -->|Delivery report và merge evidence| C
+    D -.->|Review bị reject| T
+    S -.->|Plan cần sửa| S
+```
 
-Một checklist đã hoàn thành không đồng nghĩa với việc phần mềm hoạt động chính xác.
+| Phase | Runtime yêu cầu | Nội dung được ghi nhận trước khi chuyển tiếp |
+| --- | --- | --- |
+| **Intake** | Khôi phục run đang hoạt động hoặc đọc trạng thái workspace, tìm ticket knowledge hiện tại, đọc source project trong phạm vi, và giải quyết quyết định về parent/scope khi cần | Intake summary cùng knowledge revisions và source references |
+| **SDD** | Gắn task, xác nhận parent scope, xử lý knowledge conflicts, viết specification trước execution plan, validate plan và vượt qua SDD review theo cấu hình | Specification artifact, approved ticket/knowledge revisions, plan steps và worktree identity được tạo |
+| **TDD** | Làm việc trong ticket worktree được cấp, hoàn tất approved plan steps, chạy managed native test evidence, tích hợp child work và verify candidate | TDD report và verification evidence được pin với task revision và candidate commit |
+| **Deliver** | Kiểm tra lại candidate, chờ local/PR review gates đang bật, publish và merge thông qua provider đã cấu hình | Delivery report, pull-request identity, merge result và completion history |
 
-SDD Space kết nối implementation với evidence có thể kiểm chứng:
+Nếu review bị từ chối trong Deliver, run quay về TDD để sửa. Runtime không tự động publish một candidate khác. Trước các thao tác delivery, runtime kiểm tra worktree vẫn chứa đúng commit đã verify.
 
-- Acceptance Criteria có định danh ổn định.
-- Native test case identities.
-- Kết quả thực thi Red và Green thực tế.
-- Kết quả refactoring và regression.
-- Git snapshots và candidate commits chính xác.
-- Verification và review records.
+### Managed native TDD inputs
 
-Cùng một evidence có thể được kiểm tra bởi agent khác hoặc human reviewer.
+Với task dùng managed native TDD, khai báo test contract trong execution plan đã được duyệt. Plan chứa một fenced `sdd-tdd` block gồm Acceptance Criterion ID, test-case ID, expected Red assertion ID, test paths và (khi cần) native runner command.
 
-### 4. Duy trì tính liên tục giữa nhiều session và agent
+```sdd-tdd
+{
+  "criterionId": "AC-1",
+  "testId": "inventory.limit.rejects-overflow",
+  "expectedRedAssertion": "inventory.limit.exceeded",
+  "testFiles": ["src/inventory/inventory.test.ts"],
+  "command": ["/absolute/path/to/node", "./node_modules/.bin/vitest", "run", "src/inventory/inventory.test.ts"]
+}
+```
 
-Công việc có thể được chia thành các steps độc lập khi dependencies cho phép.
+Review assignment chạy test đã pin trên các Git snapshots sạch gồm Red, Green và final candidate. Verifier kiểm tra test case được chọn và expected assertion; thiếu hoặc skip test, assertion không khớp, runner failure hay exit status không nhất quán đều chặn verification. Standalone replay hữu ích cho debugging nhưng không mở managed ticket's review gate.
 
-Mỗi agent nhận một scope được xác định rõ, các contracts đã phê duyệt, acceptance criteria, checkout và yêu cầu verification.
+### Parallel implementation
 
-Agent điều phối vẫn chịu trách nhiệm về integration, shared interfaces, progress, final verification và delivery gates.
+Các plan steps độc lập có thể chạy đồng thời nếu dependencies và write scopes không chồng lấn. SDD Space chuẩn bị worktrees tách biệt và context theo từng step, sau đó validate commit của mỗi worker trước khi tích hợp vào ticket worktree.
 
-Các công việc độc lập chưa được xem là hoàn thành cho đến khi integrated candidate vượt qua các required checks.
+```mermaid
+flowchart TB
+    PLAN[Approved plan có dependencies, Acceptance Criteria và write scopes]
+    READY[Chọn các steps độc lập đã sẵn sàng]
+    subgraph WAVE[Isolated worker wave — tối đa bốn workers]
+        A[Worker A<br/>Worktree A]
+        B[Worker B<br/>Worktree B]
+        C[Worker C<br/>Worktree C]
+        D[Worker D<br/>Worktree D]
+    end
+    CHECK[Validate clean commits và write scope của từng worker]
+    INTEGRATE[Integrate các commit được chấp nhận vào ticket worktree]
+    FINAL[Chạy final native TDD và verification trên candidate đã tích hợp]
+    PLAN --> READY
+    READY --> A
+    READY --> B
+    READY --> C
+    READY --> D
+    A --> CHECK
+    B --> CHECK
+    C --> CHECK
+    D --> CHECK
+    CHECK --> INTEGRATE --> FINAL
+```
 
----
+Coordinator chịu trách nhiệm về shared contracts, dependencies, progress, integration, final verification và delivery gates. Kết quả thành công ở local của một worker chưa đủ để chứng minh candidate sau tích hợp đã hoàn tất.
 
-## Các khái niệm cốt lõi
+### Managed workflow run và ticket-only work
 
-| Khái niệm | Mục đích |
-|---|---|
-| Workspace | Môi trường dự án chứa agent instructions, workflows, skills và persistent data |
-| Group | Nhóm các product capabilities hoặc các công việc có liên quan |
-| Feature | Một use case hoặc product behavior thuộc một group |
-| Requirement | Phát biểu có version về behavior mà sản phẩm cần đáp ứng |
-| Decision | Quyết định được ghi nhận và truy vết để giải quyết một vấn đề quan trọng |
-| Task | Đơn vị approval và implementation |
-| Evidence | Source material, Q&A, review hoặc verification information hỗ trợ công việc |
-| Acceptance Criteria | Các điều kiện có thể quan sát để xác định requirement đã được đáp ứng hay chưa |
-| Execution Plan | Các implementation steps được sắp xếp và có thể theo dõi |
-| TDD Cycle | Chu trình Red–Green–Refactor cho một behavioral change |
-| Verification | Evidence chứng minh candidate đáp ứng requirements đã được phê duyệt |
-| Delivery | Commit, pull request, pipeline và completion history đã được review |
+SDD Space hỗ trợ cả managed workflow run bốn phase và cách làm việc xoay quanh ticket:
 
-Cấu trúc product điển hình:
+- **Managed workflow run:** runtime lưu phase (`intake`, `sdd`, `tdd`, `deliver`, `completed`), revision, phase artifacts, gates và execution trace. Dùng khi agent cần tuân theo toàn bộ vòng đời từ request mới đến delivery.
+- **Ticket-only execution:** công việc bắt đầu từ Group, Feature hoặc Task hiện có và đi theo Markdown workflow được gán, ví dụ `task-planning` và `task-implementation`. Ticket revisions, approvals, progress, verification và local review vẫn được ghi nhận, nhưng không được biểu diễn như một four-phase run mới.
+
+Chọn đúng mode theo loại công việc. Không suy luận rằng ticket hoặc Markdown workflow tồn tại đồng nghĩa với việc đã có managed workflow run.
+
+## Dữ liệu nào được lưu lại?
+
+SDD Space lưu ngữ cảnh cần thiết để hiểu vì sao một thay đổi được thực hiện và candidate được giao có đúng là candidate đã được review hay không.
+
+| Nhóm dữ liệu | Ví dụ |
+| --- | --- |
+| Tickets và revisions | Group, Feature, Task, Requirement, Decision, Evidence, specifications, plans, questions, feedback, status history |
+| Knowledge và provenance | Linked knowledge revisions, source references, evidence, conflict assessments |
+| Execution state | Workflow run ID, phase hiện tại, revision, active artifact, assignments, checkpoints, step progress |
+| Verification | Native test identities, Red/Green/Refactor results, Git snapshots, verification records, candidate commit |
+| Delivery | Local review decisions, pull-request identity, merge result, pipeline metadata, delivery history |
+| Runtime trace | Managed hook decisions và workspace MCP calls phục vụ kiểm tra vận hành |
+
+Workflow run lưu các phase artifacts như intake summary, specification artifact, TDD report và delivery report. Artifact có content hash và source references; phase transitions được ghi lại cùng revision và receipt. Vì vậy, tiếp tục công việc là truy xuất dữ liệu đã lưu, thay vì phải tái dựng cuộc hội thoại trước đó.
+
+## Mô hình ticket cốt lõi
+
+Một product hierarchy thường có dạng:
 
 ```text
 Group
-  └── Feature
-        ├── Requirement
-        ├── Decision
-        └── Task
-              ├── Approved specification
-              ├── Execution plan
-              ├── TDD cycles
-              ├── Verification evidence
-              ├── Review
-              └── Delivery
+└── Feature
+    ├── Requirement
+    ├── Decision
+    └── Task
+        ├── Specification và execution plan đã duyệt
+        ├── Acceptance Criteria và native test references
+        ├── Progress và implementation evidence
+        ├── Verification và review
+        └── Git commit, pull request và delivery history
 ```
 
----
+Ticket loại **Evidence** có thể được liên kết dưới Feature, Task, Requirement hoặc Decision. Task thường là đơn vị approval và implementation. Có thể tìm và tái sử dụng ticket hiện tại thay vì tạo record rời rạc cho mỗi request.
+
+## Vì sao sử dụng SDD Space?
+
+### Context bền vững thay vì chỉ dựa vào conversation memory
+
+Requirements, decisions, plans, progress và evidence nằm trong workspace. Agent có thể tiếp tục từ ticket và runtime checkpoint hiện tại, không cần dựa vào transcript của một cuộc trò chuyện cũ.
+
+### Con người nắm quyền với các quyết định quan trọng
+
+Agent có thể khám phá, đề xuất, triển khai và verify. Con người vẫn giữ quyền quyết định scope, các approval gates đã cấu hình và review. Approval gắn với một revision cụ thể; delivery review gắn với một candidate cụ thể.
+
+### Evidence thay vì chỉ đánh dấu checklist
+
+Một plan step hoàn thành không chứng minh phần mềm hoạt động đúng. SDD Space lưu test outcomes thực tế, Git snapshots, verification và review evidence gắn với task.
+
+### Multi-agent work có kiểm soát tích hợp
+
+Các plan steps độc lập có thể được giao cho agent riêng trong isolated worktree, với write scope và acceptance criteria rõ ràng. Coordinator tích hợp kết quả rồi chạy final verification trên candidate đã tích hợp. Không xem parallel work là hoàn tất chỉ vì từng worker đã hoàn thành ở local checkout.
 
 ## Cài đặt
 
 ### Yêu cầu môi trường
 
 - Node.js 22.5 trở lên.
-- pnpm (khuyến nghị) hoặc npm.
 - Git.
-- Coding agent như Claude Code hoặc Codex (không bắt buộc nhưng được khuyến nghị).
+- pnpm (khuyến nghị) hoặc npm.
+- Coding agent như Claude Code hoặc Codex (không bắt buộc).
 
 ### 1. Clone release repository
 
-Dùng repository phát hành, không dùng repository phát triển. Bản phát hành đã có CLI, giao diện web và tích hợp agent; không cần build mã nguồn.
+Sử dụng repository phát hành đã được compile. Repository này chứa CLI, web UI, integrations, skills và workflows; không cần build lại source.
 
 ```bash
-git clone <repository-url> sdd-space
+git clone https://github.com/duongtrungnguyenrc/agent-workspace-release.git sdd-space
 cd sdd-space
 ```
 
-Giữ lại thư mục `.git` nếu muốn nhận các bản cập nhật trong tương lai.
+Giữ thư mục `.git` nếu muốn áp dụng các bản cập nhật workspace sau này.
 
-### 2. Cài đặt production dependencies
+### 2. Cài production dependencies
 
 ```bash
 pnpm install --prod
@@ -307,29 +362,23 @@ npm install --omit=dev
 pnpm start
 ```
 
-Truy cập:
+Mở [http://127.0.0.1:8765](http://127.0.0.1:8765). Local SQLite database sẽ được tạo trong lần khởi động đầu tiên.
 
-```text
-http://127.0.0.1:8765
-```
+### 4. Kiểm tra workspace configuration
 
-Local SQLite database sẽ được tạo tự động trong lần khởi động đầu tiên.
-
-### 4. Tùy chọn: Tạo dữ liệu mẫu
+Khi khởi động, SDD Space tạo `sdd.workspace.json` nếu file chưa tồn tại. Xem Git roots và approval settings:
 
 ```bash
-pnpm sdd ticket seed
+sdd config --json
 ```
 
----
+Trường `sources` xác định các Git roots của project. Object `approvals` điều khiển SDD review, local review và pull-request review gates. Cần cấu hình delivery provider trước khi sử dụng managed PR publication.
 
 ## Kết nối AI coding agent
 
-Để agent tự thiết lập, yêu cầu nó dùng skill `setup-sdd-runtime` trong `.agents/skills/`. Chỉ cần skill này khi cài đặt hoặc xử lý lỗi, không cần khi làm ticket hằng ngày.
+Agent host vẫn cung cấp model, tool execution và permission/sandbox controls của chính nó. SDD Space bổ sung workspace tools và managed lifecycle checks.
 
-MCP cho agent truy cập công cụ workspace. Native hooks nối phiên agent với runtime; runtime kiểm tra các điều kiện workflow và lưu trạng thái thực thi trong SQLite.
-
-Sau khi cài production dependencies, chạy trong thư mục release để đưa hai lệnh lên `PATH`:
+Từ thư mục release, expose hai executable CLI và MCP:
 
 ```bash
 npm link
@@ -337,7 +386,29 @@ command -v sdd
 command -v sdd-mcp
 ```
 
-Thư mục cài lệnh global của npm phải nằm trên `PATH` của agent. Chạy các bước sau tại thư mục SDD workspace. Nếu workspace là một project riêng, vẫn dùng đường dẫn tuyệt đối tới **bản clone của release** để đăng ký marketplace.
+Khởi chạy agent từ SDD workspace mong muốn và bảo đảm agent process, CLI, MCP server và local UI dùng chung workspace/database:
+
+```bash
+export SDD_WORKSPACE="$PWD"
+export SDD_AGENT_WORKFLOW=work
+# Tùy chọn nếu sử dụng database không mặc định:
+export SDD_DB="$PWD/.sdd-space/workspace.sqlite"
+```
+
+Thêm local stdio MCP server tên **`sdd_workspace`**, command `sdd-mcp`, argument `--workspace`. Ví dụ:
+
+```json
+{
+  "mcpServers": {
+    "sdd_workspace": {
+      "command": "sdd-mcp",
+      "args": ["--workspace"]
+    }
+  }
+}
+```
+
+Giữ nguyên tên server `sdd_workspace`; native hook integrations sử dụng tên này để nhận diện các workspace MCP calls.
 
 ### Claude Code
 
@@ -349,16 +420,12 @@ claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
 
 ### Codex CLI
 
-Dùng native plugin. Nếu đã cài hook SDD dạng standalone, chạy `sdd agent-hooks uninstall --harness codex` tại workspace trước để Codex không chạy cùng một hook từ cả hai nguồn.
-
 ```bash
 codex plugin marketplace add /absolute/path/to/sdd-space/integrations/codex
 codex plugin add sdd-space-runtime@sdd-space-local
 ```
 
-Đánh dấu workspace là đáng tin cậy và duyệt các hook của plugin trong `/hooks`. Cài plugin không tự cấp quyền cho hook. Plugin được cài trong `CODEX_HOME` đang sử dụng, nhưng hook chỉ hoạt động khi phiên bật chế độ SDD work hoặc nhận assignment. Nếu không cài được plugin, dùng `sdd agent-hooks install --harness codex` **thay cho** plugin rồi duyệt hook trong `/hooks`. Để gỡ plugin, chạy `codex plugin remove sdd-space-runtime@sdd-space-local`. Để gỡ hook standalone, chạy `sdd agent-hooks uninstall --harness codex` tại workspace.
-
-Thêm cấu hình MCP vào `.codex/config.toml`, giữ nguyên các cấu hình có sẵn:
+Merge MCP server vào `.codex/config.toml`, không ghi đè các settings đang có:
 
 ```toml
 [mcp_servers.sdd_workspace]
@@ -367,289 +434,135 @@ args = ["--workspace"]
 env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_ID", "SDD_ASSIGNMENT_TOKEN"]
 ```
 
-### GitHub Copilot CLI và VS Code
-
-Từ workspace, nạp native plugin trong bản phát hành cho lần chạy CLI này:
+### GitHub Copilot CLI
 
 ```bash
 copilot --plugin-dir /absolute/path/to/sdd-space/integrations/copilot/runtime
 ```
 
-Thêm MCP server stdio cục bộ tên `sdd_workspace`, lệnh `sdd-mcp`, tham số `--workspace` (dùng `/mcp` trong CLI). Tiến trình Copilot cần tìm được cả `sdd` và `sdd-mcp` qua PATH.
-
-Trong VS Code, chọn session target **Copilot**, không chọn **Local**, **Claude** hoặc **Codex**. Mở **Agent Customizations**, chọn **Install a plugin from source**, rồi chọn thư mục `runtime` ở trên. Thêm MCP server qua **MCP: Add Server**. Kiểm tra quyền của plugin và hook trước khi mở phiên. Khởi động harness với các biến môi trường SDD bên dưới; không lưu assignment token trong cấu hình editor hoặc MCP JSON. Để ngắt kết nối, bỏ `--plugin-dir` hoặc tắt plugin trong VS Code, rồi xóa cấu hình MCP nếu không còn dùng.
-
-Plugin cần hỗ trợ `userPromptTransformed` (đã kiểm thử trên Copilot CLI 1.0.120). Hook giữ nguyên prompt đã biến đổi rồi nối thêm context từ graph hoặc bước hiện hành. Hook này không chặn được lượt gọi model; nếu hook lỗi, dùng các lệnh MCP lấy context bên dưới. Gói này không tích hợp Copilot Cloud hay trạng thái từ xa và không đăng ký hook subagent cho Copilot.
+Thêm cùng local stdio MCP server qua MCP configuration của CLI. Với VS Code, cài bundled plugin từ **Agent Customizations → Install a plugin from source** và kiểm tra hook permissions trước khi sử dụng.
 
 ### Google Antigravity
 
-Bản phát hành gồm [cấu hình hook](integrations/antigravity/runtime/hooks.json) và [cấu hình MCP](integrations/antigravity/runtime/mcp_config.json). Trình cài đặt đọc trực tiếp cấu hình hook. Dùng `/mcp` trong phiên đang mở để kiểm tra server của workspace.
+Thêm MCP server vào `.agents/mcp_config.json`, sau đó cài hook registration từ workspace root:
 
-Chạy tại thư mục gốc workspace với bản phát hành hiện tại trên PATH. Thêm server sau vào `.agents/mcp_config.json`.
+```bash
+sdd agent-hooks install --harness antigravity
+```
+
+Hook manifest và configuration đi kèm nằm trong `integrations/antigravity/runtime/`. Khởi chạy session mới với `SDD_WORKSPACE` và `SDD_AGENT_WORKFLOW=work` đã được thiết lập.
+
+Tham khảo [setup-sdd-runtime](.agents/skills/setup-sdd-runtime/SKILL.md) để cài đặt và xử lý sự cố; xem [managed workflow guide](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) cho quá trình làm việc hằng ngày.
+
+## Sử dụng SDD Space với project hiện có
+
+Không cần di chuyển source code vào release repository. Trỏ SDD Space đến workspace của project và khai báo Git root trong `sdd.workspace.json`:
+
+```bash
+export SDD_WORKSPACE="/absolute/path/to/your-project"
+export SDD_DB="/absolute/path/to/your-project/.sdd-space/workspace.sqlite"
+```
+
+Project tiếp tục quản lý source code, Git history, tests và build commands của riêng nó. SDD Space lưu workspace state ở vị trí riêng.
+
+## CLI quick reference
+
+Chạy commands từ workspace root:
+
+```bash
+sdd --help
+sdd ticket --help
+sdd workflows
+sdd skills
+```
+
+Một số ticket operations thường dùng:
+
+```bash
+sdd ticket list
+sdd ticket get <ticket-id> --json
+sdd ticket create --type task --title "Add status filter"
+sdd ticket update <ticket-id> --specification @specification.md --execution-plan @plan.md
+sdd ticket approve <ticket-id> --actor user
+sdd ticket start <ticket-id>
+```
+
+Dùng `sdd ticket --help` để xem toàn bộ command surface. Với runtime-managed work, nên tiếp tục từ active hook checkpoint và Workspace MCP tools thay vì tự tạo lại execution context.
+
+## Cấu hình delivery
+
+Managed delivery sử dụng candidate đã verify trong ticket worktree. Workspace có thể gọi provider command được cấu hình trong `sdd.workspace.json`. GitHub adapter đi kèm nằm tại `cli/github-delivery.mjs` và có thể sử dụng GitHub CLI đã được authenticate.
+
+Ví dụ cấu hình:
 
 ```json
 {
-  "mcpServers": {
-    "sdd_workspace": { "command": "sdd-mcp", "args": ["--workspace"] }
+  "version": 1,
+  "sources": ["src"],
+  "approvals": {
+    "sdd_review": true,
+    "local_review": true,
+    "pr_review": true
+  },
+  "delivery": {
+    "command": [
+      "node",
+      "/absolute/path/to/sdd-space/cli/github-delivery.mjs",
+      "owner/repository",
+      "main",
+      "origin"
+    ]
   }
 }
 ```
 
-```bash
-sdd agent-hooks install --harness antigravity
-SDD_WORKSPACE="$PWD" SDD_AGENT_WORKFLOW=work agy
-```
+Sử dụng task riêng cho mỗi Git root. Kiểm tra approval policy trước khi bắt đầu. Gate bị tắt sẽ được ghi nhận rõ là skipped by configuration.
 
-Lệnh cài quản lý mục `sdd-space` trong `.agents/hooks.json`. Kiểm tra bằng `/hooks` trong CLI. Mở phiên mới với cùng workspace và biến môi trường cho hook và MCP. Ở chế độ work, PreInvocation nạp ngữ cảnh ở lần gọi model đầu tiên của mỗi lượt người dùng. SessionStart khôi phục assignment hiện có. PreInvocation chỉ nạp lại khi checkpoint thay đổi. PreToolUse kiểm tra yêu cầu bắt đầu triển khai, cập nhật bước và yêu cầu review qua cả MCP lazy và eager. PostToolUse ghi nhận thao tác thành công. Antigravity bỏ qua lỗi chạy hook nên dịch vụ SDD cũng kiểm tra từng thao tác. Gỡ hook bằng `sdd agent-hooks uninstall --harness antigravity`. [Hooks](https://antigravity.google/docs/hooks) · [MCP](https://antigravity.google/docs/mcp)
+## Bảo mật và giới hạn enforcement
 
-```mermaid
-flowchart TD
-  A{"Assignment?"} -->|Yes| B["SessionStart restores checkpoint"]
-  A -->|No| C{"Work mode, invocationNum = 0 and nonempty lastUserInput?"}
-  C -->|Yes| D["PreInvocation injects intake"]
-  C -->|No| E["No intake"]
-  B --> F["PreToolUse for start, step update or review"]
-  F -->|Denied| G["Return deny and reason"]
-  F -->|Allowed| H["SDD checks the operation again"]
-  H -->|Tool returned without error| I["PostToolUse records observation"]
-  I --> J["PreInvocation injects context if checkpoint changed"]
-  J --> F
-```
+SDD Space được thiết kế theo hướng local-first:
 
-Đã kiểm thử payload JSON qua CLI và SQLite trong workspace tạm. Chưa xác minh trên ứng dụng Antigravity thật. PostToolUse không tự chuyển bước.
-
-### Nhật ký runtime
-
-Mở **Runtime** tại `/runtime` để theo dõi quyết định của hook và các lệnh ticket qua workspace MCP. Server và agent cần dùng chung cơ sở dữ liệu SQLite. Khởi động lại server và tiến trình MCP đang chạy sau khi cập nhật. Lọc theo nguồn, kết quả hoặc ticket như `SDD-42`. Mở rộng một dòng để xem lý do, thời gian xử lý và toàn bộ phản hồi ở dạng dễ đọc hoặc JSON gốc. Nhấn Escape để thu gọn. Cuộn xuống để tạm dừng, chọn **Resume** để trở về sự kiện mới nhất.
-
-UI giữ tối đa 2.000 sự kiện gần nhất và chỉ render vùng đang xem cùng vài dòng lân cận. SQLite giữ 10.000 sự kiện. UI chỉ tải phản hồi khi mở dòng. Sự kiện cũ có thể thiếu phản hồi. Log lưu toàn bộ nội dung đã trả về, không che thêm hoặc cắt ngắn. Phản hồi có thể chứa thông tin nhạy cảm của ticket hoặc prompt được trả lại. Hãy giới hạn quyền truy cập workspace và bản sao lưu. Dung lượng lưu trữ phụ thuộc kích thước phản hồi. Phiên chỉ đọc và tool ngoài phạm vi được bỏ qua. Khi hook cho phép một thao tác, hãy xem thêm bằng chứng trong ticket để xác nhận kết quả thực thi.
-
-### Chỉ nạp ngữ cảnh cần cho bước hiện tại
-
-Dùng `view: "current"` khi tìm kiến thức hoặc lấy brief. Đọc `check.state` kể cả khi không có kết quả. Nếu khác `clear`, dừng thao tác và làm theo [hướng dẫn xử lý xung đột](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). Đặt `SDD_AGENT_CONTEXT=current` cho workspace MCP để mặc định đọc bản hiện hành và rút gọn phản hồi khi sửa, chuyển trạng thái hoặc ghi tiến độ. Chỉ truy hồi lịch sử khi cần điều tra.
-
-[Chỉ dẫn agent](AGENTS.md) là điểm bắt đầu. README dành cho người vận hành. Dùng `setup-sdd-runtime` khi cài đặt hoặc sửa kết nối. Khi làm ticket, dùng dữ liệu hook còn hiệu lực và chỉ đọc thêm phần thiếu.
-
-| Tình huống | Cách lấy ngữ cảnh |
-| --- | --- |
-| Hỏi đáp | Dùng `read-only` và truy vấn đúng nội dung cần tra. |
-| Chưa có assignment | Dùng kết quả intake. Khi thiếu thông tin về task đã biết, gọi `ticket_brief` với `max_bytes: 4096` và kiểm tra `manifest.omitted`. |
-| Lập kế hoạch | Đọc đủ các trang bắt buộc bên dưới, kể cả khi đã có bản tóm tắt. |
-| Đã có assignment | Tiếp tục từ checkpoint. Nếu thiếu hoặc đã cũ, gọi `ticket_assignment_context`. Khi đổi bước hoặc giai đoạn, lấy checkpoint mới. |
-
-Runtime chọn dữ liệu theo giai đoạn cho task do runtime quản lý. Dùng `ticket_assignment_source`, `ticket_assignment_knowledge` hoặc `ticket_assignment_skill` khi cần bổ sung. Các lệnh này không làm mới checkpoint. Skill phải được liệt kê trong workflow của ticket. Chỉ `SKILL.md` được trả về, với giới hạn toàn bộ phản hồi là 8.192 byte. Đọc riêng mục tham chiếu cần dùng trong workspace khi được phép.
-
-### Bắt đầu từ knowledge graph và đặc tả
-
-Mở phiên với `SDD_WORKSPACE` trỏ đến workspace và `SDD_AGENT_WORKFLOW=work`. Dùng `read-only` cho hỏi đáp. Một ID task hợp lệ dẫn đến bước đọc context. Với group hoặc feature, chọn task con. Nếu ID sai hoặc không có kết quả, làm rõ phạm vi trước khi tạo task nháp. Với nhiều ID hoặc kết quả suy đoán, chờ người dùng chọn.
-
-Khi bước tiếp nhận trả về `scope-pending`, kết quả có `intake_id`. Để chọn một ứng viên trong danh sách, người dùng chạy `sdd agent-intake confirm <handle> <ticket-id>` từ terminal riêng trong cùng workspace. Agent có thể đọc lại quyết định sau khi khởi động lại bằng `sdd agent-intake resume <handle>`. Xác nhận chỉ chọn phạm vi, không duyệt kế hoạch hay cấp quyền triển khai. Lệnh từ chối xác nhận trong phiên được đánh dấu là agent; đây không phải sandbox cho tiến trình có quyền truy cập trực tiếp workspace.
-
-Nút **Approve** trên bảng và trang ticket kiểm tra lại đồ thị và file nguồn cho phiên bản đang hiển thị, kể cả khi HEAD đã đổi. Nếu có phiên bản mới, hãy tải lại và xem trước khi duyệt. Vẫn chặn khi chưa đọc đủ bằng chứng, thiếu file nguồn, còn xung đột hoặc thiếu đánh giá bắt buộc. Duyệt qua CLI cần nạp lại context.
-
-Nếu task đủ điều kiện nhưng chưa được duyệt, agent trình bày kế hoạch hiện tại và hỏi một lần. Khi người dùng đồng ý, hook ghi nhận duyệt khi thử lại thao tác. Lệnh chỉ đọc và các lần sửa tiếp theo trong phạm vi assignment không cần hỏi lại. Quyền review và push vẫn được kiểm tra riêng.
-
-Với task do runtime quản lý, gọi `ticket_planning_context` trước khi sửa đặc tả hoặc kế hoạch, rồi nạp lại trước khi bàn giao để review. Runtime đối chiếu revision chính xác trong đồ thị và mã nguồn được Git theo dõi với context đã lưu. Cần giải quyết xung đột trong đồ thị trước khi tiếp tục. Đổi ticket cha bằng thao tác riêng, sau đó nạp lại context theo phạm vi mới trước khi sửa kế hoạch.
-
-Khi `planning_evidence.complete` là false, gọi lại với cùng task, truy vấn, checkout và đường dẫn. Truyền `event_id` vừa nhận vào `after_event_id` (CLI `--after-event-id`). Ghép các đoạn văn bản của từng revision theo thứ tự offset rồi đọc JSON. Nếu mốc đọc đã cũ, hãy đọc lại từ đầu. Runtime đối chiếu toàn bộ file kể cả khi chỉ hiển thị một đoạn.
-
-Ví dụ gọi `ticket_planning_context` cho một file do Git theo dõi. Ghi rõ **branch và SHA đầy đủ**, kiểm tra diff trước khi triển khai và xin duyệt lại nếu phải đổi hướng.
-
-```json
-{"id":42,"query":"inventory limit","path":"src/inventory.ts"}
-```
-
-### Bắt đầu hoặc tiếp tục phiên có assignment
-
-### Workflow bốn pha
-
-Khi khởi động, engine tạo `sdd.workspace.json` nếu thiếu. Dùng `sdd config --json` để kiểm tra phạm vi Git và ba cổng duyệt. Xem [hướng dẫn workflow](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) cho Intake, SDD, TDD và Deliver. Tab Plan hiển thị trạng thái thực thi và cổng duyệt. Muốn giao qua GitHub, cấu hình `delivery.command` với `["node", "/absolute/path/to/cli/github-delivery.mjs", "owner/repository", "main", "origin"]` và đăng nhập `gh`. Mỗi task dùng một Git root.
-
-### Ticket chưa gắn workflow run
-
-Giữ tên MCP server là `sdd_workspace` để hook nhận diện đúng công cụ. Chạy harness và MCP với `SDD_AGENT_WORKFLOW=work`. Sau khi duyệt plan, dùng `ticket_move` sang `in_progress` hoặc `sdd ticket start 42`. Hook tự nhận task, worktree và phạm vi từ file đã đọc khi lập plan, đường dẫn trong dấu backtick và file test đã ghim. Hook làm mới checkpoint khi cần. Bạn không phải sao chép token. Để tự cấp vai trò review, agent chuẩn bị lệnh test cho repo trong phạm vi và ghi vào `command` trong block `sdd-tdd` của plan. Với run đang ở TDD mà plan thiếu đầu vào hoặc cần đổi phạm vi, dùng `workflow_run_reopen_sdd`, sửa ticket hiện tại rồi gọi `workflow_plan_validate`. Runtime dùng lại worktree và áp dụng bước duyệt SDD theo cấu hình.
-
-Lệnh `git commit -m "Save local candidate"` dùng các file đã stage. Push, PR và merge vẫn cần xác minh và duyệt HEAD. Khi có file đã stage ngoài kế hoạch hoặc cần chuyển phiên, hãy trả lời câu hỏi bằng ngôn ngữ tự nhiên trong cùng cuộc trò chuyện; không cần từ khóa hay mã ticket. Agent thử lại đúng thao tác đó trong 5 phút. Xác nhận chỉ dùng một lần và không cấp quyền phát hành. Các kiểm tra xung đột, duyệt kế hoạch và assignment thủ công vẫn áp dụng.
-
-**Giao việc thủ công** vẫn được hỗ trợ. Thay `42`, truy vấn và đường dẫn file được Git theo dõi bằng thông tin của task:
-
-```bash
-export SDD_WORKSPACE="/absolute/path/to/workspace"
-sdd ticket agent-assign 42 --role implementation --query "inventory limit" --path src/inventory.ts --json
-```
-
-Khởi động agent từ workspace hoặc checkout được giao. Trong môi trường tiến trình của agent, đặt `SDD_WORKSPACE` cùng đường dẫn, `SDD_AGENT_TICKET_ID` bằng ID số của ticket và `SDD_ASSIGNMENT_TOKEN` bằng `assignment_token` trả về. Chỉ đặt `SDD_DB` khi dùng cơ sở dữ liệu ở đường dẫn tùy chỉnh. Không đưa token vào prompt, cấu hình agent hay Git; MCP cục bộ đọc token từ môi trường tiến trình.
-
-Nếu không có assignment hoặc workflow mode, các công cụ MCP thông thường vẫn dùng được và hook không hoạt động. Hook theo dõi vòng đời phiên và các lệnh MCP bắt đầu triển khai, cập nhật bước hoặc yêu cầu review; Claude Code và Codex có thêm hook subagent. Sự kiện sau khi gọi tool không chứng minh tác vụ thành công; runtime vẫn kiểm tra thao tác kể cả khi hook không chạy. Thoát cưỡng bức có thể không phát sự kiện kết thúc phiên, nhưng checkpoint đã lưu vẫn còn.
-
-Đã kiểm thử việc truyền context qua native hook trên Claude Code 2.1.181, Codex CLI 0.178.0 và Copilot CLI 1.0.120. Cấu hình VS Code dùng định dạng plugin của Copilot harness; chưa kiểm thử thực thi trong editor. SDD có thể chặn thao tác MCP được quản lý, nhưng thao tác được SDD cho phép vẫn phải tuân theo cấu hình phê duyệt riêng của harness. Khi hook không khả dụng, dùng `ticket_planning_context` để đọc graph và mã nguồn, và `ticket_agent_hook` với `step-resume` để nạp bước hiện hành của assignment. Phiên Copilot Cloud không đọc được SQLite cục bộ trên máy lập trình viên.
-
-Khai báo TDD trong kế hoạch thực thi của ticket trước khi duyệt: dùng một khối `sdd-tdd` chứa JSON với `criterionId`, `testId`, `expectedRedAssertion`, `testFiles` và `command`. Liệt kê đường dẫn tương đối của test, fixture, cấu hình và reporter. `command` trong plan phải chỉ định đường dẫn tuyệt đối của chương trình chạy test và các tham số tạo báo cáo có cấu trúc. Nếu kế hoạch không có khối TDD, các cổng xác minh và review thông thường vẫn áp dụng.
-
-Chạy lại lệnh cài hook nếu đang dùng cấu hình cũ. Với ticket runtime, dùng checkpoint mới từ PostToolUse của Claude Code hoặc Codex, hoặc PreInvocation của Antigravity. Nếu phiên bị chặn do checkpoint cũ, gửi lượt nhắc mới hoặc mở lại phiên. Copilot làm mới ở lượt nhắc tiếp theo. Sau implementation, nạp context của review assignment trên Git candidate sạch. Tạo JSON với `red` và `green` là đường dẫn tuyệt đối đến hai Git snapshot sạch. Với ID ticket và token của review assignment đã đặt trong môi trường, chạy:
-
-Khi dùng TDD, khai báo đường dẫn test trong cả phạm vi triển khai và khối `sdd-tdd` của kế hoạch. Bắt đầu triển khai, viết test và lưu snapshot Git sạch chỉ thay đổi test. Trên cùng commit sạch, dùng assignment review chạy `sdd tdd-check --ticket 42 --phase red` ngay trên checkout sạch. Chỉ truyền `--input` khi replay từ một checkout Red riêng. Tiếp tục phiên triển khai trên commit đó. Khi test thất bại đúng assertion, hook cho phép sửa mã trong phạm vi qua công cụ được hỗ trợ. Nạp lại context sau khi sửa. Chạy lại Red nếu đổi branch, HEAD, reviewer hoặc đầu vào test. Agent tạo snapshot tạm cho lần replay cuối và chạy từng lệnh quản lý bằng một lần gọi công cụ riêng. Commit giao hàng cần được người dùng duyệt. Nếu replay lỗi hoặc bị ngắt, phải chạy lại thành công trước khi verify. Vẫn phải chạy đủ ba snapshot trước khi verify.
-
-Dùng lệnh trực tiếp. Hook có thể bỏ sót script, wrapper và thao tác ngoài IDE. Hook không cách ly Git hay hệ thống file. Chỉ bằng chứng runtime mới mở bước xác minh. Sau khi cập nhật, cài lại plugin hoặc nâng cấp matcher của cả hai sự kiện trong cấu hình cục bộ.
-
-```bash
-sdd tdd-check --ticket 42 --red /absolute/path/to/red --green /absolute/path/to/green
-```
-
-Runtime chạy native test đã chốt trên Red, Green và candidate cuối. Chỉ kết quả runtime gắn với execution đã được duyệt và đúng candidate mới cho phép xác minh và yêu cầu review. Lệnh `tdd-check` chạy riêng không mở gate của ticket.
-
-Gỡ hook hoặc plugin theo hướng dẫn của từng công cụ ở trên. Với Claude Code, chạy `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local`. Xóa cấu hình MCP riêng nếu không còn dùng.
-
-### Cài đặt agent skills
-
-SDD Space lưu trữ các skills có thể tái sử dụng tại:
-
-```text
-.agents/skills/
-```
-
-Skills page hỗ trợ kết nối các skills được chọn với những agent hosts tương thích, bao gồm Claude Code và Codex.
-
----
-
-## Cấu trúc dự án
-
-SDD Space hỗ trợ hai cách tổ chức phổ biến.
-
-### Sử dụng SDD Space làm workspace
-
-```text
-sdd-space/
-├── .agents/
-│   ├── workflows/
-│   └── skills/
-├── .sdd-space/
-│   └── workspace.sqlite
-├── cli/
-├── assets/
-└── source/
-```
-
-Phù hợp với dự án mới hoặc khi muốn đánh giá hệ thống.
-
-### Sử dụng dự án hiện tại làm workspace
-
-Copy agent configuration vào project:
-
-```bash
-cd /path/to/your-project
-
-cp -R /path/to/sdd-space/.agents .
-cp /path/to/sdd-space/AGENTS.md .
-```
-
-Khởi động SDD Space CLI từ project:
-
-```bash
-node /path/to/sdd-space/cli/sdd.mjs serve
-```
-
-Source code, Git history, instructions và native tests của project vẫn nằm trong repository ban đầu. Workspace state được lưu tại `.sdd-space/`.
-
----
-
-## CLI quick reference
-
-Chạy các commands từ workspace root.
-
-```bash
-pnpm sdd --help
-pnpm sdd ticket --help
-```
-
-### Tickets và context
-
-```bash
-pnpm sdd ticket list
-pnpm sdd ticket get <ticket-id> --json
-pnpm sdd ticket brief <ticket-id> --json
-pnpm sdd ticket smart-search "<query>" --json
-pnpm sdd ticket events <ticket-id>
-```
-
-### Planning và progress
-
-```bash
-pnpm sdd ticket create --type task --title "<title>"
-pnpm sdd ticket update <ticket-id> --specification @specification.md
-pnpm sdd ticket approve <ticket-id>
-pnpm sdd ticket progress <ticket-id> --percent 50 --note "<progress>"
-pnpm sdd ticket hold <ticket-id>
-```
-
-### Review và delivery
-
-```bash
-pnpm sdd ticket local-review <ticket-id> --status requested --description "<review notes>"
-pnpm sdd ticket local-review <ticket-id> --status confirmed --actor user --verification-event-id <event-id>
-pnpm sdd ticket add-commit <ticket-id> --commit-hash <sha>
-pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status>
-pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url>
-pnpm sdd ticket close <ticket-id>
-```
-
-Khi bạn yêu cầu đóng ticket hoặc chuyển sang `in_review`, agent có thể thực hiện ngay cả khi revision đã thay đổi. Thao tác này giữ nguyên kết quả kiểm thử và các điều kiện duyệt giao code.
-
-### TDD verification
-
-Đối với standalone TDD check:
-
-```bash
-pnpm sdd tdd-check --root <final-checkout> --input <execution.json>
-```
-
-Command này kiểm tra test execution thực tế và các Red/Green evidence dựa trên Git snapshots được chỉ định.
-
-Đây không phải là sự thay thế cho việc chạy toàn bộ regression suite của project.
-
----
-
-## Dữ liệu và bảo mật
-
-SDD Space được thiết kế theo hướng local-first.
-
-- SQLite lưu trữ workspace tickets, revisions, activity và configuration.
-- Application mặc định chỉ bind vào loopback interface.
-- Truy cập qua LAN cần cấu hình và authentication rõ ràng.
-- Connector credentials được mã hóa trước khi lưu trữ.
+- Application mặc định chỉ bind vào loopback. Truy cập qua LAN cần cấu hình và authentication rõ ràng.
+- Connector credentials được mã hóa trước khi lưu.
 - Workspace database và encryption key nên được backup riêng biệt.
+- Runtime logs có thể chứa toàn bộ tool responses, ticket content hoặc prompt được echo lại. Hãy giới hạn quyền truy cập workspace và backup.
+- Giữ assignment tokens trong môi trường của agent process. Không đưa token vào prompt, source control hoặc shared configuration files.
 
-Workspace database là nguồn lưu trữ lâu dài của development context và execution history. Nó không thay thế Git repository của project.
+**SDD Space không phải process sandbox hoặc filesystem sandbox tổng quát.** Native hooks chỉ có thể quan sát hoặc preflight các events được agent host tương ứng cung cấp. Shell wrappers, scripts tùy ý, external editors hoặc tools ngoài integration có thể nằm ngoài phạm vi hook quan sát. Managed runtime kiểm tra lại các SDD operations được hỗ trợ, nhưng không thay thế permission model hay isolation của host đối với arbitrary filesystem, process và network access. Hãy sử dụng sandbox và approval settings của chính coding-agent host.
 
-Hãy giữ source code, Git history, test code và production artifacts tại các vị trí phù hợp trong project.
+Project-native test runner và SDD verifier cung cấp evidence cho các tests được chọn và candidate đã pin. Chúng không thay thế toàn bộ regression suite, CI pipeline, security scanning hoặc manual product validation của project.
 
----
+## Runtime context và observability
 
-## Cập nhật
+Native hooks và Workspace MCP đảm nhiệm các vai trò bổ trợ nhau:
 
-Các phiên bản mới có thể được phân phối dưới dạng commits vào public repository.
+- Hooks cung cấp hoặc làm mới context cho session/assignment hiện tại và preflight các managed actions được hỗ trợ.
+- Workspace MCP cung cấp ticket, knowledge, workflow và assignment tools cho agent sử dụng.
+- Runtime kiểm tra phase hiện tại, assignment, revision và policy trước khi cho phép các managed operations được hỗ trợ, sau đó ghi checkpoints và traces vào SQLite.
 
-Từ workspace root:
+Khi resume, agent nên tiếp tục từ task/run checkpoint đang hoạt động và chỉ yêu cầu phần context còn thiếu hoặc đã cũ. Explicit assignment sử dụng ticket ID và assignment token được truyền qua môi trường của agent process; không đưa token vào prompt, source control hoặc shared settings. Cần khởi động lại agent session khi skill được thêm, xóa hoặc đổi tên vì host có thể đã nạp danh sách skills tại thời điểm session bắt đầu.
 
-```bash
-pnpm workspace:update --dry-run
-pnpm workspace:update
-```
+Trang **Runtime** (`/runtime`) hiển thị các managed hook decisions và Workspace MCP ticket calls gần đây. Xem log là dữ liệu chẩn đoán vận hành, không phải bằng chứng một action đã hoàn thành: hãy kiểm tra ticket evidence, test report hoặc Git candidate tương ứng. Log có thể chứa toàn bộ tool responses, ticket content hoặc prompt được echo lại.
 
-Hãy review các thay đổi được đề xuất trước khi áp dụng, đặc biệt nếu bạn đã tùy chỉnh workflows, skills hoặc agent instructions.
+## Tài liệu tham khảo
 
----
+- [Workspace instructions](AGENTS.md)
+- [Task planning workflow](.agents/workflows/task-planning.md)
+- [Task implementation workflow](.agents/workflows/task-implementation.md)
+- [Ticket và managed execution reference](.agents/skills/use-sdd-space/references/tickets.md)
+- [Runtime setup và troubleshooting](.agents/skills/setup-sdd-runtime/SKILL.md)
+- [Agent integrations](integrations/)
 
 ## Các nguyên tắc thiết kế
 
-1. **Specification trước implementation:** hiểu vấn đề và thống nhất behavior mong muốn trước khi coding.
-2. **Approval trước execution:** công việc quan trọng phải bắt đầu dựa trên specification và plan đã được phê duyệt.
-3. **Tests được suy ra từ acceptance criteria:** mọi behavioral change cần có test coverage có thể quan sát.
-4. **Red trước Green:** chứng minh test có thể phát hiện behavior còn thiếu trước khi triển khai.
-5. **Refactor khi tests đang xanh:** cải thiện cấu trúc mà không làm mất behavior đã được kiểm chứng.
-6. **Evidence thay vì chỉ khẳng định:** ghi nhận commands, results và candidate identities thực tế.
-7. **Review đúng candidate:** human review phải tương ứng với Git snapshot đã được verify.
-8. **Lưu trạng thái ngoài conversation:** workspace là nguồn lưu trữ execution context lâu dài.
-9. **Con người làm chủ decisions:** agent đề xuất và thực thi; con người giữ quyền quyết định đối với các vấn đề quan trọng về sản phẩm và delivery.
+1. **Specification trước implementation:** thống nhất behavior và constraints trước khi code.
+2. **Approval trước managed execution:** bắt đầu từ specification và plan đã được duyệt.
+3. **Tests truy ngược về Acceptance Criteria:** biến behavioral intent thành điều có thể quan sát.
+4. **Red trước Green:** chứng minh test phát hiện được behavior còn thiếu.
+5. **Refactor khi đang green:** cải thiện cấu trúc nhưng không làm mất behavior đã verify.
+6. **Evidence quan trọng hơn lời khẳng định:** lưu kết quả thực tế và candidate identity.
+7. **Review đúng candidate:** approval phải khớp verified commit hoặc pull request.
+8. **Lưu state ngoài conversation:** dùng workspace làm execution record bền vững.
+9. **Con người quyết định các vấn đề quan trọng:** agent thực thi trong phạm vi đã duyệt.
 
-**SDD Space kết nối specification, implementation, testing và delivery thành một lifecycle liên tục, có thể truy vết — trong đó con người kiểm soát decisions và AI agents thực thi trong phạm vi đã được phê duyệt.**
+**SDD Space kết nối requirements, implementation, tests và delivery thành một vòng đời liên tục — với context bền vững, gates rõ ràng và evidence gắn với chính code được bàn giao.**

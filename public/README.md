@@ -2,288 +2,347 @@
 
 [Tiếng Việt](README.vi.md)
 
-**A specification-driven development workspace that connects human decisions, AI coding agents, and test-driven implementation into one verifiable software delivery lifecycle.**
+**A local-first development workspace that turns AI-assisted coding into a persistent, reviewable, evidence-backed delivery process.**
 
-SDD Space provides a persistent control plane for software development with AI coding agents.
+SDD Space connects product intent, project knowledge, specifications, execution plans, coding agents, native tests, reviews, and Git delivery. Work is recorded in a workspace instead of being left inside a single model conversation, so an agent can recover the current task, approved scope, progress, and evidence across sessions.
 
-It connects product requirements, technical decisions, implementation plans, code changes, automated tests, reviews, and delivery evidence in one traceable lifecycle.
+> **SDD governs what should be built and the decisions around it. TDD proves that each behavioral change works. SDD Space connects both practices through a managed runtime and persistent project state.**
 
-Instead of treating an AI coding session as an isolated conversation, SDD Space gives every task a durable context and execution history. Agents can retrieve previous decisions, understand the approved scope, execute work, record progress, and resume from persisted state across sessions.
+## The complete SDD + TDD lifecycle
 
-**SDD defines what should be built and governs the development lifecycle. TDD ensures that each behavioral change is implemented and verified through executable tests.**
+SDD is the outer control loop: it captures intent, resolves context, creates a specification, obtains approval, and governs delivery. TDD is the inner engineering loop: it turns approved acceptance criteria into executable tests and drives implementation through Red, Green, and Refactor.
 
----
-
-## One integrated development lifecycle
-
-SDD and TDD are complementary practices operating at different levels.
-
-- **SDD — the outer lifecycle:** manages intent, requirements, decisions, specifications, approval, execution, verification, review, and delivery.
-- **TDD — the inner engineering loop:** turns approved acceptance criteria into executable tests and incrementally implements the behavior through Red, Green, and Refactor.
-
-The following diagram shows how both practices work together, including human decision gates, agent execution, persisted evidence, and feedback loops.
+The diagram below shows how the lifecycle, human decisions, runtime checks, Git worktrees, and durable evidence fit together.
 
 ```mermaid
 flowchart TB
-    START(["New request / issue / feature / feedback"])
+    REQUEST([New request / issue / feature / feedback])
 
-    subgraph SDD1["SDD · 1. DISCOVERY AND CONTEXT"]
-        INTAKE["Capture request and source evidence"]
-        FEATURE["Identify or create feature context"]
-        RETRIEVE["Retrieve existing requirements, decisions, history and project knowledge"]
-        INSPECT["Explore current codebase, architecture, constraints and native tests"]
-        GAP{"Missing context, ambiguity or conflict?"}
-        CLARIFY["Ask targeted questions and record answers as evidence"]
-        DECIDE["Record confirmed decisions and versioned requirements"]
+    subgraph INTAKE["1 · INTAKE — understand and anchor the work"]
+        READ[Recover active run and inspect workspace state]
+        DISCOVER[Search related tickets and knowledge; read scoped source code]
+        SCOPE{Which scope should own this request?}
+        CONFIRM[Human confirms: link existing Group / Feature, create Group, or standalone]
+        INTAKE_ARTIFACT[Persist intake summary and source references]
     end
 
-    subgraph SDD2["SDD · 2. SPECIFICATION AND APPROVAL"]
-        SPEC["Write scenarios, exceptions and contracts"]
-        AC["Define observable, independently verifiable Acceptance Criteria"]
-        PLAN["Plan steps and dependencies against a branch and full commit SHA"]
-        TESTPLAN["Map each behavioral AC to native test cases, fixtures and expected outcomes"]
-        APPROVAL{"Human approves this exact specification and plan revision?"}
-        REVISE["Revise scope, requirements or plan"]
+    subgraph SDD["2 · SDD — define and approve the change"]
+        SPEC[Write the specification first]
+        CONTRACT[Define scenarios, contracts, exceptions, and stable Acceptance Criteria IDs]
+        PLAN[Create ordered plan: scope, dependencies, paths, Git revision, test cases, and evidence]
+        CONFLICT{Unresolved knowledge or scope conflict?}
+        CLARIFY[Ask the right person; record the answer and decision]
+        VALIDATE[Validate plan and links to requirements and test inputs]
+        APPROVAL{SDD review: approve this exact specification and plan revision?}
+        SDD_ARTIFACT[Persist approved specification, plan revision, and source references]
     end
 
-    subgraph SDD3["SDD · 3. CONTROLLED IMPLEMENTATION"]
-        PREPARE["Compare checkout to planned SHA and establish baseline"]
-        STEP["Select next approved implementation step"]
-        CHANGE{"Does this step change observable behavior?"}
-
-        subgraph TDD["TDD · INNER RED → GREEN → REFACTOR LOOP"]
-            RED["RED · Write a focused native test"]
-            RUNRED["Run test against pre-change behavior"]
-            REDOK{"Expected assertion fails?"}
-            REDFIX["Fix test, fixture or setup; establish a valid Red result"]
-            GREEN["GREEN · Implement the smallest production change"]
-            RUNGREEN["Run the same test and relevant regressions"]
-            GREENOK{"All required tests pass?"}
-            GREENFIX["Correct implementation and rerun tests"]
-            REFACTOR["REFACTOR · Improve structure without changing behavior"]
-            RUNREFACTOR["Rerun focused tests after refactoring"]
-            REFACTOROK{"Still green?"}
-            REFACTORFIX["Correct refactoring regression"]
-        end
-
-        NONBEHAVIOR["Make scoped non-behavioral change"]
-        STEPVERIFY["Verify step against its acceptance criteria"]
-        PROGRESS["Persist step status, test results, Git checkpoints and evidence"]
-        MORE{"More approved steps?"}
-        SCOPECHANGE{"Does new information require changing approved scope or behavior?"}
+    subgraph TDD["3 · TDD — implement only the approved plan"]
+        WORKTREE[Prepare task worktree from planned repository and Git revision]
+        STEP[Select next approved plan step]
+        BEHAVIOR{Does this step change observable behavior?}
+        RED[RED · Write focused native test]
+        RED_RUN[Run against pre-change snapshot]
+        RED_OK{Does the expected assertion fail?}
+        GREEN[GREEN · Make the smallest production change]
+        GREEN_RUN[Run same case and relevant regressions]
+        GREEN_OK{Do required tests pass?}
+        REFACTOR[REFACTOR · Improve structure while preserving behavior]
+        REFACTOR_RUN[Re-run focused tests]
+        REFACTOR_OK{Is refactored code still green?}
+        STEP_CHECK[Check step against its Acceptance Criteria]
+        PROGRESS[Persist step status, test evidence, and Git checkpoints]
+        MORE{More approved steps?}
+        INTEGRATE[Integrate independent worktrees and validate write scope]
+        FINAL[Run final native verification on integrated candidate]
+        FINAL_OK{Does evidence match approved revision and exact candidate?}
+        AGENT_REVIEW[Review integrated diff, architecture, rules, and acceptance coverage]
     end
 
-    subgraph SDD4["SDD · 4. INTEGRATION AND VERIFICATION"]
-        INTEGRATE["Integrate all implementation work"]
-        CANDIDATE["Create final candidate Git snapshot"]
-        REGRESSION["Run acceptance tests, regression suites, typecheck, lint, build and applicable smoke checks"]
-        TDDCHECK["Validate Red / Green / Refactor evidence and test identity against the final candidate"]
-        VERIFY{"All required checks pass and evidence matches the candidate?"}
-        FIX["Record failures and reopen affected implementation steps"]
-        AGENTREVIEW["Agent review · inspect full diff, architecture, rules, acceptance coverage and evidence"]
-        FINDINGS{"Blocking findings?"}
-        REVIEWFIX["Fix in-scope findings and repeat verification"]
+    subgraph DELIVER["4 · DELIVER — review and publish the verified candidate"]
+        HUMAN_REVIEW[Present verified candidate, diff, test results, and limitations]
+        LOCAL_GATE{Local review gate}
+        PUBLISH[Publish the same verified Git commit through configured provider]
+        PR_GATE{Pull-request review gate}
+        MERGE[Merge approved pull request]
+        COMPLETE([Complete run and preserve delivery evidence])
     end
 
-    subgraph SDD5["SDD · 5. HUMAN REVIEW AND DELIVERY"]
-        REQUESTREVIEW["Request human review with exact candidate, diff, results and limitations"]
-        HUMAN{"Human review decision"}
-        FEEDBACK["Record review feedback and requested changes"]
-        CONFIRM["Confirm review of the verified candidate"]
-        MATCH{"Approved revision and reviewed Git candidate still match?"}
-        COMMIT["Commit reviewed changes"]
-        DELIVER["Push branch / create PR / record pipeline"]
-        CLOSE["Close task and preserve delivery evidence"]
-    end
+    STATE[(SQLite workspace state<br/>Tickets · revisions · knowledge links<br/>Workflow runs · artifacts · traces<br/>Assignments · verification · review · delivery)]
 
-    subgraph STATE["PERSISTENT WORKSPACE STATE · AVAILABLE ACROSS SESSIONS AND AGENTS"]
-        KNOWLEDGE[("Requirements · Decisions · Evidence · Provenance · Revisions")]
-        EXECUTION[("Task · Approved plan · Step progress · Blockers")]
-        ENGINEERING[("Test cases · Red/Green evidence · Git snapshots · Verification")]
-        DELIVERY[("Review · Commits · PR · Pipeline · Delivery history")]
-    end
+    REQUEST --> READ --> DISCOVER --> SCOPE
+    SCOPE -->|Link existing scope| CONFIRM
+    SCOPE -->|Create Group / standalone| CONFIRM
+    CONFIRM --> INTAKE_ARTIFACT --> SPEC
+    SPEC --> CONTRACT --> PLAN --> CONFLICT
+    CONFLICT -->|Yes| CLARIFY --> SPEC
+    CONFLICT -->|No| VALIDATE --> APPROVAL
+    APPROVAL -->|Changes requested| SPEC
+    APPROVAL -->|Approved or disabled by config| SDD_ARTIFACT --> WORKTREE
 
-    START --> INTAKE
-    INTAKE --> FEATURE --> RETRIEVE --> INSPECT --> GAP
-    GAP -->|Yes| CLARIFY --> DECIDE
-    GAP -->|No| DECIDE
-    DECIDE --> SPEC --> AC --> PLAN --> TESTPLAN --> APPROVAL
-
-    APPROVAL -->|Changes requested| REVISE --> SPEC
-    APPROVAL -->|Approved| PREPARE
-
-    PREPARE --> STEP --> CHANGE
-    CHANGE -->|Yes| RED
-    RED --> RUNRED --> REDOK
-    REDOK -->|No| REDFIX --> RUNRED
-    REDOK -->|Yes| GREEN
-    GREEN --> RUNGREEN --> GREENOK
-    GREENOK -->|No| GREENFIX --> RUNGREEN
-    GREENOK -->|Yes| REFACTOR
-    REFACTOR --> RUNREFACTOR --> REFACTOROK
-    REFACTOROK -->|No| REFACTORFIX --> RUNREFACTOR
-    REFACTOROK -->|Yes| STEPVERIFY
-
-    CHANGE -->|No| NONBEHAVIOR --> STEPVERIFY
-    STEPVERIFY --> PROGRESS --> MORE
+    WORKTREE --> STEP --> BEHAVIOR
+    BEHAVIOR -->|Yes| RED --> RED_RUN --> RED_OK
+    RED_OK -->|No — fix test or setup| RED
+    RED_OK -->|Yes| GREEN --> GREEN_RUN --> GREEN_OK
+    GREEN_OK -->|No| GREEN
+    GREEN_OK -->|Yes| REFACTOR --> REFACTOR_RUN --> REFACTOR_OK
+    REFACTOR_OK -->|No| GREEN
+    REFACTOR_OK -->|Yes| STEP_CHECK
+    BEHAVIOR -->|No — use appropriate check| STEP_CHECK
+    STEP_CHECK --> PROGRESS --> MORE
     MORE -->|Yes| STEP
-    MORE -->|No| INTEGRATE
+    MORE -->|No| INTEGRATE --> FINAL --> FINAL_OK
+    FINAL_OK -->|No — reopen affected work| STEP
+    FINAL_OK -->|Yes| AGENT_REVIEW --> HUMAN_REVIEW
 
-    INTEGRATE --> CANDIDATE --> REGRESSION --> TDDCHECK --> VERIFY
-    VERIFY -->|No| FIX --> STEP
-    VERIFY -->|Yes| AGENTREVIEW --> FINDINGS
-    FINDINGS -->|Yes, within approved scope| REVIEWFIX --> INTEGRATE
-    FINDINGS -->|No blocking findings| REQUESTREVIEW
+    HUMAN_REVIEW --> LOCAL_GATE
+    LOCAL_GATE -->|Rejected| STEP
+    LOCAL_GATE -->|Approved or disabled by config| PUBLISH --> PR_GATE
+    PR_GATE -->|Changes requested| STEP
+    PR_GATE -->|Approved or disabled by config| MERGE --> COMPLETE
 
-    REQUESTREVIEW --> HUMAN
-    HUMAN -->|Changes requested| FEEDBACK --> STEP
-    HUMAN -->|Scope or behavior decision needed| CLARIFY
-    HUMAN -->|Confirmed| CONFIRM --> MATCH
-    MATCH -->|No · revision or candidate changed| APPROVAL
-    MATCH -->|Yes| COMMIT --> DELIVER --> CLOSE
-
-    PLAN -->|Material plan change| REVISE
-    SCOPECHANGE -.->|Yes| REVISE
-    SCOPECHANGE -.->|No| STEP
-
-    KNOWLEDGE -.-> RETRIEVE
-    DECIDE -.-> KNOWLEDGE
-    SPEC -.-> KNOWLEDGE
-    PROGRESS -.-> EXECUTION
-    RED -.-> ENGINEERING
-    GREEN -.-> ENGINEERING
-    REFACTOR -.-> ENGINEERING
-    VERIFY -.-> ENGINEERING
-    CLOSE -.-> DELIVERY
+    READ -.-> STATE
+    INTAKE_ARTIFACT -.-> STATE
+    PLAN -.-> STATE
+    PROGRESS -.-> STATE
+    FINAL -.-> STATE
+    COMPLETE -.-> STATE
 ```
 
-### How SDD and TDD work together
+**Approval gates are configurable.** A disabled gate is recorded as skipped by configuration; it is not a human approval. Material changes to the approved specification or plan return the work to SDD and require the applicable review again.
+
+### How SDD and TDD fit together
 
 | Concern | SDD responsibility | TDD responsibility |
-|---|---|---|
-| Intent | Capture the user's problem and expected outcome | Not responsible for defining product intent |
-| Requirements | Define versioned requirements and decisions | Translate behavioral acceptance criteria into executable checks |
-| Planning | Define scope, dependencies and implementation steps | Identify test cases, fixtures and expected failures |
-| Implementation | Govern approved scope and progress | Drive each behavioral change through Red → Green → Refactor |
-| Verification | Require evidence for all acceptance criteria | Prove expected behavior through actual test execution |
-| Change management | Re-approve material specification or plan changes | Re-establish Red when test inputs or behavior assumptions change |
-| Review | Bind human review to the exact approved revision and Git candidate | Ensure the reviewed candidate retains valid test evidence |
-| Delivery | Preserve commit, PR and pipeline history | Provide behavioral evidence supporting the delivered implementation |
+| --- | --- | --- |
+| Intent | Understand the problem and desired outcome | Does not decide product intent |
+| Requirements | Define versioned requirements, scenarios, and decisions | Convert behavioral acceptance criteria into executable checks |
+| Planning | Set boundaries, dependencies, repository revision, and implementation steps | Identify native cases, fixtures, and expected Red assertions |
+| Implementation | Keep work within approved scope and record progress | Drive behavioral changes through Red → Green → Refactor |
+| Verification | Require evidence for approved requirements and candidate | Prove behavior through actual native test execution |
+| Change management | Revisit approval when scope or behavior materially changes | Re-establish valid Red evidence when test assumptions change |
+| Delivery | Bind review and publication to the verified candidate | Preserve test evidence for that candidate |
 
-**The key relationship:** Acceptance Criteria are the contract between SDD and TDD.
+**Acceptance Criteria are the contract between SDD and TDD.** Each behavioral criterion should map to one or more identifiable test cases. The execution plan defines when those cases are introduced and run; TDD supplies executable evidence; SDD keeps that evidence connected to the approved requirement and delivery candidate.
 
-Each behavioral Acceptance Criterion should have one or more identifiable test cases. The implementation plan defines when those cases are developed and executed. TDD produces evidence that the behavior works. SDD ensures that the evidence belongs to the correct requirement, approved revision, and final delivery candidate.
+For managed native TDD, the verifier checks pinned test inputs against clean Red, Green, and final-candidate snapshots. A test setup error, skipped case, mismatched assertion, or failed runner is not a valid Red or Green result. Behavior-preserving refactoring should begin from a passing characterization baseline. Non-behavioral changes should use suitable observable checks rather than an artificial Red–Green cycle.
 
-TDD does not replace integration testing, security checks, static analysis, manual UX validation, or other forms of verification. Non-behavioral changes should use appropriate observable checks rather than artificial Red–Green cycles.
+## Architecture
 
-For behavior-preserving refactoring, establish a passing characterization-test baseline before changing implementation, then verify the same behavior afterward.
+SDD Space keeps the coding-agent host, workspace interfaces, managed runtime, and project execution environment separate.
 
----
+```mermaid
+flowchart LR
+    HUMAN[Developer / reviewer]
+    AGENT[Coding agent host<br/>Claude Code · Codex · Copilot · Antigravity]
 
-## Why SDD Space?
+    subgraph ENTRY[Workspace entry points]
+        UI[Local web UI]
+        CLI[sdd CLI]
+        HOOK[Native hook adapter]
+        MCP[Workspace MCP over stdio]
+    end
 
-### 1. Durable context instead of conversation-only memory
+    subgraph CORE[Shared SDD Space services]
+        API[HTTP API / Socket.IO]
+        TICKET[Ticket and knowledge services]
+        RUNTIME[Managed workflow runtime]
+        POLICY[Phase tool guardrails and human gates]
+    end
 
-AI agents frequently lose context across sessions, model changes, and delegated tasks.
+    DB[(Local SQLite database)]
+    GIT[Project Git repositories and scoped worktrees]
+    TESTS[Project-native test runners]
+    PROVIDER[Configured delivery provider, e.g. GitHub]
 
-SDD Space stores the information needed to continue work:
+    HUMAN --> UI --> API --> TICKET
+    HUMAN --> CLI --> TICKET
+    AGENT --> HOOK --> CLI --> RUNTIME
+    AGENT --> MCP --> TICKET
+    TICKET <--> RUNTIME
+    RUNTIME --> POLICY
+    TICKET <--> DB
+    RUNTIME <--> DB
+    RUNTIME --> GIT
+    GIT --> TESTS
+    RUNTIME --> PROVIDER
+```
 
-- Requirements and their revision history.
-- Decisions, answers, and original source evidence.
-- Relationships between features, requirements, decisions, and tasks.
-- Approved specifications and execution plans.
-- Implementation progress, blockers, and review feedback.
-- Test results, Git snapshots, commits, pull requests, and pipelines.
+- **Web UI** provides the local board, ticket details, workflow and skill editors, reviews, and runtime visibility.
+- **CLI** supports workspace administration, ticket operations, diagnostics, and native-hook dispatch.
+- **Workspace MCP** exposes ticket and workflow tools to an agent over local stdio.
+- **Native hooks** connect supported agent lifecycle and tool events to the CLI/runtime for context delivery and managed-operation preflight.
+- **Managed runtime** tracks the active phase, checks phase-specific operations, validates transitions, and coordinates verification and delivery.
+- **SQLite** is the durable workspace record. Source code, Git history, and native test files remain in the project repositories.
 
-An agent can resume work by retrieving the current task and its related context rather than relying on a previous conversation.
+### Guidance and managed execution are different layers
 
-### 2. Human-controlled decisions and approvals
+These parts work together, but they are not interchangeable:
 
-Agents can explore, propose, implement, and verify. Humans retain authority over consequential decisions.
+| Layer | Lives in | Responsibility |
+| --- | --- | --- |
+| Workspace instructions | `AGENTS.md`, `PROJECTS.md` | Shared rules, project boundaries, and routing |
+| Skills | `.agents/skills/` | Reusable agent capabilities and focused reference material |
+| Workflow definitions | `.agents/workflows/*.md` | Editable stages, branches, instructions, and workflow-specific gates |
+| Managed workflow run | SQLite runtime state | Persisted Intake → SDD → TDD → Deliver phase, artifacts, transitions, and trace evidence |
 
-Approval is tied to a specific task revision. If the approved specification or plan changes materially, approval must be obtained again.
+A Markdown workflow explains how an agent should perform a task. A managed workflow run records and checks the lifecycle of a specific request. The runtime uses phase-specific tool allow-lists for managed operations; Markdown instructions alone are not the enforcement boundary.
 
-Human review is also a delivery gate. A verified candidate is presented with its diff, test results, and known limitations. Committing or delivering requires confirmation of the reviewed candidate.
+## Managed execution model
 
-### 3. Evidence-based implementation
+A managed workflow run moves through four persisted phases. Each phase has its own tool surface and exit requirements; the runtime rejects a phase transition when the required artifact or evidence is missing, stale, or tied to a different revision.
 
-A completed checklist is not proof that software works.
+```mermaid
+flowchart LR
+    I["INTAKE<br/>Recover run · search graph<br/>read scoped source"]
+    S["SDD<br/>Confirm scope · resolve conflicts<br/>write spec and plan · review"]
+    T["TDD<br/>Provision worktree · execute steps<br/>Red / Green / Refactor · verify"]
+    D["DELIVER<br/>Local review · publish PR<br/>PR review · merge"]
+    C([Completed])
+    I -->|Intake summary and source refs| S
+    S -->|Approved spec artifact and worktree| T
+    T -->|TDD report for verified candidate| D
+    D -->|Delivery report and merge evidence| C
+    D -.->|Review rejected| T
+    S -.->|Plan needs revision| S
+```
 
-SDD Space connects implementation to observable evidence:
+| Phase | What the runtime expects | What is recorded before moving on |
+| --- | --- | --- |
+| **Intake** | Recover an active run or inspect workspace state, search current ticket knowledge, read scoped project source, and resolve the parent/scope decision when required | Intake summary with knowledge revisions and source references |
+| **SDD** | Bind a task, confirm its parent scope, resolve knowledge conflicts, write the specification before the execution plan, validate the plan, and pass the configured SDD review | Specification artifact, approved ticket/knowledge revisions, plan steps, and provisioned worktree identity |
+| **TDD** | Work in the provisioned ticket worktree, complete approved plan steps, run managed native test evidence, integrate prepared child work, and verify the candidate | TDD report and verification evidence pinned to the task revision and candidate commit |
+| **Deliver** | Re-check the candidate, wait on enabled local and PR review gates, publish and merge through the configured provider | Delivery report, pull-request identity, merge result, and completion history |
 
-- Stable Acceptance Criteria identifiers.
-- Native test case identities.
-- Actual Red and Green execution results.
-- Refactoring and regression results.
-- Exact Git snapshots and candidate commits.
-- Verification and review records.
+A review rejection during Deliver returns the run to TDD for rework. It does not silently publish a different candidate. The runtime checks that the worktree still contains the verified commit before delivery operations proceed.
 
-The same evidence can be inspected by a different agent or a human reviewer.
+### Managed native TDD inputs
 
-### 4. Multi-session and multi-agent continuity
+For a managed task that uses native TDD, declare the test contract in the approved execution plan before approval. The plan contains one fenced `sdd-tdd` block with the Acceptance Criterion ID, test-case ID, expected Red assertion ID, test paths, and (when required) the native runner command.
 
-Work can be divided into independently executable steps when dependencies permit.
+```sdd-tdd
+{
+  "criterionId": "AC-1",
+  "testId": "inventory.limit.rejects-overflow",
+  "expectedRedAssertion": "inventory.limit.exceeded",
+  "testFiles": ["src/inventory/inventory.test.ts"],
+  "command": ["/absolute/path/to/node", "./node_modules/.bin/vitest", "run", "src/inventory/inventory.test.ts"]
+}
+```
 
-Each agent receives a defined scope, approved contracts, acceptance criteria, checkout, and verification expectations. The coordinating agent remains responsible for integration, shared interfaces, progress, final verification, and delivery gates.
+The review assignment runs the pinned test against clean Red, Green, and final-candidate Git snapshots. The verifier checks the selected case and expected assertion; missing or skipped cases, a mismatched assertion, runner failures, and inconsistent exit status block verification. Standalone replay is useful for diagnosis but does not unlock a managed ticket's review gate.
 
-Independent work is not considered complete until the integrated candidate passes the required checks.
+### Parallel implementation
 
----
+Independent plan steps can be executed concurrently when their dependencies and write scopes do not overlap. SDD Space prepares isolated worktrees and step-specific context, then validates each worker's commit before integrating it into the ticket worktree.
 
-## Core concepts
+```mermaid
+flowchart TB
+    PLAN[Approved plan with dependencies, Acceptance Criteria, and write scopes]
+    READY[Select ready independent steps]
+    subgraph WAVE[Isolated worker wave — up to four workers]
+        A[Worker A<br/>Worktree A]
+        B[Worker B<br/>Worktree B]
+        C[Worker C<br/>Worktree C]
+        D[Worker D<br/>Worktree D]
+    end
+    CHECK[Validate clean commits and each write scope]
+    INTEGRATE[Integrate accepted commits into ticket worktree]
+    FINAL[Run final native TDD and verification on integrated candidate]
+    PLAN --> READY
+    READY --> A
+    READY --> B
+    READY --> C
+    READY --> D
+    A --> CHECK
+    B --> CHECK
+    C --> CHECK
+    D --> CHECK
+    CHECK --> INTEGRATE --> FINAL
+```
 
-| Concept | Purpose |
-|---|---|
-| Workspace | The project environment containing agent instructions, workflows, skills, and persistent data |
-| Group | A coherent product capability or related work theme |
-| Feature | A use case or product behavior within a group |
-| Requirement | A versioned statement of expected product behavior |
-| Decision | A recorded and traceable resolution of an important question |
-| Task | The approval and implementation unit |
-| Evidence | Source material, Q&A, review, or verification information supporting work |
-| Acceptance Criteria | Observable conditions that define when a requirement is satisfied |
-| Execution Plan | Ordered, monitorable implementation steps |
-| TDD Cycle | The Red–Green–Refactor sequence for a behavioral change |
-| Verification | Evidence that the candidate satisfies its approved requirements |
-| Delivery | The reviewed commit, pull request, pipeline, and completion history |
+The coordinator owns shared contracts, dependencies, progress, integration, final verification, and delivery gates. A worker's successful local result is not, by itself, evidence that the integrated candidate is complete.
 
-A typical product hierarchy is:
+### Managed workflow runs and ticket-only work
+
+SDD Space supports both a four-phase managed workflow run and ticket-oriented execution:
+
+- **Managed workflow run:** the runtime persists the phase (`intake`, `sdd`, `tdd`, `deliver`, `completed`), revision, phase artifacts, gates, and execution trace. Use it when the agent should follow the complete lifecycle from a new request through delivery.
+- **Ticket-only execution:** work starts from an existing Group, Feature, or Task and follows the ticket's assigned Markdown workflow, such as `task-planning` and `task-implementation`. Ticket revisions, approvals, progress, verification, and local review are still recorded, but this is not represented as a new four-phase run.
+
+Use the mode appropriate to the work. Do not infer a managed workflow run merely because a ticket or Markdown workflow exists.
+
+## What is persisted?
+
+SDD Space keeps the context needed to understand why a change was made and whether the delivered candidate is the one that was reviewed.
+
+| Data area | Examples |
+| --- | --- |
+| Tickets and revisions | Groups, Features, Tasks, Requirements, Decisions, Evidence, specifications, plans, questions, feedback, status history |
+| Knowledge and provenance | Linked knowledge revisions, source references, evidence, conflict assessments |
+| Execution state | Workflow run ID, current phase, revision, active artifact, assignments, checkpoints, step progress |
+| Verification | Native test identities, Red/Green/Refactor results, Git snapshots, verification records, candidate commit |
+| Delivery | Local review decisions, pull-request identity, merge result, pipeline metadata, delivery history |
+| Runtime trace | Managed hook decisions and workspace MCP calls for operational inspection |
+
+Workflow runs persist phase artifacts such as an intake summary, specification artifact, TDD report, and delivery report. Artifacts carry content hashes and source references; phase transitions are recorded with revisions and receipts. Resuming work is therefore a data-retrieval problem rather than a reconstruction of the previous conversation.
+
+## Core ticket model
+
+A common product hierarchy looks like this:
 
 ```text
 Group
-  └── Feature
-        ├── Requirement
-        ├── Decision
-        └── Task
-              ├── Approved specification
-              ├── Execution plan
-              ├── TDD cycles
-              ├── Verification evidence
-              ├── Review
-              └── Delivery
+└── Feature
+    ├── Requirement
+    ├── Decision
+    └── Task
+        ├── Specification and approved execution plan
+        ├── Acceptance Criteria and native test references
+        ├── Progress and implementation evidence
+        ├── Verification and review
+        └── Git commit, pull request, and delivery history
 ```
 
----
+An **Evidence** ticket can be linked under a Feature, Task, Requirement, or Decision. A Task is the usual approval and implementation unit. Existing tickets can be searched and reused rather than creating a disconnected record for every request.
+
+## Why SDD Space?
+
+### Durable context instead of conversation-only memory
+
+Requirements, decisions, plans, progress, and evidence live in the workspace. An agent can resume from the current ticket and runtime checkpoint instead of relying on a previous chat transcript.
+
+### Human authority over consequential decisions
+
+Agents can explore, propose, implement, and verify. People retain authority over scope choices, configured approval gates, and review decisions. Approval is connected to a specific revision and delivery review to a specific candidate.
+
+### Evidence instead of checklist claims
+
+A completed plan step is not proof that software works. SDD Space records actual test outcomes, Git snapshots, verification, and review evidence against the task.
+
+### Multi-agent work with controlled integration
+
+Independent plan steps can be assigned to separate agents in isolated worktrees with defined write scopes and acceptance criteria. The coordinator integrates the results and runs final verification against the integrated candidate. Parallel work is not complete merely because each worker finished locally.
 
 ## Installation
 
 ### Requirements
 
 - Node.js 22.5 or newer.
-- pnpm (recommended) or npm.
 - Git.
-- A coding agent such as Claude Code or Codex (optional, but recommended).
+- pnpm (recommended) or npm.
+- A coding agent such as Claude Code or Codex (optional).
 
-### 1. Clone the release
+### 1. Clone the release repository
 
-Use the release repository, not the development repository. The release already includes the compiled CLI, web UI, and agent integrations; no source build is needed.
+Use the compiled release repository. It contains the CLI, web UI, integrations, skills, and workflows; a source build is not required.
 
 ```bash
-git clone <repository-url> sdd-space
+git clone https://github.com/duongtrungnguyenrc/agent-workspace-release.git sdd-space
 cd sdd-space
 ```
 
-Keep the `.git` directory if you intend to receive future updates.
+Keep the `.git` directory if you want to apply future workspace updates.
 
 ### 2. Install production dependencies
 
@@ -291,7 +350,7 @@ Keep the `.git` directory if you intend to receive future updates.
 pnpm install --prod
 ```
 
-Alternatively:
+Or:
 
 ```bash
 npm install --omit=dev
@@ -303,29 +362,23 @@ npm install --omit=dev
 pnpm start
 ```
 
-Open:
+Open [http://127.0.0.1:8765](http://127.0.0.1:8765). The local SQLite database is created on first startup.
 
-```text
-http://127.0.0.1:8765
-```
+### 4. Inspect workspace configuration
 
-The local SQLite database is created automatically on first startup.
-
-### 4. Optional: Seed example tickets
+Startup creates `sdd.workspace.json` when it does not exist. Inspect the configured Git roots and approval settings with:
 
 ```bash
-pnpm sdd ticket seed
+sdd config --json
 ```
 
----
+The `sources` field identifies project Git roots. The `approvals` object controls the SDD review, local review, and pull-request review gates. Configure a delivery provider before using managed PR publication.
 
 ## Connect an AI coding agent
 
-For agent-assisted setup, ask the agent to use the `setup-sdd-runtime` skill from `.agents/skills/`. It is only needed for installation and troubleshooting, not everyday ticket work.
+The agent host still provides the model, tool execution, and its own permission or sandbox controls. SDD Space adds workspace tools and managed lifecycle checks.
 
-MCP gives the agent access to workspace tools. Native hooks connect agent sessions to the runtime; the runtime owns workflow checks and stores execution state in SQLite.
-
-After installing production dependencies, link the release's executables from the release directory:
+From the release directory, expose the CLI and MCP executables:
 
 ```bash
 npm link
@@ -333,7 +386,29 @@ command -v sdd
 command -v sdd-mcp
 ```
 
-The npm global bin directory must be on the agent's `PATH`. Run the following setup from the directory you use as the SDD workspace. If that is a separate project, use the absolute path to your **release clone** for the marketplace.
+Run the agent from the intended SDD workspace and make sure the agent process, CLI, MCP server, and local UI use the same workspace and database:
+
+```bash
+export SDD_WORKSPACE="$PWD"
+export SDD_AGENT_WORKFLOW=work
+# Optional when using a non-default database:
+export SDD_DB="$PWD/.sdd-space/workspace.sqlite"
+```
+
+Add a local stdio MCP server named **`sdd_workspace`** with command `sdd-mcp` and argument `--workspace`. For example:
+
+```json
+{
+  "mcpServers": {
+    "sdd_workspace": {
+      "command": "sdd-mcp",
+      "args": ["--workspace"]
+    }
+  }
+}
+```
+
+Keep the server name `sdd_workspace`; native hook integrations use it to identify workspace MCP calls.
 
 ### Claude Code
 
@@ -345,16 +420,12 @@ claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
 
 ### Codex CLI
 
-Use the native plugin. If you previously installed standalone SDD hooks, first run `sdd agent-hooks uninstall --harness codex` in the workspace. Codex combines plugin and project hooks rather than replacing one with the other.
-
 ```bash
 codex plugin marketplace add /absolute/path/to/sdd-space/integrations/codex
 codex plugin add sdd-space-runtime@sdd-space-local
 ```
 
-Trust the workspace and review the plugin definitions in `/hooks`. Installing the plugin does not grant hook trust. The plugin is installed in the selected `CODEX_HOME`; hooks remain inactive unless the session opts into SDD work or receives an assignment. If plugin installation is unavailable, use `sdd agent-hooks install --harness codex` **instead of** the plugin and review those hooks in `/hooks`. To uninstall the plugin, run `codex plugin remove sdd-space-runtime@sdd-space-local`. To uninstall the standalone fallback, run `sdd agent-hooks uninstall --harness codex` in the workspace.
-
-Merge this MCP entry into `.codex/config.toml` without overwriting existing settings:
+Merge the MCP server into `.codex/config.toml` without replacing existing settings:
 
 ```toml
 [mcp_servers.sdd_workspace]
@@ -363,299 +434,135 @@ args = ["--workspace"]
 env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_ID", "SDD_ASSIGNMENT_TOKEN"]
 ```
 
-### GitHub Copilot CLI and VS Code
-
-From the workspace, load the bundled native plugin for this CLI launch:
+### GitHub Copilot CLI
 
 ```bash
 copilot --plugin-dir /absolute/path/to/sdd-space/integrations/copilot/runtime
 ```
 
-Add a local stdio MCP server named `sdd_workspace` with command `sdd-mcp` and argument `--workspace` (use `/mcp` in the CLI). Both `sdd` and `sdd-mcp` must be on the harness's PATH.
-
-In VS Code, select the **Copilot** session target, not **Local**, **Claude**, or **Codex**. Open **Agent Customizations**, use **Install a plugin from source**, and select the same `runtime` directory. Add the MCP server through **MCP: Add Server**. Review the plugin and hook permissions before starting a session. Launch the harness in an environment that provides the SDD variables described below; do not store assignment tokens in editor settings or MCP JSON. To disconnect, omit `--plugin-dir` or disable the plugin in VS Code, and remove the MCP entry if no longer needed.
-
-The plugin requires `userPromptTransformed` support (tested on Copilot CLI 1.0.120). It retains the original transformed prompt and appends graph or active-step context. That hook cannot block a model turn; if it fails, use the MCP context commands below. This package does not integrate Copilot Cloud or its remote state, and does not register Copilot subagent hooks.
+Add the same local stdio MCP server through the CLI's MCP configuration. For VS Code, install the bundled plugin from **Agent Customizations → Install a plugin from source** and review hook permissions before use.
 
 ### Google Antigravity
 
-Use the [hook manifest](integrations/antigravity/runtime/hooks.json) and [MCP configuration](integrations/antigravity/runtime/mcp_config.json) in the release. The installer reads the hook manifest directly. Check workspace servers in an active session with `/mcp`.
+Add the MCP server to `.agents/mcp_config.json`, then install the hook registration from the workspace root:
 
-Run from the workspace root with the current release on PATH. Merge this server into `.agents/mcp_config.json`.
+```bash
+sdd agent-hooks install --harness antigravity
+```
+
+The bundled manifest and configuration are under `integrations/antigravity/runtime/`. Start a fresh session with `SDD_WORKSPACE` and `SDD_AGENT_WORKFLOW=work` set.
+
+See [setup-sdd-runtime](.agents/skills/setup-sdd-runtime/SKILL.md) for setup and troubleshooting, and the [managed workflow guide](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) for day-to-day execution.
+
+## Use SDD Space with an existing project
+
+You do not need to move source code into the release repository. Point SDD Space at the project workspace and include its Git root in `sdd.workspace.json`:
+
+```bash
+export SDD_WORKSPACE="/absolute/path/to/your-project"
+export SDD_DB="/absolute/path/to/your-project/.sdd-space/workspace.sqlite"
+```
+
+The project keeps its own source code, Git history, tests, and build commands. SDD Space stores workspace state separately.
+
+## CLI quick reference
+
+Run commands from the workspace root:
+
+```bash
+sdd --help
+sdd ticket --help
+sdd workflows
+sdd skills
+```
+
+Common ticket operations:
+
+```bash
+sdd ticket list
+sdd ticket get <ticket-id> --json
+sdd ticket create --type task --title "Add status filter"
+sdd ticket update <ticket-id> --specification @specification.md --execution-plan @plan.md
+sdd ticket approve <ticket-id> --actor user
+sdd ticket start <ticket-id>
+```
+
+For the full command surface, use `sdd ticket --help`. For runtime-managed work, prefer the active hook checkpoint and Workspace MCP tools rather than manually recreating execution context.
+
+## Delivery configuration
+
+Managed delivery uses the verified candidate from the ticket worktree. The workspace can call a provider command configured in `sdd.workspace.json`. The bundled GitHub adapter is available at `cli/github-delivery.mjs` and can use an authenticated GitHub CLI.
+
+Example configuration shape:
 
 ```json
 {
-  "mcpServers": {
-    "sdd_workspace": { "command": "sdd-mcp", "args": ["--workspace"] }
+  "version": 1,
+  "sources": ["src"],
+  "approvals": {
+    "sdd_review": true,
+    "local_review": true,
+    "pr_review": true
+  },
+  "delivery": {
+    "command": [
+      "node",
+      "/absolute/path/to/sdd-space/cli/github-delivery.mjs",
+      "owner/repository",
+      "main",
+      "origin"
+    ]
   }
 }
 ```
 
-```bash
-sdd agent-hooks install --harness antigravity
-SDD_WORKSPACE="$PWD" SDD_AGENT_WORKFLOW=work agy
-```
+Use a separate task for each Git root. Review the configured approval policy before starting work. A disabled gate is explicitly marked as skipped by configuration.
 
-The installer manages the `sdd-space` entry in `.agents/hooks.json`. Check it with `/hooks` in the CLI. Start a fresh session with the same workspace and environment for hooks and MCP. In work mode, PreInvocation injects intake on the first model call of a user turn. SessionStart restores an existing assignment. Assigned PreInvocation refreshes only when the checkpoint changes. PreToolUse checks managed start, step updates and review requests through both lazy and eager MCP calls. PostToolUse records successful observations. Antigravity ignores failed hook commands, so the SDD service also validates each operation. Remove the hook with `sdd agent-hooks uninstall --harness antigravity`. [Hooks](https://antigravity.google/docs/hooks) · [MCP](https://antigravity.google/docs/mcp)
+## Security and enforcement boundaries
 
-```mermaid
-flowchart TD
-  A{"Assignment?"} -->|Yes| B["SessionStart restores checkpoint"]
-  A -->|No| C{"Work mode, invocationNum = 0 and nonempty lastUserInput?"}
-  C -->|Yes| D["PreInvocation injects intake"]
-  C -->|No| E["No intake"]
-  B --> F["PreToolUse for start, step update or review"]
-  F -->|Denied| G["Return deny and reason"]
-  F -->|Allowed| H["SDD checks the operation again"]
-  H -->|Tool returned without error| I["PostToolUse records observation"]
-  I --> J["PreInvocation injects context if checkpoint changed"]
-  J --> F
-```
+SDD Space is local-first:
 
-If a relative edit from the workspace root cannot resolve Git evidence, retry the tool with the absolute file path inside the approved checkout. The hook does not redirect the original write. Managed actions acquire or resume their assignment when the checkout and ticket match.
-
-Antigravity `write_file` and `edit_file` calls report their destination in `toolCall.args.Path`. Reload the updated workspace hook registration to pick up both tool matchers.
-
-### Hook confirmations
-
-Reply naturally in the same conversation when a hook asks for a decision. No keyword, command or ticket ID is required. The agent interprets your reply to the specific question and reports consent or refusal through the native hook checkpoint. If the reply is unclear, the agent asks for clarification instead. The hook accepts the decision once for that session and requires the identical action to be retried within five minutes. A later reply or a different pending action invalidates the previous checkpoint.
-
-For an eligible unapproved task, the agent presents the current plan. If you approve it, the hook records approval on retry. Reads do not require consent, and subsequent edits within the active assignment do not ask again. Assignment takeover and commits with extra staged files are separate confirmations; neither grants verification, conflict resolution, local review confirmation, or publication.
-
-Isolated tests exercised native JSON through the CLI and SQLite. Live Antigravity discovery and injection remain unverified. PostToolUse alone never advances the step.
-
-### Runtime logs
-
-Open **Runtime** at `/runtime` to follow managed hook decisions and workspace MCP ticket calls. Use the same SQLite workspace for the server and agents. Restart existing server and MCP processes after updating. Filter by source, outcome or ticket such as `SDD-42`. Expand a row inline to inspect its duration, reason and full response. Switch between formatted and raw JSON. Press Escape to collapse. Scrolling pauses the tail. **Resume** returns to the newest events.
-
-The UI keeps up to 2,000 recent entries and renders the visible rows plus a small margin. SQLite retains 10,000 entries. Only expanded rows fetch output. Older events may lack output. The log stores the full response as delivered, with no additional masking or length limit. Responses can include sensitive ticket content or an echoed prompt. Protect workspace access and backups. Storage size depends on response size. Read-only sessions and unrelated tools are skipped. A successful preflight indicates permission to proceed. Verify execution separately in the ticket evidence.
-
-### Load context for the current step
-
-Use `view: "current"` for focused knowledge and briefs. Check `check.state` even with zero hits. On a non-clear result stop managed work and follow [conflict checks](.agents/skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks). Set `SDD_AGENT_CONTEXT=current` on workspace MCP to opt into current reads and compact update, move and progress replies. Keep history for explicit investigation.
-
-Start with [agent instructions](AGENTS.md). This README is for operators. Use `setup-sdd-runtime` for installation or troubleshooting. During ticket work, reuse fresh hook context and fetch only missing information.
-
-| Situation | Context to use |
-| --- | --- |
-| Q&A | Use `read-only` and query just the relevant record. |
-| No assignment | Use intake results. For a known task with missing details, call `ticket_brief` with `max_bytes: 4096` and inspect `manifest.omitted`. |
-| Planning | Complete the required pages below even when a summary is available. |
-| Assigned work | Continue from the checkpoint. Call `ticket_assignment_context` if missing or stale. Refresh on step or stage changes. |
-
-Runtime work tickets select context by stage. Use `ticket_assignment_source`, `ticket_assignment_knowledge` or `ticket_assignment_skill` for specific gaps. These reads leave the checkpoint unchanged. The skill must be listed in the ticket workflow. Only `SKILL.md` is delivered and the entire response must fit 8,192 bytes. Read individual reference sections locally when needed and permitted.
-
-### Start with graph and specification
-
-Set `SDD_WORKSPACE` to the workspace and `SDD_AGENT_WORKFLOW=work` for intake. Use `read-only` for Q&A. A single valid task ID leads to planning context. For a group or feature select a child task. Clarify scope before creating a draft task if the ID is unknown or nothing matches. Ask the user to choose among multiple IDs or inferred matches.
-
-When managed intake returns `scope-pending`, it includes an `intake_id`. To choose one of its listed candidates, run `sdd agent-intake confirm <handle> <ticket-id>` yourself from a separate local terminal in the same workspace. An agent can read the saved decision after restart with `sdd agent-intake resume <handle>`. Confirmation selects scope only; it does not approve a plan or authorize implementation. The command rejects confirmation from marked agent sessions; it is not a sandbox for processes with direct workspace access.
-
-In the board or ticket detail, **Approve** rechecks the graph and tracked source for the displayed plan version, even if HEAD changed. If the version changed, reload and review it. Incomplete evidence, unavailable source, unresolved conflicts and missing assessments still block approval. CLI approval requires a fresh planning context.
-
-For a runtime-managed task, load `ticket_planning_context` before editing the specification or plan, then refresh it before handing off for review. The runtime checks the exact graph revision references and tracked source against the saved context. Resolve graph conflicts before proceeding. Change the task's parent separately and reload context for the new scope before editing the plan.
-
-When `planning_evidence.complete` is false, repeat the request with the same task, query, checkout and path, passing the last `event_id` as `after_event_id` (CLI `--after-event-id`). Concatenate the text fragments for each revision in offset order and parse the JSON. A stale continuation requires a fresh read. The runtime compares the full tracked file even when the displayed excerpt is truncated.
-
-Example `ticket_planning_context` input for a tracked file. Highlight the **branch and full SHA**, inspect the diff before implementation and seek reapproval if the approach changes.
-
-```json
-{"id":42,"query":"inventory limit","path":"src/inventory.ts"}
-```
-
-### Start or resume a managed session
-
-### Four-phase workflow runs
-
-Startup creates `sdd.workspace.json` when missing. Check `sdd config --json` for configured Git roots and the three approval flags. Use the [workflow run guide](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) for Intake, SDD, TDD and Deliver. The Plan tab shows the current gate and execution trace. For GitHub delivery, set `delivery.command` to an argument array such as `["node", "/absolute/path/to/cli/github-delivery.mjs", "owner/repository", "main", "origin"]` with authenticated `gh`. Use a separate task per Git root.
-
-### Tickets without a workflow run
-
-Keep the MCP server name `sdd_workspace` so the hook matchers recognize its tools. Start the harness and MCP in `SDD_AGENT_WORKFLOW=work`. After plan approval, request implementation with `ticket_move` to `in_progress` or `sdd ticket start 42`. The hook selects the tracked planning file, paths in backticks in the approved plan and pinned test files. It resolves the task checkout from the Git branch or its ancestor's `source/.worktrees/SDD-42/<project>`. The session refreshes the checkpoint on use. No token setup is needed. For automatic review, the agent prepares the native command for the scoped repository and records it in the ticket’s approved plan. For a managed run with missing inputs or a changed scope, use `workflow_run_reopen_sdd`, update the same ticket, and call `workflow_plan_validate` before returning to TDD. The runtime reuses the existing worktree and applies the configured review gate.
-
-A plain `git commit -m "Save local candidate"` uses staged paths. Push, PR and merge still need a verified, reviewed HEAD. If a start or edit targets an unapproved task with a complete, current plan, the hook asks the agent to present that plan and request approval. Once the agent reports consent through the [hook confirmation checkpoint](#hook-confirmations), retrying the same operation records approval for that version and rechecks the normal gates. A changed plan needs fresh approval.
-
-For extra staged paths or a session handoff, answer the specific question naturally in the same conversation. The retry must match the pending operation and happen within five minutes; consent is single-use. These confirmations cannot approve a plan or grant verification or delivery rights.
-
-**Explicit assignment** remains available for a coordinator. Replace `42`, the query, and the tracked file with values for the assigned task:
-
-```bash
-export SDD_WORKSPACE="/absolute/path/to/workspace"
-sdd ticket agent-assign 42 --role implementation --query "inventory limit" --path src/inventory.ts --json
-```
-
-Launch the agent from the workspace or its assigned checkout. In the agent process environment, set `SDD_WORKSPACE` to the same path, `SDD_AGENT_TICKET_ID` to the numeric ticket ID, and `SDD_ASSIGNMENT_TOKEN` to the returned `assignment_token`. Set `SDD_DB` if the workspace uses a custom database. Keep the token out of prompts, source control, and agent settings; local MCP supplies it from the process environment.
-
-Without an assignment or explicit workflow mode, ordinary MCP tools remain available and hooks stay inactive. Hooks track session lifecycle, observe MCP start, step updates and review calls, and track subagents on Claude Code and Codex. Post-tool observations do not prove success; the runtime still checks managed actions when hooks do not run. Forced exit may omit the session-end event without deleting the stored checkpoint.
-
-Native prompt delivery was tested with Claude Code 2.1.181, Codex CLI 0.178.0, and Copilot CLI 1.0.120. VS Code setup uses the Copilot harness's plugin format; editor execution has not been verified. SDD preflight can deny a managed MCP call, but a permitted call still follows the harness's own approval settings. If hooks are unavailable, use `ticket_planning_context` for graph and source discovery and `ticket_agent_hook` with `step-resume` for the current assigned step. A Copilot Cloud job cannot read the developer's local SQLite database.
-
-Declare native TDD in the ticket's execution plan before approval, in one fenced `sdd-tdd` block containing JSON with `criterionId`, `testId`, `expectedRedAssertion`, `testFiles`, and `command`. List repository-relative paths to tests, fixtures, configuration and reporter inputs. Set `command` to a JSON array containing the absolute executable followed by the arguments for the native runner that emits the structured case report. For plans without a TDD block, the standard verifier and review gates still apply.
-
-For managed edits with native TDD, list the test paths in both the implementation scope and the plan's `sdd-tdd` block. Start implementation, write the test and preserve a clean test-only Git snapshot. With the review assignment on that clean commit, run `sdd tdd-check --ticket 42 --phase red` on the clean checkout. Pass an explicit `--input` only when replaying a distinct Red checkout. Resume the implementation assignment on the same commit. The expected native assertion unlocks in-scope production edits through supported edit tools. Refresh after a change. A changed test fingerprint, branch, HEAD or reviewer requires fresh Red evidence. The agent prepares disposable snapshots for the final replay and runs each managed command in a separate tool call. Delivery commits stay gated by human review. A failed or interrupted native replay blocks verification until a successful rerun. The final three-snapshot replay is still required.
-
-Use direct commands. Shell wrappers, arbitrary scripts and external editors can escape hook observation. Hooks cannot sandbox Git or filesystem access. Only runtime evidence unlocks managed verification. Reinstall the plugin or upgrade both event matchers in local copies after updating.
-
-Rerun hook installation to upgrade existing registrations. For runtime tickets reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. If a stale native session blocks a step, send a fresh prompt or restart the session. Copilot refreshes on the next prompt. After implementation, the agent resumes the review assignment on the clean candidate and supplies the absolute checkout paths of the two clean Git snapshots:
-
-```bash
-sdd tdd-check --ticket 42 --red /absolute/path/to/red --green /absolute/path/to/green
-```
-
-The runtime executes the pinned test on Red, Green and the assigned final candidate. Only the runtime's own result can unlock verification and review for that approved execution and candidate. A standalone `tdd-check` does not unlock the managed gate.
-
-Use the removal instructions for your harness above. For Claude Code run `claude plugin uninstall sdd-space-runtime@sdd-space-local --scope local`. Remove the MCP entry separately if no longer needed.
-
-### Install agent skills
-
-SDD Space stores reusable skills under:
-
-```text
-.agents/skills/
-```
-
-The Skills page helps connect selected skills to supported agent hosts, including Claude Code and Codex.
-
----
-
-## Project layouts
-
-SDD Space supports two common arrangements.
-
-### Use SDD Space as the workspace
-
-```text
-sdd-space/
-├── .agents/
-│   ├── workflows/
-│   └── skills/
-├── .sdd-space/
-│   └── workspace.sqlite
-├── cli/
-├── assets/
-└── source/
-```
-
-This is suitable for a new project or an initial evaluation.
-
-### Use an existing project as the workspace
-
-Copy the agent configuration into the project:
-
-```bash
-cd /path/to/your-project
-
-cp -R /path/to/sdd-space/.agents .
-cp /path/to/sdd-space/AGENTS.md .
-```
-
-Run the SDD Space CLI from the project:
-
-```bash
-node /path/to/sdd-space/cli/sdd.mjs serve
-```
-
-The project's code, instructions, and native tests remain in their original repository. Workspace state is stored under `.sdd-space/`.
-
----
-
-## CLI quick reference
-
-Run commands from the workspace root.
-
-```bash
-pnpm sdd --help
-pnpm sdd ticket --help
-```
-
-### Tickets and context
-
-```bash
-pnpm sdd ticket list
-pnpm sdd ticket get <ticket-id> --json
-pnpm sdd ticket brief <ticket-id> --json
-pnpm sdd ticket smart-search "<query>" --json
-pnpm sdd ticket events <ticket-id>
-```
-
-### Planning and progress
-
-```bash
-pnpm sdd ticket create --type task --title "<title>"
-pnpm sdd ticket update <ticket-id> --specification @specification.md
-pnpm sdd ticket approve <ticket-id>
-pnpm sdd ticket progress <ticket-id> --percent 50 --note "<progress>"
-pnpm sdd ticket hold <ticket-id>
-```
-
-### Review and delivery
-
-Request review after verification. Only the human reviewer confirms the verification event before delivery.
-
-```bash
-pnpm sdd ticket local-review <ticket-id> --status requested --description "<review notes>"
-pnpm sdd ticket local-review <ticket-id> --status confirmed --actor user --verification-event-id <event-id>
-pnpm sdd ticket add-commit <ticket-id> --commit-hash <sha>
-pnpm sdd ticket pr <ticket-id> --pr-url <url> --pr-status <status>
-pnpm sdd ticket pipeline <ticket-id> --pipeline-status <status> --pipeline-url <url>
-pnpm sdd ticket close <ticket-id>
-```
-
-A request to close a ticket or move it to `in_review` is sufficient for that status change, even after a revision change. This leaves verification and Git delivery approvals unchanged.
-
-### TDD verification
-
-For standalone TDD verification outside the managed review gate, run the following command.
-
-```bash
-pnpm sdd tdd-check --root <final-checkout> --input <execution.json>
-```
-
-The command validates actual test execution and the required Red/Green evidence against the specified Git snapshots. It is not a substitute for running the project's complete regression suite.
-
----
-
-## Data and security
-
-SDD Space is local-first.
-
-- SQLite stores workspace tickets, revisions, activity, and configuration.
-- The application binds to loopback by default.
-- LAN access requires explicit configuration and authentication.
+- The application binds to loopback by default. LAN access requires explicit configuration and authentication.
 - Connector credentials are encrypted before persistence.
 - The workspace database and encryption key should be backed up separately.
+- Runtime logs can contain full tool responses, ticket content, or echoed prompts. Restrict access to the workspace and its backups.
+- Keep assignment tokens in the agent process environment. Do not put them in prompts, source control, or shared configuration files.
 
-The workspace database is the durable record of development context and execution history. It is not a replacement for the project's Git repository.
+**SDD Space is not a general-purpose process or filesystem sandbox.** Native hooks can only observe or preflight events exposed by the relevant agent host. Direct shell wrappers, arbitrary scripts, external editors, or tools outside the integration can escape hook observation. The managed runtime rechecks supported SDD operations, but it does not replace the host's permission model or isolation for arbitrary filesystem, process, and network access. Use the coding-agent host's own sandbox and approval settings.
 
-Keep source code, Git history, test code, and production artifacts in their appropriate project locations.
+The project-native test runner and SDD verifier provide evidence for selected tests and the pinned candidate. They do not replace the project's full regression suite, CI pipeline, security scanning, or manual product validation.
 
----
+## Runtime context and observability
 
-## Updating
+Native hooks and Workspace MCP have complementary roles:
 
-A newer release can be delivered as commits to the public repository.
+- Hooks deliver or refresh the context for the current session/assignment and preflight supported managed actions.
+- Workspace MCP provides the ticket, knowledge, workflow, and assignment tools used by the agent.
+- The runtime checks the current phase, assignment, revision, and policy before allowing supported managed operations, then records checkpoints and traces in SQLite.
 
-From the workspace root:
+When an agent resumes, it should continue from the active task/run checkpoint and request only missing or stale context. Explicit assignments use a ticket ID and assignment token supplied through the agent process environment; keep the token out of prompts, source control, and shared settings. Restart an agent session when a skill is added, removed, or renamed because the host may have loaded the skill roster at session start.
 
-```bash
-pnpm workspace:update --dry-run
-pnpm workspace:update
-```
+The **Runtime** page (`/runtime`) shows recent managed hook decisions and Workspace MCP ticket calls. Treat these logs as operational diagnostics, not as proof that an action completed: verify the resulting ticket evidence, test report, or Git candidate separately. Logs may contain full tool responses, ticket content, or echoed prompts.
 
-Review the proposed changes before applying updates, especially when you have customized your workflows, skills, or agent instructions.
+## Further reading
 
----
+- [Workspace instructions](AGENTS.md)
+- [Task planning workflow](.agents/workflows/task-planning.md)
+- [Task implementation workflow](.agents/workflows/task-implementation.md)
+- [Ticket and managed execution reference](.agents/skills/use-sdd-space/references/tickets.md)
+- [Runtime setup and troubleshooting](.agents/skills/setup-sdd-runtime/SKILL.md)
+- [Agent integrations](integrations/)
 
 ## Design principles
 
-1. **Specification before implementation:** understand the problem and agree on the expected behavior before coding.
-2. **Approval before execution:** material work begins against an approved specification and plan.
-3. **Tests derived from acceptance criteria:** every behavioral change should have observable test coverage.
-4. **Red before Green:** prove that the test detects the missing behavior before implementing it.
+1. **Specification before implementation:** agree on behavior and constraints before coding.
+2. **Approval before managed execution:** start from an approved specification and plan.
+3. **Tests trace back to acceptance criteria:** make behavioral intent observable.
+4. **Red before Green:** prove that a test detects the missing behavior.
 5. **Refactor while green:** improve structure without losing verified behavior.
-6. **Evidence over assertions:** record actual commands, results, and candidate identities.
-7. **Review the exact candidate:** human review must correspond to the verified Git snapshot.
-8. **Persist state outside the conversation:** the workspace is the durable source of execution context.
-9. **Human ownership of decisions:** agents propose and execute; humans retain authority over consequential product and delivery decisions.
+6. **Evidence over assertions:** preserve actual outcomes and candidate identity.
+7. **Review the exact candidate:** approval must match the verified commit or pull request.
+8. **Persist state outside the conversation:** use the workspace as the durable execution record.
+9. **Humans own consequential decisions:** agents execute within the approved boundaries.
 
-**SDD Space brings specification, implementation, testing, and delivery into one continuous, traceable lifecycle — with humans governing decisions and AI agents executing within approved boundaries.**
+**SDD Space brings requirements, implementation, tests, and delivery into one continuous lifecycle — with persistent context, explicit gates, and evidence tied to the code being delivered.**

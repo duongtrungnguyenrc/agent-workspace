@@ -1,5 +1,5 @@
 import { realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { fail } from "../../../cli/errors.mjs";
 import { workspaceRoot } from "../../../workspace/paths.mjs";
@@ -22,6 +22,7 @@ import {
 } from "../../persistence/workflow-run-repository.ts";
 import { allowedToolsForPhase, assertToolAllowed } from "../workflow/tool-guardrails.mjs";
 import { dispatchLifecycleHook } from "../workflow/lifecycle-hooks.mjs";
+import { discoverTrackedProjects, gitRepositoryRoot, inConfiguredSource } from "../../filesystem/git-delivery.ts";
 
 export function resumeRun(db, run) {
   const artifact = currentWorkflowArtifact(db, run);
@@ -94,11 +95,13 @@ function readSource(config, path) {
   const target = resolve(root, path);
   const source = config.sources.find((entry) => within(resolve(root, entry), target));
   if (!source) fail("File is outside configured sources");
-  const directory = realpathSync(resolve(root, source));
-  const snapshot = readCode(relative(directory, target).split(sep).join("/"), source, "implementation");
-  if (realpathSync(resolve(root, snapshot.checkout)) !== directory)
-    fail("Configured source must be the repository root");
-  return { path, commit: snapshot.head, content: snapshot.content, truncated: snapshot.truncated };
+  const checkout = gitRepositoryRoot(root, dirname(target));
+  if (!inConfiguredSource(config.sources, checkout)) fail("File belongs to a Git root outside configured sources");
+  const directory = realpathSync(resolve(root, checkout));
+  const snapshot = readCode(relative(directory, target).split(sep).join("/"), checkout, "implementation");
+  if (snapshot.checkout !== checkout) fail("The source Git root changed during discovery");
+  return { path, checkout, commit: snapshot.head, layout: discoverTrackedProjects(root, checkout, snapshot.head),
+    content: snapshot.content, truncated: snapshot.truncated };
 }
 
 function search(db, input) {

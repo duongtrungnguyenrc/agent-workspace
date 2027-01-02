@@ -1,4 +1,9 @@
-import { executeParallelTdd, integrateParallelTdd, prepareParallelTdd } from "../runtime/phases/parallel-tdd.mjs";
+import {
+  childSnapshotRefs,
+  executeParallelTdd,
+  integrateParallelTdd,
+  prepareParallelTdd,
+} from "../runtime/phases/parallel-tdd.mjs";
 import { consumeOperation } from "../runtime/automatic-assignment.mjs";
 import { recordRuntimeLog } from "../persistence/runtime-logs.ts";
 import { PolicyDenial } from "../runtime/workflow/policy-denial.mjs";
@@ -16,7 +21,7 @@ import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
 import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
 import { getWorkflowRun } from "../persistence/workflow-run-repository.ts";
 import { finishIntake, intakeRead, resumeRun } from "../runtime/phases/phase1-intake.mjs";
-import { checkSddPlan, createWorkflowGroup, finishSdd, requireParentDecision } from "../runtime/phases/phase2-sdd.mjs";
+import { checkSddPlan, createWorkflowFeatureTask, createWorkflowGroup, finishSdd, requireParentDecision } from "../runtime/phases/phase2-sdd.mjs";
 import { finishDelivery } from "../runtime/phases/phase4-deliver.mjs";
 import { reopenSdd, reopenSddInput } from "../runtime/phases/reopen-sdd.mjs";
 import { finishTdd } from "../runtime/phases/phase3-tdd.mjs";
@@ -256,8 +261,13 @@ export function createWorkspaceMcp(db, binding = null) {
   );
   register(
     "workflow_parallel_integrate",
-    "Integrate a clean child commit within the planned write scope.",
-    { ...parallelRun, step_id: requiredText, commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/) },
+    "Integrate a clean child commit within the planned write scope. Provide Red and Green snapshot commits for a subproject task.",
+    {
+      ...parallelRun,
+      step_id: requiredText,
+      commit: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/),
+      snapshots: childSnapshotRefs.optional(),
+    },
     (input) => integrateParallelTdd(db, input),
   );
   register(
@@ -567,10 +577,18 @@ export function createWorkspaceMcp(db, binding = null) {
       title: requiredText,
       type,
       run_id: run_id.optional(),
+      task_key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(),
     },
     (input) => {
       const selectedRun = process.env.SDD_WORKFLOW_RUN_ID || input.run_id;
       if (input.run_id && input.run_id !== selectedRun) throw new SddError("Workflow run does not match this session");
+      if (input.task_key) {
+        if (input.type !== "task" || !selectedRun)
+          throw new SddError("A decomposition key requires a task in a bound feature workflow");
+        if (input.execution_plan || input.specification)
+          throw new SddError("Create a draft and load planning context before writing its plan");
+        return createWorkflowFeatureTask(db, { ...input, run_id: selectedRun });
+      }
       const run = selectedRun ? requireParentDecision(db, selectedRun, input.parent_id) : null;
       return tickets.createTicket(
         db,

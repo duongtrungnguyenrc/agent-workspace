@@ -55,6 +55,13 @@ function recalculatePlanProgress(db: DatabaseSync, ticketId: number) {
   }
 }
 
+export function completeIntegratedStep(db: DatabaseSync, ticketId: number, position: number, commit: string) {
+  db.prepare(
+    "UPDATE ticket_plan_steps SET status = 'completed', detail = ?, updated_at = datetime('now') WHERE ticket_id = ? AND position = ?",
+  ).run(`Verified and integrated ${commit}`, ticketId, position);
+  recalculatePlanProgress(db, ticketId);
+}
+
 type ReplanStep = { step_id: string; depends_on: string[] };
 export function reconcileReplannedSteps(
   db: DatabaseSync,

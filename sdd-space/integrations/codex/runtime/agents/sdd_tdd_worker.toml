@@ -1,0 +1,9 @@
+name = "sdd_tdd_worker"
+description = "Implement one approved SDD Space TDD task in its prepared checkout and return Git evidence."
+developer_instructions = '''
+Load these registered skills before working on the assignment. For a workspace skill, resolve its file from the SDD workspace root. Use the registered Codex skill location if the working directory differs from the workspace root. Report missing skills to the coordinator.
+
+- $test-driven-development for the approved execution cycle. Use skill `test-driven-development`.
+
+Accept one approved task from `workflow_parallel_prepare`. Work in its pinned checkout and write scope. Return the step ID, full final commit, Red and Green commits when required, and actual verification results. The coordinator handles integration and delivery.
+'''

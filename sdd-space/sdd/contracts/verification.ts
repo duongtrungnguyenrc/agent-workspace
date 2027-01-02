@@ -15,6 +15,30 @@ const enforcement = z.enum(["block", "warn", "off"]);
 export const testCaseId = z.string().trim().min(1).max(500);
 export const testAssertionId = id.max(200);
 
+export const nativeExecutable = z
+  .string()
+  .max(4096)
+  .refine(
+    (value) => /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(value) && !value.includes("\0"),
+    "Use an absolute executable path",
+  );
+export const nativeArgument = z
+  .string()
+  .max(1024)
+  .refine((value) => !value.includes("\0"));
+export const nativeTddPlan = z.strictObject({
+  criterionId: id,
+  testId: testCaseId,
+  expectedRedAssertion: testAssertionId,
+  command: z
+    .tuple([nativeExecutable, nativeArgument], nativeArgument)
+    .refine((value) => value.length <= 41, "Use at most 40 command arguments"),
+  testFiles: z
+    .array(repositoryPath.refine((path) => path !== "." && !path.split("/").includes(".git")))
+    .min(1)
+    .max(100),
+});
+
 export const verificationCheck = z.discriminatedUnion("kind", [
   z.strictObject({
     id,

@@ -19,6 +19,8 @@ import { guardConflict } from "./context/conflict-check.mjs";
 import { currentAgentExecution } from "./execution/agent-execution.mjs";
 import { PolicyDenial } from "./workflow/policy-denial.mjs";
 import { writeTransaction } from "../persistence/transaction.ts";
+import { checkChildWriteScope } from "../filesystem/git-delivery.ts";
+import { preparedChildForNativeAction } from "./phases/parallel-tdd.mjs";
 import { activeTicketWorkflowRun, ticketWorkflowCheckout } from "../persistence/workflow-run-repository.ts";
 
 function roleFor(action) {
@@ -320,11 +322,16 @@ function confirmPlan(db, key, repo, request, item) {
     );
 }
 
-function localCommit(db, key, repo, items, request) {
-  const { root, branch, head } = repo;
+function stagedChanges(root) {
   const staged = contextGit(root, "diff", "--cached", "--raw", "--no-abbrev", "--no-renames", "-z", "--");
   const paths = staged.split("\0").filter((_, i) => i % 2);
   if (!paths.length) fail("Stage the intended files before a local commit");
+  return { staged, paths };
+}
+
+function localCommit(db, key, repo, items, request) {
+  const { root, branch, head } = repo;
+  const { staged, paths } = stagedChanges(root);
   if (request.token) validateLocalAssignment(db, items[0].ticket, request.token, repo.checkout, paths);
   const files = new Set(items.flatMap((item) => [...item.files]));
   const extra = paths.filter((path) => !files.has(path));
@@ -368,8 +375,12 @@ function validateEdit(repo, paths, allowed, planState) {
     if (planState === "assigned") throw new PolicyDenial("candidate-out-of-scope", "Edit only assigned paths");
     fail(`Edit only the files listed in the ${planState} plan`);
   }
+  rejectSymlinks(repo.root, paths);
+}
+
+function rejectSymlinks(root, paths) {
   for (const path of paths) {
-    let current = repo.root;
+    let current = root;
     for (const part of path.split("/")) {
       current = resolve(current, part);
       if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) fail("Symlinks are outside the assignment");
@@ -385,11 +396,7 @@ function assignmentRow(db, id, role) {
     .get(id, role);
 }
 
-export function autoPreflight(db, request) {
-  const { session, tool, classification, action, id } = request;
-  const key = owner(session);
-  const role = roleFor(action);
-  const existing = id && assignmentRow(db, id, role);
+function actionLocation(tool, classification, action) {
   const cwd = resolve(workspaceRoot, tool.cwd || ".", tool.input?.workdir || ".");
   const target = classification.paths?.[0];
   if (
@@ -402,6 +409,51 @@ export function autoPreflight(db, request) {
     base = dirname(resolve(cwd, target));
     while (!existsSync(base) && dirname(base) !== base) base = dirname(base);
   }
+  return { cwd, target, base };
+}
+
+function checkoutPaths(repo, cwd, paths) {
+  const physical = realpathSync.native(workspaceRoot);
+  return paths.map((path) => {
+    const absolute = resolve(cwd, path);
+    const file = absolute.startsWith(workspaceRoot + sep)
+      ? resolve(physical, relative(workspaceRoot, absolute))
+      : absolute;
+    return relative(repo.root, file).split(sep).join("/");
+  });
+}
+
+export function authorizePreparedChildAction(db, { id, token, tool, classification, action, event }) {
+  const shell = action === "unclassified_shell";
+  if (!shell && (!classification?.external || !["edit", "local-commit"].includes(action))) return null;
+  const { cwd, target, base } = actionLocation(tool, classification ?? {}, action);
+  if (!existsSync(base)) return null;
+  const local = relative(realpathSync.native(workspaceRoot), realpathSync.native(base)).split(sep).join("/");
+  if (!/^(?:source\/\.worktrees|\.sdd-space\/worktrees)\/SDD-\d+\/steps\/[a-f0-9]{16}\//.test(local)) return null;
+  const repo = repository(base, action === "edit" && !isAbsolute(target));
+  const child = preparedChildForNativeAction(db, repo);
+  if (!child) return null;
+  if (token || (id && Number(id) !== child.id)) fail("Use the assignment for the prepared child task");
+  if (event === "before-action" && !shell) {
+    const paths =
+      action === "local-commit" ? stagedChanges(repo.root).paths : checkoutPaths(repo, cwd, classification.paths);
+    try {
+      checkChildWriteScope(paths, child.scope);
+    } catch (error) {
+      fail(error.message);
+    }
+    rejectSymlinks(repo.root, paths);
+  }
+  return child;
+}
+
+export function autoPreflight(db, request) {
+  const { session, tool, classification, action, id } = request;
+  const key = owner(session);
+  const role = roleFor(action);
+  const existing = id && assignmentRow(db, id, role);
+  const { cwd, target, base: initialBase } = actionLocation(tool, classification, action);
+  let base = initialBase;
   if (id && !classification.external) {
     const ticket = ticketWithGuidance(db, id);
     assertTaskState(ticket);
@@ -419,18 +471,9 @@ export function autoPreflight(db, request) {
       .all(key, repo.checkout, repo.branch, role);
     if (active.length === 1) repo.scope = active[0].ticket_id;
   }
+  if (action === "edit") classification.paths = checkoutPaths(repo, cwd, classification.paths);
   let items = candidates(db, repo, id, action);
   if (action === "local-commit") return localCommit(db, key, repo, items, request);
-  if (action === "edit") {
-    const physical = realpathSync.native(workspaceRoot);
-    classification.paths = classification.paths.map((p) => {
-      const absolute = resolve(cwd, p);
-      const file = absolute.startsWith(workspaceRoot + sep)
-        ? resolve(physical, relative(workspaceRoot, absolute))
-        : absolute;
-      return relative(repo.root, file).split(sep).join("/");
-    });
-  }
   if (!items[0].approval) {
     confirmPlan(db, key, repo, request, items[0]);
     items = candidates(db, repo, items[0].ticket.id, action);

@@ -2,6 +2,8 @@
 
 **Mission:** turn verified findings and approved requirements into packages that can be built and checked in isolation.
 
+Use [Spec-Driven Development](../../../spec-driven-development/SKILL.md#implementation-planning) and [TDD verification design](../../../test-driven-development/SKILL.md#design-verification). Return the specification before the task plans.
+
 ## Isolated context
 - **Give:** requirements, approved decisions, non-goals, verified findings with citations, project rules.
 - **Withhold:** raw exploration logs and unapproved ideas presented as requirements.

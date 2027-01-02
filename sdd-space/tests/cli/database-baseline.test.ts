@@ -726,3 +726,105 @@ test("closing child tickets reconciles ancestor status and persists weighted pro
   run("move", "5", "--status", "open");
   assert.equal(run("get", "1").status, "closed");
 });
+
+test("feature specifications and task execution plans have distinct owners", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-feature-plan-owner-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const call = (...args: string[]) => spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
+    cwd, encoding: "utf8", env: { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "workspace.sqlite") },
+  });
+  const ok = (...args: string[]) => {
+    const result = call(...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const group = ok("create", "--type", "group", "--title", "Product");
+  const parent = ["--type", "feature", "--parent-id", String(group.id), "--title", "Send alert"];
+  const plan = "- [ ] Implement alert policy";
+  assert.match(
+    call("create", "--type", "group", "--title", "Planned group", "--execution-plan", plan).stderr,
+    /task ticket/i,
+    "task-only-execution-plan",
+  );
+  assert.match(call("update", String(group.id), "--execution-plan", plan).stderr, /task ticket/i);
+  assert.notEqual(call("create", ...parent, "--execution-plan", plan).status, 0, "feature-plan-ownership");
+  const feature = ok("create", ...parent, "--specification", "Deliver an alert after a failure.");
+  assert.match(call("update", String(feature.id), "--execution-plan", plan).stderr, /task ticket/i);
+  for (const type of ["requirement", "decision", "evidence"]) {
+    const args = ["create", "--type", type, "--parent-id", String(feature.id), "--title", type];
+    assert.match(call(...args, "--execution-plan", plan).stderr, /task ticket/i);
+    const record = ok(...args);
+    assert.match(call("update", String(record.id), "--execution-plan", plan).stderr, /task ticket/i);
+  }
+  const task = ok("create", "--type", "task", "--parent-id", String(feature.id), "--title", "Add alert policy", "--execution-plan", plan);
+  assert.equal(task.parent_id, feature.id);
+  assert.equal(task.execution_plan, plan);
+  const standalone = ok("create", "--type", "task", "--title", "Standalone", "--execution-plan", plan);
+  assert.match(call("update", String(standalone.id), "--type", "group").stderr, /task ticket/i);
+  assert.equal(
+    ok(
+      "update",
+      String(standalone.id),
+      "--type",
+      "group",
+      "--execution-plan",
+      "",
+      "--revision-reason",
+      "Reclassify as a capability",
+    ).type,
+    "group",
+  );
+  assert.equal(ok("get", String(feature.id)).specification, "Deliver an alert after a failure.");
+});
+
+test("feature closure waits for integrated verification", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-feature-delivery-gate-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const path = join(cwd, "workspace.sqlite");
+  const run = (...args: string[]) => spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
+    cwd, encoding: "utf8", env: { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: path },
+  });
+  assert.equal(run("list").status, 0);
+  const db = new DatabaseSync(path);
+  t.after(() => db.close());
+  db.exec(`
+    INSERT INTO tickets (id, title, type, parent_id, status, created_at, updated_at) VALUES
+      (1, 'Group', 'group', NULL, 'open', datetime('now'), datetime('now')),
+      (2, 'Feature', 'feature', 1, 'in_progress', datetime('now'), datetime('now')),
+      (3, 'Integration', 'task', 2, 'in_review', datetime('now'), datetime('now')),
+      (4, 'Module', 'task', 2, 'ready_to_deliver', datetime('now'), datetime('now')),
+      (5, 'Feature evidence', 'evidence', 2, 'open', datetime('now'), datetime('now'));
+    INSERT INTO ticket_events (ticket_id, type, actor, payload, created_at)
+      VALUES (2, 'ticket.feature_workflow_bound', 'runtime', '{"coordinator_ticket_id":3,"task_ids":[4]}', datetime('now'));
+  `);
+  const early = run("close", "2");
+  assert.notEqual(early.status, 0, "feature-integrated-gate");
+  assert.match(early.stderr, /integration.*deliver/i);
+  assert.equal(run("close", "3").status, 0);
+  assert.equal(run("close", "4").status, 0);
+  assert.equal(db.prepare("SELECT status FROM tickets WHERE id = 2").get()?.status, "closed");
+});
+
+test("existing feature plan history survives decomposition", async (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-feature-plan-history-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const { openWorkspaceDatabase } = await import("../../sdd/persistence/workspace-database.ts");
+  const { ensureFeatureTask, ticketWithGuidance } = await import("../../tickets/application/ticket-service.mjs");
+  assert.equal(typeof ensureFeatureTask, "function", "feature-plan-history-preserved");
+  const db = openWorkspaceDatabase(join(cwd, "workspace.sqlite"));
+  t.after(() => db.close());
+  db.exec(`
+    INSERT INTO tickets (id, title, type, status, specification, execution_plan, created_at, updated_at) VALUES
+      (1, 'Existing feature', 'feature', 'open', 'User can export data', '- [ ] Build export', datetime('now'), datetime('now'));
+    INSERT INTO ticket_revisions (ticket_id, kind, content, created_at) VALUES
+      (1, 'execution_plan', '- [ ] Build export', datetime('now'));
+  `);
+  const create = (key: string, title: string) => ensureFeatureTask(db, 1, key, { title }, () => {});
+  const first = create("export", "Implement export");
+  assert.equal(create("export", "Implement export").id, first.id);
+  const feature = ticketWithGuidance(db, 1);
+  assert.equal(feature.execution_plan, "- [ ] Build export");
+  assert.equal(feature.revisions[0].content, "- [ ] Build export");
+  const provenance = first.events.find((event) => event.type === "ticket.feature_task_created");
+  assert.equal(provenance?.payload.source_plan_revision_id, feature.revisions[0].id, "feature-plan-history-preserved");
+});

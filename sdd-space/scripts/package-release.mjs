@@ -69,6 +69,15 @@ for (const directory of ["skills", "workflows", "templates"])
     recursive: true,
     filter: (source) => basename(source) !== ".DS_Store",
   });
+for (const harness of ["claude-code", "copilot"]) {
+  for (const skill of ["task-understanding", "spec-driven-development", "test-driven-development"]) {
+    cpSync(
+      resolve(releaseRoot, ".agents", "skills", skill),
+      resolve(releaseRoot, "integrations", harness, "runtime", "skills", skill),
+      { recursive: true },
+    );
+  }
+}
 for (const file of ["AGENTS.md"]) cpSync(resolve(workspaceRoot, file), resolve(releaseRoot, file));
 
 const releasePackage = {

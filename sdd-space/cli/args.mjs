@@ -61,7 +61,9 @@ Commands:
   workflow [<workflow-name>] [--skill <skill-name>] [--json] [--set <json|@file>]
   sdd-validate-workflow <definition.json>
   sdd-workflow-schema
+  setup --harness <codex|antigravity|claude-code|copilot>
   agent-hooks <install|uninstall> --harness <codex|antigravity>
+  agent-subagents <install|uninstall> --harness <codex|antigravity>
   workflow-reopen-sdd --run-id <uuid> --expected-revision <revision> --command-id <id> --reason <text>
   workflow-scope-confirm --run-id <uuid> --expected-revision <revision> --scope <SDD-id|create-group|standalone>
   agent-intake resume <handle>

@@ -1,6 +1,7 @@
 import { tddReport } from "../../contracts/workflow-artifacts.ts";
 import { fail } from "../../../cli/errors.mjs";
 import {
+  inConfiguredSource,
   inspectTicketGitWorktree,
   prepareTicketGitWorktree,
   readTicketWorktreeCandidate,
@@ -9,6 +10,7 @@ import { appendTicketEvent } from "../../../tickets/persistence/ticket-history.t
 import { persistTicketApproval } from "../../../tickets/persistence/ticket-approval.ts";
 import {
   currentVerification,
+  refreshHierarchy,
   requireVerifiedScope,
   ticketWithGuidance,
 } from "../../../tickets/application/ticket-service.mjs";
@@ -25,11 +27,15 @@ import {
   transitionWorkflowRun,
 } from "../../persistence/workflow-run-repository.ts";
 import { dispatchLifecycleHook } from "../workflow/lifecycle-hooks.mjs";
+import {
+  requireCurrentExternalContracts,
+  requireFeatureTaskRevisions,
+} from "../../../tickets/application/managed-ticket-plan.mjs";
 
 export function enterTddPhase(db, run, ticket, workspace, config, gate, recovery) {
   const planning = ticket.events.findLast((event) => event.type === "ticket.planning_context_delivered");
   const source = planning?.payload;
-  if (!source?.head || source.next || !config.sources.includes(source.checkout))
+  if (!source?.head || source.next || !inConfiguredSource(config.sources, source.checkout))
     fail("TDD requires a planned repository in workspace sources");
   let worktree;
   try {
@@ -125,8 +131,8 @@ export function finishTdd(db, input) {
     const run = getWorkflowRun(db, input.run_id);
     if (!run?.ticket_id || run.phase !== "tdd") fail("Workflow run is not executing TDD");
     if (run.revision !== input.expected_revision) fail("Workflow run revision is stale");
-    if (loadWorkspaceConfig(workspaceRoot).config_revision !== run.workspace_config_revision)
-      fail("Workspace configuration changed. Refresh scope.");
+    const { config, config_revision } = loadWorkspaceConfig(workspaceRoot);
+    if (config_revision !== run.workspace_config_revision) fail("Workspace configuration changed. Refresh scope.");
     const spec = currentWorkflowArtifact(db, run);
     const ticket = ticketWithGuidance(db, run.ticket_id);
     if (
@@ -143,6 +149,8 @@ export function finishTdd(db, input) {
     )
       fail("The approved TDD scope changed");
     const children = currentTddEvents(ticket, run.id);
+    requireFeatureTaskRevisions(db, spec.payload);
+    requireCurrentExternalContracts(db, ticket, spec.payload, config.sources, workspaceRoot);
     if (
       children.some(
         (event) =>
@@ -180,6 +188,19 @@ export function finishTdd(db, input) {
       fail("Deliver requires the clean, provisioned ticket worktree: " + error.message);
     }
     if (commit !== verification.payload.commit) fail("The Git candidate changed after verification");
+    if (spec.payload.integration) {
+      const proof = cycle.payload.integration;
+      if (proof?.artifact_id !== spec.id || proof.commit !== commit)
+        fail("Deliver requires integrated native checks on the current candidate");
+      const checks = new Set(proof.checks.map(({ id }) => id));
+      if (spec.payload.integration.checks.some(({ id }) => !checks.has(id)))
+        fail("Deliver requires all planned contract, regression and feature checks");
+      if (
+        spec.payload.subprojects &&
+        spec.payload.plan_steps.some(({ step_id }) => !proof.children.some((child) => child.step_id === step_id))
+      )
+        fail("Deliver requires native replay of every scoped child on the integrated candidate");
+    }
     if (
       ticket.events.some(
         (event) =>
@@ -200,6 +221,21 @@ export function finishTdd(db, input) {
         }),
     };
     dispatchLifecycleHook(hooks, "beforePhaseTransition", {});
+    if (spec.payload.feature) {
+      // The coordinator stays in_progress until the provider publishes a PR.
+      appendTicketEvent(
+        db,
+        spec.payload.feature.ticket_id,
+        "ticket.feature_integration_verified",
+        {
+          run_id: run.id,
+          coordinator_ticket_id: ticket.id,
+          commit,
+          knowledge_revision_id: spec.payload.feature.knowledge_revision_id,
+        },
+        "runtime",
+      );
+    }
     const report = tddReport.parse({
       schema_version: 1,
       kind: "tdd_report",
@@ -210,6 +246,10 @@ export function finishTdd(db, input) {
       steps: spec.payload.plan_steps.map((step) => ({ step_id: step.step_id, status: "completed" })),
       tdd_event_id: cycle.id,
       verification_event_id: verification.id,
+      ...(spec.payload.feature && {
+        feature: spec.payload.feature,
+        task_ids: spec.payload.plan_steps.map((step) => step.ticket_id),
+      }),
     });
     const id = appendWorkflowArtifact(db, run.id, run.phase, report.kind, report, [
       `artifact:${spec.id}`,
@@ -218,6 +258,7 @@ export function finishTdd(db, input) {
     ]);
     dispatchLifecycleHook(hooks, "onPhaseExit", {});
     const receipt = transitionWorkflowRun(db, run.id, input.command_id, input.expected_revision, id);
+    if (spec.payload.feature) refreshHierarchy(db, spec.payload.feature.ticket_id);
     dispatchLifecycleHook(hooks, "onPhaseEnter", {});
     return receipt;
   });

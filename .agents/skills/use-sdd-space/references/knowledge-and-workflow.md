@@ -34,7 +34,7 @@ Example for one requirement, revision 87, and a draft task. The next update uses
 
 Reuse current workflow guidance. If missing, use `workspace_workflow_get` for the named workflow. Read the current stage, effective gates and pending feedback. For managed work, follow [scope selection, full document delivery and assignment recovery](tickets.md#managed-planning-and-execution). Search results and brief summaries cannot satisfy the planning context gate.
 
-Use the [worked order submission plan](../../write-product-specs/references/order-submission-plan.md) to see how concurrent submission, stock rejection and retry behavior map to contracts and executable cases. Adapt the cases to the actual project and inspected Git revision.
+Use the [worked order submission plan](../../spec-driven-development/references/order-submission-plan.md) to see how concurrent submission, stock rejection and retry behavior map to contracts and executable cases. Adapt the cases to the actual project and inspected Git revision.
 
 ## Verification and delivery
 

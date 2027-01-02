@@ -51,9 +51,9 @@ import {
   questionItems,
 } from "./ticket-questions.mjs";
 import { writeTransaction } from "../../sdd/persistence/transaction.ts";
-import { activeTicketWorkflowRun, invalidateSddReview } from "../../sdd/persistence/workflow-run-repository.ts";
+import { activeTicketWorkflowRun, executingFeatureTask, invalidateSddReview } from "../../sdd/persistence/workflow-run-repository.ts";
 import { checkTicketTddPreflight, requireTicketTdd } from "../../sdd/runtime/execution/ticket-tdd.mjs";
-import { managedPlanIssues } from "./managed-ticket-plan.mjs";
+import { managedWorkflowPlan, readFeatureTaskPlan, readIntegratedVerification } from "./managed-ticket-plan.mjs";
 import { ticketPlanTdd } from "./ticket-plan-tdd.mjs";
 import {
   activePlanStep,
@@ -68,6 +68,7 @@ import { execFileSync } from "node:child_process";
 import { relative, resolve } from "node:path";
 import { now, readValue } from "../../workspace/command-values.mjs";
 import { workspaceRoot, skillsDir, toPosix } from "../../workspace/paths.mjs";
+import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
 import {
   workflowChain,
   workflowFilePath,
@@ -115,6 +116,10 @@ function validateParentType(type, parentType) {
   if (parentType && allowed.includes(parentType)) return;
   if (!allowed.length) fail(`${type} tickets must not have a parent`);
   fail(`${type} tickets must be linked under a ${allowed.join(" or ")} ticket`);
+}
+
+function validateExecutionPlanOwner(type, plan) {
+  if (type !== "task" && plan.trim()) fail("Store the execution plan on a task ticket");
 }
 
 function validateParent(db, parentId, type, ownId = null) {
@@ -197,9 +202,11 @@ function normalizeSourceEvidence(value) {
   });
 }
 
-function reportPlanLint(ticket, plan) {
+function reportPlanLint(ticket, plan, db) {
   if (ticket.type !== "task" || !String(plan || "").trim()) return;
-  const warnings = lintExecutionPlan(ticket, plan);
+  const feature = db && ticket.parent_id ? findTicket(db, ticket.parent_id) : undefined;
+  const specification = ticket.specification || (feature?.type === "feature" ? feature.specification : "");
+  const warnings = lintExecutionPlan({ specification }, plan);
   // Printed on stderr so `--json` and `--quiet` output stay clean while the agent still hears it.
   if (warnings.length) console.error(`execution plan does not match the plan stage yet:\n- ${warnings.join("\n- ")}`);
 }
@@ -356,12 +363,42 @@ function createTicket(db, args, bind) {
   });
 }
 
+export function ensureFeatureTask(db, featureId, key, args, validate) {
+  return writeTransaction(db, () => {
+    validate();
+    const feature = requireTicket(db, featureId);
+    if (feature.type !== "feature" || !feature.specification.trim())
+      fail("Write the parent feature specification before decomposing it");
+    const sourceId = `${featureId}:${key}`;
+    const existing = db.prepare("SELECT id FROM tickets WHERE parent_id = ? AND type = 'task' AND source_type = 'feature_decomposition' AND source_id = ?")
+      .get(featureId, sourceId);
+    if (existing) {
+      const ticket = requireTicket(db, existing.id);
+      if (ticket.title !== args.title) fail("Task key already belongs to a differently titled task");
+      return ticket;
+    }
+    const stamp = now();
+    const ticket = createTicketRecord(db, { type: "task", parent_id: featureId, title: args.title,
+      actor: "agent", source_type: "feature_decomposition", source_id: sourceId }, stamp, currentGit());
+    recordEvent(db, ticket.id, "ticket.feature_task_created", {
+      feature_ticket_id: featureId,
+      feature_revision_id: feature.knowledge_revisions[0]?.revision_id,
+      source_plan_revision_id: feature.revisions.findLast((item) => item.kind === "execution_plan")?.id ?? null,
+      key,
+    }, "runtime");
+    enrollRuntimeWork(db, ticket);
+    refreshHierarchy(db, featureId);
+    return requireTicket(db, ticket.id);
+  });
+}
+
 function createTicketRecord(db, args, stamp, git) {
   const type = normalizeType(args.type);
   const parentId = validateParent(db, normalizeParentId(args.parent_id), type);
   const rawRequirement = readValue(args.raw_requirement);
   const specification = readValue(args.specification);
   const executionPlan = readValue(args.execution_plan);
+  validateExecutionPlanOwner(type, executionPlan);
   const sourceSnapshot = readValue(args.source_snapshot);
   const sourceEvidence = normalizeSourceEvidence(args.source_evidence) || [];
   const workflowName = args.workflow
@@ -456,7 +493,7 @@ function createTicketRecord(db, args, stamp, git) {
     },
     args.actor || "agent",
   );
-  if (executionPlan) reportPlanLint({ type, specification }, executionPlan);
+  if (executionPlan) reportPlanLint({ type, specification, parent_id: parentId }, executionPlan, db);
   return requireTicket(db, ticketId);
 }
 
@@ -595,12 +632,19 @@ function updateTicketRecord(db, id, args) {
   }
   if (args.specification !== undefined) fields.specification = readValue(args.specification);
   if (args.execution_plan !== undefined) fields.execution_plan = readValue(args.execution_plan);
+  if (
+    nextType !== ticket.type ||
+    (fields.execution_plan !== undefined && fields.execution_plan !== ticket.execution_plan)
+  )
+    validateExecutionPlanOwner(nextType, fields.execution_plan ?? ticket.execution_plan);
 
   const revisionReason = readValue(args.revision_reason || "").trim();
   const reasonEventIds = normalizeReasonEventIds(args.reason_event_ids);
   const impact = reviewImpact(ticket, fields);
   const bound = activeTicketWorkflowRun(db, ticket.id);
   const scopeChanged = fields.parent_id !== undefined && fields.parent_id !== ticket.parent_id;
+  if ((impact.specChanged || impact.planChanged || scopeChanged || nextType !== ticket.type) && executingFeatureTask(db, ticket.id))
+    fail("Reopen the feature integration SDD run before changing this task's scope or plan");
   if (bound && bound.phase !== "sdd" && (impact.specChanged || impact.planChanged || scopeChanged)) {
     fail("Reopen SDD before changing the bound ticket's scope, specification or execution plan");
   }
@@ -735,8 +779,10 @@ function updateTicketRecord(db, id, args) {
         {
           type: nextType,
           specification: fields.specification ?? ticket.specification,
+          parent_id: fields.parent_id ?? ticket.parent_id,
         },
         fields.execution_plan,
+        db,
       );
     }
   }
@@ -993,6 +1039,12 @@ function transition(db, id, to, eventType = "ticket.status_changed", args = {}, 
 
 function transitionRecord(db, id, to, eventType, args, extra) {
   const ticket = requireTicket(db, id);
+  if (["in_progress", "ready_to_implement", "in_review", "closed"].includes(to) && executingFeatureTask(db, ticket.id))
+    fail("This task's lifecycle is controlled by the feature integration workflow");
+  if (to === "closed" && ticket.type === "feature" &&
+    ticket.events.some((event) => event.type === "ticket.feature_workflow_bound" && event.actor === "runtime") &&
+    ticket.children.some((child) => child.type === "task" && !["closed", "cancelled"].includes(child.status)))
+    fail("Feature closure requires completed integration and delivery of its tasks");
   if (["in_review", "closed"].includes(to) && activeTicketWorkflowRun(db, ticket.id)) {
     fail(to === "closed" ? "Workflow closure requires a confirmed merge" : "Workflow review requires a published pull request");
   }
@@ -1058,8 +1110,13 @@ function approve(db, id, actor = "user", args = {}, confirm) {
     if (confirm && !confirm(ticket)) return null;
     checkApprovalContext(db, ticket, args.plan_version);
     guardConflict(db, ticket, "approve");
-    if (isRuntimeWork(ticket) && !ticket.specification.trim())
-      fail("Runtime work requires a specification before approval");
+    if (isRuntimeWork(ticket) && !ticket.specification.trim()) {
+      const task = readFeatureTaskPlan(ticket.execution_plan);
+      const feature = ticket.parent?.type === "feature" && requireTicket(db, ticket.parent.id);
+      const coordinating = readIntegratedVerification(ticket.execution_plan)?.tasks;
+      if (!feature?.specification.trim() || (!coordinating && task?.feature_revision_id !== feature.knowledge_revisions[0]?.revision_id))
+        fail("Runtime work requires a specification or the current feature specification before approval");
+    }
     const validation = validateTicketApproval({
       type: ticket.type,
       executionPlan: ticket.execution_plan,
@@ -1069,7 +1126,7 @@ function approve(db, id, actor = "user", args = {}, confirm) {
     const run = activeTicketWorkflowRun(db, ticket.id);
     if (run && run.phase !== "sdd") fail("Reopen SDD before approving a different plan");
     if (run?.phase === "sdd") {
-      const issues = managedPlanIssues(ticket);
+      const { issues } = managedWorkflowPlan(db, ticket, loadWorkspaceConfig(workspaceRoot).config, workspaceRoot);
       if (issues.length) fail("Fix the managed ticket template:\n" + issues.join("\n"));
     } else {
       ticketPlanTdd(ticket.execution_plan);
@@ -2086,6 +2143,7 @@ export {
   progressLog,
   reloadWorkspace,
   requestPlanChanges,
+  refreshHierarchy,
   seedTickets,
   setOpenQuestions,
   smartSearch,

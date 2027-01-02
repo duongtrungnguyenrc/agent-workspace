@@ -1,4 +1,4 @@
-import { managedPlanIssues, parseParallelPlan } from "../../../tickets/application/managed-ticket-plan.mjs";
+import { managedWorkflowPlan, parseParallelPlan } from "../../../tickets/application/managed-ticket-plan.mjs";
 import { specArtifact } from "../../contracts/workflow-artifacts.ts";
 import { fail } from "../../../cli/errors.mjs";
 import {
@@ -11,15 +11,23 @@ import {
   transitionWorkflowRun,
 } from "../../persistence/workflow-run-repository.ts";
 import { currentGraph } from "../../../tickets/application/context/current-graph.ts";
-import { createTicket, ticketWithGuidance } from "../../../tickets/application/ticket-service.mjs";
+import {
+  createTicket,
+  ensureFeatureTask,
+  refreshHierarchy,
+  ticketWithGuidance,
+} from "../../../tickets/application/ticket-service.mjs";
 import { loadWorkspaceConfig } from "../../../workspace/engine-config.ts";
 import { workspaceRoot } from "../../../workspace/paths.mjs";
 import { reconcileReplannedSteps } from "../../../tickets/persistence/ticket-plan.ts";
+import { persistTicketApproval } from "../../../tickets/persistence/ticket-approval.ts";
 import { writeTransaction } from "../../persistence/transaction.ts";
 import { requirePlanningContext } from "../context/planning-context.mjs";
 import { PolicyDenial } from "../workflow/policy-denial.mjs";
 import { dispatchLifecycleHook } from "../workflow/lifecycle-hooks.mjs";
 import { enterTddPhase } from "./phase3-tdd.mjs";
+import { readTicketWorktreeCandidate } from "../../filesystem/git-delivery.ts";
+import { appendTicketEvent } from "../../../tickets/persistence/ticket-history.ts";
 
 export { parseParallelPlan };
 
@@ -145,6 +153,26 @@ export function createWorkflowGroup(db, input) {
   );
 }
 
+export function createWorkflowFeatureTask(db, input) {
+  const run = getWorkflowRun(db, input.run_id);
+  if (run?.phase !== "sdd" || !run.ticket_id)
+    fail("Bind the feature integration task before creating implementation tasks");
+  const coordinator = ticketWithGuidance(db, run.ticket_id);
+  const featureId = coordinator.parent_id;
+  if (!featureId || input.parent_id !== featureId) fail("Use the integration task's feature as parent");
+  return ensureFeatureTask(db, featureId, input.task_key, input, () => {
+    const active = getWorkflowRun(db, run.id);
+    if (
+      active?.phase !== "sdd" ||
+      active.revision !== run.revision ||
+      active.ticket_id !== coordinator.id ||
+      loadWorkspaceConfig(workspaceRoot).config_revision !== run.workspace_config_revision
+    )
+      fail("Refresh the current SDD workflow");
+    checkedParent(db, active.id, featureId, coordinator.id);
+  });
+}
+
 function checkedParent(db, runId, parentId, ticketId) {
   const run = runId && getWorkflowRun(db, runId);
   const selected = parentChoice(db, run);
@@ -170,10 +198,19 @@ function checkedParent(db, runId, parentId, ticketId) {
   };
 }
 
-export function compactSpecArtifact({ runId, specification, plan, sourceRefs = [] }) {
+export function compactSpecArtifact({
+  runId,
+  specification,
+  plan,
+  sourceRefs = [],
+  layout,
+  integration,
+  tasks,
+  feature,
+}) {
   if (typeof specification !== "string" || !specification.trim())
     fail("Specification is required before the execution plan");
-  const steps = parseParallelPlan(plan);
+  const steps = tasks ?? parseParallelPlan(plan, layout);
   return {
     schema_version: 1,
     kind: "spec_artifact",
@@ -181,6 +218,9 @@ export function compactSpecArtifact({ runId, specification, plan, sourceRefs = [
     source_refs: sourceRefs,
     specification_excerpt: specification.trim().slice(0, 4000),
     plan_steps: steps,
+    ...(layout && { subprojects: layout }),
+    ...(integration && { integration }),
+    ...(feature && { feature }),
   };
 }
 
@@ -216,12 +256,12 @@ function sddReview(db, run, ticket, plan, targetRef, required, hooks) {
   return { name: "sdd_review", state, target_ref: targetRef };
 }
 
-export function checkSddPlan(db, runId) {
+export function checkSddPlan(db, runId, root = workspaceRoot) {
   const run = getWorkflowRun(db, runId);
   if (run?.phase !== "sdd" || !run.ticket_id) fail("Plan validation requires a bound SDD task");
   const ticket = ticketWithGuidance(db, run.ticket_id);
-  const issues = managedPlanIssues(ticket);
-  return { run_id: run.id, ticket_id: run.ticket_id, valid: issues.length === 0, issues };
+  const { issues, tasks } = managedWorkflowPlan(db, ticket, loadWorkspaceConfig(root).config, root);
+  return { run_id: run.id, ticket_id: run.ticket_id, valid: issues.length === 0, issues, ...(tasks && { tasks }) };
 }
 
 export function finishSdd(db, input) {
@@ -244,15 +284,22 @@ export function finishSdd(db, input) {
       WHERE ticket_id = ? AND kind = ? ORDER BY id DESC LIMIT 1`,
         )
         .get(ticket.id, kind);
-    const spec = latest("specification");
+    const localSpec = latest("specification");
     const plan = latest("execution_plan");
-    const issues = managedPlanIssues(ticket);
+    const { issues, layout, integration, tasks, feature } = managedWorkflowPlan(db, ticket, config, workspaceRoot);
     if (issues.length) fail("Fix the managed ticket template:\n" + issues.join("\n"));
+    const featureTicket = feature && ticketWithGuidance(db, feature.ticket_id);
+    const spec = featureTicket?.revisions.findLast((item) => item.kind === "specification") ?? localSpec;
+    if (!spec) fail("Save the current specification before approving execution plans");
     const artifact = compactSpecArtifact({
       runId: run.id,
-      specification: ticket.specification,
+      specification: featureTicket?.specification ?? ticket.specification,
       plan: ticket.execution_plan,
       sourceRefs: [`specification:${spec.id}`, `execution_plan:${plan.id}`],
+      layout,
+      integration,
+      tasks,
+      feature,
     });
     const hooks = {
       onTraceEvent: (trace) =>
@@ -268,16 +315,41 @@ export function finishSdd(db, input) {
       run,
       ticket,
       plan,
-      `${ticket.id}:${spec.id}:${plan.id}:${run.revision}:${ticket.knowledge_revisions[0]?.revision_id}`,
+      [
+        ticket.id,
+        spec.id,
+        plan.id,
+        run.revision,
+        ticket.knowledge_revisions[0]?.revision_id,
+        ...(tasks ? [feature.knowledge_revision_id, ...tasks.map((task) => task.plan_revision_id)] : []),
+      ].join(":"),
       config.approvals.sdd_review,
       hooks,
     );
     if (["waiting", "rejected"].includes(gate.state))
       return { run_id: run.id, phase: run.phase, revision: run.revision, gate };
+    if (!config.approvals.sdd_review) {
+      const stamp = new Date().toISOString();
+      for (const task of tasks ?? []) {
+        const child = ticketWithGuidance(db, task.ticket_id);
+        if (
+          child.approved_revision_id !== task.plan_revision_id ||
+          child.approved_knowledge_revision_id !== task.knowledge_revision_id
+        )
+          persistTicketApproval(db, child.id, "runtime", "SDD review skipped by the workspace configuration", stamp);
+      }
+    }
     dispatchLifecycleHook(hooks, "beforePhaseTransition", {});
-    const recovery = currentWorkflowReplan(db, run) && currentWorkflowArtifact(db, run)?.payload;
+    const previousSpec = currentWorkflowReplan(db, run) ? currentWorkflowArtifact(db, run) : undefined;
+    const recovery = previousSpec?.payload;
     const worktree = enterTddPhase(db, run, ticket, workspaceRoot, config, gate, recovery);
     if (recovery) reconcileReplannedSteps(db, ticket, recovery, spec.id, artifact.plan_steps);
+    const checkout = {
+      repository: worktree.repository,
+      checkout: worktree.checkout,
+      branch: worktree.branch,
+      base_commit: worktree.commit,
+    };
     const id = appendWorkflowArtifact(
       db,
       run.id,
@@ -290,15 +362,27 @@ export function finishSdd(db, input) {
         spec_revision_id: spec.id,
         plan_revision_id: plan.id,
         knowledge_revision_id: ticket.knowledge_revisions[0]?.revision_id,
-        worktree: {
-          repository: worktree.repository,
-          checkout: worktree.checkout,
-          branch: worktree.branch,
-          base_commit: worktree.commit,
-        },
+        worktree: checkout,
+        ...(layout && { integration_base: readTicketWorktreeCandidate(workspaceRoot, checkout) }),
+        ...(layout && recovery?.subprojects && { previous_spec_id: previousSpec.id }),
       }),
       artifact.source_refs,
     );
+    if (feature) {
+      appendTicketEvent(
+        db,
+        feature.ticket_id,
+        "ticket.feature_workflow_bound",
+        {
+          run_id: run.id,
+          coordinator_ticket_id: ticket.id,
+          task_ids: tasks.map((task) => task.ticket_id),
+          spec_revision_id: feature.knowledge_revision_id,
+        },
+        "runtime",
+      );
+      refreshHierarchy(db, feature.ticket_id);
+    }
     dispatchLifecycleHook(hooks, "onPhaseExit", {});
     const receipt = transitionWorkflowRun(db, run.id, input.command_id, input.expected_revision, id);
     db.prepare("UPDATE workflow_runs SET gate_state = NULL WHERE id = ?").run(run.id);

@@ -44,7 +44,7 @@ Check scope, approval, `pending_feedback`, plan changes and relevant parent deci
 
 ## Explore the codebase
 
-> key: `explore` · gate: `none` · next: `plan` · skills: `task-understanding, extract-project-characteristics, parallel-execution` · capabilities: `project-knowledge, project-memory, code-exploration`
+> key: `explore` · gate: `none` · next: `plan` · skills: `task-understanding, extract-project-characteristics, task-execution` · capabilities: `project-knowledge, project-memory, code-exploration`
 
 Resolve and run the applicable `project-knowledge`, `project-memory`, and `code-exploration` providers using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Preserve applicable approved knowledge and mandatory pinned inputs. Treat unavailable optional memory as a recorded limitation. Use targeted repository reads when no compatible exploration provider is ready and the project permits that fallback. Record the chosen providers, provenance, and limitations in the work ticket or specification.
 
@@ -52,28 +52,33 @@ Only for unresolved parent scope use `ticket_search` with `query` and `parent_fo
 
 Read each affected project's `structure.md` and `conventions.md` via `.agents/project-rules/README.md`. [Extract or refresh](../skills/extract-project-characteristics/SKILL.md) missing or stale rules. Cite paths, rule IDs and revisions. Verify actual entry points, native tests and commands. For features inspect a working example, ownership, wiring, exports and contracts. For maintenance trace callers, state, compatibility and the reproduction or characterization baseline.
 
-For authorized independent exploration use [parallel execution](../skills/parallel-execution/SKILL.md). Give each agent only its scope, relevant rules, shared contracts and evidence requirements. Reconcile findings before drafting.
+For authorized independent exploration use [parallel execution](../skills/task-execution/references/parallel-execution.md). Give each agent only its scope, relevant rules, shared contracts and evidence requirements. Reconcile findings before drafting.
 
 For conflicting or incomplete inputs use [Task Understanding](../skills/task-understanding/SKILL.md). Resolve material decisions via clarification before drafting or approval. Without a ticket ask in the conversation and preserve the answer. Record reversible assumptions.
 
 ## Specification and execution plan
 
-> key: `plan` · gate: `approval` · next: `blocked`
+> key: `plan` · gate: `approval` · next: `blocked` · skills: `spec-driven-development, test-driven-development`
 > Gate: for a run, transition with the current revision and follow the returned SDD gate. For ticket-only work wait for user approval before starting.
 
 Follow [conflict checks](../skills/use-sdd-space/references/knowledge-and-workflow.md#conflict-checks) on a blocked checkpoint or before changing a managed proposal.
 
 For [managed planning](../skills/use-sdd-space/references/tickets.md#managed-planning-and-execution), resolve scope and reuse or create a draft task. For a run, bind one task with its run ID and confirmed parent before drafting. Read all `ticket_planning_context` pages until `planning_evidence.complete` before each `ticket_update` to the specification or plan. Refresh again before the gate. Manual intake outside a run may include the first specification at creation.
 
-1. Write the [specification](../skills/write-product-specs/references/ticket-templates.md) first. Reuse parent scenario IDs. Trace success, alternatives, boundaries and exceptions to stable acceptance IDs, contracts, observable outcomes and side effects.
-2. Follow the [execution plan structure](../skills/write-product-specs/references/ticket-templates.md#task-execution-plan) used by current task tickets. Read the existing plan or one comparable task before drafting. Start the plan with **inspected branch and full commit hash per repository**. [Recheck before approval](../skills/task-implement/references/git-workflow.md#planning-revision). Explain drift and revise invalid approaches. Keep delivery refs separate.
+When native delegation is available, assign the SDD planner the confirmed scope, pinned source evidence and [ticket template](../skills/spec-driven-development/references/ticket-templates.md). Use its read-only proposal to prepare the specification and plans. The coordinator owns ticket writes and the SDD gate. [Native role dispatch](../skills/task-execution/references/parallel-execution.md#2-dispatch-focused-agents)
+
+Use [Spec-Driven Development](../skills/spec-driven-development/SKILL.md#implementation-planning) for the following steps.
+
+1. Write the [specification](../skills/spec-driven-development/references/ticket-templates.md) first. Reuse parent scenario IDs. Trace success, alternatives, boundaries and exceptions to stable acceptance IDs, contracts, observable outcomes and side effects.
+2. Follow the [execution plan structure](../skills/spec-driven-development/references/ticket-templates.md#task-execution-plan) used by current task tickets. Read the existing plan or one comparable task before drafting. Start the plan with **inspected branch and full commit hash per repository**. [Recheck before approval](../skills/task-execution/references/git-workflow.md#planning-revision). Explain drift and revise invalid approaches. Keep delivery refs separate.
 3. Record ticket dependencies and the scenario-to-contract coverage table before the project checklist. Use ordered top-level `- [ ]` items at column zero, grouped by affected project. Give each step a purpose, paths, dependencies, risks, acceptance IDs, ownership and evidence. Identify independent work and shared integration checks. Keep coupled work sequential.
-4. End managed plans with one Native TDD input block. Prepare the exact native runner command for the scoped repo in the plan’s `sdd-tdd.command`. Specify case IDs, test paths, fixtures, expected outcomes and Red assertion IDs. Plan [TDD cycles](../skills/task-implement/references/test-driven-implementation.md), passing refactor baselines or observable manual checks as applicable. Include complete regression commands and final candidate verification against project rules and public flows.
-5. Read back the saved specification and plan. Verify every scenario and contract outcome maps to steps and named checks, including failure postconditions and cross-project integration. See the [worked order submission plan](../skills/write-product-specs/references/order-submission-plan.md) when an example is needed.
+4. Discover affected subprojects from the source Git roots, tracked manifests and build and test boundaries. For a feature spanning subprojects, keep its product spec on the feature and create scoped implementation task tickets with their own plans. Pin project rules, acceptance IDs, contracts, dependencies and native tests. Use a sibling integration task with regression checks for every affected subproject plus contract and feature checks. Across Git roots use linked tickets and pin the provider contract revision. Follow the [subproject plan fields](../skills/spec-driven-development/references/ticket-templates.md#subproject-task-plans).
+5. End managed plans with one Native TDD input block. Use [TDD verification design](../skills/test-driven-development/SKILL.md#design-verification) to pin `sdd-tdd.command`, case IDs, test inputs and Red assertions. Include characterization baselines or observable manual checks where applicable, plus regressions and verification on the integrated candidate.
+6. Read back the saved specification and plan. Verify every scenario and contract outcome maps to steps and named checks, including failure postconditions and cross-project integration. See the [worked order submission plan](../skills/spec-driven-development/references/order-submission-plan.md) when an example is needed.
 
 For a bound SDD run, call `workflow_plan_validate` after saving the spec and plan. Fix its issues before requesting review. After `workflow_run_reopen_sdd`, revise the same ticket and refresh its planning context. Follow the configured SDD review gate and request a fresh implementation assignment on re-entry.
 
-For a ticket-only `group`, `feature`, or source-ticket request, use `ticket_create` or `ticket_update` for the smallest independently reviewable tasks by matching existing child titles or source identifiers. Provide `type` and `parent_id` where applicable. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
+For a ticket-only `group`, `feature`, or source-ticket request, match existing child titles or source identifiers and create or update the smallest independently reviewable `task` tickets. State each proposed record's purpose, type and allowed parent using [Choose the ticket type](../skills/spec-driven-development/references/ticket-templates.md#choose-the-ticket-type). Keep the execution plan on each task and the product outcomes and verification expectations on their parent. Use revision links for applicable requirements, decisions and evidence. For a free-form task with no parent, propose the detected kind and suggested parent in one confirmation and create a top-level task only after the user accepts.
 
 New or changed plans stay `open` and unapproved. Updating a specification or execution plan creates a new numbered version (`v2`, `v3`, ...) inside the same ticket and automatically links pending feedback events as its decision reason. When re-planning without pending feedback (or to explain the change explicitly), pass `revision_reason` to `ticket_update`; use `reason_event_ids` when narrowing linked feedback. For a bound run, call `workflow_run_transition` and wait only on a waiting gate. For ticket-only work hand the tickets back for review.
 

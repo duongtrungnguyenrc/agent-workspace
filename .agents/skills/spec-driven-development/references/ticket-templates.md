@@ -2,6 +2,21 @@
 
 Use these templates as SDD Space ticket content. They are not local file templates.
 
+## Choose the ticket type
+
+Before each ticket creation, state the purpose, explicit `type`, and valid parent (or standalone scope). Search for an existing record with that purpose first. Ticket kind such as fix or maintenance describes work within a type. If the purpose or parent is ambiguous, confirm it before writing. Create only records with distinct roles.
+
+| Type | Valid parent | Owns |
+| --- | --- | --- |
+| `group` | None | A broader user goal or product capability, its outcomes, and the features or work that contribute to it |
+| `feature` | `group` | A distinct use case, product scenarios, shared contracts, acceptance criteria, and feature-level verification expectations |
+| `task` | `group`, `feature`, or approved standalone | One independently reviewable executable unit with a scoped `execution_plan`. An integration task owns the executable verification for a Git root |
+| `requirement` | `feature` | A separately traceable obligation or constraint, its source, and how to observe satisfaction. Link it to implementing work using revision relationships |
+| `decision` | `feature` or `requirement` | A settled choice, its rationale and affected outcomes. Record unresolved choices as questions until decided |
+| `evidence` | `feature`, `task`, `requirement`, or `decision` | A traceable observation, verification result, review or artifact with its source and what it verifies |
+
+Keep outcomes, verification criteria and linked evidence on the product records. Put commands, task steps, Git scope, resource ownership and executable integration checks on the responsible `task`. Every task should have a concrete result, one write boundary and one set of verifiable acceptance outcomes. Split independent changes into separate tasks and record real dependencies. A requirement, decision or evidence record can inform or verify a task through links.
+
 ## `group` Ticket Specification
 
 A `group` is the user-story level: a coherent product capability that owns one or more `feature` tickets.
@@ -213,7 +228,19 @@ Dependencies: <SDD IDs and the prerequisite each supplies, or None>.
 - Group steps under the real project name. Number them consecutively across the plan. Adapt the number of steps to the work, combining or splitting implementation and integration as needed. Each top-level item must be independently verifiable. Keep the final integrated check explicit.
 - Start each `- [ ] P1. ...` item at column zero. Indent supporting bullets by two spaces. The runtime injects up to 1,500 characters until the next unindented line. Put scope, acceptance IDs, critical behavior and verification first.
 - For a bound run, use one configured Git root. Put `acceptance_ids`, `write_scope`, `depends_on` and applicable `parallel_group` fields directly under the relevant item. Use comma-separated IDs and repository-relative paths. Only group independent steps with disjoint write scopes. The engine reads the exact first token, so `depends_on: P1.` references `- [ ] P1. ...`. The coverage table uses `P1` for readability.
-- End a runtime plan with exactly one `sdd-tdd` block. Match the criterion, exact test name and Red assertion to the planned native case. Have the planning agent derive the command from the target project’s native runner and include every pinned test input, fixture, configuration and reporter path. Use the [native verification procedure](../../task-implement/references/test-driven-implementation.md#runtime-work-tickets) for execution.
+- End a runtime plan with exactly one `sdd-tdd` block. Match the criterion, exact test name and Red assertion to the planned native case. Have the planning agent derive the command from the target project’s native runner and include every pinned test input, fixture, configuration and reporter path. Use the [native verification procedure](../../test-driven-development/references/native-verification.md#runtime-work-tickets) for execution.
+
+### Subproject task plans
+
+Use `sources` in `sdd.workspace.json` to locate the code. Inspect the Git roots, tracked workspace and package manifests, build and test entry points, and project rules. Project paths are relative to their Git root and can be nested. For a project without a recognized manifest, cite tracked build, test or ownership evidence. Root-level work uses `project: "."` and scopes that exclude detected projects and Git submodules.
+
+Write the product specification on the feature. Create an integration task per Git root and one child task ticket per implementation slice under the same feature. Bind the run to the integration task. Use `ticket_create` with its `run_id`, the feature `parent_id` and a stable `task_key` to create or reuse each implementation task draft.
+
+In each implementation task's plan, write the task checklist and one `sdd-task` JSON block with `repository`, `base_commit`, `feature_revision_id`, `project`, `write_scope`, `rule_ids`, `acceptance_ids`, and applicable `project_evidence`, `provides`, `consumes` and `depends_on`. Use numeric sibling task IDs in `depends_on`. The producer lists the `CT-...` it owns and consumers list the matching contract and dependency. Add the task's own `sdd-tdd` block with the exact native test, command, inputs and expected Red assertion.
+
+In the integration task plan, write a checklist for verifying the feature and add one `sdd-integration` JSON block. Set `tasks` to the numeric IDs of the implementation tasks for that Git root. Include a `checks` array with a contract check, a regression check for each affected project and a feature check. Each check specifies `id`, `kind` (`contract`, `regression` or `feature`), the affected `project` for a regression, an absolute `executable`, argv in `command`, Git-root-relative `testFiles` and exact `testIds`. Use optional `cwd` for a repository-relative working directory. Finish with the normal `sdd-tdd` input for the review assignment. The final candidate must pass all planned checks.
+
+For a contract supplied by a different Git root, use a separate provider ticket and link the consumer knowledge revision to the provider knowledge revision with `supported_by`. List each pin in `external_contracts` with `contract`, `ticket_id`, `knowledge_revision_id`, `repository`, `commit`, `provider_path`, `consumer_path` and `mode`. Use `artifact` for a tracked copy of the provider artifact or `commit` for a tracked file pinning the provider commit. Test actual contract resolution in the integrated native checks. A provider returned to TDD blocks the linked consumer at verification and delivery until the pinned commit is verified again or the consumer replans against another approved commit.
 
 ## Scenario and Contract Writing Standard
 
@@ -255,10 +282,10 @@ When human-managed UAT or QC feedback is not naturally a user story but needs re
 
 ## Content Guidance
 
-- Keep product-facing docs in `group` and `feature` ticket specifications.
+- Keep product-facing scope in `group` and `feature` specifications. Create linked requirement, decision or evidence records for distinct obligations, choices or artifacts when the material calls for them.
 - List every distinct feature in the `group` ticket specification, then create a separate `feature` child ticket for each item in that list.
 - A single `group` may have many `feature` children; split them by distinct actor intent, workflow, business outcome, or acceptance area.
-- During story-building, stop at `group -> feature[]`.
+- In documentation-only work, stop after recording the justified product and supporting records. Open task planning when implementation is requested.
 - Keep task context in `task` ticket specifications only after implementation is requested.
 - Keep implementation plans in `task` ticket `execution_plan` fields only after source exploration.
 - For external source tickets, fetch/explore the source with the relevant user-provided skill first, then store `source_type`, `source_id`, `source_url`, `source_snapshot`, and relevant `source_evidence` on the SDD Space work ticket. Preserve useful images and links instead of reducing the source to text only. Do not mirror source tickets as separate SDD Space tickets.

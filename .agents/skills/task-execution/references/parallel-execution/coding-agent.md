@@ -2,6 +2,8 @@
 
 **Mission:** make one approved package meet its acceptance criteria. Nothing more.
 
+Use [Test-Driven Development](../../../test-driven-development/SKILL.md#execute-the-approved-cycle) for the assigned task and return the evidence to the coordinator.
+
 ## Preconditions
 Approved plan, stable contracts, integrated prerequisites, exclusive write scope.
 

@@ -122,11 +122,15 @@ test("workspace storage path is read from configuration without an SDD_DB launch
     );
     const env = { ...process.env, SDD_WORKSPACE: workspace };
     const created = JSON.parse(
-      execFileSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, "ticket", "create", "--title", "Configured storage", "--json"], {
-        cwd: workspace,
-        env,
-        encoding: "utf8",
-      }),
+      execFileSync(
+        process.execPath,
+        ["--no-warnings=ExperimentalWarning", cli, "ticket", "create", "--title", "Configured storage", "--json"],
+        {
+          cwd: workspace,
+          env,
+          encoding: "utf8",
+        },
+      ),
     );
     assert.ok(created.id);
     assert.equal(existsSync(configuredDatabase), true);

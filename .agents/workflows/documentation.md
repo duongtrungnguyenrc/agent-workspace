@@ -1,6 +1,6 @@
 ---
 name: documentation
-description: Turn user-provided product notes into a SDD Space group with its feature children, stopping at product documentation.
+description: Classify user-provided product notes into SDD Space product and supporting tickets by purpose.
 default: false
 start: read_source
 ---
@@ -14,9 +14,9 @@ Run this workflow when the user asks to create, organize, or update product docu
 Holds for every stage:
 
 - All product documentation lives in SDD Space ticket `specification` fields. Never create or maintain `documents/**`, `document.md`, product-doc `progress.md`, or `.agents/processes/**` files.
-- This workflow stops at `group -> feature[]`. It never creates task tickets or execution plans, and never changes implementation code. When the user asks to implement one of these tickets, start with the `task-planning` workflow, which explores the code before handing an approved task to `task-implementation`.
+- Keep this workflow on product and supporting records. For an implementation request, use `task-planning` to explore the code, draft task plans and hand approved work to `task-implementation`.
 - Source fields carry external references or imported raw input, never local document paths.
-- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard. See the [worked order submission plan](../skills/write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
+- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/spec-driven-development/references/ticket-templates.md) for specification shapes and the use case writing standard. See the [worked order submission plan](../skills/spec-driven-development/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 
 ## Read the product source
 
@@ -26,7 +26,7 @@ Read `PROJECTS.md` when it exists and follow it.
 
 If the user references an external ticket, resolve the `requirement-source` provider for the project's source type using [Context capabilities](../skills/use-sdd-space/references/context-capabilities.md). Use supplied source material if the provider is unavailable, or ask the user for the content. Follow [Source Tickets](../skills/use-sdd-space/references/tickets.md#source-tickets) for what to store.
 
-Use `ticket_search` to find groups, features, and source IDs that already cover this material before creating anything new.
+Use `ticket_search` to find records and source IDs that already cover this material before creating anything new.
 
 ## Shape the story
 
@@ -36,7 +36,7 @@ Normalize the raw notes into a concise product story, then identify the distinct
 
 Use [Task Understanding](../skills/task-understanding/SKILL.md) to compare the supplied product material, source tickets, and existing specifications through 5W1H. Carry any material unresolved decisions to `ambiguous`.
 
-Not every request is a user story. For UAT feedback, QC feedback, maintenance, or standalone source-ticket work, ask before forcing a `group -> feature` hierarchy; a feedback-themed `group` or top-level `task` tickets may represent the material better. Before recording a task-shaped item as top-level, call `ticket_search` with the title as `query` and `parent_for: "task"`; confirm the suggested parent and detected kind with the user.
+For each proposed record, decide its purpose, type and allowed parent using [Choose the ticket type](../skills/spec-driven-development/references/ticket-templates.md#choose-the-ticket-type). Classify UAT and QC artifacts by what they show. Route resulting implementation work through task planning and link it to the source evidence. Carry ambiguous type or parent decisions to `clarify`.
 
 ## Does the material leave product meaning open?
 
@@ -56,13 +56,11 @@ Story work mostly produces `requirement` questions for the BA or Product Owner a
 
 ## Write the tickets
 
-> key: `write` · gate: `none` · next: `handback`
+> key: `write` · gate: `none` · next: `handback` · skills: `spec-driven-development`
 
-Create the `group` ticket first, then every `feature` under it:
+Reuse matching records and create any missing parent before its children. Call `ticket_create` with the selected `type`, `title`, `specification`, and `parent_id` for a child. Use `group` and `feature` for the story and use cases. Give separately traceable obligations, settled choices or source artifacts their own `requirement`, `decision` or `evidence` record under an allowed parent.
 
-Call `ticket_create` with `type: "group"`, `title`, and `specification`. For each use case, call it with `type: "feature"` and add `parent_id` from the group result.
-
-Record observable success, alternative and exception scenarios, including externally visible contracts and acceptance criteria. Follow the writing standards and specification shapes in [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md).
+Record observable success, alternative and exception scenarios, including externally visible contracts and acceptance criteria. Follow the writing standards and specification shapes in [ticket-templates.md](../skills/spec-driven-development/references/ticket-templates.md).
 
 When updating existing documentation, read the ticket tree with `ticket_get` and use `ticket_update`, preserving parent-child links unless the user asks to reorganize.
 
@@ -70,4 +68,4 @@ When updating existing documentation, read the ticket tree with `ticket_get` and
 
 > key: `handback` · gate: `none` · next: `end`
 
-Return the created or updated hierarchy with ticket ids, grouped as `group -> feature[]`. Do not list task tickets unless they already existed. Tell the user that implementation planning is a separate request, and that an approved task whose plan changed must be reviewed again.
+Return the created or updated hierarchy with ticket IDs, types and purposes. Include affected existing links and identified work that needs task planning.

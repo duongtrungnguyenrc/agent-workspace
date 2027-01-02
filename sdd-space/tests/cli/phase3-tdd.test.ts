@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openWorkspaceDatabase } from "../../sdd/persistence/workspace-database.ts";
 import { recordTddToolProgress } from "../../sdd/runtime/phases/phase3-tdd.mjs";
+import { openWorkflowRun, appendWorkflowArtifact } from "../../sdd/persistence/workflow-run-repository.ts";
+import { prepareTicketGitWorktree } from "../../sdd/filesystem/git-delivery.ts";
+import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
+import {
+  executeParallelTdd,
+  integrateParallelTdd,
+  prepareParallelTdd,
+} from "../../sdd/runtime/phases/parallel-tdd.mjs";
 
 test("Phase 3 TDD exit requires Red, Green and Refactor evidence", async () => {
   const { createTddReport, assertTddExit } = await import("../../sdd/runtime/phases/phase3-tdd.mjs");
@@ -149,4 +158,194 @@ console.log(JSON.stringify({ commit: execFileSync("git", ["rev-parse", "HEAD"], 
   assert.equal(readFileSync(join(root, worktree.checkout, "a.ts"), "utf8"), "new one");
   assert.equal(readFileSync(join(root, worktree.checkout, "b.ts"), "utf8"), "new two");
   assert.equal(prepare().tasks.length, 0);
+});
+
+function scopedFixture(
+  t: import("node:test").TestContext,
+  parallelGroup?: string,
+  dependencies?: string[][],
+  overlappingScope?: { index: number; owner: number },
+) {
+  const root = mkdtempSync(join(tmpdir(), "sdd-scoped-steps-"));
+  const db = openWorkspaceDatabase(join(root, "workspace.sqlite"));
+  t.after(() => {
+    db.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const source = "source/jobs";
+  const projects = ["packages/protocol", "services/jobs", "clients/admin", "bin/cli", "plugins/alerts", "apps/console"];
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd: join(root, cwd), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  for (const project of projects) {
+    mkdirSync(join(root, source, project), { recursive: true });
+    writeFileSync(join(root, source, project, "value.mjs"), "export const value = 0;\n");
+  }
+  copyFileSync(new URL("../fixtures/tdd-node-reporter.mjs", import.meta.url), join(root, source, "reporter.mjs"));
+  git(source, "init", "-q");
+  git(source, "config", "user.name", "Test");
+  git(source, "config", "user.email", "test@example.org");
+  git(source, "config", "commit.gpgSign", "false");
+  git(source, "add", ".");
+  git(source, "commit", "-qm", "base");
+  const base = git(source, "rev-parse", "HEAD");
+  const layout = { projects };
+  writeFileSync(
+    join(root, "sdd.workspace.json"),
+    JSON.stringify({
+      version: 1,
+      sources: [source],
+      approvals: { local_review: true, pr_review: true, sdd_review: true },
+    }),
+  );
+  db.exec(
+    "INSERT INTO tickets (title, type, status, approved_revision_id, created_at, updated_at) VALUES ('Scoped', 'task', 'in_progress', 15, datetime('now'), datetime('now'))",
+  );
+  const run = openWorkflowRun(db, loadWorkspaceConfig(root).config_revision);
+  db.prepare("UPDATE workflow_runs SET phase = 'tdd', ticket_id = 1 WHERE id = ?").run(run.id);
+  const worktree = prepareTicketGitWorktree(root, source, 1, run.id, base);
+  const steps = projects.map((project, index) => ({
+    step_id: "P" + (index + 1),
+    title: "Implement " + project,
+    project,
+    write_scope: [index === overlappingScope?.index ? projects[overlappingScope.owner] : project],
+    acceptance_ids: ["AC-1"],
+    rule_ids: ["CON-001"],
+    parallel_group: parallelGroup ?? null,
+    depends_on: dependencies?.[index] ?? (parallelGroup || index === 0 ? [] : ["P1"]),
+    provides: index === 0 ? ["CT-1"] : [],
+    consumes: index === 0 ? [] : ["CT-1"],
+    native_tdd: {
+      criterionId: "AC-1",
+      testId: "status is ready",
+      expectedRedAssertion: "status-ready",
+      command: [process.execPath, "--test", "--test-reporter=./reporter.mjs", project + "/status.test.mjs"],
+      testFiles: ["reporter.mjs", project + "/status.test.mjs"],
+    },
+  }));
+  appendWorkflowArtifact(db, run.id, "sdd", "spec_artifact", {
+    plan_revision_id: 15,
+    subprojects: layout,
+    plan_steps: steps,
+    worktree: { ...worktree, base_commit: base },
+  });
+  const input = { run_id: run.id, expected_revision: 1 };
+  const prepare = () => prepareParallelTdd(db, input, root);
+  const execute = () => executeParallelTdd(db, input, root);
+  const integrate = (step_id: string, commit: string, snapshots?: { red: string; green: string }) =>
+    integrateParallelTdd(db, { ...input, step_id, commit, snapshots }, root);
+  const develop = (task: { checkout: string; step: { project: string } }) => {
+    const {
+      checkout,
+      step: { project },
+    } = task;
+    writeFileSync(
+      join(root, checkout, project, "status.test.mjs"),
+      `import {test} from "node:test";
+import assert from "node:assert/strict";
+import {value} from "./value.mjs";
+test("status is ready", () => assert.equal(value, 1, "status-ready"));
+`,
+    );
+    git(checkout, "add", ".");
+    git(checkout, "commit", "-qm", "Test expected status");
+    const red = git(checkout, "rev-parse", "HEAD");
+    writeFileSync(join(root, checkout, project, "value.mjs"), "export const value = 1;\n");
+    git(checkout, "commit", "-qam", "Set expected status");
+    const green = git(checkout, "rev-parse", "HEAD");
+    return { red, green };
+  };
+  return { root, worktree, projects, git, prepare, execute, integrate, develop };
+}
+
+test("a singleton verified prerequisite unlocks independent consumers", async (t) => {
+  const fixture = scopedFixture(t);
+  const initial = fixture.prepare().tasks;
+  assert.deepEqual(
+    initial.map((task) => task.step.step_id),
+    ["P1"],
+    "singleton-task-assigned",
+  );
+  const provider = initial[0];
+  const snapshots = fixture.develop(provider);
+  await fixture.integrate("P1", snapshots.green, snapshots);
+  const consumers = fixture.prepare().tasks;
+  assert.deepEqual(
+    consumers.map((task) => task.step.project),
+    fixture.projects.slice(1),
+  );
+  assert.equal(new Set(consumers.map((task) => task.checkout)).size, consumers.length);
+  for (const consumer of consumers) {
+    assert.equal(
+      readFileSync(join(fixture.root, consumer.checkout, "packages/protocol/value.mjs"), "utf8"),
+      "export const value = 1;\n",
+    );
+  }
+});
+
+test("sequential fallback uses the same child assignment and gate", async (t) => {
+  const fixture = scopedFixture(t);
+  const fallback = await fixture.execute();
+  assert.equal(fallback.mode, "sequential");
+  assert.deepEqual(
+    fallback.tasks?.map((task) => task.step.step_id),
+    ["P1"],
+    "sequential-scoped-task",
+  );
+  assert.deepEqual(fallback.tasks, fixture.prepare().tasks);
+});
+
+test("a ready scoped child starts while an unrelated child remains in flight", async (t) => {
+  const fixture = scopedFixture(t, undefined, [[], [], ["P1"], ["P1"], ["P2"], ["P2"]], { index: 3, owner: 1 });
+  const [first, second] = fixture.prepare().tasks;
+  assert.equal(first.step.step_id, "P1");
+  assert.equal(second.step.step_id, "P2");
+  const provider = fixture.develop(first);
+  const receipt = await fixture.integrate("P1", provider.green, provider);
+  const available = fixture.prepare().tasks;
+  assert.deepEqual(
+    available.map(({ step }) => step.step_id),
+    ["P2", "P3"],
+    "rolling-scoped-dispatch",
+  );
+  assert.deepEqual(available[0], second);
+  assert.equal(available[1].base_commit, receipt.integrated_commit);
+  const consumer = fixture.develop(available[1]);
+  await fixture.integrate("P3", consumer.green, consumer);
+  assert.deepEqual(
+    fixture.prepare().tasks.map(({ step }) => step.step_id),
+    ["P2"],
+  );
+});
+
+test("scoped integration rejects missing or stale native evidence", async (t) => {
+  const fixture = scopedFixture(t, "wave");
+  const [task] = fixture.prepare().tasks;
+  const snapshots = fixture.develop(task);
+  const missing = await Promise.resolve()
+    .then(() => fixture.integrate("P1", snapshots.green))
+    .then(
+      () => "",
+      (error: Error) => error.message,
+    );
+  assert.match(missing, /evidence|snapshots/, "child-evidence-required");
+  await assert.rejects(
+    async () => fixture.integrate("P1", snapshots.green, { red: snapshots.green, green: snapshots.green }),
+    /Red/,
+  );
+  await fixture.integrate("P1", snapshots.green, snapshots);
+});
+
+test("scoped integration rejects out-of-scope commits and recovers after a retry", async (t) => {
+  const fixture = scopedFixture(t, "wave");
+  const [task] = fixture.prepare().tasks;
+  const snapshots = fixture.develop(task);
+  writeFileSync(join(fixture.root, task.checkout, "clients/admin/value.mjs"), "export const value = 2;\n");
+  fixture.git(task.checkout, "commit", "-qam", "Outside project");
+  const outside = fixture.git(task.checkout, "rev-parse", "HEAD");
+  await assert.rejects(async () => fixture.integrate("P1", outside, snapshots), /outside.*scope/i);
+  fixture.git(task.checkout, "revert", "--no-edit", "HEAD");
+  const retry = fixture.git(task.checkout, "rev-parse", "HEAD");
+  const receipt = await fixture.integrate("P1", retry, snapshots);
+  assert.ok(receipt.evidence_id, "scoped-child-retry");
+  assert.deepEqual(await fixture.integrate("P1", retry), receipt);
 });

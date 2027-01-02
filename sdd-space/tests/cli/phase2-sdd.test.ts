@@ -10,6 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { compactSpecArtifact, parseParallelPlan } from "../../sdd/runtime/phases/phase2-sdd.mjs";
 import { openWorkspaceDatabase } from "../../sdd/persistence/workspace-database.ts";
+import { managedPlanIssues } from "../../tickets/application/managed-ticket-plan.mjs";
 
 for (const [review, deliveryReview, rejectReview] of [
   [true, true, false],
@@ -787,4 +788,126 @@ test("Phase 2 compacts a specification before its dependency-aware plan", () => 
   });
   assert.equal(artifact.kind, "spec_artifact");
   assert.equal(artifact.plan_steps.length, 3);
+});
+
+const multiProjectLayout = { projects: ["services/jobs", "packages/protocol", "clients/cli", "clients/admin"] };
+const multiProjectCase = {
+  criterionId: "AC-1",
+  testId: "job status",
+  expectedRedAssertion: "job-status",
+  command: [process.execPath, "--test"],
+  testFiles: ["services/jobs/status.test.mjs"],
+};
+
+function multiProjectTicket(scope: string, dependency: string) {
+  const step = (id: string, project: string, paths: string, contracts: string) =>
+    `- [ ] ${id}. Implement ${project}
+  - project: ${project}
+  - rule_ids: CON-001
+  - write_scope: ${paths}
+  - acceptance_ids: AC-1
+  ${contracts}
+  - native_tdd: ${JSON.stringify({
+    ...multiProjectCase,
+    testId: project === "services/jobs" ? multiProjectCase.testId : "protocol status",
+    testFiles: [project + "/status.test.mjs"],
+  })}`;
+  return {
+    specification: `## Product Context
+SCN-001 Read a job. CT-001 Job status response.
+## Objective
+Expose job status.
+## Acceptance Criteria
+- AC-1 (SCN-001, CT-001): Display the job status.
+## Constraints
+Retain compatible status values.
+## Out of Scope
+Job submission.`,
+    execution_plan: [
+      `## Planning revision
+| Root | Branch | Commit | Changes |
+| --- | --- | --- | --- |
+| source/jobs | main | ${"a".repeat(40)} | Clean |
+
+Dependencies: None.
+
+## Scenario and contract coverage
+| Scenario | Criterion | Contract | Step | Case |
+| --- | --- | --- | --- | --- |
+| SCN-001 | AC-1 | CT-001 | P1, P2 | TDD-01, TDD-02 |
+
+## Steps`,
+      step("P1", "packages/protocol", "packages/protocol", "- provides: CT-001"),
+      "  - Cases: TDD-01 protocol status",
+      step("P2", "services/jobs", scope, `- consumes: CT-001\n  - depends_on: ${dependency}`),
+      "  - Cases: TDD-02 job status\n  - Verify: Run the job status test.",
+      "## Native TDD input\n```sdd-tdd\n" + JSON.stringify(multiProjectCase) + "\n```",
+    ].join("\n"),
+  };
+}
+
+test("managed SDD rejects a step spanning registered subprojects", () => {
+  const issues = (scope: string) => managedPlanIssues(multiProjectTicket(scope, "P1."), multiProjectLayout);
+  assert.match(
+    issues("services/jobs, clients/admin").join("\n"),
+    /P2.*write_scope.*services\/jobs/,
+    "multi-project-step-scope",
+  );
+  assert.deepEqual(issues("services/jobs"), []);
+});
+
+test("managed SDD validates producer and consumer prerequisites", () => {
+  const issues = managedPlanIssues(multiProjectTicket("services/jobs", ""), multiProjectLayout);
+  assert.match(issues.join("\n"), /P2.*CT-001.*P1/, "multi-project-contract-owner");
+});
+
+function sourceDiscoveryFixture(t: import("node:test").TestContext, checkout: string, projects: string[]) {
+  const root = mkdtempSync(join(tmpdir(), "sdd-source-discovery-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, checkout);
+  mkdirSync(source, { recursive: true });
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=Test", "-c", "user.email=test@example.org", "-c", "commit.gpgSign=false", ...args],
+      { cwd: source, encoding: "utf8" },
+    ).trim();
+  git("init", "-q");
+  writeFileSync(join(source, "package.json"), JSON.stringify({ private: true, workspaces: projects }));
+  for (const project of projects) {
+    mkdirSync(join(source, project), { recursive: true });
+    writeFileSync(join(source, project, "package.json"), JSON.stringify({ name: project.split("/").at(-1) }));
+  }
+  git("add", ".");
+  git("commit", "-qm", "Tracked module boundaries");
+  return {
+    root,
+    source,
+    git,
+    ticket: {
+      events: [{ type: "ticket.planning_context_delivered", payload: { checkout, head: git("rev-parse", "HEAD") } }],
+      execution_plan: "",
+    },
+  };
+}
+
+test("managed SDD discovers project boundaries from configured sources", async (t) => {
+  const { managedSubprojectLayout } = await import("../../tickets/application/managed-ticket-plan.mjs");
+  const projects = ["commands/terminal", "libraries/protocol", "plugins/alerting", "workers/jobs/nightly"];
+  const f = sourceDiscoveryFixture(t, "source/product", projects);
+  mkdirSync(join(f.source, "scratch"), { recursive: true });
+  writeFileSync(join(f.source, "scratch/package.json"), '{"name":"untracked"}');
+  const layout = managedSubprojectLayout(f.ticket, { sources: ["source/product"] }, f.root);
+  assert.deepEqual(layout?.projects, projects, "project-discovery-from-sources");
+});
+
+test("discovery keeps independent Git roots distinct", async (t) => {
+  const { managedSubprojectLayout } = await import("../../tickets/application/managed-ticket-plan.mjs");
+  const projects = ["adapters/rest", "packages/schema"];
+  const f = sourceDiscoveryFixture(t, "source/product", projects);
+  f.git("init", "-q", "vendor-independent");
+  writeFileSync(join(f.source, "vendor-independent/package.json"), '{"name":"vendor"}');
+  const layout = managedSubprojectLayout(f.ticket, { sources: ["source"] }, f.root);
+  assert.deepEqual(layout?.projects, projects, "discovery-independent-git-root");
+  assert.equal(managedSubprojectLayout(f.ticket, { sources: ["other"] }, f.root), undefined);
 });

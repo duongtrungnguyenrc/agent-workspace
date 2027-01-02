@@ -410,20 +410,30 @@ Add a local stdio MCP server named **`sdd_workspace`** with command `sdd-mcp` an
 
 Keep the server name `sdd_workspace`; native hook integrations use it to identify workspace MCP calls.
 
-### Claude Code
+### Set up hooks and subagents
+
+Run one command from the workspace root for your harness. Use `pnpm sdd` in the development checkout or `sdd` with the installed release.
 
 ```bash
-claude plugin marketplace add /absolute/path/to/sdd-space/integrations/claude-code --scope local
-claude plugin install sdd-space-runtime@sdd-space-local --scope local
+sdd setup --harness codex
+sdd setup --harness claude-code
+sdd setup --harness copilot
+sdd setup --harness antigravity
+```
+
+Each command registers the hooks, planner, implementer and their skills in the workspace. Rerunning it reports `changed: false` when all files match. Keep one SDD hook registration per harness. Disable the runtime plugin before switching to workspace setup. Start a fresh session and complete any trust prompts. Configure MCP separately.
+
+### Claude Code
+
+The workspace uses `.claude/settings.local.json`, `.claude/agents/` and `.claude/skills/`. Delegate to `sdd-planner` or `sdd-tdd-worker` through the Agent tool. [Claude Code subagents](https://code.claude.com/docs/en/sub-agents#preload-skills-into-subagents)
+
+```bash
 claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace
 ```
 
 ### Codex CLI
 
-```bash
-codex plugin marketplace add /absolute/path/to/sdd-space/integrations/codex
-codex plugin add sdd-space-runtime@sdd-space-local
-```
+The workspace uses `.codex/hooks.json`, `.codex/agents/` and `.agents/skills/`. Delegate to `sdd_planner` or `sdd_tdd_worker`. [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents)
 
 Merge the MCP server into `.codex/config.toml` without replacing existing settings:
 
@@ -436,21 +446,29 @@ env_vars = ["SDD_WORKSPACE", "SDD_DB", "SDD_AGENT_WORKFLOW", "SDD_AGENT_TICKET_I
 
 ### GitHub Copilot CLI
 
-```bash
-copilot --plugin-dir /absolute/path/to/sdd-space/integrations/copilot/runtime
-```
-
-Add the same local stdio MCP server through the CLI's MCP configuration. For VS Code, install the bundled plugin from **Agent Customizations → Install a plugin from source** and review hook permissions before use.
+The workspace uses `.github/hooks/sdd-space.json`, `.github/agents/` and `.agents/skills/`. Check `sdd-planner` and `sdd-tdd-worker` in `/agent` and configure the MCP server through `/mcp`. [Copilot CLI hooks](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/use-hooks) · [Custom agents](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/create-custom-agents-for-cli)
 
 ### Google Antigravity
 
-Add the MCP server to `.agents/mcp_config.json`, then install the hook registration from the workspace root:
+The workspace uses `.agents/hooks.json`, `.agents/agents/` and `.agents/skills/`. Add the MCP server to `.agents/mcp_config.json`. Delegate to `sdd-planner` or `sdd-tdd-worker`. [Antigravity custom subagents](https://antigravity.google/docs/subagents/)
 
-```bash
-sdd agent-hooks install --harness antigravity
-```
+### Plugin setup
 
-The bundled manifest and configuration are under `integrations/antigravity/runtime/`. Start a fresh session with `SDD_WORKSPACE` and `SDD_AGENT_WORKFLOW=work` set.
+For plugin sessions, use the built release. The Claude Code plugin uses the `sdd-space-runtime:` prefix for both roles. For Copilot CLI, launch with `copilot --plugin-dir <release>/integrations/copilot/runtime`. For VS Code, use **Agent Customizations → Install a plugin from source**. [Plugin reference](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference)
+
+### Delegate SDD planning and TDD implementation
+
+Claude Code and Antigravity preload skills through the native `skills` field. Codex and Copilot CLI discover the installed skills and use the role profile's references to load them from their `SKILL.md` files. For an explicit prompt mention, use `$skill-name` in Codex or `/skill-name` in Copilot CLI. Pass the SDD workspace root so subagents can resolve references from a prepared checkout. [Codex skills](https://developers.openai.com/codex/skills) · [Copilot CLI skills](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills)
+
+In SDD, give the planner confirmed requirements, pinned source context, project rules and the ticket template. It uses `task-understanding` to reconcile evidence, `spec-driven-development` to write plans and the design section of `test-driven-development` to specify cases. It returns a read-only proposal for the specification, scoped task plans and integrated checks. The coordinator saves and validates the proposal and follows the SDD approval gate.
+
+After the gate, use `task-execution` and its [parallel execution guide](.agents/skills/task-execution/references/parallel-execution.md) to coordinate the work. Call `workflow_parallel_prepare` for native delegation. Give each implementer one returned task, the workspace root and the scoped project rules. The implementer uses the execution section of Test-Driven Development. Give it access to the prepared checkout for all task operations. Host worktree creation would target a different checkout.
+
+The worker returns the step ID, final commit and Red/Green commits. The coordinator submits these to `workflow_parallel_integrate` with the current run revision. SDD Space checks the write scope and replays the native evidence before integration.
+
+In work mode, managed hooks check edits and local checkpoint commits against the current prepared child assignment. Use the assigned checkout and branch, and stage only files within the task’s write scope. If native dispatch is unavailable, use `workflow_parallel_execute` with the configured worker command or its sequential assignment path.
+
+To remove the Codex or Antigravity workspace hooks, run `sdd agent-hooks uninstall --harness <harness>`. To remove their roles, run `sdd agent-subagents uninstall --harness codex` or `sdd agent-subagents uninstall --harness antigravity` from the same workspace. It removes matching role definitions and leaves the shared skills available. For Claude Code and Copilot CLI, remove the workspace roles and SDD hook entries listed in the setup output. For plugin sessions, remove the plugin registration or launch without it.
 
 See [setup-sdd-runtime](.agents/skills/setup-sdd-runtime/SKILL.md) for setup and troubleshooting, and the [managed workflow guide](.agents/skills/use-sdd-space/references/tickets.md#workflow-run) for day-to-day execution.
 

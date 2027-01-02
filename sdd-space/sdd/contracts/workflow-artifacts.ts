@@ -1,7 +1,16 @@
 import { z } from "zod";
 import { workflowArtifactKind, workflowPhase } from "./workflow-run.ts";
+import { nativeArgument, nativeExecutable, nativeTddPlan, repositoryPath, testCaseId } from "./verification.ts";
+import { id } from "./v0.ts";
 
 const text = z.string().trim().min(1);
+const subprojectPath = repositoryPath.refine((path) => path !== "." && !path.split("/").includes(".git"));
+const subprojectLayout = z.strictObject({
+  projects: z.array(subprojectPath),
+  coordinator_scope: z.array(subprojectPath).optional(),
+  evidence: z.record(subprojectPath, z.array(subprojectPath)).optional(),
+  gitlinks: z.array(subprojectPath).optional(),
+});
 export const intakeSummary = z.strictObject({
   schema_version: z.literal(1),
   kind: z.literal("intake_summary"),
@@ -46,12 +55,59 @@ export const workflowArtifact = z.strictObject({
 export type WorkflowArtifact = z.infer<typeof workflowArtifact>;
 
 export const gitCommitId = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+const trackedPath = repositoryPath.refine((path) => path !== "." && !path.split("/").includes(".git"));
+export const featureTaskPlan = z.strictObject({
+  repository: trackedPath,
+  base_commit: gitCommitId,
+  feature_revision_id: z.int().positive(),
+  project: repositoryPath,
+  project_evidence: z.array(trackedPath).optional(),
+  write_scope: z.array(trackedPath).min(1),
+  rule_ids: z.array(text).min(1),
+  acceptance_ids: z.array(text).min(1),
+  provides: z.array(text).optional(),
+  consumes: z.array(text).optional(),
+  depends_on: z.array(z.int().positive()).optional(),
+});
+export const integratedVerificationPlan = z.strictObject({
+  tasks: z.array(z.int().positive()).min(1).optional(),
+  checks: z
+    .array(
+      z.strictObject({
+        id,
+        kind: z.enum(["contract", "regression", "feature"]),
+        project: repositoryPath.optional(),
+        executable: nativeExecutable,
+        command: z.array(nativeArgument).max(40),
+        cwd: repositoryPath.optional(),
+        testFiles: z.array(trackedPath).min(1).max(100),
+        testIds: z.array(testCaseId).min(1).max(1000),
+      }),
+    )
+    .min(1),
+  external_contracts: z
+    .array(
+      z.strictObject({
+        contract: text.regex(/^CT-[A-Za-z0-9]+$/),
+        ticket_id: z.int().positive(),
+        knowledge_revision_id: z.int().positive(),
+        repository: trackedPath,
+        commit: gitCommitId,
+        provider_path: trackedPath,
+        consumer_path: trackedPath,
+        mode: z.enum(["artifact", "commit"]),
+      }),
+    )
+    .optional(),
+});
+export type IntegratedVerificationPlan = z.infer<typeof integratedVerificationPlan>;
 const worktreeBinding = z.strictObject({
   checkout: text,
   repository: text,
   branch: text,
   base_commit: gitCommitId,
 });
+const featureBinding = z.strictObject({ ticket_id: z.int().positive(), knowledge_revision_id: z.int().positive() });
 
 export const specArtifact = z.strictObject({
   schema_version: z.literal(1),
@@ -78,9 +134,23 @@ export const specArtifact = z.strictObject({
         parallel_group: text.nullable(),
         write_scope: z.array(text),
         acceptance_ids: z.array(text),
+        project: text.optional(),
+        project_evidence: z.array(subprojectPath).optional(),
+        rule_ids: z.array(text).optional(),
+        provides: z.array(text).optional(),
+        consumes: z.array(text).optional(),
+        native_tdd: nativeTddPlan.optional(),
+        ticket_id: z.int().positive().optional(),
+        plan_revision_id: z.int().positive().optional(),
+        knowledge_revision_id: z.int().positive().optional(),
       }),
     )
     .min(1),
+  subprojects: subprojectLayout.optional(),
+  integration_base: gitCommitId.optional(),
+  previous_spec_id: z.uuid().optional(),
+  integration: integratedVerificationPlan.optional(),
+  feature: featureBinding.optional(),
   worktree: worktreeBinding,
 });
 
@@ -94,6 +164,8 @@ export const tddReport = z.strictObject({
   steps: z.array(z.strictObject({ step_id: text, status: z.literal("completed") })).min(1),
   tdd_event_id: z.int().positive(),
   verification_event_id: z.int().positive(),
+  feature: featureBinding.optional(),
+  task_ids: z.array(z.int().positive()).optional(),
 });
 
 export const workflowPullRequest = z.object({

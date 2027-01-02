@@ -131,7 +131,12 @@ export function assignTicketAgent(db, id, options, automatic) {
       fail("Use the provisioned ticket worktree and the approved workflow revision");
     }
     selectedPlugins(context.code.checkout);
-    const scope = JSON.stringify(parseScope(options.scope, context.code.path, automatic ? 256 : 16));
+    const scopedReview = expected?.scoped_review && context.role === "review";
+    const scopeOptions = scopedReview && options.scope === undefined
+      ? JSON.stringify(expected.write_scope)
+      : options.scope;
+    const scopeLimit = scopedReview ? Math.max(256, expected.write_scope.length + 101) : (automatic ? 256 : 16);
+    const scope = JSON.stringify(parseScope(scopeOptions, context.code.path, scopeLimit));
     let verifier = null;
     if (context.role === "review") {
       const planned = ticketPlanTdd(ticket.execution_plan)?.command;
@@ -231,7 +236,8 @@ export function validateLocalAssignment(db, ticket, token, checkout, paths) {
 }
 
 function assignedSnapshot(db, ticket, row, includeExcerpt = true) {
-  const step = isRuntimeWork(ticket) ? activePlanStep(ticket) : undefined;
+  const featureReview = row.role === "review" && ticketWorkflowCheckout(db, ticket.id)?.feature;
+  const step = isRuntimeWork(ticket) && !featureReview ? activePlanStep(ticket) : undefined;
   const stepScoped = step !== undefined && row.role === "implementation";
   const context = ticketAgentContext(db, ticket.id, { ...row, stepScoped, includeExcerpt }, row.base_commit);
   if (!context.knowledge.results.length && (!context.knowledge.check || context.knowledge.check.state === "clear"))
@@ -587,6 +593,12 @@ export function hasAgentAssignments(db, id) {
   return Boolean(db.prepare("SELECT 1 FROM ticket_agent_assignments WHERE ticket_id = ? LIMIT 1").get(id));
 }
 
+function reviewPathAllowed(path, scope, approvedRoots) {
+  if (!approvedRoots) return scope.has(path);
+  const contains = (root) => path === root || path.startsWith(root + "/");
+  return approvedRoots.some(contains) && [...scope].some(contains);
+}
+
 export function requireAgentContext(db, ticket, args, role, session) {
   if (!hasAgentAssignments(db, ticket.id)) return null;
   const row = assignment(db, ticket, args.assignment_token, role);
@@ -604,8 +616,11 @@ export function requireAgentContext(db, ticket, args, role, session) {
     }
   }
   const scope = new Set(JSON.parse(row.scope_paths));
-  if (role === "review" && snapshot.changed.some((path) => !scope.has(path))) {
-    throw new PolicyDenial("candidate-out-of-scope", "Review candidate contains changes outside the assignment scope");
+  if (role === "review") {
+    const expected = ticketWorkflowCheckout(db, ticket.id);
+    const approvedRoots = expected?.scoped_review ? expected.write_scope : undefined;
+    if (snapshot.changed.some((path) => !reviewPathAllowed(path, scope, approvedRoots)))
+      throw new PolicyDenial("candidate-out-of-scope", "Review candidate contains changes outside the assignment scope");
   }
   return {
     head: snapshot.context.code.head,

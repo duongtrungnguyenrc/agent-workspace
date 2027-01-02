@@ -9,7 +9,8 @@ import { QUIET_BY_DEFAULT, TICKET_MUTATIONS, runCommand } from "./commands.mjs";
 import { openDb, serve, warnWorkspaceDrift } from "./domain.mjs";
 import { SddError, fail } from "./errors.mjs";
 import { print } from "./output.mjs";
-import { configureWorkspaceHook } from "./agent-hook-config.mjs";
+import { setupHarness, configureWorkspaceHook, configureWorkspaceSubagent } from "./agent-setup.mjs";
+import { workspaceSubagentHarnesses } from "./agent-subagent-config.mjs";
 import { nativeHarnesses, runAgentNativeHook } from "./agent-native-hook.mjs";
 import {
   agentAssignmentEnvironment,
@@ -95,6 +96,21 @@ function main(argv) {
       return;
     }
     usage(2);
+  }
+  if (command === "setup") {
+    if (args._.length !== 1 || Object.keys(args).some((key) => !["_", "harness", "json"].includes(key))) usage(2);
+    print(setupHarness(workspaceRoot, args.harness), true);
+    return;
+  }
+  if (command === "agent-subagents") {
+    if (
+      args._.length !== 2 ||
+      !["install", "uninstall"].includes(id) ||
+      !workspaceSubagentHarnesses.includes(args.harness)
+    )
+      usage(2);
+    print(configureWorkspaceSubagent(workspaceRoot, args.harness, id === "install"), true);
+    return;
   }
   if (command === "agent-hooks") {
     if (args._.length !== 2) usage(2);

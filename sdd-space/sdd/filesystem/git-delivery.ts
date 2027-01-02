@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { lstatSync, mkdirSync, realpathSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { z } from "zod";
 import { redactSensitiveValue } from "../../server/security/redaction.ts";
@@ -135,6 +136,93 @@ export function readGitHead(workspace: string, repositoryPath: string) {
   return headOf(repository(workspace, repositoryPath));
 }
 
+export function gitRepositoryRoot(workspace: string, directory: string) {
+  const root = realpathSync.native(workspace);
+  const target = realpathSync.native(resolve(root, directory));
+  const path = realpathSync.native(
+    execFileSync("git", ["rev-parse", "--show-toplevel"], {
+      cwd: target,
+      env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
+      stdio: ["ignore", "pipe", "pipe"],
+      encoding: "utf8",
+      timeout: 5000,
+    }).trim(),
+  );
+  const inside = relative(root, path);
+  if (isAbsolute(inside) || inside === ".." || inside.startsWith(".." + sep))
+    throw new Error("Git root is outside the workspace");
+  return inside.split(sep).join("/") || ".";
+}
+
+export function inConfiguredSource(sources: string[], path: string) {
+  return (
+    !isAbsolute(path) &&
+    !path.split(/[\\/]/).some((part) => !part || part === "." || part === "..") &&
+    sources.some((source) => path === source || path.startsWith(source + "/"))
+  );
+}
+
+const projectManifests = new Set([
+  "package.json",
+  "deno.json",
+  "deno.jsonc",
+  "pyproject.toml",
+  "setup.py",
+  "Cargo.toml",
+  "go.mod",
+  "pom.xml",
+  "build.gradle",
+  "build.gradle.kts",
+  "composer.json",
+  "mix.exs",
+  "Gemfile",
+  "CMakeLists.txt",
+]);
+
+export function discoverTrackedProjects(
+  workspace: string,
+  checkout: string,
+  head: string,
+  declared = new Map<string, string[]>(),
+) {
+  const git = repository(workspace, checkout);
+  const tree = git("ls-tree", "-rz", "--full-tree", revision.parse(head)).toString().split("\0").filter(Boolean);
+  const gitlinks: string[] = [];
+  const tracked = new Set<string>();
+  const evidence = new Map<string, string[]>();
+  for (const record of tree) {
+    const tab = record.indexOf("\t");
+    const [mode] = record.slice(0, tab).split(" ");
+    const file = record.slice(tab + 1);
+    if (mode === "160000") gitlinks.push(file);
+    if (mode !== "100644" && mode !== "100755") continue;
+    tracked.add(file);
+    const name = file.split("/").at(-1) ?? "";
+    const project = file.slice(0, Math.max(0, file.length - name.length - 1));
+    if (project && (projectManifests.has(name) || /\.(?:csproj|fsproj)$/.test(name)))
+      evidence.set(project, [...(evidence.get(project) ?? []), file]);
+  }
+  for (const [project, paths] of declared) {
+    if (paths.length && paths.every((path) => path.startsWith(project + "/") && tracked.has(path)))
+      evidence.set(project, [...new Set([...(evidence.get(project) ?? []), ...paths])].sort());
+  }
+  const projects = [...evidence.keys()].sort();
+  return {
+    projects,
+    evidence: Object.fromEntries(projects.map((project) => [project, evidence.get(project)])),
+    gitlinks,
+  };
+}
+
+export function readTrackedGitFile(workspace: string, checkout: string, commit: string, path: string) {
+  const ref = revision.parse(commit);
+  const git = repository(workspace, checkout);
+  const entry = git("ls-tree", "-z", ref, "--", path).toString();
+  if (!/^100(?:644|755) blob [0-9a-f]+\t/.test(entry) || !entry.endsWith("\t" + path + "\0"))
+    throw new Error(`Expected a tracked file at ${path}`);
+  return git("show", `${ref}:${path}`);
+}
+
 export function prepareTicketGitWorktree(
   workspaceRoot: string,
   repositoryPath: string,
@@ -205,6 +293,58 @@ export function readTicketWorktreeCandidate(
   return readGitDeliveryState(workspace, binding.checkout, binding.base_commit, checkPaths).commit;
 }
 
+export function checkChildWriteScope(paths: readonly string[], scope: string[]) {
+  if (!paths.length || paths.some((path) => !scope.some((root) => path === root || path.startsWith(root + "/"))))
+    throw new Error("Child diff is empty or outside its write scope");
+}
+
+export function recoverScopedMerge(
+  workspace: string,
+  binding: TicketWorktreeBinding,
+  commit: string,
+  previous: string,
+  child: string,
+  scope: string[],
+) {
+  const git = repository(workspace, binding.checkout);
+  const parents = git("rev-list", "--parents", "-n", "1", revision.parse(commit)).toString().trim();
+  if (parents !== `${commit} ${previous} ${child}`) return false;
+  const state = readGitDeliveryState(workspace, binding.checkout, previous, (paths) =>
+    checkChildWriteScope(paths, scope),
+  );
+  return (
+    state.commit === commit &&
+    git("diff", "--name-only", child, commit, "--", ...scope.map((path) => `:(literal)${path}`)).length === 0
+  );
+}
+
+export async function withTicketSnapshots<T>(
+  workspace: string,
+  binding: TicketWorktreeBinding,
+  snapshots: { red: string; green: string },
+  scope: string[],
+  action: (paths: { red: string; green: string }) => Promise<T>,
+) {
+  inspectTicketGitWorktree(workspace, binding);
+  const git = repository(workspace, binding.repository);
+  const directory = mkdtempSync(join(tmpdir(), "sdd-tdd-snapshots-"));
+  const paths = { red: join(directory, "red"), green: join(directory, "green") };
+  const prepared = [];
+  try {
+    for (const phase of ["red", "green"] as const) {
+      const commit = revision.parse(snapshots[phase]);
+      git("merge-base", "--is-ancestor", binding.base_commit, commit);
+      git("worktree", "add", "--detach", "--", paths[phase], commit);
+      prepared.push(paths[phase]);
+      readGitDeliveryState(paths[phase], ".", binding.base_commit, (changed) => checkChildWriteScope(changed, scope));
+    }
+    return await action(paths);
+  } finally {
+    for (const path of prepared.reverse()) git("worktree", "remove", "--force", "--", path);
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
 export function integrateTicketGitWorktree(
   workspace: string,
   parent: { repository: string; checkout: string; branch: string; base_commit: string },
@@ -213,10 +353,7 @@ export function integrateTicketGitWorktree(
   scope: string[],
 ) {
   const parentCommit = readTicketWorktreeCandidate(workspace, parent);
-  const childCommit = readTicketWorktreeCandidate(workspace, child, (paths) => {
-    if (!paths.length || paths.some((path) => !scope.some((root) => path === root || path.startsWith(root + "/"))))
-      throw new Error("Child diff is empty or outside its write scope");
-  });
+  const childCommit = readTicketWorktreeCandidate(workspace, child, (paths) => checkChildWriteScope(paths, scope));
   if (childCommit !== expected || parent.repository !== child.repository)
     throw new Error("Child checkout does not match the submitted Git commit");
   const checkout = repository(workspace, parent.checkout);

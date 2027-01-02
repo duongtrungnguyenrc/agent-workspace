@@ -15,7 +15,7 @@ Holds for every stage:
 
 - The output is a product map inferred from code: `group -> feature[]` and never `task` tickets. This is documentation discovery, not implementation planning.
 - Evidence and assumptions for each cluster live in the ticket `specification`, and the origin is marked with source fields using the actual exploration source type.
-- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/write-product-specs/references/ticket-templates.md) for specification shapes and the use case writing standard. See the [worked order submission plan](../skills/write-product-specs/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
+- See [the use-sdd-space skill](../skills/use-sdd-space/SKILL.md) for the ticket model and [ticket-templates.md](../skills/spec-driven-development/references/ticket-templates.md) for specification shapes and the use case writing standard. See the [worked order submission plan](../skills/spec-driven-development/references/order-submission-plan.md) for concrete inputs, outcomes and verification.
 
 ## Confirm the index
 
@@ -25,11 +25,11 @@ Resolve `code-exploration` using [Context capabilities](../skills/use-sdd-space/
 
 ## Scan the product surface
 
-> key: `scan` · gate: `none` · next: `cluster` · skills: `parallel-execution`
+> key: `scan` · gate: `none` · next: `cluster` · skills: `task-execution`
 
 Explore with the selected provider first, focusing on the entry points that reveal product features: app routes, screens, pages, controllers, handlers, and navigation; sidebar, menu, tab, route registry, layout shell, and permission-gated modules; API route groups, service boundaries, GraphQL resolvers, background jobs, and mobile screens; and existing tests or fixtures that describe workflows.
 
-When several product domains can be scanned independently, use [Parallel Execution](../skills/parallel-execution/SKILL.md) for read-only exploration with the selected provider. Return source-linked feature evidence; the coordinating agent reconciles overlapping domains and owns ticket creation.
+When several product domains can be scanned independently, use [Parallel Execution](../skills/task-execution/references/parallel-execution.md) for read-only exploration with the selected provider. Return source-linked feature evidence; the coordinating agent reconciles overlapping domains and owns ticket creation.
 
 Use text search only for literal labels, menu text, route strings, or after the selected provider has identified a file.
 
@@ -59,7 +59,7 @@ Ask one concise question naming the discovered options. When the question belong
 
 ## Create the ticket tree
 
-> key: `create` · gate: `none` · next: `handback`
+> key: `create` · gate: `none` · next: `handback` · skills: `spec-driven-development`
 
 Create a `group` per capability and `feature` children for distinct actor goals, scenarios, or acceptance areas. Record the evidence and the assumptions in `specification`, and mark the origin with source fields:
 

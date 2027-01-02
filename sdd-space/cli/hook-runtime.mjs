@@ -1,6 +1,7 @@
 import {
   autoPreflight,
   autoPostflight,
+  authorizePreparedChildAction,
   authorizeOperation,
   continuePrompt,
   decideContinuation,
@@ -30,6 +31,7 @@ import { assertToolAllowed } from "../sdd/runtime/workflow/tool-guardrails.mjs";
 import { dispatchLifecycleHook } from "../sdd/runtime/workflow/lifecycle-hooks.mjs";
 import { writeTransaction } from "../sdd/persistence/transaction.ts";
 import { recordTddToolProgress } from "../sdd/runtime/phases/phase3-tdd.mjs";
+import { preparedChildPromptContext } from "../sdd/runtime/phases/parallel-tdd.mjs";
 export const openHookDatabase = (path) => {
   loadWorkspaceConfig(workspaceRoot);
   return openWorkspaceDatabase(path, canAutoCloseTicket);
@@ -111,6 +113,19 @@ export function dispatchManagedEvent(
     db = typeof database === "function" ? database() : database;
     if (action === "workflow_control") return format({});
     if (event === "before-action" || event === "after-action") {
+      if (automatic || action === "local-commit" || (!id && action === "unclassified_shell")) {
+        const child = authorizePreparedChildAction(db, { id, token, tool, classification, action, event });
+        if (child) {
+          const output = format({});
+          recordRuntimeLog(db, start, {
+            ...log,
+            ticket: child.id,
+            outcome: event === "before-action" ? "allowed" : tool.failed ? "error" : "ok",
+            output,
+          });
+          return output;
+        }
+      }
       const ticketRun = id && activeTicketWorkflowRun(db, Number(id));
       const active = ticketRun || (!token && session?.id && workflowRunForSession(db, session));
       const requested = tool?.input?.run_id;
@@ -131,6 +146,10 @@ export function dispatchManagedEvent(
     }
     let injected;
     if (event === "prompt" || (event === "refresh" && prompt !== undefined)) {
+      if (!id) {
+        const assignment = preparedChildPromptContext(db, prompt);
+        if (assignment) return format({ context: assignment });
+      }
       const context = continuePrompt(db, session, prompt);
       if (context) return format({ context });
     }

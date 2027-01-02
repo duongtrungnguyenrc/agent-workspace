@@ -1,20 +1,18 @@
-import {
-  lstatSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmdirSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { lstatSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import antigravityManifest from "../integrations/antigravity/runtime/hooks.json" with { type: "json" };
 import codexPlugin from "../integrations/codex/runtime/hooks/hooks.json" with { type: "json" };
+import claudePlugin from "../integrations/claude-code/runtime/hooks/hooks.json" with { type: "json" };
+import copilotPlugin from "../integrations/copilot/runtime/hooks.json" with { type: "json" };
 import { fail } from "./errors.mjs";
 
-const codexCommand = "sdd agent-hooks dispatch --harness codex";
+const registrations = {
+  codex: [".codex/hooks.json", codexPlugin],
+  antigravity: [".agents/hooks.json", antigravityManifest],
+  "claude-code": [".claude/settings.local.json", claudePlugin],
+  copilot: [".github/hooks/sdd-space.json", copilotPlugin],
+};
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 const antigravityHooks = antigravityManifest["sdd-space"];
@@ -43,54 +41,71 @@ function updateAntigravity(config, install, path) {
   return true;
 }
 
-export function configureWorkspaceHook(root, harness, install) {
-  const antigravity = harness === "antigravity";
-  const dir = join(root, antigravity ? ".agents" : ".codex");
-  const path = join(dir, "hooks.json");
-  const existingDir = lstatSync(dir, { throwIfNoEntry: false });
-  if (existingDir && !existingDir.isDirectory()) fail(`Expected a workspace directory at ${dir}`);
-  if (!existingDir && !install) return { path, changed: false };
+export function planWorkspaceHook(root, harness, install, strict = false) {
+  const [relativePath, manifest] = registrations[harness];
+  const path = join(root, relativePath);
+  let directory = root;
+  for (const part of relativePath.split("/").slice(0, -1)) {
+    directory = join(directory, part);
+    const entry = lstatSync(directory, { throwIfNoEntry: false });
+    if (entry && !entry.isDirectory()) fail(`Expected a workspace directory at ${directory}`);
+  }
   const existing = lstatSync(path, { throwIfNoEntry: false });
   if (existing && !existing.isFile()) fail(`Expected a regular hook configuration file at ${path}`);
-  const text = existing ? readFileSync(path, "utf8") : "{}";
+  const original = existing ? readFileSync(path) : undefined;
   let config;
   try {
-    config = JSON.parse(text);
+    config = JSON.parse(original ?? "{}");
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error;
     fail(`Invalid JSON in ${path}: ${error.message}`);
   }
   if (!isRecord(config)) fail(`Invalid hook configuration in ${path}`);
-  const changed = antigravity ? updateAntigravity(config, install, path) : updateCodex(config, install, path);
-  if (!changed) return { path, changed: false };
-
-  mkdirSync(dir, { recursive: true });
-  const scratch = mkdtempSync(join(dir, ".sdd-hooks-"));
-  const staged = join(scratch, "hooks.json");
-  try {
-    writeFileSync(staged, `${JSON.stringify(config, null, 2)}\n`, { mode: existing ? existing.mode & 0o777 : 0o600 });
-    renameSync(staged, path);
-  } finally {
-    if (lstatSync(staged, { throwIfNoEntry: false })) unlinkSync(staged);
-    rmdirSync(scratch);
-  }
-  return { path, changed: true };
+  if (harness === "copilot" && existing && config.version !== 1) fail(`Expected Copilot hooks version 1 in ${path}`);
+  if (harness === "copilot") config.version = 1;
+  const changed =
+    harness === "antigravity"
+      ? updateAntigravity(config, install, path)
+      : updateHooks(config, install, path, manifest.hooks, harness, strict);
+  return {
+    path,
+    changed,
+    original,
+    mode: existing?.mode ?? 0o600,
+    contents: Buffer.from(JSON.stringify(config, null, 2) + "\n"),
+  };
 }
 
-function updateCodex(config, install, path) {
+function updateHooks(config, install, path, definitions, harness, strict) {
   if (Object.hasOwn(config, "hooks") && !isRecord(config.hooks)) {
     fail(`Invalid hooks object in ${path}`);
   }
   const hooks = config.hooks ?? {};
-  const isSdd = (hook) => hook?.type === "command" && hook.command === codexCommand;
+  const isSdd = (hook) =>
+    (hook?.type === "command" && hook.command === `sdd agent-hooks dispatch --harness ${harness}`) ||
+    (harness === "copilot" &&
+      typeof hook?.command === "string" &&
+      hook.command.startsWith("sdd agent-hooks dispatch --harness copilot --event "));
   let changed = false;
-  for (const [event, handlers] of Object.entries(codexPlugin.hooks)) {
+  for (const [event, handlers] of Object.entries(definitions)) {
     const groups = Object.hasOwn(hooks, event) ? hooks[event] : [];
-    if (!Array.isArray(groups) || groups.some((group) => !isRecord(group) || !Array.isArray(group.hooks))) {
+    if (
+      !Array.isArray(groups) ||
+      groups.some((group) => !isRecord(group) || (harness !== "copilot" && !Array.isArray(group.hooks)))
+    ) {
       fail(`Invalid ${event} hook groups in ${path}`);
     }
+    if (harness === "copilot") {
+      const registered = groups.filter(isSdd);
+      if (registered.length && !isDeepStrictEqual(registered, handlers)) fail(`Different SDD hooks in ${path}`);
+      if (!registered.length) {
+        hooks[event] = [...groups, ...handlers];
+        changed = true;
+      }
+      continue;
+    }
     const registered = groups.some((group) => group.hooks.some(isSdd));
-    if (install && registered && ["PreToolUse", "PostToolUse"].includes(event)) {
+    if (harness === "codex" && install && registered && ["PreToolUse", "PostToolUse"].includes(event)) {
       const previous = [
         "^mcp__sdd_workspace__ticket_(move|request_review)$",
         "^mcp__sdd_workspace__ticket_(move|progress_log|request_review)$",
@@ -103,6 +118,15 @@ function updateCodex(config, install, path) {
         return handlers[0];
       });
     }
+    if (
+      strict &&
+      registered &&
+      !isDeepStrictEqual(
+        hooks[event].filter((group) => group.hooks.some(isSdd)),
+        handlers,
+      )
+    )
+      fail(`Different SDD hooks in ${path}`);
     if (registered === install) continue;
     const next = install
       ? [...groups, ...handlers]

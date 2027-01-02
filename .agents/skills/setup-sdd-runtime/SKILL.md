@@ -1,6 +1,6 @@
 ---
 name: setup-sdd-runtime
-description: Install or troubleshoot local SDD hooks and MCP for Antigravity, Claude Code, Codex or Copilot. Skip for ordinary ticket work.
+description: Install or troubleshoot local SDD hooks, native subagents and MCP for Antigravity, Claude Code, Codex or Copilot. Skip for ordinary ticket work.
 ---
 
 # Set Up SDD Runtime
@@ -15,13 +15,17 @@ Install only the requested harness for the selected workspace. This is a setup w
 
 ## Register
 
-| Harness            | Native setup                                                                                                                                                                                                                                 | Workspace MCP                                                                                                                                  |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Google Antigravity | Run `sdd agent-hooks install --harness antigravity` in the workspace. Check the sdd-space entry in `.agents/hooks.json` with `/hooks` in agy. Remove it with `sdd agent-hooks uninstall --harness antigravity`.                              | Merge `mcpServers.sdd_workspace` into `.agents/mcp_config.json` with command `sdd-mcp` and args `["--workspace"]`.                             |
-| Claude Code        | Add the release `integrations/claude-code` marketplace and install `sdd-space-runtime@sdd-space-local`, both with `--scope local`.                                                                                                           | `claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace`                                                                            |
-| Codex CLI          | Prefer the plugin from `integrations/codex` only if the current `CODEX_HOME` scope is acceptable. For workspace-only setup, use `sdd agent-hooks install --harness codex`. Never run both registrations.                                     | Merge `[mcp_servers.sdd_workspace]` into workspace `.codex/config.toml` and forward the documented SDD environment variables.                  |
-| GitHub Copilot CLI | Launch with `copilot --plugin-dir <release>/integrations/copilot/runtime`. Use `userPromptTransformed` support; CLI 1.0.120 is a verified reference, not a version pin.                                                                      | Configure `sdd_workspace` in `/mcp`, or pass a launch-scoped `--additional-mcp-config` containing the same stdio server.                       |
-| VS Code Copilot    | Select **Copilot**, then use **Agent Customizations > Plugins > Workspace** to install from the local Copilot plugin folder, or register it under workspace `chat.pluginLocations` if supported. Do not use the deprecated **Local** target. | Use a workspace `.vscode/mcp.json` entry named `sdd_workspace` (`type: stdio`) or reuse an equivalent server supplied by the plugin, not both. |
+Run `sdd setup --harness <harness>` from the workspace root, using one of `antigravity`, `claude-code`, `codex` or `copilot` for Copilot CLI. In development use `pnpm sdd setup --harness <harness>`. This installs native hooks, planner, implementer and skills. Check the returned paths and restart the host. Use one registration per harness. For existing plugin sessions, use the plugin instructions in the release README and check for duplicate hooks before switching to workspace setup.
+
+Claude Code and Antigravity preload skills from the native role declarations. Codex and Copilot CLI profiles reference the registered skills by name and load the instructions from their `SKILL.md` files. Pass the workspace root so roles can resolve those references.
+
+Configure the workspace MCP separately.
+
+- Antigravity uses `.agents/mcp_config.json`. Check the SDD hook with `/hooks`.
+- Claude Code uses `claude mcp add --scope local sdd_workspace -- sdd-mcp --workspace`.
+- Codex uses `.codex/config.toml` with the documented SDD environment variables.
+- Copilot CLI uses `/mcp` or launch-scoped `--additional-mcp-config`. Check `userPromptTransformed` support.
+- VS Code Copilot uses the local plugin through **Agent Customizations > Plugins > Workspace** and the workspace MCP entry in `.vscode/mcp.json`.
 
 The stdio server runs `sdd-mcp --workspace`. If the harness cannot resolve `sdd` or `sdd-mcp`, provide a workspace-local PATH at launch or use an absolute Node executable and the corresponding bundled `cli/sdd.mjs` or `cli/sdd-mcp.mjs` path in local configuration. If adapting hooks for local paths, use a workspace-local copy of the manifest and preserve its events and matchers. Do not edit the release payload or install global shims as a shortcut.
 

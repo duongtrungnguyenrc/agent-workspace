@@ -6,6 +6,7 @@ import { fail } from "../../../cli/errors.mjs";
 import { currentGraph } from "../../../tickets/application/context/current-graph.ts";
 import {
   currentVerification,
+  refreshHierarchy,
   requireVerifiedScope,
   ticketWithGuidance,
 } from "../../../tickets/application/ticket-service.mjs";
@@ -14,6 +15,10 @@ import { loadWorkspaceConfig } from "../../../workspace/engine-config.ts";
 import { workspaceRoot } from "../../../workspace/paths.mjs";
 import { readTicketWorktreeCandidate, removeTicketGitWorktree } from "../../filesystem/git-delivery.ts";
 import { writeTransaction } from "../../persistence/transaction.ts";
+import {
+  requireCurrentExternalContracts,
+  requireFeatureTaskRevisions,
+} from "../../../tickets/application/managed-ticket-plan.mjs";
 import {
   appendWorkflowArtifact,
   currentWorkflowArtifact,
@@ -32,6 +37,12 @@ function deliveryContext(db, input) {
   const artifact = currentWorkflowArtifact(db, run);
   if (artifact?.kind !== "tdd_report") fail("Deliver requires a verified TDD report");
   const candidate = tddReport.parse(artifact.payload);
+  const specId = artifact.source_refs.find((ref) => ref.startsWith("artifact:"))?.slice("artifact:".length);
+  const spec = specId ? currentWorkflowArtifact(db, { ...run, current_artifact_id: specId }) : undefined;
+  if (candidate.feature) {
+    if (spec?.kind !== "spec_artifact") fail("Deliver requires the approved feature task artifact");
+    requireFeatureTaskRevisions(db, spec.payload);
+  }
   const ticket = ticketWithGuidance(db, run.ticket_id);
   const verification = currentVerification(ticket);
   if (
@@ -41,7 +52,18 @@ function deliveryContext(db, input) {
   )
     fail("Delivery verification is stale");
   requireVerifiedScope(db, ticket, verification);
-  return { run, config, artifact, candidate, ticket };
+  return {
+    run,
+    config,
+    artifact,
+    candidate,
+    ticket,
+    specification: spec?.kind === "spec_artifact" ? spec.payload : undefined,
+  };
+}
+
+function requireDeliveryContracts(db, { config, ticket, specification }) {
+  requireCurrentExternalContracts(db, ticket, specification, config.sources, workspaceRoot);
 }
 
 function requireCandidate(candidate) {
@@ -93,8 +115,10 @@ export function decideDeliveryGate(db, input) {
     )
       fail("Delivery gate is stale");
     if (!["approve", "reject"].includes(input.decision)) fail("Invalid delivery gate decision");
-    const { candidate, ticket } = deliveryContext(db, { ...input, expected_revision: run.revision });
+    const context = deliveryContext(db, { ...input, expected_revision: run.revision });
+    const { candidate, ticket } = context;
     requireCandidate(candidate);
+    if (input.decision === "approve") requireDeliveryContracts(db, context);
     const state = input.decision === "approve" ? "approved" : "rejected";
     db.prepare("UPDATE workflow_run_gates SET state = ? WHERE id = ?").run(state, gate.id);
     db.prepare("UPDATE workflow_runs SET gate_state = ? WHERE id = ?").run(state, run.id);
@@ -128,6 +152,7 @@ export function decideDeliveryGate(db, input) {
         WHERE ticket_id = ?`,
       ).run(ticket.id);
       returnDeliveryToTdd(db, run, gate.id);
+      if (candidate.feature) refreshHierarchy(db, candidate.feature.ticket_id);
       recordWorkflowTrace(db, run.id, {
         phase_id: "tdd",
         hook_event: "onPhaseEnter",
@@ -204,6 +229,7 @@ export function finishDelivery(db, input) {
     requireCandidate(candidate);
     const local = deliveryGate(db, run, "local_review", candidate.commit, config.approvals.local_review);
     if (!canProceed(local)) return waiting(run, local);
+    requireDeliveryContracts(db, ctx);
     const pr = runProvider(ctx, "ensure_pr");
     if (pr.state !== "open") fail("Expected an open pull request for the verified candidate");
     db.prepare(
@@ -227,6 +253,7 @@ export function finishDelivery(db, input) {
       (SELECT 1 FROM ticket_commits WHERE ticket_id = ? AND commit_hash = ?)`,
     ).run(ticket.id, candidate.commit, candidate.worktree.branch, ticket.id, candidate.commit);
     traceTool(db, run, "create_pr", "ok");
+    if (candidate.feature) refreshHierarchy(db, candidate.feature.ticket_id);
     return pr;
   });
   if (published.gate) return published;
@@ -246,6 +273,7 @@ export function finishDelivery(db, input) {
       config.approvals.pr_review,
     );
     if (!canProceed(prReview)) return waiting(run, prReview);
+    requireDeliveryContracts(db, ctx);
     const pr = runProvider(ctx, "merge_pr", published);
     if (pr.state !== "merged" || !pr.merge_commit) fail("Provider has not confirmed the merge");
     appendTicketEvent(
@@ -287,6 +315,29 @@ export function finishDelivery(db, input) {
       "UPDATE tickets SET status = 'closed', pr_status = 'merged', updated_at = datetime('now') WHERE id = ?",
     ).run(ticket.id);
     appendTicketEvent(db, ticket.id, "ticket.closed", { from: ticket.status, to: "closed", run_id: run.id }, "runtime");
+    if (candidate.feature) {
+      for (const id of candidate.task_ids) {
+        const child = ticketWithGuidance(db, id);
+        db.prepare(
+          "UPDATE tickets SET status = 'closed', progress_percent = 100, updated_at = datetime('now') WHERE id = ?",
+        ).run(id);
+        appendTicketEvent(
+          db,
+          id,
+          "ticket.closed",
+          {
+            from: child.status,
+            to: "closed",
+            run_id: run.id,
+            coordinator_ticket_id: ticket.id,
+            commit: candidate.commit,
+            merge_commit: merged.merge_commit,
+          },
+          "runtime",
+        );
+      }
+      refreshHierarchy(db, candidate.feature.ticket_id);
+    }
     const report = deliveryReport.parse({
       schema_version: 1,
       kind: "delivery_report",

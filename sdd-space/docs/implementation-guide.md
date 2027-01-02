@@ -183,9 +183,9 @@ Extend the sections when useful, but keep the format predictable.
 
 Create the execution plan only after the user asks for implementation and after exploring the current source code. Use the project's available code-exploration capability to understand architecture, execution flow, dependencies, affected code, existing abstractions, side effects, test coverage, and realistic implementation scope.
 
-Highlight the **inspected branch and full commit SHA** for each affected repository. At start and resume, [compare against the planning revision](../../.agents/skills/task-implement/references/git-workflow.md#planning-revision) including committed, staged, unstaged and untracked changes. Explain their effect on the proposed approach. If scope or contracts change, propose an updated plan and wait for approval.
+Highlight the **inspected branch and full commit SHA** for each affected repository. At start and resume, [compare against the planning revision](../../.agents/skills/task-execution/references/git-workflow.md#planning-revision) including committed, staged, unstaged and untracked changes. Explain their effect on the proposed approach. If scope or contracts change, propose an updated plan and wait for approval.
 
-Trace each success, alternative, boundary and exception scenario to a stable acceptance ID. Specify preconditions, inputs, observable results, error responses, state changes and prohibited side effects. Define affected API, event and storage contracts, compatibility and retry behavior. See the [worked order submission plan](../../.agents/skills/write-product-specs/references/order-submission-plan.md) for duplicate requests and failure paths.
+Trace each success, alternative, boundary and exception scenario to a stable acceptance ID. Specify preconditions, inputs, observable results, error responses, state changes and prohibited side effects. Define affected API, event and storage contracts, compatibility and retry behavior. See the [worked order submission plan](../../.agents/skills/spec-driven-development/references/order-submission-plan.md) for duplicate requests and failure paths.
 
 For managed work, indent the acceptance IDs, exceptions, contract references and expected proof directly under each step. The runtime reads until the next unindented line. It delivers up to 1,500 characters as `active_step.instructions`. If `instructions_truncated` is set, consult the approved revision before acting. A null step means the checklist is complete. Verification and review remain separate gates.
 
@@ -513,7 +513,7 @@ flowchart TD
   T -->|Confirmed| V["Authorized delivery, evidence and closure"]
 ```
 
-Use `use-sdd-space` for intake and recovery, `clarify-decisions` for open questions, `write-product-specs` for scenarios, `prepare-git-worktrees` for scoped checkouts, `task-implement` for execution and `review-worktree` for agent review. For enrolled implementation work, reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. Copilot refreshes on a prompt. A native session must receive its own current checkpoint before a step update. Send a fresh prompt or restart to recover a stale session. Without native hooks resume with `ticket_assignment_context` or `ticket_agent_hook` using `step-resume`. Inspect `ticket_agent_evidence` for persisted checkpoints. A preflight decision or successful post-tool observation cannot replace verification.
+Use `use-sdd-space` for intake and recovery, `clarify-decisions` for open questions, `spec-driven-development` for scenarios, `prepare-git-worktrees` for scoped checkouts, `task-execution` for execution and `review-worktree` for agent review. For enrolled implementation work, reuse the changed checkpoint from Claude Code or Codex PostToolUse or Antigravity PreInvocation. Copilot refreshes on a prompt. A native session must receive its own current checkpoint before a step update. Send a fresh prompt or restart to recover a stale session. Without native hooks resume with `ticket_assignment_context` or `ticket_agent_hook` using `step-resume`. Inspect `ticket_agent_evidence` for persisted checkpoints. A preflight decision or successful post-tool observation cannot replace verification.
 
 ### Retrieval and budget behavior
 
@@ -607,9 +607,9 @@ The ordered steps used to live inside skill files. They now live in `.agents/wor
 
 | Workflow              | Skill                   | What it covers                                                                        |
 | --------------------- | ----------------------- | ------------------------------------------------------------------------------------- |
-| `task-planning`       | `task-implement`        | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
+| `task-planning`       | `task-execution`        | Ticket intake, exploration, specification, execution plan, approval, then the handoff |
 | `task-implementation` | (handed off to)         | Branch, implement, verify, local review, commit, PR, close                            |
-| `documentation`       | `write-product-specs`   | Product notes to a `group` with its `feature` children                                |
+| `documentation`       | `spec-driven-development`   | Product notes to a `group` with its `feature` children                                |
 | `codebase-bootstrap`  | `map-product-features`  | Repository exploration to an inferred `group -> feature[]` tree                       |
 | `clarification`       | `clarify-decisions`     | Reasoning, audience classification, recording, channel delivery, storing answers      |
 | `design-extraction`   | `extract-design-system` | Reading existing UI sources into `DESIGN.md`                                          |
@@ -662,7 +662,7 @@ Define native tests during planning. Keep them in the target project's affected 
 
 For managed behavioral verification, the project-owned adapter must execute the selected native tests on the Red, Green, and final Git snapshots. The recorded execution input identifies the adapter, selected cases, test inputs, and expected Red assertion. The verifier rejects missing or skipped cases, a mismatched assertion, a runner failure, and inconsistent exit status.
 
-For a runtime ticket, use the review assignment environment and [the approved plan's TDD inputs and native reporter](../../public/README.md#start-or-resume-a-managed-session). Supply absolute paths to clean Red and Green checkouts in the snapshot JSON.
+For a runtime ticket, use the review assignment environment and [the approved plan's TDD inputs and native reporter](../../public/README.md#managed-native-tdd-inputs). Supply absolute paths to clean Red and Green checkouts in the snapshot JSON.
 
 ```sh
 pnpm sdd tdd-check --ticket 42 --input /absolute/path/to/snapshots.json
@@ -756,3 +756,31 @@ The command receives a single task as JSON on stdin in its isolated checkout. It
 then returns `{"commit":"<full Git commit>"}` on stdout. SDD launches up to four workers together, validates each
 clean commit against the step's write scope and integrates it into the ticket worktree. Final native TDD and
 verification run on the integrated candidate.
+
+### Features spanning subprojects
+
+Use `sources` in `sdd.workspace.json` to identify the checkout or its containing directory. During SDD,
+inspect the tracked workspace and module manifests and the build and test boundaries to find the affected
+subprojects. Recorded project paths are relative to the discovered Git root. The runtime pins the layout
+to the inspected revision.
+
+Keep the product specification and rolled-up status on the feature. Use one integration task and workflow
+run per Git root. Each implementation task ticket belongs to the feature and holds its own plan with
+scope, project rules, referenced acceptance criteria, contracts, task dependencies and native verification.
+The integration task references the implementation ticket IDs and specifies the integrated checks. A
+changed contract has one producer, and dependent tasks use the commit verified and integrated for it. See the
+[subproject plan fields](../../.agents/skills/spec-driven-development/references/ticket-templates.md#subproject-task-plans)
+for the plan format and cross-repository pins.
+
+Every ready subproject task has an isolated assignment and worktree, including a wave of one. If host
+dispatch is available, hand off the task returned by `workflow_parallel_prepare`. If a worker command is
+configured, `workflow_parallel_execute` launches eligible disjoint tasks. With neither dispatch mechanism,
+use the sequential assignment returned by `workflow_parallel_execute` and work in its checkout. Return
+the clean child candidate with `{"commit":"…","snapshots":{"red":"…","green":"…"}}`. Host dispatch
+submits the same commit IDs through `workflow_parallel_integrate` with the current run revision and step ID.
+
+After all tasks integrate, run `sdd tdd-check --ticket <integration-task-id> --input <file>` with a JSON file containing
+`{}` and the normal review assignment. The verifier replays the child snapshots, validates linked contract
+pins and runs the approved contract, project regression and feature checks against the same clean candidate.
+Then run the ordinary ticket verification and review gates. When delivery confirms the merge, the workflow
+closes its implementation tasks and updates the feature's status.

@@ -730,9 +730,12 @@ test("closing child tickets reconciles ancestor status and persists weighted pro
 test("feature specifications and task execution plans have distinct owners", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "sdd-feature-plan-owner-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const call = (...args: string[]) => spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
-    cwd, encoding: "utf8", env: { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "workspace.sqlite") },
-  });
+  const call = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "workspace.sqlite") },
+    });
   const ok = (...args: string[]) => {
     const result = call(...args);
     assert.equal(result.status, 0, result.stderr);
@@ -756,7 +759,17 @@ test("feature specifications and task execution plans have distinct owners", (t)
     const record = ok(...args);
     assert.match(call("update", String(record.id), "--execution-plan", plan).stderr, /task ticket/i);
   }
-  const task = ok("create", "--type", "task", "--parent-id", String(feature.id), "--title", "Add alert policy", "--execution-plan", plan);
+  const task = ok(
+    "create",
+    "--type",
+    "task",
+    "--parent-id",
+    String(feature.id),
+    "--title",
+    "Add alert policy",
+    "--execution-plan",
+    plan,
+  );
   assert.equal(task.parent_id, feature.id);
   assert.equal(task.execution_plan, plan);
   const standalone = ok("create", "--type", "task", "--title", "Standalone", "--execution-plan", plan);
@@ -781,9 +794,12 @@ test("feature closure waits for integrated verification", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "sdd-feature-delivery-gate-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const path = join(cwd, "workspace.sqlite");
-  const run = (...args: string[]) => spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
-    cwd, encoding: "utf8", env: { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: path },
-  });
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["--no-warnings=ExperimentalWarning", cli, ...args, "--json"], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, SDD_WORKSPACE: cwd, SDD_DB: path },
+    });
   assert.equal(run("list").status, 0);
   const db = new DatabaseSync(path);
   t.after(() => db.close());

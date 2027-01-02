@@ -27,7 +27,9 @@ export function activeTicketWorkflowRun(db: DatabaseSync, ticketId: number) {
 }
 
 export function executingFeatureTask(db: DatabaseSync, ticketId: number) {
-  return db.prepare(`
+  return db
+    .prepare(
+      `
     SELECT run.id, run.phase FROM workflow_runs run
     JOIN workflow_run_artifacts spec ON spec.id = (
       SELECT id FROM workflow_run_artifacts WHERE run_id = run.id AND kind = 'spec_artifact' ORDER BY rowid DESC LIMIT 1
@@ -36,7 +38,9 @@ export function executingFeatureTask(db: DatabaseSync, ticketId: number) {
       AND EXISTS (SELECT 1 FROM json_each(spec.payload_json, '$.plan_steps')
         WHERE json_extract(value, '$.ticket_id') = ?)
     LIMIT 1
-  `).get(ticketId);
+  `,
+    )
+    .get(ticketId);
 }
 
 export function currentWorkflowGate(db: DatabaseSync, run: WorkflowRun) {
@@ -113,8 +117,15 @@ export function ticketWorkflowCheckout(db: DatabaseSync, ticketId: number) {
   if (!row) return null;
   const { worktree, knowledge_revision_id, plan_steps, subprojects, feature } = JSON.parse(String(row.payload_json));
   const write_scope = plan_steps?.flatMap((step: { write_scope?: string[] }) => step.write_scope ?? []) ?? [];
-  return worktree && { ...worktree, knowledge_revision_id, write_scope,
-    ...(subprojects && { scoped_review: true }), ...(feature && { feature }) };
+  return (
+    worktree && {
+      ...worktree,
+      knowledge_revision_id,
+      write_scope,
+      ...(subprojects && { scoped_review: true }),
+      ...(feature && { feature }),
+    }
+  );
 }
 
 export function appendWorkflowArtifact(

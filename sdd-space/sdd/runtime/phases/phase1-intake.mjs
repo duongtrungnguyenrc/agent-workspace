@@ -100,8 +100,14 @@ function readSource(config, path) {
   const directory = realpathSync(resolve(root, checkout));
   const snapshot = readCode(relative(directory, target).split(sep).join("/"), checkout, "implementation");
   if (snapshot.checkout !== checkout) fail("The source Git root changed during discovery");
-  return { path, checkout, commit: snapshot.head, layout: discoverTrackedProjects(root, checkout, snapshot.head),
-    content: snapshot.content, truncated: snapshot.truncated };
+  return {
+    path,
+    checkout,
+    commit: snapshot.head,
+    layout: discoverTrackedProjects(root, checkout, snapshot.head),
+    content: snapshot.content,
+    truncated: snapshot.truncated,
+  };
 }
 
 function search(db, input) {

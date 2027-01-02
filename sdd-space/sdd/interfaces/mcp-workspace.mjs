@@ -21,7 +21,13 @@ import { listWorkflows, loadWorkflow } from "../../workspace/workflows.mjs";
 import { loadWorkspaceConfig } from "../../workspace/engine-config.ts";
 import { getWorkflowRun } from "../persistence/workflow-run-repository.ts";
 import { finishIntake, intakeRead, resumeRun } from "../runtime/phases/phase1-intake.mjs";
-import { checkSddPlan, createWorkflowFeatureTask, createWorkflowGroup, finishSdd, requireParentDecision } from "../runtime/phases/phase2-sdd.mjs";
+import {
+  checkSddPlan,
+  createWorkflowFeatureTask,
+  createWorkflowGroup,
+  finishSdd,
+  requireParentDecision,
+} from "../runtime/phases/phase2-sdd.mjs";
 import { finishDelivery } from "../runtime/phases/phase4-deliver.mjs";
 import { reopenSdd, reopenSddInput } from "../runtime/phases/reopen-sdd.mjs";
 import { finishTdd } from "../runtime/phases/phase3-tdd.mjs";
@@ -577,7 +583,10 @@ export function createWorkspaceMcp(db, binding = null) {
       title: requiredText,
       type,
       run_id: run_id.optional(),
-      task_key: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/).optional(),
+      task_key: z
+        .string()
+        .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/)
+        .optional(),
     },
     (input) => {
       const selectedRun = process.env.SDD_WORKFLOW_RUN_ID || input.run_id;

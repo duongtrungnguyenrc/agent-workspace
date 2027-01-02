@@ -547,7 +547,7 @@ test("status is ready", () => assert.equal(value, 1, "status-ready"));
   assert.ok(next.every((item) => item.plan_revision_id === 3 && item.base_commit === receipt.integrated_commit));
 });
 
-function bindFeatureTasks(t: TestContext, assertion: string, featureSpecification = sourceSpec) {
+function featureTaskFixture(t: TestContext, assertion: string, featureSpecification: string) {
   const f = fixture(t);
   const config = f.config.config;
   const stamp = new Date().toISOString();
@@ -602,6 +602,11 @@ function bindFeatureTasks(t: TestContext, assertion: string, featureSpecificatio
       [4, "clients/tool", ["SDD-3"]],
     ],
   );
+  return { f, validation };
+}
+
+function bindFeatureTasks(t: TestContext, assertion: string, featureSpecification = sourceSpec) {
+  const { f, validation } = featureTaskFixture(t, assertion, featureSpecification);
   const worktree = prepareTicketGitWorktree(f.root, consumer, 1, f.run.id, f.base);
   f.db.exec("UPDATE tickets SET status = 'in_progress' WHERE id = 1");
   f.db.prepare("UPDATE workflow_runs SET phase = 'tdd' WHERE id = ?").run(f.run.id);
@@ -617,6 +622,52 @@ function bindFeatureTasks(t: TestContext, assertion: string, featureSpecificatio
   const input = { run_id: f.run.id, expected_revision: 1 };
   return { f, input };
 }
+
+test("feature workflow history identifies the approved specification revision", (t) => {
+  const { f } = featureTaskFixture(t, "feature plan is valid", sourceSpec);
+  const stamp = new Date().toISOString();
+  const spec = f.db
+    .prepare("INSERT INTO ticket_revisions (ticket_id, kind, content, created_at) VALUES (2, 'specification', ?, ?)")
+    .run(sourceSpec, stamp);
+  const specRevision = Number(spec.lastInsertRowid);
+  assert.notEqual(specRevision, 2, "fixture uses distinct specification and knowledge revisions");
+  persistTicketApproval(f.db, 1, "user", "Approve integration scope", stamp);
+  appendWorkflowArtifact(f.db, f.run.id, "intake", "intake_summary", {
+    clarification_decisions: [{ question: "Select scope", answer: "SDD-2", actor: "user", decided_at: stamp }],
+  });
+  const phase = new URL("../../sdd/runtime/phases/phase2-sdd.mjs", import.meta.url).href;
+  const database = new URL("../../sdd/persistence/workspace-database.ts", import.meta.url).href;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import { finishSdd } from ${JSON.stringify(phase)};
+    import { openWorkspaceDatabase } from ${JSON.stringify(database)};
+    const db = openWorkspaceDatabase(process.env.SDD_DB);
+    try {
+      console.log(JSON.stringify(finishSdd(db, {
+        run_id: ${JSON.stringify(f.run.id)}, expected_revision: 1, command_id: "finish-feature-sdd",
+      })));
+    } finally {
+      db.close();
+    }
+  `,
+    ],
+    {
+      cwd: f.root,
+      env: { PATH: process.env.PATH, SDD_WORKSPACE: f.root, SDD_DB: join(f.root, "workspace.sqlite") },
+      encoding: "utf8",
+    },
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).to_phase, "tdd");
+  const run = getWorkflowRun(f.db, f.run.id)!;
+  assert.equal(currentWorkflowArtifact(f.db, run)?.payload.spec_revision_id, specRevision);
+  const event = ticketWithGuidance(f.db, 2).events.findLast((item) => item.type === "ticket.feature_workflow_bound");
+  assert.equal(event?.payload.spec_revision_id, specRevision, "feature-event-spec-revision");
+});
 
 test("feature decomposition dispatches one approved task ticket per worktree", (t) => {
   const { f, input } = bindFeatureTasks(t, "task-ticket-dispatch-binding");

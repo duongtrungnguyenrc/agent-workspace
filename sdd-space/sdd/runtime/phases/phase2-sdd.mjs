@@ -377,7 +377,7 @@ export function finishSdd(db, input) {
           run_id: run.id,
           coordinator_ticket_id: ticket.id,
           task_ids: tasks.map((task) => task.ticket_id),
-          spec_revision_id: feature.knowledge_revision_id,
+          spec_revision_id: spec.id,
         },
         "runtime",
       );

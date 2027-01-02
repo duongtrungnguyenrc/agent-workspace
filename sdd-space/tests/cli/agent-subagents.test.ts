@@ -328,6 +328,46 @@ test("setup preflights hooks and profiles before writing either", (t) => {
   }
 });
 
+test("setup reports incomplete rollback and attempts the remaining restorations", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "sdd-setup-rollback-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const hooks = join(cwd, ".codex", "hooks.json");
+  const planner = join(cwd, ".codex", "agents", "sdd_planner.toml");
+  const worker = join(cwd, ".codex", "agents", "sdd_tdd_worker.toml");
+  const code = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const { linkSync, unlinkSync } = fs;
+    fs.linkSync = (source, target) => {
+      if (target === ${JSON.stringify(hooks)}) throw new Error("hook registration failed");
+      return linkSync(source, target);
+    };
+    fs.unlinkSync = (path) => {
+      if (path === ${JSON.stringify(planner)}) throw new Error("planner rollback failed");
+      return unlinkSync(path);
+    };
+    syncBuiltinESMExports();
+    process.argv = [process.execPath, ${JSON.stringify(cli)}, "setup", "--harness", "codex"];
+    await import(${JSON.stringify(new URL("../../cli/sdd.mjs", import.meta.url).href)});
+  `;
+  const result = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+    cwd,
+    env: { PATH: process.env.PATH, SDD_WORKSPACE: cwd, SDD_DB: join(cwd, "unused.sqlite") },
+    encoding: "utf8",
+  });
+  assert.match(
+    result.stderr,
+    /Could not update workspace registrations: hook registration failed/,
+    "rollback-original-error",
+  );
+  assert.match(result.stderr, /sdd_planner\.toml.*planner rollback failed/);
+  assert.equal(result.status, 2);
+  assert.equal(existsSync(hooks), false);
+  assert.equal(existsSync(planner), true);
+  assert.equal(existsSync(worker), false);
+  assert.equal(existsSync(join(cwd, ".agents", "skills", "test-driven-development", "SKILL.md")), false);
+});
+
 test("setup upgrades shipped planners to the consolidated skill", (t) => {
   const root = mkdtempSync(join(tmpdir(), "sdd-skill-upgrade-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));

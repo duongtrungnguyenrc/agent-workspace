@@ -27,11 +27,17 @@ function applyRegistrations(files) {
       applied.push(file);
     }
   } catch (error) {
+    const rollbackErrors = [];
     for (const file of applied.reverse()) {
-      if (file.original) writeRegistration({ ...file, contents: file.original }, !file.remove);
-      else unlinkSync(file.path);
+      try {
+        if (file.original) writeRegistration({ ...file, contents: file.original }, !file.remove);
+        else unlinkSync(file.path);
+      } catch (rollbackError) {
+        rollbackErrors.push(`${file.path}: ${rollbackError.message}`);
+      }
     }
-    fail(`Could not update workspace registrations: ${error.message}`);
+    const pending = rollbackErrors.length ? `\nCould not restore:\n${rollbackErrors.join("\n")}` : "";
+    fail(`Could not update workspace registrations: ${error.message}${pending}`);
   }
 }
 
